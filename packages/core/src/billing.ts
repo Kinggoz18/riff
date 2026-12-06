@@ -75,6 +75,12 @@ export type BillingSummary = {
     heldMicroUsd: MicroUsd;
     /** What a new call can use: the balance less what is held. */
     availableMicroUsd: MicroUsd;
+    /**
+     * What `availableMicroUsd` is worth in the person's currency (`BillingSummary.currency`), in its smallest unit, at
+     * the rate loads are quoted at today. Null where that currency is the dollar, since credit is counted in dollars,
+     * and while loads in it are not open.
+     */
+    availableInCurrency: number | null;
     /** What is left of this month's plan credit, spent first, and when it lapses. */
     monthlyLeftMicroUsd: MicroUsd;
     monthlyEndsAt: IsoTime | null;

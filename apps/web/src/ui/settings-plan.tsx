@@ -154,7 +154,7 @@ function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billi
       {paid ? <p className="text-sm text-muted" role="status">Payment received. Your credit appears here in a moment.</p> : null}
       <section className="settings-plan-section" aria-labelledby="plan-credit">
         <h2 id="plan-credit" className="label text-xs text-muted">Credit</h2>
-        <p className="settings-plan-figure"><span className="font-mono">{credits(c.availableMicroUsd)}</span><span className="text-sm text-muted">credits · {dollars(c.availableMicroUsd)}</span></p>
+        <p className="settings-plan-figure"><span className="font-mono">{credits(c.availableMicroUsd)}</span><span className="text-sm text-muted">credits · {balanceMoney(c, summary.currency)}</span></p>
         <CreditLine summary={summary} worth={billing.worth} />
         {c.monthlyLeftMicroUsd > 0 ? <p className="text-xs text-muted">Includes {credits(c.monthlyLeftMicroUsd)} {plan.name} credits, used first, until {day(c.monthlyEndsAt)}.</p> : null}
         {c.heldMicroUsd > 0 ? <p className="text-xs text-muted">{credits(c.heldMicroUsd)} set aside for jobs that are running.</p> : null}
@@ -199,6 +199,15 @@ function CreditLine({ summary, worth }: { summary: BillingSummary; worth: Credit
   const lapse = c.nextExpiry ? `${credits(c.nextExpiry.microUsd)} expire on ${day(c.nextExpiry.at)}` : "";
   const line = [capitalised(buys), lapse].filter(Boolean).join(" · ");
   return line ? <p className="text-xs text-muted">{line}.</p> : null;
+}
+
+/**
+ * What the balance is worth in the person's own money: "$10" in dollars, where credit is counted, and "about ₦15,000"
+ * or "about CA$14" elsewhere, at today's rate and to the whole unit, as the rate moves.
+ */
+function balanceMoney(c: BillingSummary["credits"], currency: PayCurrency): string {
+  if (c.availableInCurrency === null) return dollars(c.availableMicroUsd);
+  return `about ${money(Math.round(c.availableInCurrency / 100) * 100, currency)}`;
 }
 
 /** The symbol a typed amount is in: "$", "CA$", "₦". */
