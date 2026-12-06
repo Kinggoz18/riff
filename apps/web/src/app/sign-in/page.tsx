@@ -10,10 +10,10 @@ export const metadata = { title: "Sign in · Riff" };
 
 /** Served only where people sign in; the proxy answers 404 for it in the free app. */
 export default async function SignInPage() {
-  const { google, botCheck } = await accountOptions((await cookies()).get(BOT_PASS_COOKIE)?.value ?? null);
+  const { google, botCheck, freeAppUrl } = await accountOptions((await cookies()).get(BOT_PASS_COOKIE)?.value ?? null);
   return (
     <Suspense fallback={<WelcomeFrame label="Sign in"><div className="skeleton h-11 w-full" /></WelcomeFrame>}>
-      <SignInForm google={google} botCheck={botCheck} />
+      <SignInForm google={google} botCheck={botCheck} freeAppUrl={freeAppUrl} />
     </Suspense>
   );
 }

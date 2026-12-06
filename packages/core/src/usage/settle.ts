@@ -13,6 +13,17 @@ export function settledAmount(row: Pick<UsageEntry, "costSource" | "costMicroUsd
   return { microUsd: 0, estimated: false };
 }
 
+/**
+ * What the person paid for a call: its settled amount (`settledAmount`) less what a free generation paid for it. `free` is
+ * true when a free generation paid any of it, so a screen can say so instead of showing a price.
+ */
+export function paidAmount(row: Pick<UsageEntry, "costSource" | "costMicroUsd" | "estimateMicroUsd" | "freeMicroUsd">): { microUsd: MicroUsd; estimated: boolean; free: boolean } {
+  const settled = settledAmount(row);
+  const free = Math.min(settled.microUsd, Math.max(0, row.freeMicroUsd ?? 0));
+  const microUsd = settled.microUsd - free;
+  return { microUsd, estimated: settled.estimated && microUsd > 0, free: free > 0 };
+}
+
 /** The look-ups of a settling cost, counted from when it was recorded: quickly while a provider's bill usually appears. */
 export const SETTLE_CHECKS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000, 120_000, 240_000, 480_000, 900_000];
 /** After the quick look-ups, the bill is looked up once every this long. */

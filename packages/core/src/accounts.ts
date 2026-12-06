@@ -39,7 +39,13 @@ export type SignInResult =
  * Where a request came from, for rate limits and the sign-in log, and the session token the browser already holds: a
  * sign-in ends that session, so every sign-in gets a new token.
  */
-export type RequestMeta = { ip: string; userAgent: string; previousToken?: string | null };
+export type RequestMeta = {
+  ip: string;
+  userAgent: string;
+  previousToken?: string | null;
+  /** The country the network says the request came from (two capital letters), where known: a build may refuse new accounts from some. */
+  country?: string | null;
+};
 
 /**
  * Sign-in for a build where people sign in (`deployment.identity` is "accounts"). The app's sign-in page and account API
@@ -98,5 +104,5 @@ export interface AccountService {
 }
 
 /** Why a Google sign-in was refused, for the sign-in page to say in its own words. */
-export type GoogleRefusal = "expired" | "unverified" | "linked-elsewhere" | "failed";
+export type GoogleRefusal = "expired" | "unverified" | "linked-elsewhere" | "region" | "failed";
 export type GoogleOutcome = { status: "done"; result: SignInResult; next: string } | { status: "refused"; reason: GoogleRefusal };

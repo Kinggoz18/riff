@@ -12,7 +12,7 @@ import { speakerVoices } from "../jobs/cast-voice.js";
 import type { AgentLog } from "../ledger/agent-log.js";
 import type { Ledger } from "../ledger/reservations.js";
 import type { SettingsStore } from "../settings/settings-store.js";
-import { paidWithEstimate, recordCharge } from "../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../usage/record.js";
 import { assetLink } from "../worker/handlers/input-urls.js";
 import type { VoiceStore } from "./voice-store.js";
 
@@ -108,7 +108,7 @@ async function boundVoice(opts: SendVoicesOpts, voice: SpeakerVoice, maker: stri
       get: (id, urls, signal) => opts.client.getPrediction(id, signal ?? opts.signal, urls),
       cancel: (id, urls, signal) => opts.client.cancelPrediction(id, signal ?? AbortSignal.timeout(15_000), urls),
       streamOutputs: async () => [],
-      reserve: async () => ({ id: (await opts.ledger.reserve({ jobId: opts.jobId, projectId: opts.projectId, caps: opts.settings.getBudget(), provider: opts.pick.provider })).id }),
+      reserve: async () => ({ id: (await opts.ledger.reserve({ jobId: opts.jobId, projectId: opts.projectId, caps: opts.settings.getBudget(), provider: opts.pick.provider, upToMicroUsd: listedCallCost({ pick: { id: maker }, modelRates: model.rates }) })).id }),
       settle: async (callId, cost, predictionId) => { await opts.ledger.settle(callId, cost, predictionId); },
       release: async (callId) => { await opts.ledger.release(callId); },
       checkpoint: async () => readPaidCheckpoint(((await opts.queue.get(opts.jobId))?.checkpoint as Record<string, unknown> | null)?.[checkpointKey]),

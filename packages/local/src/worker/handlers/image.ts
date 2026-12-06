@@ -48,7 +48,7 @@ import {
   type Storage,
   type UsageMeter,
 } from "@riff/core";
-import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge, requestedImages } from "../../usage/record.js";
 import { clientForRole as defaultClientForRole } from "../../provider/for-role.js";
 import type { SecretBox } from "../../secrets/secrets.js";
 import type { SettingsStore } from "../../settings/settings-store.js";
@@ -267,6 +267,8 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
               projectId: payload.projectId,
               caps: deps.settings.getBudget(),
               provider: pick.provider,
+              model: pick.id,
+              upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: requestedImages(input) }),
             });
             return { id: row.id };
           },

@@ -298,6 +298,11 @@ export interface UsageEntry {
   /** The provider's bill behind a reported cost, line by line. Null when the cost came with the call or was never reported. */
   billing: CostEvidence | null;
   at: IsoTime;
+  /**
+   * The part of this call's cost a free generation paid for, where people get free generations (the online service reads
+   * it from its ledger). Absent where there are none. Totals count only what was paid (`paidAmount`).
+   */
+  freeMicroUsd?: MicroUsd;
 }
 
 export type CostSource = "reported" | "settling" | "not_reported";
@@ -346,6 +351,12 @@ export type ErrorCode =
   | "unauthorized"
   /** Too many requests of one kind in a short time; try again later. */
   | "rate_limited"
+  /** Where people pay from a balance: the balance cannot cover what was asked for. */
+  | "insufficient_credit"
+  /** Where storage has a limit: the files would pass it. */
+  | "storage_full"
+  /** Where payments are taken: not sold in the person's country. */
+  | "region_unavailable"
   | "internal";
 
 /** What a person did with a take, kept locally so the harness can learn from it. Resettable in Settings > Advanced. */

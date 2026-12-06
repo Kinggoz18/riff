@@ -1,4 +1,4 @@
-import { catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, linkState, toolShown, type Deployment, type DeploymentTool } from "@riff/core";
+import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool } from "@riff/core";
 import { deployment } from "@/brand";
 import { CONTRACT_ROWS, MODEL_SCHEMA_ROWS, PROVIDER_MANIFEST_ROWS, THEME_TOKEN_ROWS, TOOL_ROWS, referenceLines } from "./extension-reference";
 
@@ -23,6 +23,13 @@ export type GuideSection = {
   image?: { src: string; alt: string };
   /** The tool this section explains, when a deployment may leave it out (`deployment.ts`). */
   part?: DeploymentTool;
+  /**
+   * About running Riff yourself: your own provider keys, files in your data folder. Left out where the service holds the
+   * keys and sets things up (`deployment.secrets`, `deployment.settings`), with the provider names these sections carry.
+   */
+  ownSetup?: true;
+  /** About paying Riff from a balance (credit, plans): shown only where people do (`deployment.credits`). */
+  balance?: true;
 };
 
 export type GuideTopic = {
@@ -58,6 +65,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
         id: "keys",
         title: "Add a key",
         summary: "Riff makes pictures and clips with your own provider keys.",
+        ownSetup: true,
         body: [
           "Open Settings, then Keys. Paste the keys you have and press Test key once. It checks and saves every filled field, and a Saved badge with the last four characters means it stuck.",
           "A Fal key is optional. Open Optional Fal key if you have one. You can continue with either key. Keys for providers you add as extensions are under Other providers.",
@@ -488,7 +496,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
           "Let it rip prepares the guide and makes a draft in one run. Use this take approves a held draft and opens Make it HD.",
           "Finished drafts appear in Assets. Interrupted work resumes from saved files and predictions. Reshoot is an explicit new take of a failed piece.",
           "A partial take shows its source time range and compares against that range, with one audio mix. Partial takes are named as partial in Assets. Missing source timing leaves the partial player independent. New splits prefer detected source cuts within the model's length limits; continuous shots keep their action order.",
-          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default, and the tested one), the same steps on fal's Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person and Riff skips its motion guide (new and untested), for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on. It accepts sources and makes drafts up to 30 seconds, splitting only into windows the model supports. Each cast piece is checked before continuing: below 50 out of 100, or an unreadable replacement check, stops with the paid piece and its chosen source audio. A recognizable but imperfect replacement can finish the draft with a QA warning. Use this take accepts a completed warned draft before HD.",
+          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default, and the tested one), the same steps on Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person and Riff skips its motion guide (new and untested), for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on. It accepts sources and makes drafts up to 30 seconds, splitting only into windows the model supports. Each cast piece is checked before continuing: below 50 out of 100, or an unreadable replacement check, stops with the paid piece and its chosen source audio. A recognizable but imperfect replacement can finish the draft with a QA warning. Use this take accepts a completed warned draft before HD.",
           "Replacement checks use the QA model and count toward the call cap. A plan that needs more calls than the configured cap stops before provider work. Nothing is remade for you unless Careful is chosen in Settings, Quality. New clips have cover images; older missing covers are repaired in bounded background passes when the app starts.",
           "After identity is accepted, QA scores the whole look. Make it HD waits for a passing appearance score or Use this take.",
         ],
@@ -856,6 +864,20 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
         ],
         related: [{ href: "/usage", label: "Open History" }],
       },
+      {
+        id: "refunds",
+        title: "Refunds",
+        summary: "Credit comes back to your balance when a job fails. Payments aren't refunded to a card.",
+        balance: true,
+        body: [
+          "A job that fails or is cancelled gives its credit back to your balance, or is never charged.",
+          "A free generation that fails isn't used up.",
+          "Credit that comes back goes to the top-up it came from and keeps that top-up's expiry date, so credit that has already expired stays expired.",
+          "Top-ups, fees and plans aren't refunded to a card. A cancelled plan runs to the end of the time you paid for.",
+          "The one refund to a card is for a payment that should never have been taken, such as one from a country where Riff Online isn't offered.",
+        ],
+        related: [{ href: "/settings/plan", label: "Open Plan" }],
+      },
     ],
   },
   {
@@ -1052,6 +1074,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
         id: "routing-file",
         title: "Change the routing rules",
         summary: "A file in your data folder adds models and sets the preference.",
+        ownSetup: true,
         body: [
           "Riff ships with a routing policy. To change it, put a routing.json in your data folder. What you write is laid over the built-in policy, so you only list what you change. A file that cannot be read is ignored with a warning, and the built-in policy is used.",
           code({ preference: "economy", maxFinalUsd: 3, models: { "fal:example/video-pro": { tier: "premium", realFaces: "unknown", startFrame: true, durationSec: [4, 10], resolutions: ["720p", "1080p"], usdPerSec: { "720p": 0.08, "1080p": 0.12 } } }, chains: { premium: ["fal:example/video-pro"] } }),
@@ -1345,20 +1368,23 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
 
 /** A link a deployment can follow: not a hidden tool's page, nor the catalog page of an entry the deployment leaves out. */
 function linkShown(ed: Deployment, href: string): boolean {
-  if (linkState(ed, href) === "hidden") return false;
+  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href)) return false;
   const catalog = /^\/(?:features|tools)\/([^/?#]+)/.exec(href);
   const row = catalog ? catalogById(catalog[1]!) : null;
   return !row || catalogShown(row, ed);
 }
 
-/** The Guide a deployment shows: topics and sections about a tool it leaves out are dropped, and so are links to them. */
+/**
+ * The Guide a deployment shows: topics and sections about a tool it leaves out are dropped, and so are links to them. Where
+ * the service runs Riff, the sections on running it yourself (keys, the data folder) are dropped too.
+ */
 export function guideTopicsFor(ed: Deployment): readonly GuideTopic[] {
   return ALL_GUIDE_TOPICS
     .filter(topic => !topic.part || toolShown(ed, topic.part))
     .map(topic => ({
       ...topic,
       sections: topic.sections
-        .filter(section => !section.part || toolShown(ed, section.part))
+        .filter(section => (!section.part || toolShown(ed, section.part)) && !(section.ownSetup && (ed.secrets !== "saved" || ed.settings !== "person")) && !(section.balance && ed.credits !== "prepaid"))
         .map(section => (section.related ? { ...section, related: section.related.filter(link => linkShown(ed, link.href)) } : section)),
     }));
 }

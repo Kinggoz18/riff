@@ -1,6 +1,6 @@
 "use client";
 
-import { parseRolePick, presetByPick, presetFor, PROVIDER_LABELS, picksForTier, qualityFromRoles, QUALITY_LABELS, QUALITY_TIERS, RECAST_MODELS, isRecastModelKey, type QualityPreset, type RecastModelKey } from "@riff/core";
+import { parseRolePick, presetByPick, presetFor, modelLabelParts, picksForTier, qualityFromRoles, QUALITY_LABELS, QUALITY_TIERS, RECAST_MODELS, isRecastModelKey, type QualityPreset, type RecastModelKey } from "@riff/core";
 import { Select } from "@/ui/select";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getJson } from "@/settings/api";
@@ -17,7 +17,10 @@ type ModelsPayload = { lists: RoleLists; roles: ModelRoles };
 
 let modelsCache: ModelsPayload | null = null;
 
-const choices = [...QUALITY_TIERS, "custom"] as const;
+// Picking a model and provider per role is for people who bring their own keys. Where providers are not named
+// (`deployment.providerNames`), the levels are the whole choice.
+const customOffered = deployment.providerNames !== "hidden";
+const choices: readonly QualityPreset[] = customOffered ? [...QUALITY_TIERS, "custom"] : QUALITY_TIERS;
 const descriptions: Record<QualityPreset, string> = {
   low: "Use quicker models for rough drafts.",
   medium: "Balance speed and detail across your tools.",
@@ -69,10 +72,10 @@ export function SettingsModels() {
   useEffect(() => { void refreshLists(); }, [refreshLists]);
 
   const detected = qualityFromRoles(roles);
-  const quality: QualityPreset = customUi || detected === "custom" ? "custom" : detected;
+  const quality: QualityPreset = customOffered && (customUi || detected === "custom") ? "custom" : detected;
 
   useEffect(() => {
-    if (detected === "custom") setCustomUi(true);
+    if (customOffered && detected === "custom") setCustomUi(true);
   }, [detected]);
 
   const save = useCallback(() => {
@@ -105,12 +108,12 @@ export function SettingsModels() {
                 </label>
               ))}
             </div>
-            <p className="text-muted">{descriptions[quality]}</p>
+            {quality !== "custom" || customOffered ? <p className="text-muted">{descriptions[quality]}</p> : null}
             <p className="text-muted" data-roles-first-choice="">{ROLES_FIRST_CHOICE}</p>
           </fieldset>
           {modelsError ? <ErrorLine message={modelsError.message} hint={modelsError.hint} /> : null}
           <button type="button" className="btn-outline cut label min-h-11 px-4" disabled={listsLoading} onClick={() => void refreshLists()}>{listsLoading ? "Loading models…" : "Refresh model list"}</button>
-          {quality === "custom" ? (
+          {quality === "custom" && customOffered ? (
             <details className="settings-model-roles" open={showRoles} onToggle={event => setShowRoles(event.currentTarget.open)}>
               <summary className="min-h-11">Model roles</summary>
               <div className="grid gap-4">
@@ -122,14 +125,20 @@ export function SettingsModels() {
           ) : (
             <dl className="grid gap-3" data-preset-models="">
               {ROLE_FIELDS.map(({ key, label }) => {
-                const value = roles[key] || picksForTier(quality)[key];
+                const value = roles[key] || picksForTier(quality === "custom" ? "medium" : quality)[key];
                 const pick = parseRolePick(value);
                 const preset = pick ? presetByPick(key, pick.provider, pick.id) : presetFor(key);
                 const listed = (lists[key] ?? []).find(option => option.provider === pick?.provider && option.id === pick.id);
                 return <div key={key} className="min-w-0 border-b border-line pb-3">
                   <dt className="label text-muted">{label}</dt>
-                  <dd className="break-words">{listed?.name ?? preset?.name ?? pick?.id ?? "Default"} <span className="text-muted">· {pick ? PROVIDER_LABELS[pick.provider] ?? pick.provider : ""}</span></dd>
-                  <dd className="break-all font-mono text-sm text-muted">{pick?.id}</dd>
+                  {(() => {
+                    // The model's name, with its provider where this deployment names providers (`modelLabelParts`).
+                    const parts = pick ? modelLabelParts(deployment, pick, listed?.name ?? preset?.name) : null;
+                    return <>
+                      <dd className="break-words">{parts?.name ?? "Default"}{parts?.provider ? <span className="text-muted"> · {parts.provider}</span> : null}</dd>
+                      {parts?.provider ? <dd className="break-all font-mono text-sm text-muted">{pick?.id}</dd> : null}
+                    </>;
+                  })()}
                 </div>;
               })}
             </dl>

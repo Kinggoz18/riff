@@ -1,0 +1,74 @@
+import type { Deployment } from "../deployment.js";
+import { providerLabel, type ProviderKind } from "./models.js";
+import { listedPresetId, presetDisplayName, providerPresets } from "./presets.js";
+
+type Names = Pick<Deployment, "providerNames">;
+
+// The running deployment's choice, for errors raised deep in jobs that are not handed the deployment. Set once at start
+// by the runtime and the web app (`recordProviderNames`); shared across the server's route bundles like the provider list.
+const NAMES = Symbol.for("riff.providerNames");
+const shared = globalThis as typeof globalThis & { [NAMES]?: { providerNames: Deployment["providerNames"] } };
+const running: Names = (shared[NAMES] ??= { providerNames: "shown" });
+
+/** Records whether this process names providers, from its deployment record. */
+export function recordProviderNames(deployment: Names): void {
+  running.providerNames = deployment.providerNames;
+}
+
+/** The running deployment's choice, as `recordProviderNames` recorded it ("shown" until then). */
+export function runningProviderNames(): Names {
+  return running;
+}
+
+/** A provider's own namespace at the start of a model id ("fal-ai/flux"), which would name the provider. */
+const PROVIDER_PREFIX = /^fal-ai\//i;
+
+/** The pinned name of a model, from the presets, when Riff lists it. */
+function pinnedName(provider: ProviderKind | null | undefined, id: string): string | null {
+  const bare = id.split(":")[0] ?? id;
+  const row = providerPresets().find((p) => (!provider || p.provider === provider) && (p.id === id || p.id === bare || listedPresetId(p) === id));
+  return row ? presetDisplayName(row) : null;
+}
+
+/**
+ * A model as screens name it, with no provider: the pinned name when Riff lists the model, else its id. Where provider
+ * names are hidden, an id that starts with a provider's own namespace loses it ("fal-ai/birefnet/v2" reads "birefnet/v2").
+ */
+export function modelName(deployment: Names, model: { provider?: ProviderKind | null; id: string }): string {
+  const pinned = pinnedName(model.provider, model.id);
+  if (pinned) return pinned;
+  return deployment.providerNames === "hidden" ? model.id.replace(PROVIDER_PREFIX, "") : model.id;
+}
+
+/**
+ * The model a job used, as History, job details and "See what's sent" show it: its id where providers are named (people
+ * there choose models by id), and its name where they are not.
+ */
+export function jobModel(deployment: Names, id: string): string {
+  return deployment.providerNames === "hidden" ? modelName(deployment, { id }) : id;
+}
+
+/**
+ * The one label every screen, email and agent answer uses for a model. Where people pick between providers (the free
+ * app) it says which one runs the model, "Qwen Image 3 · Fal"; where the service chooses (`providerNames` "hidden"),
+ * only the model, "Qwen Image 3". `name` is a name the caller already has, such as a listed model's.
+ */
+export function modelLabel(deployment: Names, model: { provider: ProviderKind; id: string }, name?: string | null): string {
+  const parts = modelLabelParts(deployment, model, name);
+  return parts.provider ? `${parts.name} · ${parts.provider}` : parts.name;
+}
+
+/** `modelLabel` in its two parts, for a screen that styles the provider apart; `provider` is null where names are hidden. */
+export function modelLabelParts(deployment: Names, model: { provider: ProviderKind; id: string }, name?: string | null): { name: string; provider: string | null } {
+  return { name: name?.trim() || modelName(deployment, model), provider: deployment.providerNames === "hidden" ? null : providerLabel(model.provider) };
+}
+
+/**
+ * What a screen says when a model's key is missing. Where people bring keys, which key to add; where the service holds
+ * them, only that the model can't run now, since the person can do nothing about a key.
+ */
+export function missingKeyLine(deployment: Names, provider: ProviderKind): { message: string; hint: string } {
+  return deployment.providerNames === "hidden"
+    ? { message: "This model isn't available right now.", hint: "Try again in a little while, or pick another model." }
+    : { message: `No ${providerLabel(provider)} key is saved.`, hint: "Add the matching key and test again." };
+}

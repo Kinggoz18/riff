@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronIcon } from "./nav-icons";
 
-export type SelectOption = { value: string; label: string };
+/** `disabled`: shown, but locked; choosing it does nothing. */
+export type SelectOption = { value: string; label: string; disabled?: boolean };
 
 export function Select({
   id,
@@ -87,6 +88,7 @@ export function Select({
   }
   function commit(index: number) {
     const option = options[index];
+    if (option?.disabled) return;
     if (option) {
       onChange(option.value);
       // Lets a form around it notice a choice, as it notices typing, without each caller wiring it.
@@ -192,13 +194,14 @@ export function Select({
                       tabIndex={-1}
                       onMouseEnter={() => setActive(index)}
                       aria-selected={on}
+                      aria-disabled={opt.disabled || undefined}
                       data-value={opt.value}
-                      className={`min-h-11 w-full ${index === active ? "bg-surface-2" : ""} px-3.5 py-2.5 text-left text-sm hover:bg-[color:var(--surface-2)] ${mono ? "font-mono" : ""} ${on ? "text-hot" : ""}`}
+                      className={`min-h-11 w-full ${index === active ? "bg-surface-2" : ""} px-3.5 py-2.5 text-left text-sm hover:bg-[color:var(--surface-2)] ${mono ? "font-mono" : ""} ${on ? "text-hot" : ""} ${opt.disabled ? "cursor-not-allowed text-muted" : ""}`}
                       onClick={() => {
                         commit(index);
                       }}
                     >
-                      {opt.label}
+                      {opt.disabled ? <span className="flex items-center justify-between gap-3"><span>{opt.label}</span><LockGlyph /></span> : opt.label}
                     </button>
                   </li>
                 );
@@ -208,5 +211,15 @@ export function Select({
           )
         : null}
     </div>
+  );
+}
+
+/** Marks a locked option: shown, but waiting on something (credit, for a model). In a sentence that says so, it is decorative. */
+export function LockGlyph({ decorative = false }: { decorative?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="lock-glyph shrink-0" {...(decorative ? { "aria-hidden": true } : { "aria-label": "Locked", role: "img" })}>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
   );
 }

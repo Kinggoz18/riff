@@ -67,6 +67,23 @@ export type Deployment = {
    * check, and the page never loads one. `turnstile`: Cloudflare Turnstile, on those steps only and remembered for a time.
    */
   botCheck: BotCheckMode;
+  /**
+   * Who pays the model providers. `own-keys`: the person, with their own provider keys; Riff keeps no balance. `prepaid`:
+   * the service, from credits the person loads first. Every paid call is held on the person's balance before it runs and
+   * charged what the provider billed; plans, storage room and payments come with it.
+   */
+  credits: CreditMode;
+  /**
+   * Which models Create offers. `all`: every model the person has a key for. `by-credit`: while the person has no credit
+   * of their own, only the models their free generations may use; the rest are shown locked until they add credit.
+   */
+  modelAccess: ModelAccess;
+  /**
+   * Whether screens, errors, emails and agent answers name a model's provider. `shown`: "Qwen Image 3 · Fal", because people
+   * bring their own keys and pick between providers. `hidden`: "Qwen Image 3" only; the service chooses where a model runs.
+   * Every screen gets a model's name from `modelLabel`, never by formatting a provider itself.
+   */
+  providerNames: ProviderNames;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -76,6 +93,9 @@ export type SettingsOwner = "person" | "service";
 export type WorkerPlacement = "in-process" | "separate";
 export type MediaDelivery = "stream" | "redirect";
 export type BotCheckMode = "none" | "turnstile";
+export type CreditMode = "own-keys" | "prepaid";
+export type ModelAccess = "all" | "by-credit";
+export type ProviderNames = "shown" | "hidden";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -89,6 +109,9 @@ export const LOCAL: Deployment = {
   worker: "in-process",
   media: "stream",
   botCheck: "none",
+  credits: "own-keys",
+  modelAccess: "all",
+  providerNames: "shown",
 };
 
 export const ONLINE: Deployment = {
@@ -103,6 +126,9 @@ export const ONLINE: Deployment = {
   worker: "separate",
   media: "redirect",
   botCheck: "turnstile",
+  credits: "prepaid",
+  modelAccess: "by-credit",
+  providerNames: "hidden",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -168,13 +194,37 @@ export function accountRouteHidden(deployment: Deployment, pathname: string): bo
   return deployment.identity !== "accounts" && ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix));
 }
 
+/** The keys page. Only a deployment where people bring their own keys serves it; where the service holds them, it answers 404. */
+export const KEY_ROUTES = ["/settings/keys"] as const;
+
+/** True for the keys page in a deployment whose keys come from the server's environment. */
+export function keyRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.secrets !== "saved" && KEY_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+/** Plans, credits and payments. Only a deployment where people pay from a balance serves them; the free app answers 404. */
+export const BILLING_ROUTES = ["/settings/plan", "/api/billing"] as const;
+
+/**
+ * Where a payment processor reports a payment. It sends no session: the route checks the processor's signature instead,
+ * and only a verified report moves money.
+ */
+export const PAYMENT_EVENT_ROUTE = "/api/billing/events";
+
+/** True for a plans or payments route in a deployment without credits, which answers as if it never existed. */
+export function billingRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.credits !== "prepaid" && BILLING_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
 /**
  * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
- * account API, Next's own files or the app's static files (a last segment with a file extension: art, fonts, icons).
+ * account API, a payment processor's reports, Next's own files or the app's static files (a last segment with a file
+ * extension: art, fonts, icons).
  */
 export function signInRequired(deployment: Deployment, pathname: string): boolean {
   if (deployment.identity !== "accounts") return false;
   if (ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
+  if (deployment.credits === "prepaid" && under(pathname, PAYMENT_EVENT_ROUTE)) return false;
   if (pathname.startsWith("/_next/")) return false;
   if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;
   return true;

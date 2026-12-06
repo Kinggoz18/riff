@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
-import { OUTCOME_LABELS, PLAN_TEMPLATES, PROVIDER_LABELS, readScript, type OutcomeStatus, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities } from "@riff/core";
+import { OUTCOME_LABELS, PLAN_TEMPLATES, PROVIDER_LABELS, missingKeyLine, modelLabel, readScript, type OutcomeStatus, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { FieldLabel } from "@/ui/fields";
 import { Select } from "@/ui/select";
@@ -97,7 +97,8 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
   const issue = outputIssue(caps, format);
   let blocked: { text: string; href?: string; link?: string } | null = null;
   if (needsBucket) blocked = { text: "Connect a bucket before you make anything.", href: "/settings/storage", link: "Set up storage" };
-  else if (!keyed) blocked = { text: `Add a ${caps.status === "ready" ? PROVIDER_LABELS[caps.model.provider] : "provider"} key to start.`, href: "/settings/keys", link: "Add a key" };
+  // Where the service holds the keys, a missing one is not the person's to add, and its provider is not named.
+  else if (!keyed) blocked = deployment.providerNames === "hidden" && caps.status === "ready" ? { text: missingKeyLine(deployment, caps.model.provider).message } : { text: `Add a ${caps.status === "ready" ? PROVIDER_LABELS[caps.model.provider] : "provider"} key to start.`, href: "/settings/keys", link: "Add a key" };
   else if (issue) blocked = { text: issue.message };
   else if (overBy > 0) blocked = { text: `The prompt is ${overBy} characters over this model's limit. Shorten it to start.` };
   const ready = prompt.trim().length > 0 && !starting && (sequence || (!blocked && Boolean(estimate && !estimate.reviewError)));
@@ -267,7 +268,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
               {sequence ? <p className="text-sm text-muted">Set the plan options in Planner.</p> : <div className="home-field">
                 <FieldLabel htmlFor="home-model">Model</FieldLabel>
                 <Link id="home-model" href="/settings/models" className="field cut-sm flex items-center gap-2 font-mono text-xs" title="Change models in Settings">
-                  <span className="truncate">{caps.status === "ready" ? `${PROVIDER_LABELS[caps.model.provider]} · ${caps.model.id}` : "Not set"}</span>
+                  <span className="truncate">{caps.status === "ready" ? modelLabel(deployment, caps.model) : "Not set"}</span>
                 </Link>
               </div>}
               {!sequence && caps.status === "ready" && !aspects.length && !durations.length ? <p className="text-sm text-muted">Shape and length are set by this model.</p> : null}

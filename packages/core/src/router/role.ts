@@ -1,6 +1,7 @@
 import { invalidInput } from "../errors.js";
 import { attachSchema } from "../provider/client.js";
-import { parseRolePick, PROVIDER_LABELS, splitModelRef, type CatalogModel, type ProviderKind } from "../provider/models.js";
+import { parseRolePick, splitModelRef, type CatalogModel, type ProviderKind } from "../provider/models.js";
+import { missingKeyLine, runningProviderNames } from "../provider/model-label.js";
 import type { ProviderClient } from "../provider/types.js";
 import type { ModelRole } from "../provider/roles.js";
 import { rolesFor } from "../provider/schema.js";
@@ -111,9 +112,7 @@ export function usageFromPaid(opts: {
   };
 }
 
+/** A missing key, in the running deployment's words: which key to add, or, where the service holds them, no provider name. */
 export function missingProviderMessage(provider: ProviderKind): { message: string; hint: string } {
-  return {
-    message: `No ${PROVIDER_LABELS[provider]} key is saved.`,
-    hint: "Add the matching key and test again.",
-  };
+  return missingKeyLine(runningProviderNames(), provider);
 }

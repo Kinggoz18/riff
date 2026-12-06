@@ -9,7 +9,7 @@ import { useBotCheck } from "./bot-check";
 import { ErrorLine, FieldLabel } from "./fields";
 import { WelcomeFrame } from "./welcome-frame";
 
-type Step = "email" | "code" | "password" | "two-step" | "reset" | "deleted" | "restore";
+type Step = "email" | "code" | "password" | "two-step" | "reset" | "deleted" | "restore" | "region";
 type Reply = { ok: true } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string };
 
 const QUESTIONS: Record<Step, string> = {
@@ -20,7 +20,11 @@ const QUESTIONS: Record<Step, string> = {
   reset: "Set a new password",
   deleted: "This account is being deleted",
   restore: "Restore your account",
+  region: "Riff Online isn't available in your country yet",
 };
+
+/** Refused because Riff Online is not sold in the person's country: the account API answers 451, Google comes back with this. */
+const REGION_STATUS = 451;
 
 /** Where to go after signing in: a page of this app only, never another site. */
 export function nextPath(raw: string | null): string {
@@ -65,12 +69,12 @@ export function forgetThisBrowser(stores: Storage[] = [window.sessionStorage, wi
 /** A new code may be asked for once a minute. */
 const RESEND_AFTER_SEC = 60;
 
-export function SignInForm({ google = false, botCheck = null }: { google?: boolean; botCheck?: BotCheckWidget | null }) {
+export function SignInForm({ google = false, botCheck = null, freeAppUrl = null }: { google?: boolean; botCheck?: BotCheckWidget | null; /** Where the free app is, for someone in a country where this is not sold. */ freeAppUrl?: string | null }) {
   const router = useRouter();
   const sp = useSearchParams();
   const bot = useBotCheck(botCheck);
   const googleStart = useRef<HTMLFormElement>(null);
-  const [step, setStep] = useState<Step>(() => (sp.get("deleted") ? "deleted" : "email"));
+  const [step, setStep] = useState<Step>(() => (sp.get("deleted") ? "deleted" : sp.get("problem") === "google-region" ? "region" : "email"));
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -105,7 +109,9 @@ export function SignInForm({ google = false, botCheck = null }: { google?: boole
       const res = await sendJson<Reply>(`/api/account/${action}`, "POST", check ? { ...body, check } : body);
       if (checked) bot.after(res.ok ? "passed" : res.status === 401 ? "refused" : "other");
       if (!res.ok) {
-        setError({ message: res.message, hint: res.hint });
+        // Nothing else can be done here from that country, so the form gives way to the free app.
+        if (res.status === REGION_STATUS) setStep("region");
+        else setError({ message: res.message, hint: res.hint });
         return null;
       }
       return res.data;
@@ -181,7 +187,13 @@ export function SignInForm({ google = false, botCheck = null }: { google?: boole
     <WelcomeFrame label="Sign in">
       <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
       <h1 className="setup-question">{QUESTIONS[step]}</h1>
-      {step === "deleted" ? (
+      {step === "region" ? (
+        <div className="setup-fields" data-region-refused="">
+          <p className="text-sm text-muted">
+            {freeAppUrl ? <>You can use <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href={freeAppUrl}>the free app</a> instead.</> : "You can use the free app instead."}
+          </p>
+        </div>
+      ) : step === "deleted" ? (
         <div className="setup-fields">
           <p className="text-sm text-muted">It can still be restored until {new Date(restoreUntil).toLocaleDateString()}.</p>
           {/* After Google the page has no address yet; the restore code goes to the account's email. */}

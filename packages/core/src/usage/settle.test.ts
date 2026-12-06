@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { iso } from "../clock.js";
-import { billedCost, billedLine, nextSettleCheck, settledAmount, SETTLE_CHECKS_MS, SETTLE_EVERY_MS, SETTLE_FOR_MS } from "./settle.js";
+import { billedCost, billedLine, nextSettleCheck, paidAmount, settledAmount, SETTLE_CHECKS_MS, SETTLE_EVERY_MS, SETTLE_FOR_MS } from "./settle.js";
 
 const at = "2026-12-05T10:00:00.000Z";
 const t0 = Date.parse(at);
+
+describe("paidAmount", () => {
+  it("is the settled amount less what a free generation paid, never below nothing", () => {
+    expect(paidAmount({ costSource: "reported", costMicroUsd: 25_000, estimateMicroUsd: 30_000 })).toEqual({ microUsd: 25_000, estimated: false, free: false });
+    expect(paidAmount({ costSource: "reported", costMicroUsd: 25_000, estimateMicroUsd: 30_000, freeMicroUsd: 25_000 })).toEqual({ microUsd: 0, estimated: false, free: true });
+    expect(paidAmount({ costSource: "settling", costMicroUsd: 0, estimateMicroUsd: 30_000, freeMicroUsd: 40_000 })).toEqual({ microUsd: 0, estimated: false, free: true });
+    expect(paidAmount({ costSource: "reported", costMicroUsd: 45_000, estimateMicroUsd: 30_000, freeMicroUsd: 30_000 })).toEqual({ microUsd: 15_000, estimated: false, free: true });
+    expect(paidAmount({ costSource: "not_reported", costMicroUsd: 0, estimateMicroUsd: 30_000, freeMicroUsd: 10_000 })).toEqual({ microUsd: 20_000, estimated: true, free: true });
+  });
+});
 
 describe("settledAmount", () => {
   it("counts the reported cost, else a positive estimate, else nothing", () => {

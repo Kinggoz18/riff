@@ -6,7 +6,7 @@ import { Dialog } from "@/ui/dialog";
 import { getJson } from "@/settings/api";
 import { SearchIcon } from "@/ui/nav-icons";
 import { queueIdea, queuePromptOnly } from "@/ui/generate/handoff";
-import { linkState } from "@riff/core";
+import { billingRouteHidden, keyRouteHidden, linkState } from "@riff/core";
 import { deployment } from "@/brand";
 
 type Command = { id: string; group: "Start" | "Go to" | "Settings" | "Help" | "Your media"; label: string; hint?: string; href: string; words?: string; before?: () => void };
@@ -33,8 +33,8 @@ const ALL_COMMANDS: Command[] = [
   { id: "catalog", group: "Help", label: "Tools and features", href: "/explore", words: "explore catalog" },
 ];
 
-/** What this deployment offers: a hidden tool's commands are left out. */
-const COMMANDS: Command[] = ALL_COMMANDS.filter(command => linkState(deployment, command.href) !== "hidden");
+/** What this deployment offers: a hidden tool's commands are left out, and so are pages it does not serve (Keys, Plan). */
+const COMMANDS: Command[] = ALL_COMMANDS.filter(command => linkState(deployment, command.href) !== "hidden" && !keyRouteHidden(deployment, command.href) && !billingRouteHidden(deployment, command.href));
 const CAN_PLAN = linkState(deployment, "/planner") !== "hidden";
 
 type MediaHit = { id: string; name: string; kind: string; assetIds: string[] };

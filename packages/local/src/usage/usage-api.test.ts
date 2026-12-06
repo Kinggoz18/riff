@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { ManualClock } from "@riff/core";
+import { ManualClock, type UsageEntry, type UsageMeter } from "@riff/core";
 import { openLocal } from "../runtime.js";
 import { listUsage, usageForJobs } from "./usage-api.js";
 
@@ -294,4 +294,19 @@ it("a project's spend counts only its own jobs, reported cost first and the list
   expect(await usageForJobs({ ownerId: "local", usage: s.usage, jobIds: ["job_a", "job_b"] })).toEqual({ microUsd: 1_700_000, estimated: true });
   expect(await usageForJobs({ ownerId: "local", usage: s.usage, jobIds: ["job_a"] })).toEqual({ microUsd: 1_200_000, estimated: false });
   expect(await usageForJobs({ ownerId: "local", usage: s.usage, jobIds: [] })).toEqual({ microUsd: 0, estimated: false });
+});
+
+it("counts only what was paid where a free generation paid for a take, in totals, the chart and a project's spend", async () => {
+  const row = (id: string, jobId: string, cost: number, free?: number): UsageEntry => ({
+    id, userId: "u", entryKey: id, jobId, kind: "image", model: "m", units: 1, unit: "image", costMicroUsd: cost, costSource: "reported",
+    estimateMicroUsd: cost, provider: "fal", providerJobId: null, billing: null, at: "2026-12-06T10:00:00.000Z", ...(free ? { freeMicroUsd: free } : {}),
+  });
+  const rows = [row("free", "job_free", 25_000, 25_000), row("paid", "job_paid", 150_000)];
+  const usage = { list: async () => ({ items: rows, nextCursor: null }), total: async () => 150_000 } as unknown as UsageMeter;
+  const got = await listUsage({ ownerId: "u", usage });
+  expect(got.totalMicroUsd).toBe(150_000);
+  expect(got.daily).toEqual([{ day: "2026-12-06", microUsd: 150_000, estimatedMicroUsd: 0, calls: 2, unreported: 0 }]);
+  expect(got.rows.find((r) => r.id === "free")?.freeMicroUsd).toBe(25_000);
+  expect(got.rows.find((r) => r.id === "paid")?.freeMicroUsd).toBeUndefined();
+  expect(await usageForJobs({ ownerId: "u", usage, jobIds: ["job_free"] })).toEqual({ microUsd: 0, estimated: false });
 });

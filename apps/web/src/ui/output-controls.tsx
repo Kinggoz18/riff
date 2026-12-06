@@ -3,12 +3,15 @@ import { outputIssue, type NativeOutput, type OutputCapabilities } from "@riff/c
 import Link from "next/link";
 import { FieldLabel } from "./fields";
 import { Select } from "./select";
+import { useModelLock } from "./model-access";
 const aspectLabel = (value: string) => ({ "16:9": "Landscape · 16:9", "9:16": "Portrait · 9:16", "1:1": "Square · 1:1", "4:5": "Portrait · 4:5", "4:3": "Landscape · 4:3", "3:4": "Portrait · 3:4", "21:9": "Wide · 21:9" })[value] ?? value;
 export function OutputControls({ caps, value, onChange, hasReferences = false, disabled = false, compact = false, delivery = "ready" }: {
  caps: OutputCapabilities; value: NativeOutput; onChange: (value: NativeOutput) => void; hasReferences?: boolean; disabled?: boolean; compact?: boolean;
  /** Delivery size is an Editor setting for a clip: offered once there is a clip to deliver, and left out for an image. */
  delivery?: "ready" | "locked" | "none";
 }) {
+ // While models wait for credit, the one way forward is the Add credit line beside them, so Settings is left out.
+ const locked = useModelLock() !== null;
  if (caps.status === "unavailable") return <p role="alert" className="text-sm text-muted">{caps.message}</p>;
  const issue = outputIssue(caps, value, hasReferences);
  const rule = hasReferences ? caps.referenceSettings : null;
@@ -17,7 +20,7 @@ export function OutputControls({ caps, value, onChange, hasReferences = false, d
  const durations = caps.duration?.kind === "choices" ? caps.duration.values.filter(seconds => !rule?.durationSec || seconds === rule.durationSec) : rule?.durationSec ? [rule.durationSec] : null;
  const choices = (values: string[], selected: string, label: (value: string) => string = value => value) => [...(!values.includes(selected) ? [{ value: selected, label: `Saved ${selected} · unavailable` }] : []), ...values.map(value => ({ value, label: label(value) }))];
  return <div className="grid min-w-0 gap-4" data-output-controls="">
-  <div>{!compact ? <><p className="label mb-2 text-xs text-muted">Model</p><p className="break-words font-mono text-xs">{caps.model.id || "Not set"}</p></> : null}<Link href="/settings/models" className="mt-1 inline-flex min-h-11 items-center text-xs text-muted underline">Change models in Settings</Link></div>
+  <div>{!compact ? <><p className="label mb-2 text-xs text-muted">Model</p><p className="break-words font-mono text-xs">{caps.model.id || "Not set"}</p></> : null}{locked ? null : <Link href="/settings/models" className="mt-1 inline-flex min-h-11 items-center text-xs text-muted underline">Change models in Settings</Link>}</div>
   {aspects.length ? <AspectTiles aspects={aspects} value={value.aspectRatio} disabled={disabled} onChange={aspectRatio => onChange({ ...value, aspectRatio })} /> : <p className="text-sm text-muted">Aspect ratio is set by the model or source.</p>}
   {sizes.length ? <div><FieldLabel htmlFor="native-resolution">Native resolution</FieldLabel><Select id="native-resolution" value={value.resolution} options={choices(sizes, value.resolution)} onChange={resolution => onChange({ ...value, resolution })} disabled={disabled} /></div> : <p className="text-sm text-muted">Native resolution · Model default</p>}
   {durations ? <div><FieldLabel htmlFor="native-duration">Duration</FieldLabel><Select id="native-duration" value={String(value.durationSec)} options={choices(durations.map(String), String(value.durationSec), value => `${value} seconds`)} onChange={duration => onChange({ ...value, durationSec: Number(duration) })} disabled={disabled} /></div> : caps.duration?.kind === "range" ? <div><FieldLabel htmlFor="native-duration">Duration (seconds)</FieldLabel><input id="native-duration" className="field min-h-11 w-full font-mono text-sm" type="number" min={caps.duration.min} max={caps.duration.max} step={caps.duration.step} value={value.durationSec ?? ""} onChange={event => onChange({ ...value, durationSec: Number(event.target.value) })} disabled={disabled} />{!compact ? <p className="mt-2 text-xs text-muted">{caps.duration.min}–{caps.duration.max} seconds · one native request</p> : null}</div> : caps.duration ? <p className="text-sm text-muted">Duration is set by the model.</p> : null}

@@ -36,7 +36,9 @@ import {
   recastModelLabel,
   recastModelOf,
   recastModesOf,
+  missingKeyLine,
 } from "@riff/core";
+import { deployment } from "@/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, CanvasHeader, Dock, Inspector, InspectorSection, Workspace, useAppFrame } from "@/ui/kit";
 import { Menu } from "@/ui/kit/menu";
@@ -733,7 +735,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
         </div>
         <div className="recast-dock-line">
           {progressText ? <><p className="font-mono text-xs text-muted">{progressText}</p><div className="progress-track"><div className="progress-fill" style={{ width: `${Math.round(fraction * 100)}%` }} /></div></>
-            : <p className="text-xs text-muted" role="status"><PromptCount id="recast-prompt-count" length={prompt.length} cap={promptCap} from={modelPromptMax ? "model" : "riff"} />{!canGenerate ? <>Add a {facePick?.provider === "fal" ? "fal" : "Replicate"} key to make recasts. <Link className="text-link" href="/settings/keys">Add a key</Link></> : inputIssue ? <>{inputIssue}{tailorable ? <> <TailorButton prompt={prompt} room={room} disabled={busy || working} onAccept={next => setPrompt(next)} body={{ sourceAssetId: source!.assetId, references: refs.map(row => row.use), mode, replaceRole: mode === "swap" ? replaceRole : null, motionGuide, groupId: groupRef.current ?? undefined }} /></> : null}</> : (canGenerate && source && !draftEstimate ? "Checking inputs and cost…" : job ? outcomeLabel(job.status, needsYou) : hasAvatars ? "Avatars keep their saved look. Remove them to add products or outfits." : "")}</p>}
+            : <p className="text-xs text-muted" role="status"><PromptCount id="recast-prompt-count" length={prompt.length} cap={promptCap} from={modelPromptMax ? "model" : "riff"} />{!canGenerate ? deployment.providerNames === "hidden" ? <>{missingKeyLine(deployment, facePick?.provider ?? "replicate").message}</> : <>Add a {facePick?.provider === "fal" ? "fal" : "Replicate"} key to make recasts. <Link className="text-link" href="/settings/keys">Add a key</Link></> : inputIssue ? <>{inputIssue}{tailorable ? <> <TailorButton prompt={prompt} room={room} disabled={busy || working} onAccept={next => setPrompt(next)} body={{ sourceAssetId: source!.assetId, references: refs.map(row => row.use), mode, replaceRole: mode === "swap" ? replaceRole : null, motionGuide, groupId: groupRef.current ?? undefined }} /></> : null}</> : (canGenerate && source && !draftEstimate ? "Checking inputs and cost…" : job ? outcomeLabel(job.status, needsYou) : hasAvatars ? "Avatars keep their saved look. Remove them to add products or outfits." : "")}</p>}
         </div>
       </Dock>
       <Inspector name="Recast" availableTabs={["settings", "review"]} settings={settings} review={review} />

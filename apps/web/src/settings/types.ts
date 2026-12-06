@@ -1,7 +1,8 @@
+import { deployment } from "@/brand";
 import {
   encodeRolePick,
   MODEL_ROLES,
-  PROVIDER_LABELS,
+  modelLabel,
   ROLE_LABELS,
   type BudgetCaps,
   type ModelRole,
@@ -79,11 +80,7 @@ export function optionValue(row: RoleOption): string {
 }
 
 export function optionLabel(row: RoleOption): string {
-  return `${row.name} · ${PROVIDER_LABELS[row.provider]}`;
-}
-
-export function providerLabel(kind: ProviderKind): string {
-  return providerLabel(kind);
+  return modelLabel(deployment, row, row.name);
 }
 
 export function defaultPathStyle(endpoint: string): boolean {

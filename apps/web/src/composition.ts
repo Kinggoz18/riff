@@ -1,5 +1,5 @@
-import type { AccountService, Asset, BotCheckWidget, BotPass, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult } from "@riff/core";
-import { DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, settledAmount } from "@riff/core";
+import type { AccountService, Asset, BillingMeta, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass } from "@riff/core";
+import { DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
@@ -176,13 +176,17 @@ export function httpError(e: unknown): { message: string; hint: string; status: 
         ? 400
         : e.code === "not_found"
           ? 404
-          : e.code === "budget" || e.code === "conflict"
+          : e.code === "budget" || e.code === "conflict" || e.code === "storage_full"
             ? 409
             : e.code === "unauthorized"
               ? 401
               : e.code === "rate_limited"
                 ? 429
-                : 500;
+                : e.code === "insufficient_credit"
+                  ? 402
+                  : e.code === "region_unavailable"
+                    ? 451
+                    : 500;
     return { message: e.message, hint: e.hint, status };
   }
   console.error("[riff] unexpected request error", e);
@@ -360,6 +364,7 @@ export async function readUsageTotal() {
   const s = await getServices();
   const user = await identity.currentUser();
   const rates = await rt.loadRates(s.dataDir);
+  const billing = s.billing;
   return rt.usageHeaderTotal({
     ownerId: user.id,
     usage: s.usage,
@@ -367,6 +372,8 @@ export async function readUsageTotal() {
     rates,
     settings: rt.estimateSettingsFrom(s.settings),
     roles: s.settings.getModelRoles(),
+    // A take a free generation pays for adds nothing while it runs (where there are free generations).
+    ...(billing ? { freeJobs: async (ids: string[]) => new Set(ids.length ? await billing.freeGenerationJobs(user.id, ids) : []) } : {}),
   });
 }
 
@@ -831,8 +838,15 @@ export async function saveGenerateStartFrame(file: { type: string; size: number;
   });
 }
 
+/** Where storage has a limit, an upload that would pass it is refused before anything is kept. */
+async function assertUploadRoom(bytes: number): Promise<void> {
+  const billing = (await getServices()).billing;
+  if (billing) await billing.assertRoom((await identity.currentUser()).id, bytes);
+}
+
 export async function saveGenerateUpload(file: { name?: string; type: string; size: number; stream: () => AsyncIterable<Uint8Array> }, asReference = false) {
   if (isRecastSourceType(file.type)) return saveRecastSource(file);
+  await assertUploadRoom(file.size);
   const audioRt = await runtime();
   if (audioRt.isAudioUploadType(file.type)) {
     const s = await getServices();
@@ -1512,6 +1526,7 @@ export async function listRecastJobs(groupId: string, limit = 20) {
 }
 
 export async function saveRecastSource(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
+  await assertUploadRoom(file.size);
   const rt = await runtime();
   const s = await getServices();
   const user = await identity.currentUser();
@@ -1852,13 +1867,18 @@ function takeAssetId(job: Job) {
   return result?.assetId ?? result?.assetIds?.[0] ?? result?.draftAssetId ?? null;
 }
 
-/** A take's charge, by the one rule every total uses (`settledAmount`): the actual cost once reported, else the estimate. */
+/**
+ * A take's charge, by the one rule every total uses (`paidAmount`): the actual cost once reported, else the estimate, less
+ * what a free generation paid. `free` says a free generation paid for some of it, so the screen can say so.
+ */
 function chargeTotal(rows: HistoryCharge[]) {
   const settled = rows.map(settledAmount);
+  const paid = rows.map(paidAmount);
   return {
-    microUsd: settled.reduce((total, row) => total + row.microUsd, 0),
-    estimated: settled.some(row => row.estimated),
+    microUsd: paid.reduce((total, row) => total + row.microUsd, 0),
+    estimated: paid.some(row => row.estimated),
     unreported: rows.some((row, i) => row.costSource !== "reported" && !settled[i]!.estimated),
+    free: paid.some(row => row.free),
   };
 }
 
@@ -1947,7 +1967,8 @@ export async function readHistoryTake(id: string) {
   const { id: ownerId } = await identity.currentUser();
   const job = await s.jobQueue.get(id);
   if (!job || job.ownerId !== ownerId) return null;
-  const charges = await readCollectionPages(page => s.usage.list(ownerId, { jobId: id }, page));
+  // The browser gets each call without its bill, and without its provider where this deployment names none.
+  const charges = (await readCollectionPages(page => s.usage.list(ownerId, { jobId: id }, page))).map(rt.publicUsageRow);
   const take = await historyItem(job, charges, s, rt);
   const payload = takePayload(job);
   return { ...take, status: job.status, error: job.error, sent: { words: payload.userText, prompt: payload.prompt ?? payload.short, model: payload.model, compile: payload.compile, references: payload.references }, destination: takeDestination(job), charges };
@@ -2166,11 +2187,12 @@ function field(body: unknown, name: string, max: number): string {
 }
 
 /** What the sign-in page may offer. Nothing where nobody signs in. */
-export async function accountOptions(pass: string | null = null): Promise<{ google: boolean; botCheck: BotCheckWidget | null }> {
-  const accounts = (await getServices()).accounts;
+export async function accountOptions(pass: string | null = null): Promise<{ google: boolean; botCheck: BotCheckWidget | null; freeAppUrl: string | null }> {
+  const services = await getServices();
+  const accounts = services.accounts;
   // The bot check exists only where this build has one; the page runs it only for a visitor without a pass that counts.
   const botCheck = accounts && deployment.botCheck !== "none" ? await accounts.botCheckFor(pass) : null;
-  return { google: accounts?.googleEnabled() ?? false, botCheck };
+  return { google: accounts?.googleEnabled() ?? false, botCheck, freeAppUrl: (await services.billing?.freeAppUrl()) ?? null };
 }
 
 /** What a step that may make an account or send email needs to pass the bot check: its token and the remembered pass. */
@@ -2198,7 +2220,7 @@ export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMe
   const state = query.get("state");
   if (!code || !state) return { location: "/sign-in?problem=google-failed", session: null };
   try {
-    const out = await (await accountService()).finishGoogle({ code, state, pass: meta.pass ?? null, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token });
+    const out = await (await accountService()).finishGoogle({ code, state, pass: meta.pass ?? null, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token, country: meta.country ?? null });
     if (out.status === "refused") return { location: `/sign-in?problem=google-${out.reason}`, session: null };
     if (out.result.status === "signed-in") return { location: out.next, session: out.result.session };
     if (out.result.status === "deleted") return { location: `/sign-in?deleted=${encodeURIComponent(out.result.restoreUntil)}`, session: null };
@@ -2223,7 +2245,7 @@ function signInReply(result: SignInResult): AccountReply {
  */
 export async function runAccountAction(action: string, body: unknown, meta: RequestMeta & { token: string | null; pass?: string | null; host?: string }): Promise<AccountReply> {
   const accounts = await accountService();
-  const who = { ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token };
+  const who = { ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token, country: meta.country ?? null };
   switch (action) {
     case "code": {
       const purpose = body && typeof body === "object" && (body as { purpose?: unknown }).purpose === "reset" ? "reset" : "sign-in";
@@ -2259,4 +2281,106 @@ export async function runAccountAction(action: string, body: unknown, meta: Requ
     default:
       throw new RiffError("not_found", "That account action does not exist.", "Reload the page.");
   }
+}
+
+/** Plans, credits and payments, where people pay from a balance. A build without credits has none: its proxy answers 404 first. */
+async function billingService(): Promise<BillingService> {
+  const billing = (await getServices()).billing;
+  if (!billing) throw new RiffError("not_found", "This is not part of this version of Riff.", "Use the tools shown in the menu.");
+  return billing;
+}
+
+/** A whole number of micro-dollars from the form, within what one request may name. */
+function micros(body: unknown, name: string): number {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>)[name] : undefined;
+  if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 0 || raw > 100_000_000_000) throw invalidInput("An amount in the form is not valid.", "Check the amount and try again.");
+  return raw;
+}
+
+/** A number of months, when the form sends one. */
+function monthsOf(body: unknown): { months?: number } {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>).months : undefined;
+  if (raw === undefined) return {};
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 120) throw invalidInput("The number of months is not valid.", "Choose how many months to pay for.");
+  return { months: raw };
+}
+
+/** One of the offered amounts, or one the person typed in their own currency's smallest unit (`creditMinor`). */
+function loadAmount(body: unknown): LoadAmount {
+  const typed = body && typeof body === "object" && "creditMinor" in body;
+  return typed ? { creditMinor: micros(body, "creditMinor") } : { creditMicroUsd: micros(body, "creditMicroUsd") };
+}
+
+/** A path of this app to come back to after paying; anything else comes back to the plan page. */
+function backPath(body: unknown): string {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>).back : undefined;
+  return typeof raw === "string" && /^\/(?!\/)[\w\-./?=&%]{0,200}$/.test(raw) ? raw : "/settings/plan";
+}
+
+/** How long a "short video" is when credit is put in videos. */
+const WORTH_VIDEO_SEC = 5;
+
+/**
+ * What credit buys, as a guide: one picture and one short clip on the default models for pictures and clips, by their
+ * listed prices. Null where a model lists no price.
+ */
+async function creditWorth(): Promise<CreditWorth> {
+  const rt = await runtime();
+  const s = await getServices();
+  const rates = await rt.loadRates(s.dataDir);
+  const roles = s.settings.getModelRoles();
+  const priceOf = (role: "image" | "videoPreview", units: number) => {
+    const id = parseRolePick(roles[role] ?? "")?.id;
+    const rate = id ? rates[id] : undefined;
+    if (!rate || rate.microUsd === null || rate.microUsd <= 0) return null;
+    return rate.unit === "second" ? rate.microUsd * units : rate.microUsd;
+  };
+  return { imageMicroUsd: priceOf("image", 1), videoMicroUsd: priceOf("videoPreview", WORTH_VIDEO_SEC), videoSec: WORTH_VIDEO_SEC };
+}
+
+/** What the plan page reads: the person's plan and credit, the plans, and what credit buys. */
+export async function readBilling(meta: BillingMeta): Promise<{ summary: BillingSummary; plans: PlanOffer[]; worth: CreditWorth }> {
+  const billing = await billingService();
+  const user = await identity.currentUser();
+  const summary = await billing.summary(user.id, meta);
+  const [plans, worth] = await Promise.all([billing.plans(user.id), creditWorth()]);
+  return { summary, plans, worth };
+}
+
+/**
+ * The plan page's actions, for the signed-in person. Paying happens on the processor's own page: a load or a plan answers
+ * where to send the browser, and credit is added only when the processor reports the payment.
+ */
+export async function runBillingAction(action: string, body: unknown, meta: BillingMeta): Promise<unknown> {
+  const billing = await billingService();
+  const user = await identity.currentUser();
+  switch (action) {
+    case "quote":
+      return billing.quoteLoad(user.id, loadAmount(body));
+    case "load":
+      return billing.startLoad(user.id, { ...loadAmount(body), back: backPath(body) }, meta);
+    case "plan": {
+      const interval = body && typeof body === "object" ? (body as { interval?: unknown }).interval : undefined;
+      if (interval !== "month" && interval !== "year") throw invalidInput("Choose monthly or yearly.", "Pick one and try again.");
+      return billing.startPlan(user.id, { planId: field(body, "planId", 40), interval, back: backPath(body), ...monthsOf(body) }, meta);
+    }
+    case "cancel":
+      return billing.cancelPlan(user.id);
+    case "confirm":
+      return billing.confirmPayment(user.id, field(body, "reference", 100));
+    case "resume":
+      return billing.resumePlan(user.id);
+    case "auto-reload": {
+      const enabled = body && typeof body === "object" ? (body as { enabled?: unknown }).enabled : undefined;
+      if (typeof enabled !== "boolean") throw invalidInput("Choose whether to load credit on its own.", "Turn it on or off and try again.");
+      return billing.setAutoReload(user.id, { enabled, belowMicroUsd: micros(body, "belowMicroUsd"), amountMinor: micros(body, "amountMinor"), monthlyLimitMinor: micros(body, "monthlyLimitMinor") });
+    }
+    default:
+      throw new RiffError("not_found", "That billing action does not exist.", "Reload the page.");
+  }
+}
+
+/** A payment processor's report, passed on exactly as it came: the billing service checks its signature. */
+export async function receivePaymentEvent(processor: string, body: string, headers: { get(name: string): string | null }): Promise<{ status: number }> {
+  return (await billingService()).event(processor, body, headers);
 }

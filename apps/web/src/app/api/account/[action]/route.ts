@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { BOT_PASS_COOKIE, SESSION_COOKIE, isRiffError, type BotPass } from "@riff/core";
 import { finishGoogleSignIn, httpError, runAccountAction, startGoogleSignIn } from "@/composition";
-import { clientIp } from "@/security/client-ip";
+import { clientCountry, clientIp } from "@/security/client-ip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +24,7 @@ function requestMeta(req: NextRequest) {
     token: req.cookies.get(SESSION_COOKIE)?.value ?? null,
     pass: req.cookies.get(BOT_PASS_COOKIE)?.value ?? null,
     host: req.headers.get("host") ?? "",
+    country: clientCountry(req.headers),
   };
 }
 

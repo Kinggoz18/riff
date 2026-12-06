@@ -74,7 +74,7 @@ import {
   type VisualNeed,
   visualRoute,
 } from "@riff/core";
-import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
 import { clientForRole as defaultClientForRole } from "../../provider/for-role.js";
 import type { SecretBox } from "../../secrets/secrets.js";
 import type { SettingsStore } from "../../settings/settings-store.js";
@@ -1246,6 +1246,7 @@ async function splitStems(
           projectId: payload.projectId,
           caps: deps.settings.getBudget(),
           provider: pick.provider,
+          upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: 1 }),
         });
         return { id: row.id };
       },
@@ -1402,6 +1403,14 @@ async function paidArtifact(
   const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();
   let art: Artifact | null = null;
   assertInputFits(model.schema, input);
+  const isVideo = opts.role === "videoPreview" || opts.role === "videoFinal";
+  // One price for the hold before the call and the estimate after it: the seconds the input asks for, and the source's.
+  const callPrice = {
+    pick,
+    modelRates: model.rates,
+    ...(isVideo ? { resolution: opts.video?.resolution ?? payload.resolution, inputDurationSec: payload.durationSec, billsInput: videoInputSecondsBilled(model.schema) } : {}),
+    units: isVideo ? Number(input.duration ?? input.seconds ?? payload.durationSec) : 1,
+  };
   const paid = await runPaid(
     { jobId: job.id, projectId: payload.projectId, role: opts.role, inputs: input },
     {
@@ -1454,6 +1463,7 @@ async function paidArtifact(
           projectId: payload.projectId,
           caps: deps.settings.getBudget(),
           provider: pick.provider,
+          upToMicroUsd: listedCallCost(callPrice),
         });
         return { id: row.id };
       },
@@ -1494,12 +1504,10 @@ async function paidArtifact(
       userId: job.ownerId,
       jobId: job.id,
       role: opts.role,
-      pick,
       result: paid,
+      ...callPrice,
       modelRates: model.rates,
-      ...(opts.role === "videoPreview" || opts.role === "videoFinal" ? { resolution: opts.video?.resolution ?? payload.resolution, inputDurationSec: payload.durationSec, billsInput: videoInputSecondsBilled(model.schema) } : {}),
-      units: opts.role === "videoPreview" || opts.role === "videoFinal" ? Number(input.duration ?? input.seconds ?? payload.durationSec) : 1,
-      unit: opts.role === "videoPreview" || opts.role === "videoFinal" ? "second" : "request",
+      unit: isVideo ? "second" : "request",
     }),
   );
   if (!art) throw new RiffError("internal", "The model did not return a file.", "Reshoot.");

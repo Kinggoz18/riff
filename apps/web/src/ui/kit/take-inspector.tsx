@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { sentDiff, type FrozenCompile, type ReferenceUse } from "@riff/core";
+import { jobModel, sentDiff, type FrozenCompile, type ReferenceUse } from "@riff/core";
+import { deployment } from "@/brand";
 import { QaBlock, type QaView } from "../qa/qa-block";
 
 /** The saved take is the authority here; later project edits cannot change this view. */
@@ -10,7 +11,7 @@ export function TakeSent({ words = "", prompt = "", model, compile, references =
     <p className="label">What was sent</p>
     <p className="harness-diff" data-diff>{sentDiff(words, prompt || words).map((part, index) => part.kind === "added" ? <ins key={index}>{part.text}</ins> : part.kind === "removed" ? <del key={index}>{part.text}</del> : <span key={index}>{part.text}</span>)}</p>
     {compile?.added?.length ? <><p className="label">What Riff added, and why</p><ul aria-label="What Riff added, and why" data-added-why>{compile.added.map((text, index) => <li key={`${index}-${text.slice(0, 24)}`}><span>{text}</span>{compile.why?.[index] ? <span className="text-muted"> · {compile.why[index]}</span> : null}</li>)}</ul></> : null}
-    {model ? <p className="font-mono">{model}</p> : null}
+    {model ? <p className="font-mono">{jobModel(deployment, model)}</p> : null}
     {references.length ? <ul aria-label="Pictures sent">{references.map((use, index) => <li key={`${use.source.id}-${index}`}><span>{use.character || `Picture ${index + 1}`}</span><span className="text-muted"> · {use.role}</span></li>)}</ul> : null}
     {compile?.negative ? <><p className="label">Avoid</p><p>{compile.negative}</p></> : null}
     {[...(compile?.notes ?? []), ...(compile?.flags ?? [])].map((note, i) => <p key={i} className="text-muted">{note}</p>)}

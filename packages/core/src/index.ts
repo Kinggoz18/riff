@@ -7,7 +7,7 @@ export { assertContentType, assertStorageKey, isStorageKey, readAll, DEFAULT_PRE
 export type { Identity } from "./identity.js";
 export type { UsageMeter, NewUsageEntry } from "./usage-meter.js";
 export { assertUsage } from "./usage-meter.js";
-export { SETTLE_CHECKS_MS, SETTLE_EVERY_MS, SETTLE_FOR_MS, assertSettle, billedCost, billedLine, nextSettleCheck, settledAmount, type SettleOutcome } from "./usage/settle.js";
+export { SETTLE_CHECKS_MS, SETTLE_EVERY_MS, SETTLE_FOR_MS, assertSettle, billedCost, billedLine, nextSettleCheck, paidAmount, settledAmount, type SettleOutcome } from "./usage/settle.js";
 export type { Capabilities, Brand } from "./capabilities.js";
 export type { Clock } from "./clock.js";
 export { ManualClock, iso, systemClock } from "./clock.js";
@@ -174,6 +174,7 @@ export {
 export type { ModelCapabilities, OpenApiSchema, JsonSchema } from "./provider/schema.js";
 export type { CatalogModel, RoleOption, Prediction, PredictionStatus, PredictionUrls } from "./provider/models.js";
 export { outputUrls, parseCatalogModel, parseModelId, parseReplicateModelId, predictionText } from "./provider/models.js";
+export { jobModel, missingKeyLine, modelLabel, modelLabelParts, modelName, recordProviderNames, runningProviderNames } from "./provider/model-label.js";
 export { nextPollDelay, POLL_FIRST_MS, POLL_THEN_MS } from "./provider/poll.js";
 export { streamUrl } from "./provider/stream.js";
 export { runPaid, readPredictionUrls, readPaidCheckpoint } from "./paid/run.js";
@@ -544,7 +545,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type MediaDelivery, type BotCheckMode, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode } from "./deployment.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 
@@ -657,5 +658,6 @@ export { requiredSettingFrom, withRequiredSettings, settingLearned, resetRequire
 export { BEAT_SEC, beatSeconds, orderedMotion, crowdedNote } from "./planner/beats.js";
 export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stores.js";
 export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";
-export { BOT_PASS_COOKIE, BOT_CHECK_ACTION, SESSION_COOKIE, SINGLE_USER } from "./accounts.js";
-export type { AccountService, BotCheckWidget, BotPass, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult } from "./accounts.js";
+export { SESSION_COOKIE, SINGLE_USER, BOT_PASS_COOKIE, BOT_CHECK_ACTION } from "./accounts.js";
+export type { AccountService, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";
+export type { AutoReload, AutoReloadInput, AutoReloadPause, BillingMeta, BillingService, BillingSummary, CreditWorth, CurrentPlan, LoadAmount, LoadQuote, PayCurrency, PlanInterval, PlanOffer, PlanStatus, QuoteLine } from "./billing.js";

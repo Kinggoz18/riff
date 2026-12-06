@@ -6,8 +6,8 @@ import { loadLayoutPacks } from "./blocking/packs.js";
 import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import type { AccountService, ArtifactRowStore, Clock, Deployment, JobQueue, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, SINGLE_USER, systemClock, toolShown } from "@riff/core";
+import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, JobQueue, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, recordProviderNames, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
 import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
@@ -91,6 +91,8 @@ export type RuntimeServices = RuntimeStores & {
   deployment: Deployment;
   /** Sign-in, where people sign in (`deployment.identity` is "accounts"); null in the free app. */
   accounts: AccountService | null;
+  /** Plans, credits and payments, where people pay from a balance (`deployment.credits` is "prepaid"); null in the free app. */
+  billing: BillingService | null;
 };
 
 export type LocalServices = RuntimeServices & { db: AppDatabase };
@@ -194,6 +196,7 @@ export function openRuntime(opts: {
   /** Where files are kept. Default: what the settings and secrets say (`buildStorage`). */
   getStorage?: () => Storage;
   accounts?: AccountService | null;
+  billing?: BillingService | null;
   /** Called every hour by the worker, after the shared upkeep. */
   onHour?: () => void;
   onShutdown?: () => void;
@@ -203,6 +206,8 @@ export function openRuntime(opts: {
   periodic?: ReadonlyArray<{ name: string; everyMs: number; run: () => Promise<unknown> }>;
 }): RuntimeServices {
   const { dataDir, clock, deployment } = opts;
+  // Errors raised inside jobs name a provider only where this deployment does (`deployment.providerNames`).
+  recordProviderNames(deployment);
   const { jobQueue, repository, settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
   bindFakeJobStore(dataDir);
   mkdirSync(join(dataDir, "tmp"), { recursive: true });
@@ -437,6 +442,7 @@ export function openRuntime(opts: {
     worker,
     deployment,
     accounts: opts.accounts ?? null,
+    billing: opts.billing ?? null,
   };
   // Runs in every deployment: the bundled providers and themes are how Riff reaches its providers and draws its default theme.
   // An deployment that hides extensions starts only the providers that ship with Riff, so nothing added by hand ever runs there.
@@ -499,7 +505,7 @@ export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.
 export { SettingsPreferences } from "./settings/preferences.js";
 export { buildStorage as buildSettingsStorage };
 export { nodeSha256 } from "./hash.js";
-export { listUsage, usageForJobs, usageHeaderTotal } from "./usage/usage-api.js";
+export { listUsage, publicUsageRow, usageForJobs, usageHeaderTotal } from "./usage/usage-api.js";
 export type { PublicUsageRow } from "./usage/usage-api.js";
 export { subscribeSpent, notifySpent } from "./usage/events.js";
 export { loadRates, refreshRatesCache, setRatesKeySource } from "./usage/rates-cache.js";

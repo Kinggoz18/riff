@@ -64,7 +64,7 @@ export class SqliteLedger implements CallLedger {
     return Number(row.n ?? 0);
   }
 
-  async reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null }): Promise<Reservation> {
+  async reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null; model?: string | null; upToMicroUsd?: MicroUsd | null }): Promise<Reservation> {
     opts = { ...opts, projectId: opts.projectId ? this.projectScope(opts.projectId) : null };
     const kind: CapKind = opts.kind ?? "call";
     const jobUsed = this.count({ jobId: opts.jobId, kind });
@@ -78,9 +78,9 @@ export class SqliteLedger implements CallLedger {
     this.db
       .prepare(
         `INSERT INTO reservations (id, job_id, project_id, estimate_micro_usd, settled_micro_usd, prediction_id, state, created_at, settled_at, units, kind, provider)
-         VALUES (?, ?, ?, 0, NULL, NULL, 'held', ?, NULL, 1, ?, ?)`,
+         VALUES (?, ?, ?, ?, NULL, NULL, 'held', ?, NULL, 1, ?, ?)`,
       )
-      .run(id, opts.jobId, opts.projectId, createdAt, kind, opts.provider ?? null);
+      .run(id, opts.jobId, opts.projectId, Math.max(0, Math.round(opts.upToMicroUsd ?? 0)), createdAt, kind, opts.provider ?? null);
     return {
       id,
       jobId: opts.jobId,

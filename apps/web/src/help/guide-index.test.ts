@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CATALOG, ONLINE, catalogShown, linkState, toolThumbSrc } from "@riff/core";
+import { CATALOG, LOCAL, ONLINE, catalogShown, linkState, toolThumbSrc } from "@riff/core";
 import { GUIDE_GROUPS, GUIDE_TOPICS, guideTopicsFor } from "./guide";
 
 describe("guide follows the feature index", () => {
@@ -57,6 +57,18 @@ describe("the online Guide", () => {
         }
       }
     }
+  });
+  it("never names a model provider, and leaves out running Riff yourself (keys, the data folder)", () => {
+    const text = JSON.stringify(online);
+    expect(text).not.toMatch(/\b(fal|replicate)\b|fal\.ai|fal-ai/i);
+    const sections = online.flatMap((topic) => topic.sections.map((section) => `${topic.id}#${section.id}`));
+    expect(sections).not.toContain("start#keys");
+    expect(sections).not.toContain("models#routing-file");
+    const local = guideTopicsFor(LOCAL).flatMap((topic) => topic.sections.map((section) => `${topic.id}#${section.id}`));
+    expect(local).toContain("start#keys");
+    // Refunds of credit and plans are said only where people pay from a balance.
+    expect(sections.some((id) => id.endsWith("#refunds"))).toBe(true);
+    expect(local.some((id) => id.endsWith("#refunds"))).toBe(false);
   });
   it("still explains every entry Explore shows online", () => {
     for (const row of CATALOG.filter((entry) => catalogShown(entry, ONLINE))) {

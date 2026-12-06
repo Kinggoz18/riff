@@ -16,8 +16,9 @@ export type NewUsageEntry = Omit<UsageEntry, "id" | "at" | "billing">;
  *   otherwise "invalid_input". Implementations call `assertUsage` before writing.
  * - list is newest first (at desc, id desc), scoped to the user, paginated, optionally filtered by time
  *   (since inclusive, until exclusive) and job.
- * - total sums `settledAmount` over the same filter: the reported cost, or the estimate where none is reported. It always
- *   equals that sum over every page of list.
+ * - total sums `paidAmount` over the same filter: the reported cost, or the estimate where none is reported, less what a
+ *   free generation paid (`freeMicroUsd`, set only where free generations exist). It always equals that sum over every
+ *   page of list.
  * - An entry recorded as "settling" is due for its first look-up at `nextSettleCheck(at, at)`. dueToSettle returns the
  *   settling entries of every user whose look-up is due at `now`, soonest first, at most `limit`.
  * - settle applies one look-up's outcome to a settling entry and returns it: "reported" stores the cost and its bill,

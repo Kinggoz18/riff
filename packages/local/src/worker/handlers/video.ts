@@ -52,7 +52,7 @@ import {
   type VideoResult,
   styleProfile,
 } from "@riff/core";
-import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
 import { clientForRole as defaultClientForRole } from "../../provider/for-role.js";
 import type { SecretBox } from "../../secrets/secrets.js";
 import type { SettingsStore } from "../../settings/settings-store.js";
@@ -348,6 +348,14 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
                 projectId: payload.projectId,
                 caps: deps.settings.getBudget(),
                 provider: pick.provider,
+                upToMicroUsd: listedCallCost({
+                  pick,
+                  modelRates: model.rates,
+                  resolution: payload.resolution, generateAudio: payload.generateAudio,
+                  inputDurationSec: payload.motionGuide ? (await deps.repository.getAsset(payload.motionGuide.clipAssetId))?.durationSec ?? 0 : 0,
+                  billsInput: videoInputSecondsBilled(model.schema),
+                  units: payload.durationSec,
+                }),
               });
               return { id: row.id };
             },
@@ -470,6 +478,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
                 projectId: payload.projectId,
                 caps: deps.settings.getBudget(),
                 provider: upPick.provider,
+                upToMicroUsd: listedCallCost({ pick: upPick, modelRates: upModel.rates, units: payload.durationSec }),
               });
               return { id: row.id };
             },

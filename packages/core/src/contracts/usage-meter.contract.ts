@@ -1,6 +1,6 @@
 import { iso } from "../clock.js";
 import type { NewUsageEntry, UsageMeter } from "../usage-meter.js";
-import { nextSettleCheck, settledAmount } from "../usage/settle.js";
+import { nextSettleCheck, paidAmount } from "../usage/settle.js";
 import { newContext, type ContractContext } from "./context.js";
 import { allPages, assert, assertEqual, assertRejects, withSubject, type Runner, type Subject } from "./harness.js";
 
@@ -58,7 +58,7 @@ export function usageMeterContract(t: Runner, make: (ctx: ContractContext) => Pr
       assertEqual(all.map((e) => e.entryKey), ["k4", "k3", "k2", "k1", "k0"], "newest first, paged once, scoped");
       for (const filter of [{}, { since: mid }, { until: mid }, { since: start, until: mid }, { jobId: "even" }]) {
         const listed = await allPages((cursor) => m().list("u", filter, cursor === undefined ? {} : { cursor }));
-        const sum = listed.reduce((s, e) => s + settledAmount(e).microUsd, 0);
+        const sum = listed.reduce((s, e) => s + paidAmount(e).microUsd, 0);
         assert((await m().total("u", filter)) === sum, `total matches list for ${JSON.stringify(filter)}`);
       }
       assertEqual((await m().list("u", { since: mid })).items.map((e) => e.entryKey), ["k4", "k3", "k2"], "since is inclusive");

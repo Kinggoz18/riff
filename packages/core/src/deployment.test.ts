@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_ROUTES, accountRouteHidden, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
+import { keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -168,5 +168,38 @@ describe("the bot check", () => {
   it("is Turnstile online and nothing in the free app, which never loads it", () => {
     expect(ONLINE.botCheck).toBe("turnstile");
     expect(LOCAL.botCheck).toBe("none");
+  });
+});
+
+describe("provider names", () => {
+  it("are shown in the free app and hidden online, where the service also holds the keys and serves no Keys page", () => {
+    expect(LOCAL.providerNames).toBe("shown");
+    expect(ONLINE.providerNames).toBe("hidden");
+    expect(keyRouteHidden(LOCAL, "/settings/keys")).toBe(false);
+    expect(keyRouteHidden(ONLINE, "/settings/keys")).toBe(true);
+    expect(keyRouteHidden(ONLINE, "/settings/storage")).toBe(false);
+  });
+});
+
+describe("who pays the model providers", () => {
+  it("the free app runs on the person's own keys; the online service holds and charges a prepaid balance", () => {
+    expect(LOCAL.credits).toBe("own-keys");
+    expect(ONLINE.credits).toBe("prepaid");
+    expect(LOCAL.modelAccess).toBe("all");
+    expect(ONLINE.modelAccess).toBe("by-credit");
+  });
+
+  it("serves plans and payments only where people pay from a balance", () => {
+    for (const path of [...BILLING_ROUTES, "/api/billing/summary", `${PAYMENT_EVENT_ROUTE}/stripe`]) {
+      expect(billingRouteHidden(LOCAL, path), path).toBe(true);
+      expect(billingRouteHidden(ONLINE, path), path).toBe(false);
+    }
+    expect(billingRouteHidden(LOCAL, "/settings/planner")).toBe(false);
+  });
+
+  it("lets a payment processor report without a session, and nothing else of billing", () => {
+    expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/stripe`)).toBe(false);
+    expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/paystack`)).toBe(false);
+    for (const path of ["/api/billing/summary", "/api/billing/load", "/settings/plan", "/api/billing/eventsx"]) expect(signInRequired(ONLINE, path), path).toBe(true);
   });
 });

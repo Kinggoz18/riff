@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { OUTCOME_LABELS, shortModelName } from "@riff/core";
+import { jobModel, OUTCOME_LABELS, shortModelName } from "@riff/core";
+import { deployment } from "@/brand";
 import type { readHistory, readHistoryTake } from "@/composition";
 import { historyRange, type HistoryRange } from "@/history-target";
 import { getJson } from "@/settings/api";
@@ -116,7 +117,7 @@ export function UsagePage({ initialRange, initialJobId = null }: { initialRange:
                 <div className="history-thumb">{row.preview ? row.preview.video ? <VideoThumbnail assetId={row.preview.id} hasPoster={row.preview.hasPoster} className="h-full w-full" /> : <AssetPicture id={row.preview.id} /> : <span aria-hidden="true">·</span>}</div>
                 <span className="history-row-name" title={row.title}>{row.title}</span>
                 <StatusDot status={OUTCOME_LABELS[row.outcome]} />
-                <span className="history-model font-mono" title={row.model ?? undefined}>{row.model ? shortModelName(row.model) : "—"}</span>
+                <span className="history-model font-mono" title={row.model ? jobModel(deployment, row.model) : undefined}>{row.model ? shortModelName(jobModel(deployment, row.model)) : "—"}</span>
                 <span className="history-cost" data-history-cost=""><PriceAmount {...row.cost} /></span>
               </>;
               return <li key={row.id} className="history-row" data-history-row={row.id}>
@@ -140,13 +141,13 @@ export function UsagePage({ initialRange, initialJobId = null }: { initialRange:
         {take.preview ? <MediaPreviewButton className="asset-preview" assetId={take.preview.id} kind={take.preview.video ? "video" : "image"} name={take.title}><AssetPicture id={take.preview.id} video={take.preview.video} hasPoster={take.preview.hasPoster} /></MediaPreviewButton> : null}
         <p className="history-detail-title">{take.title}</p>
         <div className="history-detail-actions"><StatusDot status={OUTCOME_LABELS[take.outcome]} /><PriceAmount {...take.cost} /></div>
-        {take.model ? <p className="font-mono text-muted">{take.model}</p> : null}
+        {take.model ? <p className="font-mono text-muted">{jobModel(deployment, take.model)}</p> : null}
         <p className="font-mono text-muted" data-history-job="">{take.jobId}</p>
         {take.error ? <p>{take.error.message} {take.error.hint}</p> : null}
         {take.qa ? <TakeReview jobId={take.jobId} status={take.status} qa={take.qa} onChange={() => refresh(value => value + 1)} readOnly /> : null}
         {links}
         {take.charges.length ? <details className="history-charges"><summary className="btn-quiet">Recorded calls</summary>
-          <ul>{take.charges.map(charge => <li key={charge.id}><span>{charge.model}</span><SettledPrice microUsd={charge.costMicroUsd} source={charge.costSource} estimate={charge.estimateMicroUsd} /></li>)}</ul>
+          <ul>{take.charges.map(charge => <li key={charge.id}><span>{charge.model ? jobModel(deployment, charge.model) : null}</span><SettledPrice microUsd={charge.costMicroUsd} source={charge.costSource} estimate={charge.estimateMicroUsd} free={charge.freeMicroUsd} /></li>)}</ul>
         </details> : null}
       </div> : detailState} />
   </Workspace>;
@@ -170,7 +171,7 @@ function UsageChart({ daily, accuracy }: { daily: History["daily"]; accuracy: Hi
       <details className="history-charges"><summary className="btn-quiet">Chart data</summary>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Daily spend in UTC</caption><thead><tr><th scope="col">Day</th><th scope="col">Calls</th><th scope="col">Cost</th><th scope="col">Estimated</th><th scope="col">Unreported</th></tr></thead><tbody>{daily.map(day => <tr key={day.day}><th scope="row" className="py-2 font-mono font-normal">{day.day}</th><td>{day.calls}</td><td><PriceAmount microUsd={day.microUsd} /></td><td><PriceAmount microUsd={day.estimatedMicroUsd} /></td><td>{day.unreported}</td></tr>)}</tbody></table></div>
       </details>
-      {accuracy.length ? <details className="history-charges"><summary className="btn-quiet">Estimate accuracy</summary><ul>{accuracy.map(row => <li key={row.model}><span>{row.model} · {row.rows} {row.rows === 1 ? "call" : "calls"}</span><span>Listed <PriceAmount microUsd={row.estimateMicroUsd} /> · Reported <PriceAmount microUsd={row.reportedMicroUsd} /></span></li>)}</ul></details> : null}
+      {accuracy.length ? <details className="history-charges"><summary className="btn-quiet">Estimate accuracy</summary><ul>{accuracy.map(row => <li key={row.model}><span>{jobModel(deployment, row.model)} · {row.rows} {row.rows === 1 ? "call" : "calls"}</span><span>Listed <PriceAmount microUsd={row.estimateMicroUsd} /> · Reported <PriceAmount microUsd={row.reportedMicroUsd} /></span></li>)}</ul></details> : null}
     </> : <p className="text-muted">No recorded spend in this range.</p>}
   </section>;
 }

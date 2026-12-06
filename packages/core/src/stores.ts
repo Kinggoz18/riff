@@ -39,10 +39,16 @@ export type Reservation = {
  * - releaseHeldForJob releases every held reservation of the job and returns how many.
  * - clearProject releases the project's held and settled reservations, so its caps start again.
  * - openCount counts held and settled units of a kind, for a job, a project, or both.
+ * - A call (kind "call") says what it can cost at most, by its model's listed price, in `upToMicroUsd` (null when the model
+ *   lists no price). A ledger where people pay from a balance (`deployment.credits` is "prepaid") holds that sum on the
+ *   job owner's balance in the same step as the reservation, refuses a call it cannot price or the balance cannot cover,
+ *   and gives the sum back when the call is released. The free app's ledger keeps the figure with the reservation.
+ * - `model` is the model's id at `provider`, for a ledger that treats some models apart (the online service's free
+ *   images); a ledger that does not ignores it.
  */
 export interface CallLedger {
   openCount(scope: { jobId?: Id; projectId?: Id | null; kind: CapKind }): Promise<number>;
-  reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null }): Promise<Reservation>;
+  reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null; model?: string | null; upToMicroUsd?: MicroUsd | null }): Promise<Reservation>;
   settle(id: Id, costMicroUsd: MicroUsd, predictionId: string): Promise<void>;
   release(id: Id): Promise<void>;
   releaseHeldForJob(jobId: Id): Promise<number>;

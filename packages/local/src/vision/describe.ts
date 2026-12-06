@@ -21,7 +21,7 @@ import {
   type Storage,
   type UsageMeter,
 } from "@riff/core";
-import { paidWithEstimate, recordCharge } from "../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../usage/record.js";
 import { clientForRole as defaultClientForRole } from "../provider/for-role.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -168,6 +168,7 @@ export async function describeVision(
           projectId: opts.projectId,
           caps: opts.settings.getBudget(),
           provider: pick.provider,
+          upToMicroUsd: listedCallCost({ pick, modelRates: model.rates }),
         });
         return { id: row.id };
       },

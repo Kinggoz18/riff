@@ -6,11 +6,13 @@ import { Sheet } from "@/ui/dialog";
 import { PriceLine } from "@/ui/price-line";
 
 /** Same words, same seed, another model. The take lands in the strip so the two can be flipped between. */
-export function CompareDialog({ open, onClose, models, estimate, canRun, busy, hint, onRun }: {
+export function CompareDialog({ open, onClose, models, estimate, freeLeft = null, canRun, busy, hint, onRun }: {
   open: boolean;
   onClose: () => void;
   models: ReactNode;
   estimate: Estimate | null;
+  /** Free generations left, when the chosen model is a free one. */
+  freeLeft?: number | null;
   canRun: boolean;
   busy: boolean;
   hint: string | null;
@@ -24,7 +26,7 @@ export function CompareDialog({ open, onClose, models, estimate, canRun, busy, h
     </>}>
       <p className="text-sm text-muted">Pick another model. Riff makes one more take with the same words and seed, so you can flip between the two.</p>
       {models}
-      <PriceLine estimate={estimate} />
+      <PriceLine estimate={estimate} freeLeft={freeLeft} />
       {hint ? <p className="text-sm text-muted" role="status">{hint}</p> : null}
     </Sheet>
   );

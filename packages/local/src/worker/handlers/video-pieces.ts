@@ -134,13 +134,15 @@ export async function renderVideoPieces(opts: { /** Pieces kept under the minimu
       const input = buildPieceInput({ ...opts, packet, source, start: packet.piece.index === 0 ? opts.start : hasStart ? previousLast : undefined, end: packet.piece.index === opts.plan.pieces.length - 1 ? opts.end : undefined });
       assertInputFits(opts.model.schema, input);
       row.input = input; await save();
+      const billing = videoInputSecondsBilled(opts.model.schema);
+      const upToMicroUsd = estimateVideoCall(opts.model, { durationSec: packet.piece.callSec, inputDurationSec: source?.durationSec ?? 0, billsInput: billing, resolution: opts.resolution, generateAudio: false, mode: "reference", referenceImages: packet.slots.length });
       let result: PaidResult;
       try { result = await runPaid({ jobId: job.id, projectId: opts.projectId, role, inputs: input }, {
         startedAt: deps.clock.now(), timeoutMs: job.timeoutMs, now: () => deps.clock.now(), sleep: deps.sleep ?? ((ms, signal) => delay(ms, undefined, { signal })),
         submit: requestId => opts.client.submit({ model: opts.pick.id, version: opts.model.versionId ?? opts.pick.id, input: input as Record<string, unknown>, route: packet.slots.length || packet.sourceUrl || packet.guideUrl ? "visual" : "standard", idempotencyKey: requestId, outputShape: { durationSec: packet.piece.callSec } }, signal),
         get: (id, urls, getSignal) => opts.client.getPrediction(id, getSignal ?? signal, urls), cancel: (id, urls, cancelSignal) => opts.client.cancelPrediction(id, cancelSignal ?? AbortSignal.timeout(15_000), urls),
         checkpoint: async () => readPaidCheckpoint(row.paid), saveCheckpoint: async paid => { row.paid = paid; await save(); },
-        reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: opts.projectId, caps: deps.settings.getBudget(), provider: opts.pick.provider })).id }),
+        reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: opts.projectId, caps: deps.settings.getBudget(), provider: opts.pick.provider, upToMicroUsd })).id }),
         settle: async (id, cost, predictionId) => { await deps.ledger.settle(id, cost, predictionId); }, release: async id => { await deps.ledger.release(id); },
         log: async entry => { deps.log.append({ jobId: job.id, projectId: opts.projectId, actor: "runner", action: entry.action, stage: role, detail: entry.detail ?? {} }); },
         streamOutputs: async urls => {
@@ -153,10 +155,9 @@ export async function renderVideoPieces(opts: { /** Pieces kept under the minimu
       }, signal); }
       catch (error) { row.failure = error instanceof Error ? error.message : "The piece did not finish."; row.retryMode = error instanceof RiffError && ["provider_rejected", "likeness_rejected"].includes(error.code) ? "redo" : "collect"; await save(); throw error; }
       row.costMicroUsd = result.costMicroUsd; row.costSource = result.costSource;
-      const billing = videoInputSecondsBilled(opts.model.schema);
       const listed = listedRateFromRaw(opts.pick.id, opts.model.rates, opts.resolution);
       const entry = paidWithEstimate({ userId: job.ownerId, jobId: row.billingJobId, role, pick: opts.pick, result, modelRates: opts.model.rates, units: packet.piece.callSec, unit: "second" });
-      entry.estimateMicroUsd = estimateVideoCall(opts.model, { durationSec: packet.piece.callSec, inputDurationSec: source?.durationSec ?? 0, billsInput: billing, resolution: opts.resolution, generateAudio: false, mode: "reference", referenceImages: packet.slots.length });
+      entry.estimateMicroUsd = upToMicroUsd;
       if (listed.unit === "second") { entry.unit = "second"; entry.units = packet.piece.callSec + ((billing || inputVideoRateListed(opts.model.rates)) ? source?.durationSec ?? 0 : 0); }
       await recordCharge(deps.usage, entry);
       await save();

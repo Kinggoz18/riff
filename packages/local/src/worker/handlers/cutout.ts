@@ -29,7 +29,7 @@ import {
   type Storage,
   type UsageMeter,
 } from "@riff/core";
-import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
 import type { SecretBox } from "../../secrets/secrets.js";
 import type { SettingsStore } from "../../settings/settings-store.js";
 import type { Ledger } from "../../ledger/reservations.js";
@@ -118,7 +118,7 @@ export function createCutoutHandler(getDeps: () => CutoutHandlerDeps): JobHandle
             const paid: PaidArtifact[] = arts.map(a => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
             return paid;
           },
-          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider: payload.provider })).id }),
+          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider: payload.provider, upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: video ? Math.max(1, source.durationSec ?? 1) : 1 }) })).id }),
           settle: async (callId, cost, predictionId) => { await deps.ledger.settle(callId, cost, predictionId); },
           release: async callId => { await deps.ledger.release(callId); },
           checkpoint: async () => readPaidCheckpoint(((await deps.queue.get(job.id))?.checkpoint ?? {}) as PaidCheckpoint),

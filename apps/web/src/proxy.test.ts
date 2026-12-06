@@ -123,3 +123,24 @@ describe("the free app", () => {
     expect(proxy(new NextRequest("http://localhost/api/jobs", { method: "POST" })).status).toBe(200);
   });
 });
+
+describe("plans and payments", () => {
+  it("answer as if they never existed in the free app", async () => {
+    state.deployment = LOCAL;
+    const page = proxy(new NextRequest("http://localhost/settings/plan"));
+    expect(page.status).toBe(404);
+    expect(page.headers.get("x-middleware-rewrite")).toContain("/not-in-this-version");
+    for (const path of ["/api/billing/summary", "/api/billing/events/stripe"]) {
+      const res = proxy(new NextRequest(`http://localhost${path}`, { method: "POST" }));
+      expect(res.status, path).toBe(404);
+    }
+  });
+
+  it("take a processor's report online without a session, and ask for sign-in everywhere else", () => {
+    state.deployment = ONLINE;
+    expect(proxy(new NextRequest("http://localhost/api/billing/events/stripe", { method: "POST" })).status).toBe(200);
+    expect(proxy(new NextRequest("http://localhost/api/billing/summary")).status).toBe(401);
+    expect(proxy(new NextRequest("http://localhost/settings/plan")).status).toBe(307);
+    expect(proxy(signedIn("/api/billing/load", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
+  });
+});

@@ -9,3 +9,13 @@ export function clientIp(headers: { get(name: string): string | null }): string 
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return forwarded ? forwarded.slice(0, 64) : "local";
 }
+
+/**
+ * The country a request came from, as two capital letters, from the `CF-IPCountry` header the network in front of the
+ * server sets. Null when it is missing or unknown ("XX"), as on this computer and in tests. Only for where Riff is sold,
+ * never to decide who someone is.
+ */
+export function clientCountry(headers: { get(name: string): string | null }): string | null {
+  const raw = headers.get("cf-ipcountry")?.trim().toUpperCase();
+  return raw && /^[A-Z][A-Z0-9]$/.test(raw) && raw !== "XX" ? raw : null;
+}

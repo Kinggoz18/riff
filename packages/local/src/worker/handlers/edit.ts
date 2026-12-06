@@ -6,7 +6,7 @@ import {
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
 } from "@riff/core";
-import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
 import type { SecretBox } from "../../secrets/secrets.js";
 import type { SettingsStore } from "../../settings/settings-store.js";
 import type { Ledger } from "../../ledger/reservations.js";
@@ -183,7 +183,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
             const paid: PaidArtifact[] = arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
             return paid;
           },
-          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider })).id }),
+          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider, upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: payload.op === "speech" ? 1 : Math.max(1, Math.round(payload.durationSec)) }) })).id }),
           settle: async (callId, cost, predictionId) => { await deps.ledger.settle(callId, cost, predictionId); },
           release: async (callId) => { await deps.ledger.release(callId); },
           checkpoint: async () => readPaidCheckpoint(((await deps.queue.get(job.id))?.checkpoint ?? {}) as PaidCheckpoint),

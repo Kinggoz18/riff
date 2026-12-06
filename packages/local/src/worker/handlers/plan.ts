@@ -131,7 +131,7 @@ import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { renderFrames } from "../../blocking/render.js";
 import { beatCuts, readTrack, sectionsLine, type TrackRead } from "../../media/beats.js";
-import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
 import { describeVision } from "../../vision/describe.js";
 import { extractPoster } from "../../ffmpeg/poster.js";
 import { jobTmpDir, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
@@ -623,6 +623,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
               projectId: payload.projectId,
               caps: deps.settings.getBudget(),
               provider: pick.provider,
+              upToMicroUsd: listedCallCost({ pick, modelRates: model.rates }),
             });
             return { id: row.id };
           },

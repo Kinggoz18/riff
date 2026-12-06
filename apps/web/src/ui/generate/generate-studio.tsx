@@ -61,6 +61,7 @@ import { useProject } from "@/ui/use-project";
 import { Sheet } from "@/ui/dialog";
 import { Select } from "@/ui/select";
 import { PriceLine } from "@/ui/price-line";
+import { refreshFreeGenerations, useFreeGenerations, useModelLock, usesFreeGeneration } from "@/ui/model-access";
 import { AddToEdit } from "@/ui/add-to-edit";
 import { MediaActions } from "@/ui/media-actions";
 import { compileShot, parseShotSpec, parseSceneSpec, type AspectRatio } from "@riff/core";
@@ -68,7 +69,7 @@ import { BLOCKING_OFF, type BlockingState } from "@/ui/blocking/blocking-section
 import { BlockingSwitch, draftScene, readPendingDraft, waitForScene, writePendingDraft } from "@/ui/blocking/blocking-switch";
 import { lazyModule } from "@/ui/lazy-module";
 import { combineEstimates } from "@riff/core";
-import { ModelControls, type OverrideRole } from "./model-controls";
+import { ModelControls, useOpenModels, type OverrideRole } from "./model-controls";
 import { TakeStrip } from "./take-strip";
 import { startStillFresh, takeGenerateStart } from "./handoff";
 import { canChooseView, visibleGenerateStep, parseGenerateMode, parseGenerateStep, parseImageUse, writeGenerateQuery, type GenerateStep } from "./steps";
@@ -367,6 +368,13 @@ export function GenerateStudio({
       return copy;
     });
   };
+  useOpenModels(overrideRole, settingsPicks?.[overrideRole] ?? "", ownPick, setOwnPick, false);
+  // A picture on one of the free generations' models says so in place of its price (where models depend on credit).
+  const freeGenerations = useFreeGenerations();
+  const freeLeft = output === "still" && usesFreeGeneration(freeGenerations, ownPick ? overrideRoleValue(ownPick) : settingsPicks?.[overrideRole]) ? freeGenerations!.left : null;
+  // With no credit of one's own, a video or a picture after the free generations waits for credit (Locked until ready).
+  const modelLock = useModelLock();
+  const needsCredit = modelLock !== null && (output === "video" || modelLock.freeLeft <= 0);
   const [viewAngleId, setViewAngleId] = useState<string | null>(initialView ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryRow[]>([]);
@@ -409,6 +417,12 @@ export function GenerateStudio({
     setJobs(got.items);
     return got.items;
   }, [initialTake?.id]);
+
+  // A take that starts uses a free generation and one that ends with nothing kept gives it back, so the count is read again.
+  const takeStates = jobs.map((job) => `${job.id}:${job.status}`).join(",");
+  useEffect(() => {
+    if (takeStates) refreshFreeGenerations();
+  }, [takeStates]);
 
   useEffect(() => {
     groupRef.current = initialTake?.groupId ?? sessionId();
@@ -872,7 +886,7 @@ export function GenerateStudio({
   const shownEstimate = needsDraft && draftEstimate && reviewEstimate ? { ...reviewEstimate, ...combineEstimates([draftEstimate, reviewEstimate]) } : reviewEstimate;
 
   if (allowed && !inputIssue) inputIssue = reviewEstimate?.reviewError ?? (!reviewEstimate ? "Checking inputs and cost…" : null);
-  const enabled = allowed && projectData.state === "ready" && Boolean(projectData.project) && Boolean(reviewEstimate) && !busy && !working && !loading && !pickerOpen && !inputIssue && (output === "still" || !motionFile);
+  const enabled = !needsCredit && allowed && projectData.state === "ready" && Boolean(projectData.project) && Boolean(reviewEstimate) && !busy && !working && !loading && !pickerOpen && !inputIssue && (output === "still" || !motionFile);
 
   // What Riff adds, previewed with the same pure compile the server runs. Only what the person set is sent as the spec.
   const harnessBody = useMemo(() => ({
@@ -1236,7 +1250,7 @@ export function GenerateStudio({
           chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
           line={<p data-harness-line>{harness.sendAsWritten ? "Sent as written." : addsLine([...(compiled?.additions.map(a => a.text) ?? []), ...(cameraPhrase(cameraPresetId) ? [cameraPhrase(cameraPresetId)!] : [])]) ?? "Nothing added to your words."} · <button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
           blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} disabled={locked} /> : undefined}
-          action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}<PriceLine estimate={shownEstimate} compact /><button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
+          action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}{needsCredit ? <span className="price-line font-mono text-xs text-muted" data-needs-credit="">{output === "video" ? "Videos need credit" : "No free generations left"} · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></span> : <PriceLine estimate={shownEstimate} compact freeLeft={freeLeft} />}<button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
         </Dock>
         {showLayout && !visibleJobs.length && !loading ? null : <Dock variant="takes"><TakeStrip jobs={jobs} selectedId={selectedId} loading={loading} error={error} onSelect={id => { setSelectedId(id); setSentPreview(false); }} onStartFrom={startFromTake} /></Dock>}
       </div>
@@ -1267,7 +1281,7 @@ export function GenerateStudio({
       <ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />
       {outputCaps ? <OutputControls compact caps={outputCaps} value={format} onChange={value => setFormats(current => ({ ...current, [output]: value }))} hasReferences={hasReferences} disabled={locked} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
     </Sheet> : null}
-    <CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} />
+    <CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} freeLeft={freeLeft} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} />
     {improveTarget ? <ImproveTake target={improveTarget} groupId={groupRef.current ?? "group_improve"} onClose={() => setImproveTarget(null)} onStarted={id => { setNotice("Improving. The new take appears here when it is ready."); setSelectedId(id); void refresh(); }} /> : null}
     {moreOpen ? <Sheet title={takeName} label="Take menu" size="sm" dismiss="light" onClose={() => setMoreOpen(false)}>
       {selectedJob ? <div className="create-menu-actions"><button type="button" className="btn-quiet min-h-11" onClick={() => { setMoreOpen(false); startFromTake(selectedJob, { newSeed: true }); setForceNew(true); setNotice("Ready for another take. Review the estimate, then Let it rip."); }}>More like this</button>

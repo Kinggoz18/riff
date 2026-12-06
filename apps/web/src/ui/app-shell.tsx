@@ -16,6 +16,10 @@ import { ProjectPane } from "./shell/project-pane";
 import { useProject } from "./use-project";
 import { CommandPalette } from "./shell/command-palette";
 import { UndoToast } from "./undo";
+import { SHOWN_SETTINGS_SECTIONS } from "@/settings/sections";
+
+/** Settings opens on the first section this deployment shows (Keys in the free app, Plan where people pay). */
+const SETTINGS_HOME = SHOWN_SETTINGS_SECTIONS[0]?.href ?? "/settings";
 
 /** Which rail entry a screen belongs to. Catalog, guide and settings pages mark no tool. */
 export type RailId = "home" | "explore" | "generate" | "editor" | "planner" | "recast" | "library" | "usage" | "settings" | "guide";
@@ -81,7 +85,7 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
           <Link prefetch={false} href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on" : "topbar-icon"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
             <HelpIcon />
           </Link>
-          <Link prefetch={false} href="/settings/keys" className={current === "settings" ? "topbar-icon topbar-icon-on topbar-gear" : "topbar-icon topbar-gear"} aria-label={keyProblem ? "Settings. A provider key needs attention." : "Settings"} aria-current={current === "settings" ? "page" : undefined} title="Settings">
+          <Link prefetch={false} href={SETTINGS_HOME} className={current === "settings" ? "topbar-icon topbar-icon-on topbar-gear" : "topbar-icon topbar-gear"} aria-label={keyProblem ? "Settings. A provider key needs attention." : "Settings"} aria-current={current === "settings" ? "page" : undefined} title="Settings">
             <SettingsIcon />
             {keyProblem ? <span aria-hidden="true" className="key-dot" /> : null}
           </Link>
@@ -100,7 +104,7 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
             <RailNav current={current} layout="drawer" onNavigate={() => setMenu(false)} />
             <nav className="rail-nav rail-nav-drawer rail-nav-more" aria-label="Help and settings">
               <Link prefetch={false} href="/guide" className={current === "guide" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "guide" ? "page" : undefined} onClick={() => setMenu(false)}><HelpIcon size={20} /><span className="label">Guide</span></Link>
-              <Link prefetch={false} href="/settings/keys" className={current === "settings" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "settings" ? "page" : undefined} onClick={() => setMenu(false)}><SettingsIcon size={20} /><span className="label">Settings</span></Link>
+              <Link prefetch={false} href={SETTINGS_HOME} className={current === "settings" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "settings" ? "page" : undefined} onClick={() => setMenu(false)}><SettingsIcon size={20} /><span className="label">Settings</span></Link>
             </nav>
           </aside>
         </Dialog>

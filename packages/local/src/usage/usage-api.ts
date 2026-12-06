@@ -1,7 +1,8 @@
 import {
   estimate,
+  paidAmount,
   parseRolePick,
-  settledAmount,
+  runningProviderNames,
   type EstimateJob,
   type EstimateSettings,
   type Id,
@@ -24,6 +25,8 @@ export type PublicUsageRow = {
   costMicroUsd: MicroUsd;
   costSource: UsageEntry["costSource"];
   estimateMicroUsd: MicroUsd | null;
+  /** The part a free generation paid for, where there are free generations. */
+  freeMicroUsd?: MicroUsd;
 };
 
 export type SpentTotal = {
@@ -34,17 +37,19 @@ export type SpentTotal = {
   count: number;
 };
 
-function publicRow(row: UsageEntry): PublicUsageRow {
+/** A usage row as the browser gets it: no bill, and no provider where this deployment does not name one. */
+export function publicUsageRow(row: UsageEntry): PublicUsageRow {
   return {
     id: row.id,
     jobId: row.jobId,
-    provider: row.provider,
+    provider: runningProviderNames().providerNames === "hidden" ? null : row.provider,
     at: row.at,
     kind: row.kind,
     model: row.model,
     costMicroUsd: row.costMicroUsd,
     costSource: row.costSource,
     estimateMicroUsd: row.estimateMicroUsd,
+    ...(row.freeMicroUsd ? { freeMicroUsd: row.freeMicroUsd } : {}),
   };
 }
 
@@ -79,15 +84,16 @@ function summarize(items: UsageEntry[]): {
   for (const row of items) {
     const day = row.at.slice(0, 10);
     const daily = byDay.get(day) ?? { day, microUsd: 0, estimatedMicroUsd: 0, calls: 0, unreported: 0 };
-    const settled = settledAmount(row);
+    // Totals and the chart count what the person paid: a free generation's part is left out (`paidAmount`).
+    const paid = paidAmount(row);
     daily.calls += 1;
-    daily.microUsd += settled.microUsd;
-    if (settled.estimated) daily.estimatedMicroUsd += settled.microUsd;
+    daily.microUsd += paid.microUsd;
+    if (paid.estimated) daily.estimatedMicroUsd += paid.microUsd;
     if (row.costSource !== "reported") daily.unreported += 1;
     byDay.set(day, daily);
-    totalMicroUsd += settled.microUsd;
+    totalMicroUsd += paid.microUsd;
     if (row.costSource === "reported") reported = true;
-    if (settled.estimated) estimated = true;
+    if (paid.estimated) estimated = true;
     const acc = byModel.get(row.model) ?? { model: row.model, rows: 0, estimateMicroUsd: 0, reportedMicroUsd: 0 };
     acc.rows += 1;
     acc.estimateMicroUsd += row.estimateMicroUsd ?? 0;
@@ -117,10 +123,10 @@ export async function listUsage(opts: {
   const sums = opts.page?.cursor
     ? { totalMicroUsd: 0, reported: false, estimated: false, accuracy: [], daily: [] }
     : summarize(await allEntries(opts.usage, opts.ownerId, filter));
-  return { ...sums, rows: page.items.map(publicRow), nextCursor: page.nextCursor };
+  return { ...sums, rows: page.items.map(publicUsageRow), nextCursor: page.nextCursor };
 }
 
-/** What the calls made by these jobs cost: reported cost where the provider gave one, the listed-rate estimate otherwise. */
+/** What the calls made by these jobs cost the person (`paidAmount`): reported cost, else the listed-rate estimate, less any free generation. */
 export async function usageForJobs(opts: { ownerId: string; usage: UsageMeter; jobIds: Iterable<string> }): Promise<{ microUsd: MicroUsd; estimated: boolean }> {
   const wanted = new Set(opts.jobIds);
   let microUsd = 0;
@@ -128,9 +134,9 @@ export async function usageForJobs(opts: { ownerId: string; usage: UsageMeter; j
   if (!wanted.size) return { microUsd, estimated };
   for (const row of await allEntries(opts.usage, opts.ownerId, {})) {
     if (!row.jobId || !wanted.has(row.jobId)) continue;
-    const settled = settledAmount(row);
-    microUsd += settled.microUsd;
-    if (settled.estimated) estimated = true;
+    const paid = paidAmount(row);
+    microUsd += paid.microUsd;
+    if (paid.estimated) estimated = true;
   }
   return { microUsd, estimated };
 }
@@ -149,6 +155,8 @@ export async function usageHeaderTotal(opts: {
   settings?: EstimateSettings;
   models?: HeaderModels;
   roles?: Record<string, string>;
+  /** Of these running jobs, the ones a free generation pays for, which add nothing to the figure (the online service). */
+  freeJobs?: (jobIds: string[]) => Promise<ReadonlySet<string>>;
 }): Promise<SpentTotal> {
   const entries = await allEntries(opts.usage, opts.ownerId, {});
   const listed = summarize(entries);
@@ -165,12 +173,13 @@ export async function usageHeaderTotal(opts: {
   let cursor: string | undefined;
   for (;;) {
     const page = await opts.queue.list({ ownerId: opts.ownerId, status: ["queued", "running"] }, cursor ? { cursor, limit: 50 } : { limit: 50 });
+    const free = opts.freeJobs ? await opts.freeJobs(page.items.map((job) => job.id)) : null;
     for (const job of page.items) {
       if (job.status !== "queued" && job.status !== "running") continue;
       if (!["video", "image", "recast", "plan", "qa", "tag", "describe", "upscale"].includes(job.kind)) continue;
       running = true;
       if (job.kind === "video" || job.kind === "image" || job.kind === "recast" || job.kind === "plan") count += 1;
-      if (recorded.has(job.id)) continue;
+      if (recorded.has(job.id) || free?.has(job.id)) continue;
       if (!opts.rates || !opts.settings) continue;
       const payload = job.payload as { durationSec?: number; quality?: string; n?: number };
       const durationSec = typeof payload.durationSec === "number" ? payload.durationSec : 4;

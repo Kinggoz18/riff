@@ -1,14 +1,22 @@
 "use client";
 
-import { formatCost, formatUsd, type CostSource, type Estimate } from "@riff/core";
+import { formatCost, formatUsd, paidAmount, type CostSource, type Estimate } from "@riff/core";
 
-export function PriceAmount({ microUsd, estimated = false, unreported = false }: { microUsd: number; estimated?: boolean; unreported?: boolean }) {
+/** What was paid. `free`: a free generation paid for some of it, so it reads "Free generation" (with any rest after it). */
+export function PriceAmount({ microUsd, estimated = false, unreported = false, free = false }: { microUsd: number; estimated?: boolean; unreported?: boolean; free?: boolean }) {
+  const paid = `${formatUsd(microUsd)}${estimated ? " est." : ""}`;
+  if (free) return <span className="font-mono" data-price-amount data-free-generation="">{microUsd > 0 ? `Free generation + ${paid}` : "Free generation"}</span>;
   return <span className="font-mono" data-price-amount title={unreported ? "Some costs were not reported." : undefined}>
-    {unreported && microUsd === 0 ? "Not reported" : `${formatUsd(microUsd)}${estimated ? " est." : ""}`}
+    {unreported && microUsd === 0 ? "Not reported" : paid}
   </span>;
 }
 
-export function SettledPrice({ microUsd, source, estimate }: { microUsd: number; source: CostSource; estimate: number | null }) {
+/** One call's cost after it ran; `free` is the part a free generation paid for, which reads "Free generation" instead. */
+export function SettledPrice({ microUsd, source, estimate, free = 0 }: { microUsd: number; source: CostSource; estimate: number | null; free?: number }) {
+  if (free > 0) {
+    const paid = paidAmount({ costSource: source, costMicroUsd: microUsd, estimateMicroUsd: estimate, freeMicroUsd: free });
+    return <PriceAmount microUsd={paid.microUsd} estimated={paid.estimated} free />;
+  }
   return <span className="font-mono" data-price-amount>{formatCost(microUsd, source, estimate)}</span>;
 }
 
@@ -30,7 +38,39 @@ const lineTitle = (estimate: Estimate) => estimate.lines.map((line) => `${line.l
 
 const NO_PRICE_HINT = "This model has no listed price, so Riff cannot estimate this take. What it costs is still recorded under Spent.";
 
-export function PriceLine({ estimate, className = "", quietUnpriced = false, compact = false, extra }: { estimate: Estimate | null; className?: string; quietUnpriced?: boolean; compact?: boolean; /** Names a paid extra: the line reads "+ $X for …" instead of "About $X". */ extra?: string }) {
+/**
+ * A job whose main call uses one of the person's free generations: the line says so instead of a price, with how many
+ * are left, and adds what the job's other calls (a check, a choice) still cost.
+ */
+export function freeGenerationWords(estimate: Estimate | null, left: number, compact: boolean): { text: string; title: string } {
+  const own = estimate?.lines.filter((line) => !line.later) ?? [];
+  // The free generation covers the job's picture; its other calls (a check, a choice) are paid as usual.
+  const main = own.find((line) => line.label === "Still") ?? own[0];
+  const rest = own.filter((line) => line !== main).reduce((sum, line) => sum + (line.microUsd ?? 0), 0);
+  return {
+    text: rest > 0 ? `Uses 1 free generation + ${compact ? "~" : "about "}${formatUsd(rest)}` : `Uses 1 free generation · ${left} left`,
+    title: `You have ${left} free ${left === 1 ? "generation" : "generations"} left.${rest > 0 ? ` The rest is about ${formatUsd(rest)}.` : ""}`,
+  };
+}
+
+function FreeGenerationLine({ estimate, left, className, compact }: { estimate: Estimate | null; left: number; className: string; compact: boolean }) {
+  const { text, title } = freeGenerationWords(estimate, left, compact);
+  return compact
+    ? <span className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line data-free-generation title={title}>{text}</span>
+    : <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line data-free-generation title={title}>{text}</p>;
+}
+
+export function PriceLine({ estimate, className = "", quietUnpriced = false, compact = false, extra, freeLeft = null }: {
+  estimate: Estimate | null;
+  className?: string;
+  quietUnpriced?: boolean;
+  compact?: boolean;
+  /** Names a paid extra: the line reads "+ $X for …" instead of "About $X". */
+  extra?: string;
+  /** Free generations left, when this job's model is a free one: the line says it uses one instead of a price. */
+  freeLeft?: number | null;
+}) {
+  if (freeLeft !== null && freeLeft > 0 && estimate && !estimate.reviewError) return <FreeGenerationLine estimate={estimate} left={freeLeft} className={className} compact={compact} />;
   const lead = extra ? "+ " : "About ";
   const tail = extra ? ` for ${extra}` : "";
   const unknownReason = estimate?.unknownReasons?.join("\n");
