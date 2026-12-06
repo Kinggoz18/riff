@@ -519,6 +519,8 @@ export { discoverThemes, resolveTheme } from "./extensions/theme-extensions.js";
 export { discoverProviderExtensions, syncProviderExtensions } from "./extensions/provider-extensions.js";
 export { saveLocalModels, localProviderId } from "./extensions/local-models.js";
 export { addToolExtensions, inputsFromSchema, parseServerEntry, probeServerTools, removeToolExtension, type FoundTool } from "./mcp/tool-setup.js";
+export { mcpClientBlocks, type McpClientBlock, type McpClientId, type McpEntry } from "./mcp/clients.js";
+export { stableNodePath } from "./mcp/node-path.js";
 export { planAutoRoute } from "./jobs/route-auto.js";
 export { enqueueVideoJob, SameInputsError, saveStartFrame, publicJob, type EnqueueVideoBody } from "./jobs/video-api.js";
 export { enqueueRecastJob, saveSourceClip, type EnqueueRecastBody } from "./jobs/recast-api.js";

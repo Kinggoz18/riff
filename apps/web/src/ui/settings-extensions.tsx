@@ -19,7 +19,8 @@ type Listed = { items: Tool[]; warnings: string[] };
 type JobState = { id: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled"; progress?: { label?: string } | null; result?: { text?: string; assetId?: string | null; assetIds?: string[]; html?: string } | null; error?: { message: string; hint: string } | null };
 type Question = { message: string; schema: { properties?: Record<string, { type?: string; enum?: string[]; title?: string; description?: string }> } | null };
 type ProviderRow = { id: string; name: string; version: string; net: string[]; models: number; enabled: boolean; bundled: boolean; storedBytes: number; local: { address: string; models: LocalProvider["models"] } | null };
-type Launch = { config: unknown; paidJobs: boolean };
+type ClientBlock = { id: string; label: string; kind: "command" | "file"; where: string; text: string; link?: { label: string; href: string } };
+type Launch = { ready: boolean; clients: ClientBlock[]; paidJobs: boolean };
 type ThemeRow = { id: string; label: string; scheme: "dark" | "light"; source: string; bundled: boolean; swatch?: string[] };
 type Section = "providers" | "themes" | "tools" | "connect";
 const SECTIONS: Array<{ id: Section; label: string }> = [{ id: "providers", label: "Providers" }, { id: "themes", label: "Themes" }, { id: "tools", label: "Tools" }, { id: "connect", label: "Connect apps" }];
@@ -68,16 +69,6 @@ function QuestionForm({ question, answers, setAnswers, onAnswer }: { question: Q
   );
 }
 
-const MCP_CONFIG = `{
-  "mcpServers": {
-    "riff": {
-      "command": "node",
-      "args": ["/path/to/riff/scripts/mcp.mjs"],
-      "env": { "RIFF_DATA_DIR": "/path/to/riff/data" }
-    }
-  }
-}`;
-
 const MAKES: Record<Tool["produces"], string> = { text: "text", image: "a picture", audio: "a sound", video: "a clip" };
 
 /** A tool's listed price in a few words. */
@@ -121,6 +112,7 @@ export function SettingsExtensions() {
   const [addingTool, setAddingTool] = useState(false);
   const [toolNote, setToolNote] = useState<string | null>(null);
   const [launch, setLaunch] = useState<Launch | null>(null);
+  const [clientId, setClientId] = useState("claude-code");
 
   useEffect(() => {
     void loadProviders();
@@ -216,7 +208,7 @@ export function SettingsExtensions() {
   useEffect(() => {
     void getJson<Launch>("/api/extensions/connect").then((got) => { if (got.ok) setLaunch(got.data); });
   }, []);
-  const launchText = launch?.config ? JSON.stringify(launch.config, null, 2) : MCP_CONFIG;
+  const client = launch?.clients.find((row) => row.id === clientId) ?? launch?.clients[0] ?? null;
 
   async function removeTool(id: string, label: string) {
     const got = await sendJson("/api/extensions/tools", "DELETE", { id });
@@ -323,22 +315,27 @@ export function SettingsExtensions() {
       {section === "connect" ? (
       <section className="flex flex-col gap-3" aria-labelledby="connect-heading" data-connect="">
         <h2 id="connect-heading" className="heading text-lg">Use Riff from other apps</h2>
-        <p className="text-sm text-muted">Any app that can launch an MCP server can use Riff: read your library, ask a price and, when you allow it, start jobs.</p>
-        <div className="panel grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 p-3" data-connect-card="">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="heading text-base">Riff&apos;s entry</h3>
-          <p className="inline-flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs">
-            <span className="inline-flex items-center gap-2"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-volt" />Reading is on</span>
-            <span className="inline-flex items-center gap-2" data-paid-jobs={snap?.mcpSpend ? "on" : "off"}><span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${snap?.mcpSpend ? "bg-volt" : "bg-muted"}`} />Paid jobs are {snap?.mcpSpend ? "on" : "off"}</span>
-          </p>
+        <p className="text-sm text-muted">Any app that can launch an MCP server can use Riff: read your library, ask a price and, when you allow it, start jobs. <Link className="underline" href="/guide/connect#use-riff">See how</Link>.</p>
+        <div className="panel grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 p-3" data-connect-card="">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="heading text-base">Riff&apos;s entry</h3>
+            <p className="inline-flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs">
+              <span className="inline-flex items-center gap-2"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full bg-volt" />Reading is on</span>
+              <span className="inline-flex items-center gap-2" data-paid-jobs={snap?.mcpSpend ? "on" : "off"}><span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${snap?.mcpSpend ? "bg-volt" : "bg-muted"}`} />Paid jobs are {snap?.mcpSpend ? "on" : "off"}</span>
+            </p>
+          </div>
+          <div>
+            <FieldLabel htmlFor="connect-app">Your AI app</FieldLabel>
+            <Select id="connect-app" ariaLabel="Your AI app" value={client?.id ?? ""} disabled={!launch} emptyLabel="Choose" options={(launch?.clients ?? []).map((row) => ({ value: row.id, label: row.label }))} onChange={(next) => { setClientId(next); setCopied(false); }} />
+          </div>
+          {client ? <p className="text-xs text-muted">{launch?.ready ? "" : "Replace the paths with your Riff folder. "}{client.where}</p> : null}
+          <pre className="guide-code min-w-0 max-w-full" data-mcp-config="" data-mcp-client={client?.id ?? ""} data-mcp-ready={launch?.ready ? "true" : "false"} tabIndex={0}>{client?.text ?? ""}</pre>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-outline cut-sm label inline-flex min-h-11 items-center px-3 text-xs" disabled={!client} onClick={() => { if (client) void navigator.clipboard?.writeText(client.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => undefined); }}>{copied ? "Copied" : "Copy"}</button>
+            {client?.link ? <a className="btn-outline cut-sm label inline-flex min-h-11 items-center px-3 text-xs" href={client.link.href}>{client.link.label}</a> : null}
+          </div>
         </div>
-        <p className="text-xs text-muted">Paste this into the other app&apos;s MCP settings. Turn paid jobs on or off in <Link className="underline" href="/settings/advanced">Advanced</Link>.</p>
-        <pre className="guide-code min-w-0 max-w-full" data-mcp-config="" data-mcp-ready={launch?.config ? "true" : "false"} tabIndex={0}>{launchText}</pre>
-        <div>
-          <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" onClick={() => { void navigator.clipboard?.writeText(launchText).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => undefined); }}>{copied ? "Copied" : "Copy config"}</button>
-        </div>
-        <p className="text-sm text-muted">{launch?.config ? "The paths are already yours: paste it as it is." : "Replace the paths with your Riff folder."} Use node, not npm, so nothing else is printed. Queued jobs render while Riff is running. <Link className="underline" href="/guide/connect#use-riff">Read the guide</Link>.</p>
-        </div>
+        <p className="text-sm text-muted">Turn paid jobs on or off in <Link className="underline" href="/settings/advanced">Advanced</Link>.</p>
       </section>
       ) : null}
       {removing ? (

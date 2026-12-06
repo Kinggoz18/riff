@@ -75,42 +75,39 @@ Bug reports for these tools are welcome. Feature pull requests for Planner are c
 
 ## Connect Riff to your AI app (MCP)
 
-Riff has a local MCP server. Your AI app starts it with `node scripts/mcp.mjs` and talks to it over stdin and stdout. No port opens. Reading your library and prices is always allowed. Starting paid jobs is off until you turn it on in Settings, Advanced; each paid job then needs a `maxUsd` limit and an idempotency key.
+Riff has a local MCP server. Your AI app starts it with `node scripts/mcp.mjs` and talks to it over stdin and stdout. No port opens. Reading your library and prices is always allowed. Starting paid jobs is off until you turn it on in Settings, Advanced; each paid job then needs a `maxUsd` limit and an idempotency key. Jobs started from another app render while Riff is running.
 
-Settings, Extensions, Connect apps shows these blocks with your real paths filled in. Below, replace `/path/to/riff` with the full path of your checkout.
+The quickest way: open Settings, Extensions, Connect apps, pick your app and copy its entry. The paths are already yours. From a terminal, the launcher prints the same entries:
+
+```sh
+node scripts/mcp.mjs --check
+node scripts/mcp.mjs --print claude-code
+```
+
+`--check` starts the server once and lists its tools. `--print` takes `claude-code`, `claude-desktop`, `cursor`, `codex` or `vscode`, or nothing for all five.
+
+Below, replace `/path/to/riff` with the full path of your checkout and `/path/to/node` with the full path of node (`node -p process.execPath` prints it). Apps opened from the Dock or the Start menu do not get your terminal's PATH, so a bare `node` may not be found.
 
 **Claude Code**
 
 ```sh
-claude mcp add --env RIFF_DATA_DIR=/path/to/riff/data --transport stdio riff -- node /path/to/riff/scripts/mcp.mjs
+claude mcp add --scope user \
+  --env RIFF_DATA_DIR=/path/to/riff/data \
+  --transport stdio riff \
+  -- /path/to/node /path/to/riff/scripts/mcp.mjs
 ```
 
-**Codex**
+`--scope user` makes Riff available in every project. Check with `claude mcp list`.
 
-```sh
-codex mcp add riff --env RIFF_DATA_DIR=/path/to/riff/data -- node /path/to/riff/scripts/mcp.mjs
-```
+**Claude Desktop**
 
-Or add this to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.riff]
-command = "node"
-args = ["/path/to/riff/scripts/mcp.mjs"]
-
-[mcp_servers.riff.env]
-RIFF_DATA_DIR = "/path/to/riff/data"
-```
-
-**Claude Desktop, Cursor and other apps that read an `mcpServers` block**
-
-Claude Desktop reads `claude_desktop_config.json` (Settings, Developer, Edit Config). Cursor reads `.cursor/mcp.json` in a project or `~/.cursor/mcp.json` for every project.
+In Settings, Developer, choose Edit Config. That opens `claude_desktop_config.json` (`~/Library/Application Support/Claude/` on macOS, `%APPDATA%\Claude\` on Windows). Add `riff` under `mcpServers`, save, then quit and reopen Claude.
 
 ```json
 {
   "mcpServers": {
     "riff": {
-      "command": "node",
+      "command": "/path/to/node",
       "args": ["/path/to/riff/scripts/mcp.mjs"],
       "env": { "RIFF_DATA_DIR": "/path/to/riff/data" }
     }
@@ -118,9 +115,61 @@ Claude Desktop reads `claude_desktop_config.json` (Settings, Developer, Edit Con
 }
 ```
 
+**Cursor**
+
+Add this to `~/.cursor/mcp.json` for every project, or `.cursor/mcp.json` for one. Connect apps also has an Add to Cursor button that does it in one click.
+
+```json
+{
+  "mcpServers": {
+    "riff": {
+      "type": "stdio",
+      "command": "/path/to/node",
+      "args": ["/path/to/riff/scripts/mcp.mjs"],
+      "env": { "RIFF_DATA_DIR": "/path/to/riff/data" }
+    }
+  }
+}
+```
+
+**Codex**
+
+Codex in the terminal, its editor extension and the ChatGPT desktop app share one setting:
+
+```sh
+codex mcp add riff \
+  --env RIFF_DATA_DIR=/path/to/riff/data \
+  -- /path/to/node /path/to/riff/scripts/mcp.mjs
+```
+
+Or add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.riff]
+command = "/path/to/node"
+args = ["/path/to/riff/scripts/mcp.mjs"]
+
+[mcp_servers.riff.env]
+RIFF_DATA_DIR = "/path/to/riff/data"
+```
+
 **VS Code**
 
-Use the block above with `"type": "stdio"` added inside `"riff"`. In a `.vscode/mcp.json` file, the top-level key is `servers` in place of `mcpServers`.
+Add this to `~/.copilot/mcp-config.json`, the Copilot user file. For one workspace, put the same block in `.mcp.json` at its root.
+
+```json
+{
+  "mcpServers": {
+    "riff": {
+      "type": "stdio",
+      "command": "/path/to/node",
+      "args": ["/path/to/riff/scripts/mcp.mjs"],
+      "env": { "RIFF_DATA_DIR": "/path/to/riff/data" },
+      "tools": ["*"]
+    }
+  }
+}
+```
 
 The tools: `list_assets`, `get_asset`, `estimate`, `job_status`, and, when paid jobs are on, `create_job` and `cancel_job`.
 

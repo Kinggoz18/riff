@@ -4,6 +4,8 @@ These steps are written for an AI agent (Claude Code, Codex, Cursor or similar) 
 
 Riff is source-available and free for non-commercial use (see `LICENSE` and `COMMERCIAL.md`). If the user plans to use Riff for a business, tell them about `COMMERCIAL.md` before you go on.
 
+Two commands below keep running until they are stopped: `npm run dev` and `npm start`. Start them in the background, read the address they print, and go on. Every other command ends by itself.
+
 ## 1. Check the tools
 
 Run:
@@ -35,31 +37,29 @@ Every command below runs from the checkout's root folder.
 npm ci
 ```
 
-Use `npm ci`, never `npm install`: it installs exactly what the lockfile says. It works when it ends without `ERR!` lines.
+Use `npm ci`, never `npm install`: it installs exactly what the lockfile says. It takes a minute or two and works when it ends with `found 0 vulnerabilities` and no `ERR!` lines.
 
 ## 4. Try the demo (no keys, nothing paid)
+
+Start it in the background:
 
 ```sh
 npm run dev
 ```
 
-It prints a local address, usually `http://localhost:3000`. Give it to the user. The demo uses a fake provider: it replays recorded results and never calls a paid service. In the first-run setup, the user enters `fake-token` for both provider keys and picks local disk.
+Once it is ready it prints a `Local:` line with the address, usually `http://localhost:3000`. Give that address to the user. The demo uses a fake provider: it replays recorded results and never calls a paid service. In the first-run setup in the browser, the user enters `fake-token` as the API key and as the optional Fal key, keeps files on this computer, and picks a quality.
 
-Stop the dev server (Ctrl+C) before the next step.
+Stop the dev server (end the process you started) before the next step.
 
 ## 5. Set up for real use
 
-Ask the user first: this step downloads a face landmark model and a Chromium browser (a few hundred MB) and builds the app.
+Ask the user first: this step downloads a face landmark model and a Chromium browser (a few hundred MB) and builds the app. It takes several minutes, so allow it at least 15 minutes before you call it stuck.
 
 ```sh
 npm run setup
-npm run doctor
 ```
 
-- `npm run setup` ends with `Ready. Run: npm start`.
-- `npm run doctor` checks Node, disk, the data folder, the encryption key and the media tools. Report anything it prints as a problem to the user, with the fix it suggests.
-
-Then start the app:
+It ends with `Ready. Run: npm start`. Then start the app in the background:
 
 ```sh
 npm start
@@ -69,43 +69,45 @@ It prints `Open http://127.0.0.1:<port>` and opens the browser. The port is the 
 
 ## 6. Provider keys and storage (the user does this)
 
-The user pastes their own provider keys in Settings, Keys, and presses Test. **Never ask for keys in chat, never type keys for the user, and never put keys in a file.** Keys are saved encrypted on this computer.
+The user pastes their own provider keys in Settings, Keys, and presses Test. If they tried the demo, their real keys replace its `fake-token` ones. **Never ask for keys in chat, never type keys for the user, and never put keys in a file.** Keys are saved encrypted on this computer.
 
 For live video, the user also sets up an S3-compatible bucket in Settings, Storage, and presses Test.
 
+When the user says the keys are saved, run:
+
+```sh
+npm run doctor
+```
+
+It checks Node, disk, the data folder, the encryption key, the media tools, the MCP server, the face model, the pinned models and the bucket, and ends with `OK`. The model check reads each provider's model list with the saved key; it makes nothing and costs nothing. Report each `Problem:` or `Warning:` line to the user, with the `Fix:` line under it. Before keys are saved it stops at `No API key is saved.`, which is expected.
+
 ## 7. Connect the user's AI app (MCP)
 
-Riff's MCP server runs with `node scripts/mcp.mjs` over stdin and stdout; no port opens. Use the checkout's full path in place of `/path/to/riff`. Ask the user which app they use, then add one entry:
+Riff's MCP server runs over stdin and stdout; no port opens. The app the user picks starts it when it needs it.
 
-- **Claude Code:**
+First check that it starts:
 
-  ```sh
-  claude mcp add --env RIFF_DATA_DIR=/path/to/riff/data --transport stdio riff -- node /path/to/riff/scripts/mcp.mjs
-  ```
+```sh
+node scripts/mcp.mjs --check
+```
 
-- **Codex:**
+It prints `Riff's MCP server works.` and the tool names. Then ask the user which app they use, and print that app's entry, with this checkout's own paths already filled in:
 
-  ```sh
-  codex mcp add riff --env RIFF_DATA_DIR=/path/to/riff/data -- node /path/to/riff/scripts/mcp.mjs
-  ```
+```sh
+node scripts/mcp.mjs --print claude-code
+```
 
-- **Claude Desktop, Cursor and other apps with an `mcpServers` file:** add this block to the app's MCP file (Claude Desktop: `claude_desktop_config.json`; Cursor: `.cursor/mcp.json` or `~/.cursor/mcp.json`). VS Code uses the same block with `"type": "stdio"` added, under `servers` in `.vscode/mcp.json`.
+The app names are `claude-code`, `claude-desktop`, `cursor`, `codex` and `vscode`. Run `node scripts/mcp.mjs --print` with no name to see all of them. The first line (on stderr) says where the entry goes; the rest is the entry itself. Use it as printed: it names node by its full path, because apps opened from the Dock or the Start menu do not get the terminal's PATH.
 
-  ```json
-  {
-    "mcpServers": {
-      "riff": {
-        "command": "node",
-        "args": ["/path/to/riff/scripts/mcp.mjs"],
-        "env": { "RIFF_DATA_DIR": "/path/to/riff/data" }
-      }
-    }
-  }
-  ```
+- **Claude Code** and **Codex:** the entry is a command. Run it. Check with `claude mcp list` or `codex mcp list`: `riff` is listed. A Claude Code or Codex session that is already open sees the new tools after it restarts.
+- **Claude Desktop**, **Cursor** and **VS Code:** the entry is JSON for one file. Add the `riff` entry under `mcpServers` in that file and keep every other server in it; create the file if it does not exist.
+  - Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows. Ask the user to quit Claude Desktop and open it again.
+  - Cursor: `~/.cursor/mcp.json`. The printed `Add to Cursor` link does the same in one click if the user opens it.
+  - VS Code: `~/.copilot/mcp-config.json`, the Copilot user file.
 
-The app's Settings, Extensions, Connect apps shows the same entry with the real paths filled in.
+The app's Settings, Extensions, Connect apps shows the same entries, with a Copy button for each app.
 
-To check the connection, call the `estimate` tool from the user's AI app. Reading the library and prices always works. Starting paid jobs (`create_job`) stays off until the user turns it on in Settings, Advanced. Never turn it on for them. Every paid job needs `maxUsd` and an idempotency key.
+To check the connection, ask the user to call the `estimate` tool from their AI app. Reading the library and prices always works. Starting paid jobs (`create_job`) stays off until the user turns it on in Settings, Advanced. Never turn it on for them. Every paid job needs `maxUsd` and an idempotency key. Jobs started from another app render while Riff is running (`npm start`).
 
 ## Done
 
@@ -114,11 +116,13 @@ Tell the user:
 - the address Riff runs at and how to start it again (`npm start` from the checkout);
 - that the demo (`npm run dev`) never spends money and live runs show a price before each paid step;
 - that Planner, Riff's own guided Recast modes and scene blocking are still Work in progress (the README lists them);
-- where their files are: the `data` folder in the checkout, unless `RIFF_DATA_DIR` says otherwise.
+- where their files are: the `data` folder in the checkout, unless `RIFF_DATA_DIR` says otherwise;
+- which AI app is connected, and that paid jobs from it stay off until they turn them on.
 
 ## If something fails
 
 - `npm ci` fails: check the Node version (step 1) and run it again. Do not delete `package-lock.json` or switch to `npm install`.
 - `npm run setup` cannot download the face model: check the internet connection and run it again.
 - Port in use: `npm start` picks the next free port from 3000 to 3010. If all are busy, ask the user to close something on those ports.
+- The AI app says the Riff server failed to start: run `node scripts/mcp.mjs --check` and show the user what it prints. If the app shows a log, the server's messages are there; it never prints anything but protocol on stdout.
 - Anything else: run `npm run doctor` and show the user what it says.

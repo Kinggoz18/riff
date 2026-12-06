@@ -36,7 +36,7 @@ test("Settings, Extensions shows how to connect and runs a tool from the page", 
     await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14 } });
     await page.goto("/settings/extensions?section=connect");
     await expect(page.locator("[data-mcp-config]")).toContainText("scripts/mcp.mjs");
-    await expect(page.getByRole("link", { name: "Read the guide" })).toHaveAttribute("href", "/guide/connect#use-riff");
+    await expect(page.locator("[data-connect]").getByRole("link", { name: "See how" })).toHaveAttribute("href", "/guide/connect#use-riff");
     expect((await page.request.get("/library/extensions", { maxRedirects: 0 })).status()).toBe(307);
     await page.getByRole("tab", { name: "Tools" }).click();
     const run = page.getByRole("button", { name: "Let it rip" });
@@ -84,7 +84,7 @@ test("a tool can report progress, ask a question mid-run and draw a page", async
     await expect(page.locator("[data-extension-text]")).toHaveText("picked blue");
     await expect(page.frameLocator("[data-extension-html]").getByText("drawn page")).toBeVisible();
     await page.getByRole("tab", { name: "Connect apps" }).click();
-    await page.getByRole("button", { name: "Copy config" }).click();
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
   } finally {
     rmSync(join(dir, "extensions.json"), { force: true });
   }
@@ -295,15 +295,34 @@ test("a tool is added by pasting its server entry, runs from the page, and is re
   }
 });
 
-test("Connect apps gives this install's own entry, ready to paste", async ({ page }) => {
+test("Connect apps gives each AI app its own entry, with this install's paths", async ({ page }) => {
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14 } });
   await page.goto("/settings/extensions?section=connect");
   const entry = page.locator('[data-mcp-config][data-mcp-ready="true"]');
-  await expect(entry).toBeVisible();
+  await expect(entry).toHaveAttribute("data-mcp-client", "claude-code");
+  const command = (await entry.textContent())!;
+  expect(command).toMatch(/^claude mcp add --scope user/);
+  expect(command).toContain(`RIFF_DATA_DIR=${process.env.RIFF_DATA_DIR}`);
+  expect(command).toMatch(/\/scripts\/mcp\.mjs$/);
+  expect(command).not.toContain("/path/to/");
+  await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+
+  const pick = async (name: string) => {
+    await page.getByRole("combobox", { name: "Your AI app" }).click();
+    await page.getByRole("option", { name }).click();
+  };
+  await pick("Claude Desktop");
+  await expect(entry).toHaveAttribute("data-mcp-client", "claude-desktop");
   const config = JSON.parse((await entry.textContent())!) as { mcpServers: { riff: { command: string; args: string[]; env: { RIFF_DATA_DIR: string } } } };
-  expect(config.mcpServers.riff.command).toBe("node");
+  expect(config.mcpServers.riff.command).toMatch(/node(\.exe)?$/);
+  expect(config.mcpServers.riff.command).not.toBe("node");
   expect(config.mcpServers.riff.args[0]).toMatch(/^\/.*\/scripts\/mcp\.mjs$/);
-  expect(config.mcpServers.riff.args[0]).not.toContain("/path/to/");
   expect(config.mcpServers.riff.env.RIFF_DATA_DIR).toBe(process.env.RIFF_DATA_DIR);
-  await expect(page.getByText("The paths are already yours: paste it as it is.", { exact: false })).toBeVisible();
+
+  await pick("Cursor");
+  await expect(page.getByRole("link", { name: "Add to Cursor" })).toHaveAttribute("href", /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=riff&config=/);
+  for (const name of ["Codex", "VS Code"]) {
+    await pick(name);
+    await expect(entry).toContainText("scripts/mcp.mjs");
+  }
 });

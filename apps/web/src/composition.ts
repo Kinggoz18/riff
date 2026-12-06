@@ -1705,24 +1705,29 @@ export async function removeTool(id: string) {
 }
 
 /**
- * The entry another app needs to launch Riff's MCP server, with this install's own paths filled in. Null when the launcher
- * is not beside the app (a packaged build does not carry it).
+ * How each AI app adds Riff's MCP server, with this install's own paths filled in: node by its full path (apps opened from
+ * the Dock or Start menu do not get the terminal's PATH), the launcher and the data folder. `ready` is false when the
+ * launcher is not beside the app (a packaged build does not carry it); the blocks then show placeholder paths.
  */
 export async function mcpLaunchConfig() {
+  const rt = await runtime();
   const s = await getServices();
   const { existsSync } = await import("node:fs");
   const { dirname, join, resolve } = await import("node:path");
+  const paidJobs = s.settings.getMcpSpend();
   let dir = process.cwd();
   for (let i = 0; i < 8; i++) {
     const launcher = join(dir, "scripts", "mcp.mjs");
     if (existsSync(launcher) && existsSync(join(dir, "packages", "local", "src", "mcp", "main.ts"))) {
-      return { config: { mcpServers: { riff: { command: "node", args: [launcher], env: { RIFF_DATA_DIR: resolve(s.dataDir) } } } }, paidJobs: s.settings.getMcpSpend() };
+      const entry = { command: rt.stableNodePath(), args: [launcher], env: { RIFF_DATA_DIR: resolve(s.dataDir) } };
+      return { ready: true, clients: rt.mcpClientBlocks(entry, process.platform), paidJobs };
     }
     const up = dirname(dir);
     if (up === dir) break;
     dir = up;
   }
-  return { config: null, paidJobs: s.settings.getMcpSpend() };
+  const placeholder = { command: "node", args: ["/path/to/riff/scripts/mcp.mjs"], env: { RIFF_DATA_DIR: "/path/to/riff/data" } };
+  return { ready: false, clients: rt.mcpClientBlocks(placeholder, process.platform), paidJobs };
 }
 
 /** Remove an added extension. Bundled providers and themes stay installed. */
