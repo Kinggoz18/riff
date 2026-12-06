@@ -1,0 +1,43 @@
+{
+  "video_urls": {
+    "type": "array",
+    "items": {
+      "type": "string",
+      "_fal_ui_field": "video"
+    },
+    "maxItems": 3,
+    "title": "Video Urls",
+    "description": "Reference videos to guide video generation. Refer to them in the prompt as @Video1, @Video2, etc. Supported formats: MP4, MOV. Up to 3 videos, combined duration must be between 2 and 15 seconds, total size under 50 MB. Each video must be between ~480p (640x640) and ~720p (834x1112) in resolution."
+  },
+  "resolution": {
+    "type": "string",
+    "title": "Resolution",
+    "default": "720p",
+    "description": "Video resolution - 480p for faster generation, 720p for balance.",
+    "enum": [
+      "480p",
+      "720p"
+    ]
+  },
+  "duration": {
+    "type": "string",
+    "title": "Duration",
+    "default": "auto",
+    "description": "Duration of the video in seconds. Supports 4 to 15 seconds, or auto to let the model decide based on the prompt.",
+    "enum": [
+      "auto",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15"
+    ]
+  }
+}

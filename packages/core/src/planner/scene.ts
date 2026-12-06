@@ -1,0 +1,119 @@
+import type { ReferenceUse } from "../types.js";
+
+/** What a scene picture shows: one line, and the distinct places in it (a landmark, a room beyond a door). Often just one. */
+export type SceneNote = { summary: string; places: Array<{ name: string; what: string }> };
+
+export const SCENE_DESCRIBE_PROMPT =
+  'Look at the picture. Reply with JSON only: {"summary":"one sentence on the place, its light and mood","places":[{"name":"short name","what":"what is there and where in the picture"}]}. ' +
+  "If the picture holds several distinct places or areas, such as a landmark, a room beyond a door or a different part of a street, list each in places. " +
+  "If it is one place, list exactly one. Only list what is visible. Never invent places. " +
+  "Describe only the main picture. Ignore borders, captions, text, logos and small inset or side panels that show other images (a collage or reference sheet).";
+
+const clip = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+/** Reads the describe reply. Anything unreadable still gives a usable one-place note. */
+export function parseSceneNote(text: string): SceneNote {
+  const start = text.indexOf("{"), end = text.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      const rec = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+      const places = (Array.isArray(rec.places) ? rec.places : []).map((row) => {
+        const item = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
+        return { name: clip(item.name, 60), what: clip(item.what, 200) };
+      }).filter((row) => row.name).slice(0, 6);
+      const summary = clip(rec.summary ?? rec.scene, 240);
+      if (summary || places.length) return { summary, places };
+    } catch { /* fall through */ }
+  }
+  return { summary: clip(text.replace(/[{}"]/g, " ").replace(/\s+/g, " "), 240), places: [] };
+}
+
+export type SceneEntry = { label: string; names: string[]; use: ReferenceUse; note: SceneNote | null };
+
+/** Scene pictures are labelled by Library name, else `Scene 1`, `Scene 2` in attach order. */
+export function sceneEntries(attached: readonly { use: ReferenceUse; name: string | null; note: SceneNote | null }[]): SceneEntry[] {
+  return attached.map(({ use, name, note }, i) => {
+    const position = `Scene ${i + 1}`;
+    const names = [...new Set([name?.trim() || "", position].filter(Boolean))];
+    return { label: names[0]!, names, use, note };
+  });
+}
+
+/** The Scenes list the planner sees. It says outright that places are optional and shots may leave or change scene. */
+export function sceneLine(scenes: readonly SceneEntry[]): string {
+  if (!scenes.length) return "";
+  const rows = scenes.map((scene) => {
+    const places = scene.note?.places.length ? ` Places: ${scene.note.places.map((p) => `${p.name} (${p.what})`).join("; ")}.` : "";
+    return `${scene.label}: ${scene.note?.summary || "a picture of a place (not described)"}.${places}`;
+  });
+  return [
+    `Scenes (pictures of the places this short is set in): ${rows.join(" | ")}`,
+    "Per shot, optionally return scene (a label above, or empty when the shot is not set in any of them) and place (a place named in that scene, or empty).",
+    "Like a film, a shot may show only part of a scene, leave a landmark out of frame, or cut to another scene. Do not put the same place in every shot. Never invent scenes or places.",
+  ].join("\n");
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const mentions = (text: string, name: string) => new RegExp(`(?:^|[^\\w])@?${escape(name)}(?![\\w])`, "i").test(text);
+
+export type ShotScene = { index: number | null; place: string | null };
+
+/**
+ * Which scene picture, and which place in it, one shot is set in.
+ * The shot's own words win (a scene or place it names), then the planner's choice, then the scene the shot before it was in.
+ * An empty planner scene means the shot is set in none. With a single scene and no choice, the shot uses it.
+ */
+export function sceneForShot(text: string, planned: { scene?: string; place?: string }, scenes: readonly SceneEntry[], previous: number | null): ShotScene {
+  if (!scenes.length) return { index: null, place: null };
+  const placeIn = (i: number, wanted: string | undefined) => scenes[i]!.note?.places.find((p) => wanted && p.name.toLowerCase() === wanted.trim().toLowerCase())?.name ?? null;
+  for (const [i, scene] of scenes.entries()) {
+    const place = scene.note?.places.find((p) => mentions(text, p.name))?.name ?? null;
+    if (place || scene.names.some((name) => mentions(text, name))) return { index: i, place };
+  }
+  if (planned.scene !== undefined) {
+    const label = planned.scene.trim().toLowerCase();
+    if (!label) return { index: null, place: null };
+    const i = scenes.findIndex((scene) => scene.names.some((name) => name.toLowerCase() === label));
+    if (i >= 0) return { index: i, place: placeIn(i, planned.place) };
+  }
+  const i = scenes.length === 1 ? 0 : previous ?? 0;
+  return { index: i, place: null };
+}
+
+/** A description short enough for a shot prompt: whole sentences while they fit, else cut at a word. */
+function brief(text: string, max = 160): string {
+  const flat = text.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+  if (flat.length <= max) return flat;
+  const head = flat.slice(0, max);
+  const stop = head.lastIndexOf(". ");
+  return (stop > max * 0.4 ? head.slice(0, stop) : head.slice(0, Math.max(head.lastIndexOf(" "), 1))).replace(/[,.\s]+$/, "");
+}
+
+/**
+ * One scene's setting sentence: its label (and place), then what it looks like. A shot with avatars is not sent the scene
+ * picture, so a bare label ("Scene 1") would tell the video model nothing. The label stays first so the shot's scene can be read back.
+ */
+export function settingSentence(label: string, place: string | null, note: SceneNote | null): string {
+  const where = place ? `${place} (${label})` : label;
+  const what = brief((place ? note?.places.find((row) => row.name === place)?.what : "") || note?.summary || "");
+  return `Setting: ${where}${what ? `: ${what}` : ""}.`;
+}
+
+/** The setting line a shot's prompt gets, or nothing when it is set in no scene. */
+export function settingLine(scenes: readonly SceneEntry[], at: ShotScene): string {
+  if (at.index === null) return "";
+  const scene = scenes[at.index]!;
+  return settingSentence(scene.label, at.place, scene.note);
+}
+
+/** Replaces the shot's `Setting:` sentence (always last, as the planner writes it) with a new one, or removes it. */
+export function withSetting(prompt: string, line: string): string {
+  const base = prompt.replace(/\s*Setting: [^\n]*$/, "").trimEnd();
+  return line ? `${base} ${line}`.trim() : base;
+}
+
+/** The place a prompt's Setting sentence names, when it is one of these places. */
+export function placeInSetting(prompt: string, places: readonly string[]): string {
+  const named = /Setting: ([^.\n(]*?)(?: \(|\.)/.exec(prompt)?.[1]?.trim().toLowerCase();
+  return places.find((place) => place.toLowerCase() === named) ?? "";
+}

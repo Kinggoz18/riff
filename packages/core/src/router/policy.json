@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "preference": "balanced",
+  "requirePriceListed": true,
+  "maxFinalUsd": 3.0,
+  "models": {
+    "fal:minimax/h3/reference-to-video": { "tier": "economy", "realFaces": "unknown", "startFrame": false, "durationSec": [5, 15], "resolutions": ["480P", "768P"], "usdPerSec": { "480P": 0.05, "768P": 0.06 }, "send": { "prompt_expansion_mode": "disabled" }, "extraReferences": { "free": 5, "usdEach": 0.08 }, "priceSource": "fal page 2026-11-01" },
+    "fal:minimax/h3-max/3d-to-video": { "tier": "economy", "realFaces": "unknown", "startFrame": false, "layoutGuide": true, "durationSec": [1, 15], "resolutions": ["480P", "768P", "1080P"], "usdPerSec": { "480P": 0.05, "768P": 0.08, "1080P": 0.16 }, "requestUsd": 0.5, "minShotSec": 5, "generatedReferenceUsd": 0.1, "layoutCuts": true, "send": { "max_generated_reference_images": 1 }, "priceSource": "fal page 2026-11-06" },
+    "fal:minimax/h3-max/reference-to-video": { "tier": "economy", "realFaces": "unknown", "startFrame": true, "layoutGuide": true, "durationSec": [1, 15], "resolutions": ["480P", "768P", "1080P"], "usdPerSec": { "480P": 0.05, "768P": 0.08, "1080P": 0.16 }, "send": { "prompt_expansion_mode": "disabled" }, "priceSource": "fal page 2026-11-01" },
+    "fal:alibaba/wan-3.0/reference-to-video": { "tier": "economy", "realFaces": "sometimes", "startFrame": true, "layoutGuide": false },
+    "fal:fal-ai/kling-video/o3/standard/reference-to-video": { "tier": "standard", "realFaces": "yes", "startFrame": true },
+    "fal:fal-ai/kling-video/o3/pro/reference-to-video": { "tier": "standard", "realFaces": "unknown", "startFrame": true },
+    "replicate:kwaivgi/kling-v3-omni-video": { "tier": "standard", "realFaces": "yes", "startFrame": true, "layoutGuide": true },
+    "fal:bytedance/seedance-2.5/reference-to-video": { "tier": "premium", "realFaces": "no", "startFrame": true, "layoutGuide": true, "durationSec": [4, 30], "resolutions": ["480p", "720p"], "usdPerSec": { "480p": 0.2205, "720p": 0.473 }, "priceSource": "fal page 2026-11-01" }
+  },
+  "chains": {
+    "faces": ["fal:fal-ai/kling-video/o3/standard/reference-to-video", "replicate:kwaivgi/kling-v3-omni-video"],
+    "startFrame": ["fal:minimax/h3-max/reference-to-video", "fal:alibaba/wan-3.0/reference-to-video", "fal:fal-ai/kling-video/o3/standard/reference-to-video"],
+    "noStartFrame": ["fal:minimax/h3/reference-to-video", "fal:minimax/h3-max/reference-to-video", "fal:alibaba/wan-3.0/reference-to-video"],
+    "realism": ["fal:fal-ai/kling-video/o3/pro/reference-to-video", "fal:bytedance/seedance-2.5/reference-to-video"],
+    "layout": ["fal:minimax/h3-max/3d-to-video", "fal:minimax/h3-max/reference-to-video"],
+    "premium": ["fal:bytedance/seedance-2.5/reference-to-video", "fal:fal-ai/kling-video/o3/pro/reference-to-video", "fal:alibaba/wan-3.0/reference-to-video"]
+  }
+}

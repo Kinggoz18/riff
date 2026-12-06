@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { parseSceneNote, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
+import type { ReferenceUse } from "../types.js";
+
+const use = (id: string): ReferenceUse => ({ source: { type: "asset", id }, role: "scene", strength: 0.8 });
+const village = { summary: "A harbour village at dusk.", places: [{ name: "lighthouse", what: "tall tower on the left" }, { name: "market square", what: "stalls in the centre" }] };
+const scenes = sceneEntries([{ use: use("a"), name: "harbour", note: village }, { use: use("b"), name: null, note: { summary: "A quiet forest road.", places: [] } }, { use: use("c"), name: "undescribed", note: null }]);
+
+describe("scene notes", () => {
+  it("reads places, and an unreadable reply still gives a one-place note", () => {
+    expect(parseSceneNote(`Sure: ${JSON.stringify(village)}`)).toEqual(village);
+    expect(parseSceneNote('{"scene":"A figure on wet asphalt.","camera":"eye level"}')).toEqual({ summary: "A figure on wet asphalt.", places: [] });
+    expect(parseSceneNote("a foggy pier with one lamp")).toEqual({ summary: "a foggy pier with one lamp", places: [] });
+    expect(parseSceneNote("{ not json").places).toEqual([]);
+    expect(parseSceneNote(JSON.stringify({ summary: "x", places: Array.from({ length: 12 }, (_, i) => ({ name: `p${i}`, what: "w" })).concat([{ name: "", what: "no name" }]) })).places).toHaveLength(6);
+  });
+  it("labels by name, else by position, and tells the planner places are optional", () => {
+    expect(scenes.map((s) => s.label)).toEqual(["harbour", "Scene 2", "undescribed"]);
+    const line = sceneLine(scenes);
+    expect(line).toContain("harbour: A harbour village at dusk.. Places: lighthouse (tall tower on the left); market square");
+    expect(line).toContain("undescribed: a picture of a place (not described)");
+    expect(line).toContain("may show only part of a scene, leave a landmark out of frame, or cut to another scene");
+    expect(sceneLine([])).toBe("");
+  });
+});
+
+describe("scene for a shot", () => {
+  it("the shot's own words win, naming a place picks its scene", () => {
+    expect(sceneForShot("Wide on the lighthouse as the lamp turns.", { scene: "Scene 2" }, scenes, null)).toEqual({ index: 0, place: "lighthouse" });
+    expect(sceneForShot("Cut to Scene 2, the empty road.", { scene: "harbour" }, scenes, 0)).toEqual({ index: 1, place: null });
+  });
+  it("a shot may leave the landmark out, and may be set in no scene at all", () => {
+    expect(sceneForShot("A close shot of a rope.", { scene: "harbour", place: "market square" }, scenes, null)).toEqual({ index: 0, place: "market square" });
+    expect(sceneForShot("A close shot of a rope.", { scene: "harbour", place: "" }, scenes, null)).toEqual({ index: 0, place: null });
+    expect(sceneForShot("A close shot of a rope.", { scene: "harbour", place: "a made-up castle" }, scenes, null)).toEqual({ index: 0, place: null });
+    expect(sceneForShot("Inside a dark room.", { scene: "" }, scenes, 0)).toEqual({ index: null, place: null });
+  });
+  it("an unknown scene label or no choice falls back to the scene before, or the only scene", () => {
+    expect(sceneForShot("Rope.", { scene: "invented" }, scenes, 1)).toEqual({ index: 1, place: null });
+    expect(sceneForShot("Rope.", {}, scenes, null)).toEqual({ index: 0, place: null });
+    expect(sceneForShot("Rope.", {}, scenes.slice(0, 1), null)).toEqual({ index: 0, place: null });
+    expect(sceneForShot("Rope.", {}, [], null)).toEqual({ index: null, place: null });
+  });
+  it("the setting line says what the place looks like, short, after the scene label", () => {
+    const long = sceneEntries([{ use: { source: { type: "asset", id: "a" }, role: "scene", strength: 0.8 }, name: null, note: { summary: `A canyon at twilight. ${"Mist hangs over the water. ".repeat(12)}`, places: [{ name: "Statue Canyon", what: "two colossal statues flank a waterfall over a turquoise river" }] } }]);
+    expect(settingLine(long, { index: 0, place: "Statue Canyon" })).toBe("Setting: Statue Canyon (Scene 1): two colossal statues flank a waterfall over a turquoise river.");
+    const whole = settingLine(long, { index: 0, place: null });
+    expect(whole.startsWith("Setting: Scene 1: A canyon at twilight.")).toBe(true);
+    expect(whole.length).toBeLessThan(200);
+    expect(withSetting(`Wide. Setting: Scene 1: old text.`, whole)).toBe(`Wide. ${whole}`);
+    expect(placeInSetting("Wide. Setting: Statue Canyon (Scene 1): two statues flank a waterfall.", ["Statue Canyon"])).toBe("Statue Canyon");
+  });
+  it("the setting line names the place and scene, or the scene alone, or nothing", () => {
+    expect(settingLine(scenes, { index: 0, place: "lighthouse" })).toBe("Setting: lighthouse (harbour): tall tower on the left.");
+    expect(settingLine(scenes, { index: 1, place: null })).toBe("Setting: Scene 2: A quiet forest road.");
+    expect(settingLine(scenes, { index: 2, place: null })).toBe("Setting: undescribed.");
+    expect(settingLine(scenes, { index: null, place: null })).toBe("");
+  });
+});
+
+describe("editing a shot's setting by hand", () => {
+  it("replaces, adds and removes the Setting sentence without touching the rest", () => {
+    expect(withSetting("Wide on the lighthouse. Ends with: Both bow. Setting: lighthouse (harbour).", "Setting: market square (harbour).")).toBe("Wide on the lighthouse. Ends with: Both bow. Setting: market square (harbour).");
+    expect(withSetting("A rope on a barrel. Setting: Scene 1.", "Setting: lighthouse (Scene 1).")).toBe("A rope on a barrel. Setting: lighthouse (Scene 1).");
+    expect(withSetting("A rope on a barrel.", "Setting: Scene 2.")).toBe("A rope on a barrel. Setting: Scene 2.");
+    expect(withSetting("A rope on a barrel. Setting: Scene 1.", "")).toBe("A rope on a barrel.");
+    expect(withSetting("", "Setting: Scene 1.")).toBe("Setting: Scene 1.");
+  });
+  it("reads back which place a shot is set in", () => {
+    expect(placeInSetting("Rope. Setting: lighthouse (harbour).", ["lighthouse", "market square"])).toBe("lighthouse");
+    expect(placeInSetting("Rope. Setting: Scene 1.", ["lighthouse"])).toBe("");
+    expect(placeInSetting("Rope.", ["lighthouse"])).toBe("");
+  });
+});

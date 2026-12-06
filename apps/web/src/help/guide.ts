@@ -1,0 +1,1393 @@
+import { catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, linkState, toolShown, type Deployment, type DeploymentTool } from "@riff/core";
+import { deployment } from "@/brand";
+import { CONTRACT_ROWS, MODEL_SCHEMA_ROWS, PROVIDER_MANIFEST_ROWS, THEME_TOKEN_ROWS, TOOL_ROWS, referenceLines } from "./extension-reference";
+
+/** A body line that starts with ```json is shown as a formatted code block. */
+export function code(value: unknown): string {
+  return "```json\n" + JSON.stringify(value, null, 2) + "\n```";
+}
+
+export type GuideLink = { href: string; label: string };
+
+function toolLink(id: string): GuideLink {
+  const row = catalogById(id);
+  return { href: catalogPageHref(id), label: row ? `Open ${row.name} page` : id };
+}
+
+export type GuideSection = {
+  id: string;
+  title: string;
+  summary: string;
+  body: string[];
+  related?: GuideLink[];
+  image?: { src: string; alt: string };
+  /** The tool this section explains, when a deployment may leave it out (`deployment.ts`). */
+  part?: DeploymentTool;
+};
+
+export type GuideTopic = {
+  id: string;
+  title: string;
+  summary: string;
+  sections: GuideSection[];
+  /** The tool this topic explains, when a deployment may leave it out (`deployment.ts`). */
+  part?: DeploymentTool;
+};
+
+const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
+  {
+    id: "start",
+    title: "Getting started",
+    summary: "Find your way around, add a key, and choose where files go.",
+    sections: [
+      {
+        id: "tour",
+        title: "Find your way around",
+        summary: "One prompt box, the tools on the rail, and your project at the top.",
+        body: [
+          "Home asks What are we making? Describe it and press Let it rip. Create opens and makes the take. The price shows beside the button before anything is spent.",
+          "The rail on the left holds Home, Explore, Create, Recast, Planner, Editor, Assets and History. The tool you are in has a soft tile and a pink icon.",
+          "The top bar holds the project you are in, search, Activity, the Guide and Settings. Everything you make belongs to the project named there. Open its menu to switch, rename, copy or delete a project, or to start a new one.",
+          "Activity shows whether your keys are saved, how many providers are connected and what you have spent. Open it to see what is running and what finished.",
+          "Create, Recast, Planner and Editor share one layout: the work in the middle, the project pane on the left and the inspector on the right. Open or close a pane with the button at its top corner of the canvas, or with the [ and ] keys. Each tool remembers what you chose. On a narrow screen the panes open as sheets.",
+        ],
+        related: [{ href: "/", label: "Open Home" }, { href: "/explore", label: "Open tools and features" }],
+        image: { src: "/guide/home.webp", alt: "Home with the prompt box, the starting formats and recent projects." },
+      },
+      {
+        id: "keys",
+        title: "Add a key",
+        summary: "Riff makes pictures and clips with your own provider keys.",
+        body: [
+          "Open Settings, then Keys. Paste the keys you have and press Test key once. It checks and saves every filled field, and a Saved badge with the last four characters means it stuck.",
+          "A Fal key is optional. Open Optional Fal key if you have one. You can continue with either key. Keys for providers you add as extensions are under Other providers.",
+          "Riff only uses keys you save here. Nothing is imported from the environment on start, and the keys stay on this computer.",
+          "If the test fails you will see: The key was rejected. Check the key and test again. If the model list is busy, wait a moment and test again.",
+          "Each model role needs a connected pick before setup is done. Quality and checks, in this guide, covers which roles take pictures of real people.",
+        ],
+        related: [{ href: "/settings/keys", label: "Open Keys" }, { href: "/guide/quality#faces", label: "Face references" }],
+        image: { src: "/guide/settings-keys.webp", alt: "Settings, Keys with the key fields and one Test key button." },
+      },
+      {
+        id: "files",
+        title: "Where files are stored",
+        summary: "On this computer, or in a bucket you set.",
+        body: [
+          "Open Settings, then Storage. Local is the default: files stay in the data folder on this computer.",
+          "Making pictures and clips with a provider needs a bucket, because a model loads your pictures from a link and a folder on this computer cannot make one. We recommend Cloudflare R2; other S3-compatible buckets also work. Test the bucket before you save.",
+          "Until a bucket is set, Home and Create show a storage card instead of starting paid work. Editing, exporting and uploads work without one.",
+        ],
+        related: [{ href: "/settings/storage", label: "Open Storage" }, { href: "/guide/r2", label: "Set up Cloudflare R2" }],
+        image: { src: "/guide/settings-storage.webp", alt: "Settings, Storage with Local and the bucket fields." },
+      },
+    ],
+  },
+  {
+    id: "explore",
+    title: "Home and search",
+    summary: "Start from a prompt, find any screen, and browse what each tool does.",
+    sections: [
+      {
+        id: "home",
+        title: "Home",
+        summary: "One prompt box, six starting formats and your recent projects.",
+        body: [
+          "Describe what you want and press Let it rip. Create opens and starts the take, with the same checks as in Create. The price shows beside the button first.",
+          "The chip under the prompt opens the output options: Video, Still or Sequence, then the shape, the length and the model your Settings use. Shape and length list only what that model makes. Sequence opens Planner with your brief instead of making one take.",
+          "The paperclip attaches pictures or cast to this take. Block the shot with a 3D layout, in the output options, opens Create with stand-ins and a camera to place.",
+          "Start from lists the formats: UGC ad, Influencer, Explainer, Music video, Product demo and Short story. Each opens Planner with its shape, a starting idea and what it needs, such as a product picture or a track.",
+          "Recent shows your latest projects. All projects opens the project menu, where you can search, switch and start a new one.",
+        ],
+        related: [{ href: "/", label: "Open Home" }],
+      },
+      {
+        id: "search",
+        title: "Search",
+        summary: "Find a screen, a setting or a file, or start from a sentence.",
+        body: [
+          "Press Command K or Control K, or click the search box in the top bar. Type a tool, a setting or the name of a file. Arrow keys move, Enter opens, Escape closes.",
+          "Type a sentence and press Enter to start Create with those words. Start with /plan, /edit or /recast to open Planner, Editor or Recast instead.",
+        ],
+      },
+      {
+        id: "pages",
+        title: "Tool and feature pages",
+        summary: "What each tool does, with a button that opens it ready to use.",
+        body: [
+          "Explore, on the rail, lists every tool and the features inside it.",
+          "A tool page opens Create, Planner, Assets, Editor or Recast, already set. A feature page says what you put in and what you get, then opens the tool on the right step.",
+          "Learn more comes back to this guide.",
+        ],
+        related: [{ href: "/explore", label: "Open tools and features" }, toolLink("video"), toolLink("planner"), toolLink("avatars"), toolLink("editor"), toolLink("recast")],
+      },
+    ],
+  },
+  {
+    id: "generate",
+    title: "Create",
+    summary: "Describe a shot, make takes, and keep the one you want.",
+    sections: [
+      {
+        id: "shot",
+        title: "Prompt and output",
+        summary: "Write the prompt under the stage, then choose what to make.",
+        body: [
+          "The selected take fills the stage. The prompt card floats under it, and your takes sit in a strip along the bottom.",
+          "Write what you want to see. Type @ to name someone from the project cast. The paperclip attaches pictures or cast to this take only.",
+          "The chip in the prompt card, for example Video · 16:9 · 4 s · Auto, opens the output options: Video or Image, shape, length and size, and Model and Quality for this job. They list only what the chosen model makes.",
+          "✦ Improve rewrites your prompt before anything is made. It keeps the people, product and place your project already has, writes a picture prompt for a still and a motion prompt for a clip, and stays within the model's length. Nothing changes until you Accept.",
+          "The price sits beside Let it rip. Spent so far in Create is what the takes listed here have cost, their checks included.",
+          "Open the inspector with the button at the top right, or the ] key. Its Settings tab holds Shot (shot type, camera, viewpoint and lens), Cast & references, Frames, Look and Advanced, and remembers which sections you left open. Advanced holds Seed, Native sound and Send my words as written.",
+        ],
+        related: [{ href: "/generate", label: "Open Create" }, toolLink("video"), toolLink("image"), toolLink("style")],
+        image: { src: "/guide/create.webp", alt: "Create with a take on the stage, the prompt card under it and the inspector open." },
+      },
+      {
+        id: "look",
+        title: "Cast, frames and look",
+        summary: "Use the project's cast and look, or change them for one take.",
+        body: [
+          "Cast & references shows the project cast and what you attached to this take. Look uses the project's style, preset and Photoreal setting unless you choose Override for this take.",
+          "Choose avatars and pictures together: a setting, objects or other people. Style packs and style pictures are hidden with avatars, which keep their own look. When a Planner shot carries more pictures than the model takes, every character keeps its face first, then its full body, then one setting picture.",
+          "Frames sets a start frame or an end frame for a video, and a clip under Match this motion. Use a PNG, JPEG or WebP under 20 MB.",
+          "Image task shows only for an image. Single image creates a standalone still. Edit with references is offered when pictures are attached. Character sheet asks for four stills in one run when the model allows it. First and last frame tasks make stills for video; they do not make video. Angle appears only when editing a Character, Product or Outfit reference.",
+          "The picture picker shows the model's limit and your count. Uploads are selected as they arrive; Remove undoes a selection, Cancel leaves the attached pictures unchanged, and Use applies the list. A model that takes one picture replaces the selection when you choose another.",
+        ],
+        related: [{ href: "/generate?section=look", label: "Open Look" }, toolLink("view")],
+      },
+      {
+        id: "review",
+        title: "Sent and Review",
+        summary: "See exactly what was sent, then judge the take.",
+        body: [
+          "The inspector has three tabs. Settings holds everything above. Sent shows your words and what Riff added for the selected take. Review shows its scores and the decisions you can make.",
+          "Let it rip becomes available when your prompt and any required inputs are ready. The newest take is selected, and the arrow keys move between takes.",
+          "The take's menu holds Rename, More like this, Improve this take, Compare models, Edit inputs, Download and Add to edit. A still can also become the project look, join the cast or be used as a scene.",
+          "Improve this take changes a finished take. Describe a change, or Mark an area: drag over the part to change and, for a clip, choose From and To seconds. Only the take itself is sent; who and what it shows are kept by name. A picture comes back as a new take; a clip comes back as a new take with only the marked seconds changed.",
+          "Compare models makes one more take with the same words and seed on another model, so you can flip between the two.",
+          "Reload keeps the prompt and options, and jobs keep running. Command or Control plus R reloads and does not reshoot.",
+        ],
+        related: [{ href: "/generate?section=review", label: "Open Review" }],
+      },
+      {
+        id: "still",
+        title: "What a still is",
+        summary: "A still is a picture, not a clip.",
+        body: [
+          "Use a still when you want a keyframe, a character sheet, or a first or last frame.",
+          "Choose Image in the output options and an Image task in the inspector's Shot section. Frames and motion apply to video.",
+          "In Assets, Make a still opens Create with that reference attached, and Make a view opens Edit with references.",
+        ],
+        related: [{ href: "/generate?output=still", label: "Open a still" }, toolLink("image"), toolLink("view")],
+        image: { src: "/guide/create-still.webp", alt: "Create set to make an image." },
+      },
+      {
+        id: "draft",
+        title: "Drafts and Make it HD",
+        summary: "A first pass, then a sharper run on the same inputs.",
+        body: [
+          "Let it rip makes a draft and selects it in the takes strip.",
+          "Use this take, in Review, approves the draft. Make it HD then shows two ways with their prices. Finish this take enlarges the exact draft you approved. Re-render in HD makes the clip again on the final model. Score again checks the same clip without making a new one.",
+          "If a finished take already has the same inputs, Let it rip says so before it spends: Reuse it opens that take, and Make a new take renders another.",
+          "Add to edit, in the take's menu, appends the clip to the project's edit and opens the Editor.",
+        ],
+        related: [{ href: "/guide/quality#qa", label: "Scores and checks" }],
+      },
+    ],
+  },
+  {
+    id: "cameras",
+    title: "Camera moves",
+    summary: "One camera move per shot.",
+    sections: [
+      {
+        id: "chips",
+        title: "Choose a camera move",
+        summary: "Choose Camera in the inspector's Shot section. No camera move is selected at first.",
+        body: [
+          "The phrase is added after your prompt. The counter includes it.",
+          "Choose No camera move to clear it.",
+          "If Camera or Style will not fit, Create says Shorten the prompt to fit Camera and Style, before you spend.",
+        ],
+        related: [{ href: "/generate?section=motion", label: "Open Frames" }, toolLink("cameras")],
+      },
+      {
+        id: "moves",
+        title: "The moves",
+        summary: "What each move does, in one line.",
+        body: [
+          "Static: the camera holds still.",
+          "Push in: the camera moves slowly toward the subject.",
+          "Pull out: the camera moves slowly away.",
+          "Orbit left: the camera circles left around the subject.",
+          "Orbit right: the camera circles right around the subject.",
+          "Crane up: the camera rises.",
+          "Crane down: the camera drops.",
+          "Tilt up: the camera tips up in place.",
+          "Pan left: the camera turns left in place.",
+          "Pan right: the camera turns right in place.",
+          "Handheld: a slight handheld shake.",
+          "Handheld, subtle: a gentle natural drift.",
+          "Phone, vertical: casual upright framing, held at arm's length.",
+          "Dolly zoom: the camera pushes in while the view widens.",
+          "Top down: the camera looks straight down.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "styles",
+    title: "Style packs",
+    summary: "A named look for stills and clips.",
+    sections: [
+      {
+        id: "what",
+        title: "What a pack does",
+        summary: "One pack changes the still and the shot the same way.",
+        body: [
+          "Choose a pack in the project pane's Look tab to use it in every shot, or in Create's Look section, under Override for this take, for one take. Packs are hidden when avatars are attached. The built-in packs are: Cel, Watercolor, Clay, Comic, Pixel, Painterly, Caricature, Realistic 3D, and Realistic.",
+          "Each pack has a short phrase. The phrase is added after your prompt, after a camera move if you picked one.",
+          "None is selected at first. Tap the selected pack to clear it.",
+        ],
+        related: [
+          { href: "/generate?section=look", label: "Open Look" },
+          toolLink("style"),
+        ],
+      },
+      {
+        id: "mix",
+        title: "Mix with pictures",
+        summary: "Your pictures go first. The pack fills what is left. Avatars keep their saved look.",
+        body: [
+          "Character images stay together first, followed by style images and the other roles. A short legend tells the model what each image is for.",
+          "Built-in tiles show the full pack cover. Your own pictures and previews take priority as model references. A built-in cover is optional: if it cannot fit the selected model, the phrase still applies. Style images guide the look without copying their content.",
+          "A start frame is sent with your references when the model has both fields. A last-frame still is sent on the model's last-frame field.",
+        ],
+      },
+      {
+        id: "previews",
+        title: "Make previews",
+        summary: "Pack images are made only when you tap Make previews.",
+        body: [
+          "Until then each pack shows its cover, name, and phrase.",
+          "Make previews uses the image-role key and counts against the call caps.",
+          "Packs that already have images are skipped. It does not run on its own.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "motion",
+    title: "Match this motion",
+    summary: "Guide a clip with a source video.",
+    sections: [
+      {
+        id: "guide",
+        title: "Motion guide",
+        summary: "Optional. With no clip, nothing changes.",
+        body: [
+          "In Frames, pick a source clip under Match this motion. Then choose a Motion guide.",
+          "The clip is sent to the model as the motion guide. A clip from Assets uses the same path. Create uses a single native model request: output and motion clips follow each model's documented lengths; Riff allows up to 30 seconds only when a model publishes none. Input motion duration does not extend output duration, and clips are never silently trimmed or automatically stitched in Create.",
+          "Fast tracks a face locally. Advanced uses depth. Advanced + face does both.",
+          "Native sound is off unless you turn it on. It only shows when the model can write sound.",
+          "Frames and motion are available for Video.",
+        ],
+        related: [{ href: "/generate?section=motion", label: "Open Frames" }],
+      },
+    ],
+  },
+  {
+    id: "blocked-shot",
+    part: "blocking",
+    title: "Blocked shot",
+    summary: "Place stand-ins and a camera in 3D. The clip follows the layout.",
+    sections: [
+      {
+        id: "what",
+        title: "What blocking does",
+        summary: "A layout sets the camera, positions and timing. The model makes the rest.",
+        body: [
+          "A blocked shot starts from a simple 3D layout: coloured stand-ins and a camera path. Riff draws it as a plain grey clip and sends it to a video model as the guide.",
+          "The layout sets where the camera is, where each person or thing stands, and when it moves. The model supplies the picture: who they look like, the materials, the light, the motion detail and the sound.",
+          "Your words stay yours. They go first, followed by one sentence that says what the layout is for, a line that says which stand-in is whom (the red figure is Alex), and a timeline that spans the whole clip, such as 0–6 s, one continuous take, with who moves which way. The camera move is not added to your words, because the layout carries it.",
+          "For the best result keep the camera move simple, give each stand-in a clearly different shape and colour, and attach your own pictures of the people, product or place. Pictures set how things look; the layout never does, so do not attach a frame from the layout as a picture.",
+          "Blocking is a feature of Video, Planner shots and the Editor. Recast does not use it: Recast keeps the motion of a clip you give it.",
+        ],
+        related: [{ href: "/generate", label: "Open Create" }, toolLink("blocked-shot")],
+      },
+      {
+        id: "figures",
+        title: "Figures, props and actions",
+        summary: "People are jointed clay mannequins with ready-made actions; vehicles, buildings and nature are clay models; the rest are plain blocks.",
+        body: [
+          "In the layout's Stand-ins section, What it is picks a person, a dog, cat or horse, or a thing: about 80 clay models of cars, vans, trucks, shops, apartment blocks, towers, trees, rocks, fences and more, plus simple props such as a chair, sword or phone. Each one is drawn at its real size in plain clay in its one colour, with no texture, so the video model reads it as a guide and not as the look.",
+          "Something Riff has no model for stays a plain block sized like the real thing: a vehicle is a long flat box, a tree or tower a tall one.",
+          "Figures walk or run on their own when their keyframes move them, with steps matched to their speed, and stand still when they stop. Add an action to play from a time: more than 100, such as wave, talk on a phone, fold arms, sit, crouch, jump, punch, kick, dance, dig, fish, aim or swing a sword. The legs keep walking underneath when the action only moves the arms.",
+          "The models and actions ship with Riff and are drawn on this computer; the 3D view loads them once when it opens.",
+          "When the model drafts the scene it picks the figures, props and actions, and can pose single bones, put a hand or foot on a point or another subject, turn a head toward something, put a prop in a hand, and fill a crowd. All of it is data that is checked before you see it; nothing in it runs as code.",
+          "The layout checks the scene as you edit: a camera inside something, a subject under the ground or never in the picture, and subjects that pass through each other. These are notes; you decide what to change.",
+          "Check the draft can also look at the draft's own frames: Riff draws a few frames, a picture-reading model looks for mistakes and returns a fixed scene, up to twice. It is off unless you tick it, and its price is shown before you start.",
+        ],
+        related: [{ href: "/generate", label: "Open Create" }],
+      },
+      {
+        id: "blocking-moments",
+        title: "Moments: blows, shoves, catches and throws",
+        summary: "Say when two stand-ins meet; Riff times the move, closes the distance, lands the contact and plays the reaction.",
+        body: [
+          "A moment is the instant something happens between two stand-ins: a strike lands (with a hand, a foot or something held), a push, a grab, a collision, a pass or a throw. You give the time of the contact, not when the move starts.",
+          "Riff starts the move early enough that it lands on that time, walks or runs the figure in to the right distance, turns both toward each other, and puts the fist, foot or prop exactly on the head, chest, hips or feet. If the target is just out of reach, the body leans into it.",
+          "The one who is hit reacts from the force, or as you choose: flinch, stagger, knockback, fall, block, dodge or brace. The body snaps along the blow and settles, a hard hit pushes them back and they stay there, and a big hit gives the camera a short jolt. A dodge makes the blow miss for real.",
+          "A pass or a throw flies the prop on an arc from the hand, to the other figure's hand or to the part it hits.",
+          "When the model drafts a scene it writes moments too, and can make its own moves from the built-in ones: the other side, part of a move, faster or slower, or with extra bone keys. Moves from scenes you make takes from are kept in this computer's move library and offered to later drafts.",
+          "The checks name what cannot work, such as a move with too little time before its contact or a figure that would have to run impossibly fast to arrive. With Check the draft ticked, the frames are taken around each moment.",
+        ],
+        related: [{ href: "/generate", label: "Open Create" }],
+      },
+      {
+        id: "modes",
+        title: "Block the shot",
+        summary: "One switch under your words; one Let it rip.",
+        body: [
+          "Block the shot sits under the prompt in Create when you make a video. Off is the default: the shot is made from your words and camera choice.",
+          "Model drafts it: Let it rip asks the planner model for the figures, props, moments and camera path, then makes the take with that layout, in one action. Its one text call is included in the price beside Let it rip. Tick Show me the layout first to stop after the draft and look at it; Let it rip again makes the take. Check the draft looks at its own frames and fixes mistakes, with up to two more calls.",
+          "A drafted layout can be changed in its settings: move stand-ins, change the length or the camera, and Undo. Draft it again replaces it with a new draft on the next Let it rip.",
+          "In the Planner shot inspector, under Fix this shot, and in the Editor's Fix section, the same switch is saved on the shot. Rendering or reshooting a shot on Model drafts it drafts its layout first, in the same action; Draft the layout now does it ahead so you can look. On Home, turn on Block the shot with a 3D layout in the output options to open Create with it on.",
+        ],
+      },
+      {
+        id: "view",
+        title: "The layout",
+        summary: "It plays where the take will appear; its settings are in the inspector.",
+        body: [
+          "With blocking on, the canvas switches between Layout and Takes. Layout shows the 3D view through the shot's camera, or a free view you can orbit; orbiting never changes the layout. In the Planner and the Editor it sits at the top of the shot's Blocking section.",
+          "Play and the time slider show the move, with a mark at each moment and each cut. Cut here marks a hard cut at that moment. Select a stand-in from the chips under the view to edit it.",
+          "The inspector holds the layout's settings in sections: Scene, Stand-ins, Moments and Camera path. Every change applies at once, and Undo steps back.",
+          "Stand-ins have a name, shape, colour and size, and a list of keyframes: when, where and which way they face. The camera has a lens, a path of keyframes and an option for hand-held shake. Camera move rebuilds the path around your stand-ins.",
+          "Every control is a number or a button, so it works with a keyboard and on a phone. A change that does not fit says why and leaves the layout as it was. Start again from the shot settings resets it.",
+        ],
+        related: [{ href: "/guide/cameras", label: "Camera moves" }],
+      },
+      {
+        id: "models",
+        title: "Which models take a layout",
+        summary: "Riff picks one that takes a guide video.",
+        body: [
+          "A blocked shot is routed to a model that takes a guide video, and the choice is shown on the card before you spend. H3 Max 3D to Video is built for this. Others that take a guide video, such as Seedance, Wan and Kling Omni, can be used too.",
+          "The clip sets the length and picture shape, so it needs no separate length or size. Some models take no seed, so a take cannot be repeated by seed.",
+          "A layout cannot be combined with a start frame, an end frame or a motion clip yet. Remove one, or turn blocking off.",
+          "Cuts inside the layout only go to a model that follows them. Otherwise the reason is shown, and you can remove the cuts.",
+        ],
+        related: [{ href: "/guide/memory#sent", label: "What is sent" }],
+      },
+      {
+        id: "faces",
+        title: "Real faces",
+        summary: "A warning, not a block.",
+        body: [
+          "With real faces, Riff prefers a model that has taken them. If only a model not proven on real faces is available, it runs with a warning before you spend: it may reject the faces, and Riff will not retry the same model.",
+        ],
+      },
+      {
+        id: "cost",
+        title: "Cost",
+        summary: "A request fee, a minimum per shot, and sometimes a picture.",
+        body: [
+          "The price shown before you spend includes the model's rate for the clip, its request fee, and the model's minimum length for each shot. A cut starts a new shot.",
+          "When you attach no pictures, some models make one for you, and that is priced as its own line. Attach your own pictures to avoid it.",
+          "Make it HD reuses the same layout clip. It is not drawn again.",
+          "A model with no listed terms for the layout clip says the full price is unknown instead of guessing. Some models also charge a small amount for very long inputs, which is not included in the price shown.",
+        ],
+        related: [{ href: "/guide/pricing", label: "Pricing" }],
+      },
+      {
+        id: "not-covered",
+        title: "What blocking does not do",
+        summary: "Where a layout stops.",
+        body: [
+          "The finished clip is not checked against the layout's camera or the order of its subjects, and it cannot be played side by side with its layout.",
+          "A layout cannot go with a start frame, an end frame, a motion clip, or a voice or sound reference.",
+          "Another angle for a Planner shot is a paid picture; it is not drawn from the layout.",
+          "A layout with cuts is not split into separate shots for a model that does not follow cuts.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "recast",
+    title: "Recast",
+    summary: "Keep the motion. Swap the cast.",
+    sections: [
+      {
+        id: "setup",
+        title: "Source and draft",
+        summary: "Two players, one playhead.",
+        body: [
+          "Open Recast from the rail. Source and Draft sit side by side. The card under them holds the motion guide, the cast, an optional prompt, the price and Let it rip. Mode, what to replace, the source trim and audio are under Settings in the inspector; scores, Make it HD, Export and Download are under Review.",
+          "Add a source clip of 3 to 30 seconds (MP4, WebM or MOV). Its motion and timing drive the recast. Add cast, products or outfits with +, then describe what should change, or leave the prompt blank to use a description of the source.",
+          "Trim sets In and Out on the reference video. Use this range cuts a new clip of 3 to 30 seconds and makes it the source; the original stays in Assets and nothing is spent. Motion guide sits under the reference video.",
+          "Each cast item says whether it is a Character, Product or Outfit. + opens the picker. Play runs Source and Draft together; Space plays and pauses. A draft only shows beside the source it was made from. R asks before it makes another draft, with the price.",
+          "The prompt guidance follows Motion transfer, Object swap, or Restyle and the replacement target. Leaving the field never starts a job. Let it rip or Cmd or Ctrl plus Enter submits. Space plays both; if they drift, the draft snaps to the source.",
+          "Without a bucket, Recast shows Use a bucket for paid work.",
+        ],
+        related: [{ href: "/recast", label: "Open Recast" }, toolLink("recast")],
+        image: { src: "/guide/recast.webp", alt: "Recast with the source and the draft side by side." },
+      },
+      {
+        id: "transfer",
+        title: "Transfer",
+        summary: "Replace mapped subjects. Keep the move.",
+        body: [
+          "Motion transfer is the default mode. Let it rip stays disabled until a source clip and at least one reference or avatar are attached.",
+          "Mapped subjects take the motion, camera, and timing from the source clip. A subject can be a person or another form.",
+          "The model receives a prepared guide clip with pitched vocals, plus the cast stills. Recast uses a model that can take both. A pick that cannot take the guide is swapped before spend.",
+          "Each bound still replaces one subject throughout the clip. Every piece keeps those bindings, including when subjects move or leave the frame. Extra stills add nobody; unbound subjects keep their appearance. The model must accept every bound subject.",
+        ],
+        related: [toolLink("transfer")],
+      },
+      {
+        id: "swap",
+        part: "recast-guided",
+        title: "Swap",
+        summary: "Replace one character, outfit, or product.",
+        body: [
+          "Pick Object swap, then choose what to replace: The character, The outfit or The product.",
+        ],
+        related: [toolLink("swap")],
+      },
+      {
+        id: "restyle",
+        part: "recast-guided",
+        title: "Restyle",
+        summary: "Change the look. Keep the move.",
+        body: ["Pick Restyle and attach the look. Let it rip stays disabled until a source and reference are attached. Motion and timing stay with the source. Restyle is hidden with avatars; remove them to use it."],
+        related: [toolLink("restyle")],
+      },
+      {
+        id: "motion",
+        part: "recast-guided",
+        title: "Motion guide",
+        summary: "Fast, Advanced, or Advanced + face.",
+        body: [
+          "Fast: One person talking to camera. Face tracking runs locally and draws a mesh on the depth clip. If its model or browser is missing, open Settings and run setup.",
+          "Advanced: Full-body motion or several people. People become coloured depth; a video mask follows their movement while the background stays original.",
+          "Advanced + face: Full body plus facial expressions, with the mesh drawn on the depth composite.",
+          "Limits by mode. Fast: built for one person on screen, and suggested only for a portrait clip of 12 seconds or less with exactly one face; for two or more people use Advanced. Advanced: several people and full-body motion, no face mesh. Advanced + face: full body plus a face mesh for up to eight faces. In every mode the source clip is 3 to 30 seconds and up to 200 MB, and the cast holds up to four stills (the picker shows the exact count for the selected model).",
+          "After intake a Suggested tag marks one mode: Fast for one face in a short portrait clip, Advanced + face for one face in anything else, and Advanced for several faces or none. You can override it. It does not switch on its own after that.",
+        ],
+        related: [toolLink("motion-guide")],
+      },
+      {
+        id: "draft",
+        title: "Draft and HD",
+        summary: "Draft first. Make it HD is bound to that draft.",
+        body: [
+          "Let it rip makes a draft at the lowest listed resolution. Editing the prompt queues a new draft.",
+          "Make it HD includes upscale when the final model needs it. If the draft changed: This draft changed. Run a new draft, then try HD again.",
+          "Export drops generated audio and remuxes the original voice by default. Full original audio is the other mix. A 0.25 to 0.5 second picture gap holds the last frame; a larger gap fails. Download saves the clip. Reload keeps the source clip and cast.",
+          "Let it rip prepares the guide and makes a draft in one run. Use this take approves a held draft and opens Make it HD.",
+          "Finished drafts appear in Assets. Interrupted work resumes from saved files and predictions. Reshoot is an explicit new take of a failed piece.",
+          "A partial take shows its source time range and compares against that range, with one audio mix. Partial takes are named as partial in Assets. Missing source timing leaves the partial player independent. New splits prefer detected source cuts within the model's length limits; continuous shots keep their action order.",
+          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default, and the tested one), the same steps on fal's Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person and Riff skips its motion guide (new and untested), for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on. It accepts sources and makes drafts up to 30 seconds, splitting only into windows the model supports. Each cast piece is checked before continuing: below 50 out of 100, or an unreadable replacement check, stops with the paid piece and its chosen source audio. A recognizable but imperfect replacement can finish the draft with a QA warning. Use this take accepts a completed warned draft before HD.",
+          "Replacement checks use the QA model and count toward the call cap. A plan that needs more calls than the configured cap stops before provider work. Nothing is remade for you unless Careful is chosen in Settings, Quality. New clips have cover images; older missing covers are repaired in bounded background passes when the app starts.",
+          "After identity is accepted, QA scores the whole look. Make it HD waits for a passing appearance score or Use this take.",
+        ],
+        related: [{ href: "/recast", label: "Open Recast" }, { href: "/guide/pricing", label: "Open Pricing" }],
+      },
+    ],
+  },
+  {
+    id: "planner",
+    part: "planner",
+    title: "Planner",
+    summary: "Turn a brief or a script into shots, pictures, and one continuous cut.",
+    sections: [
+      {
+        id: "idea",
+        title: "Script",
+        summary: "Choose what AI text to generate, then review and start.",
+        body: [
+          "Script is optional: choose Skip, add shots myself to start on Board with an empty list. Script still holds the brief, and Edit brief opens it to change. Nothing is removed until you plan again; planning a different brief on a project with shots asks once whether to replace this plan or start a new project with the same cast, product, look, sound and scenes. Brief or script takes a sentence or a whole script. The more you give, the more each shot keeps.",
+          "A script with numbered scenes, scene headings, timestamps such as 0:04–0:09, or OPEN / ACTION / CAMERA / END parts is split on this computer first. Each scene becomes one shot and keeps its wording. The reader accepts many layouts: numbered or headed scenes (Scene 1, Part 2, 01 ·), bold or plain labels, time ranges or a single time at the start of a scene. Text with no markers at all is split by paragraph: the model only says where each shot starts, and every paragraph is kept as you wrote it. Timestamps set each shot's length; a length the draft model cannot make is moved to the nearest one it can, and that shot says so. The model only fills what the scene leaves out: camera, mood, lighting, framing and lens.",
+          "Planning output offers Shot plan, Story and shot plan, or Three alternative plans. A pasted script hides Story and shot plan. Choosing an output or format does not start a request. The summary states what will be made. Let it rip starts the reviewed generation.",
+          "Plan options, the chip in the header, holds aspect ratio, genre, planning output, format and what to make next. A format suggests a ratio only until you choose one.",
+          "The project pane owns Cast and Look. Add reusable people or objects there; its pictures go to planning and generation. Name them in the text, or say Image 1, Image 2. A shot that names nobody uses all of them.",
+          "Project pane World owns the setting, scene pictures, places and rules. Attach pictures of the places, made in Create or Home or uploaded. Planning looks at each one and finds the places in it, such as a landmark. Each shot is set in one scene, part of one, or none, and can leave a landmark out of frame or cut to another scene. A scene or place named in a shot's own text wins. On Board, a shot's Cast section has Scene and Place to set it by hand.",
+          "A new idea creates a separate project. Switch projects in the top bar, in every tool. Planning never starts video. When a step you started finishes, a short note appears and the next view opens: planning opens Board, and Watch shows the same note when the cut is ready. A shot with an avatar keeps its scene picture but no style, so the avatar keeps its own look.",
+          "A format fills a starting idea when the brief is empty and shapes the plan (see Formats). Three alternative plans requires a format and starts three planning jobs only after Let it rip. Open Alternatives in Plan tools, and choose Use this set without generating media.",
+        ],
+        related: [{ href: "/planner", label: "Open Script" }, toolLink("planner")],
+        image: { src: "/guide/planner-script.webp", alt: "Planner, Script with the brief beside its shots." },
+      },
+      {
+        id: "shots",
+        title: "Board",
+        summary: "Edit prompt, camera, mood, lighting, and cut.",
+        body: [
+          "Shot edits show their save state. Paid actions and project switches wait for acknowledgement. Save again recovers a failed save without discarding the entered values.",
+          "Board always shows shot pictures. A missing picture has Make. Select a card to open Prompt, Frames, Cast and Look in the shared inspector. Fix this shot, closed until you open it, holds Camera, Blocking, More pictures (an end picture, another angle, two models) and Length & join. Shift or Command selects several shots for Batch settings. The card menu has Duplicate, Move, Remove, Another angle and Try 2 models; drag or Option+Left/Right also reorders. Add shot starts an unpaid manual plan. Plan tools, the menu in the header, holds Edit brief, Plan again, Variants, Duplicate plan, Make the missing pictures, Join clips, Alternatives, the generated story, recipes, Open in Editor, Download the cut and Delete plan. Duplicate plan and Apply project cast and look ask before they run. Deleting a plan keeps its media in Assets.",
+          "Project Cast and Look are the defaults; an individual shot can override them. Camera has shot size, motion, lens and viewpoint. Frames holds the start picture; More pictures, under Fix this shot, holds the end picture. Without a cast picture, a new shot picture keeps the people from the shot's current picture, or else from the nearest shot that has one. A continue shot starts on the true last frame before it, and its optional preview is never sent as that start frame. Choosing its own start picture asks before switching to a hard cut. Every generated picture and clip goes through Let it rip and its estimate. The dock shows the count and total length once; the confirm holds scope, the price and rerender warnings. Your call limit is named only when a project is near it. Ambience and effects, and end pictures, are paid extras: each shows as its own price line, with Turn off beside it.",
+          "Script is a document beside linked thumbnails, one scene aligned with its shot. Clicking a paragraph or its shot opens that shot. Edit brief is beside the script and in Plan tools. A changed scene opens a diff before replanning. With the same scene count, only reviewed changed scenes are replanned; other shots and takes stay unchanged. Open in Editor is under the menu and keeps the current project and shot.",
+          "Every shot needs a prompt before rendering or making a picture. 20 shots max. Unknown cameras are dropped.",
+          "Editing, saving recipes and choosing alternatives do not start AI work. Load asks before it replaces shots.",
+        ],
+        related: [{ href: "/planner?view=board", label: "Open Board" }],
+        image: { src: "/guide/planner-board.webp", alt: "Planner, Board with a picture for each shot and the film summary above." },
+      },
+      {
+        id: "storyboard",
+        title: "Pictures",
+        summary: "Every shot in order, before any video.",
+        body: [
+          "Board is the single picture view. Hard cuts show their start picture, and continue shots show their preview or their join mark. Show cast and Show joins, under View in Plan tools, add quiet details.",
+          "Select a card and open Frames to change its picture. Merely opening a shot never generates.",
+        ],
+        related: [{ href: "/planner?view=board&pictures=1", label: "Open Board" }, toolLink("chaining")],
+      },
+      {
+        id: "render",
+        title: "Watch",
+        summary: "Chain the shots, then let it rip.",
+        body: [
+          "Watch plays the film from whatever each shot has so far: its picture, its layout, its draft or the joined cut. Approve the film first, in Plan options, makes Watch ask you to watch it through and approve it before any picture or draft is made; watching costs nothing.",
+          "Watch keeps only the player and a thumbnail scrubber in the canvas. Pictures, Drafts and Cut are in its header. The dock follows the next action; What to make next, in Plan options, can choose another output. Draft clips starts the reviewed scope. HD, reshoot, resume and scoring each show their own scope and estimate. Cast, look, seed policy, mood and lighting carry through later shots and reshoots.",
+          "Resume, Score again, Reshoot and Use this take live in the shared inspector Review tab. R prepares a reshoot; Cmd/Ctrl+Enter opens its confirm. Let it rip starts only the reviewed generation. Required frames and prompts must be ready.",
+          "Join the cut combines the reviewed drafts on this computer and keeps their sound. Use this take approves that joined cut without starting work. Make it HD then uses the approved draft; Let it rip freezes that cut and generates its chosen shots. The final joined file starts after every HD shot has finished; restart reconciliation keeps one final stitch.",
+          "Native sound is on for each clip when the film speaks with its video model's own sound, which is every film whose model can speak. On a film whose model cannot, it stays off and the voices come from a voice track.",
+          "Continue joins are made to run on: each continue shot starts from the true last frame of the shot before, carries on its end and camera move, and stays on the same model. The join drops the repeated frame and softens the sound for a moment. After joining, each continue join is measured; a dot on the scrubber opens the shot Review tab with Reshoot and Keep it.",
+        ],
+        related: [{ href: "/planner?view=watch", label: "Open Watch" }, toolLink("stitch")],
+        image: { src: "/guide/planner-watch.webp", alt: "Planner, Watch with the player and the shot strip." },
+      },
+      {
+        id: "formats",
+        title: "Formats",
+        summary: "Six starting points that shape the shots, the cast, the voice and the music.",
+        body: [
+          "Plan options lists UGC ad, Influencer, Explainer, Music video, Product demo and Short story. Choosing one shows only what that format asks for. UGC ad and Product demo need a product picture, which is kept exactly as pictured in every shot. Music video needs a track from Assets, and its shots fill the track's length. Other formats can add music. A missing one is marked Needed, and planning waits for it.",
+          "UGC ad and Product demo look at the product picture once before planning, name it and note its size, so the plan shows it as what it is. Shots that show the product get its picture; a shot of the product with nobody in it is made as an edit of the product picture, so its shape, colours and markings stay exact. The quality score checks the product in each take against its picture and says Missed the product when it changed.",
+          "A short that moves between places gives each shot its own place and light, so a rooftop shot is never told it is in the kitchen. A music video reads its track on this computer: the planner hears its quiet and loud parts, and each shot is made at a length the model takes and trimmed to end on a beat.",
+          "Each format sends its own planner rules: a 2 second hook and talking to camera for a UGC ad, walk and talk with quick cuts for an influencer clip, one idea per shot with a narrator for an explainer, beginning, turn and end for a short story.",
+          "Genre, in Plan options, sets the pacing, shot sizes, camera and light: Drama, Comedy, Action, Thriller or horror, Romance, Documentary, Sci-fi or fantasy, or Commercial. Leave it on Planner picks and the planner chooses the one that fits the brief. A feed format such as UGC ad opens on its biggest moment; a story builds to it.",
+          "Every person the plan invents joins the project cast with one look line (age, hair, clothes). Each shot that shows them sends that line, so the same person is described the same way. Edit the line in the project pane's Cast tab. Make pictures first makes one picture of each person without a photo, in the project's look, then the shot pictures from it. After that, every picture and clip of that person sends it, and the take's identity score checks it.",
+        ],
+        related: [{ href: "/planner", label: "Open Script" }, toolLink("formats")],
+      },
+      {
+        id: "voice",
+        title: "Voice track and mix",
+        summary: "Spoken lines, music under them, and lip sync on the HD cut.",
+        body: [
+          "Lines in quotes, or lines a format plans, stay on their shot exactly as written. A shot with a line lasts at least as long as the line takes to say. A film speaks one way from start to finish. When its video model makes sound, the model speaks the lines itself. When it cannot, Riff makes a voice track and lip syncs it. Riff decides this once from the model the talking shots go to and keeps it once a clip is made, so one person never has two voices in one film. A film made while this was a choice keeps what was chosen.",
+          "Each person in the cast keeps a saved voice. The first line of theirs you approve (a take you keep or use, or the cut you join) is cut to its speech and kept with them in Assets, so they sound the same in every plan and project. The Cast tab plays it, takes a line on how they sound, replaces it with a sound from Assets, and removes it. Every later talking shot sends it: as the sample to a model that takes reference sounds, as a voice bound to their character where the model binds one (made once from the sample, which is a small paid call), and otherwise as the same description on every line.",
+          "On a film that uses a voice track, Watch offers Make voices after the draft clips. It asks you to confirm the voices may be used, shows one estimate, and makes one voice per line. Each person keeps the voice chosen in the project pane's Cast tab; a narrator uses the narrator voice. Watch plays each shot's voice and the music with the pictures or drafts.",
+          "Captions are on for UGC ad, Influencer, Explainer and Product demo: each spoken line appears on screen in short pieces while it is said. Turn them off in Plan options. UGC ad, Explainer and Product demo can end on a written line (End card), shown over the last few seconds. Both are added as text when the cut is joined, never drawn by the video model.",
+          "A line longer than the longest clip the model makes is split across a continue shot, so the voice never runs over a different picture. A person's lines in a row are one voice take, and conversations cut between the speakers, so each talking shot has one speaker and can be lip synced.",
+          "Make music, in Plan options, makes an instrumental bed for the short when you choose no track. It is off until you turn it on, shows its price before it is made, and uses the Music model in Settings. A track you choose always wins.",
+          "Join the cut lays each voice at its shot's start and the music under the whole cut, lowered while anyone speaks. A music video's track plays as it is. After Make it HD, Lip sync matches the mouth to the line on each shot where one person on screen says one line, then joins the HD cut again. Drafts never pay for lip sync.",
+        ],
+        related: [{ href: "/planner?view=watch", label: "Open Watch" }, toolLink("voice-track")],
+      },
+      {
+        id: "recipes",
+        title: "Recipes",
+        summary: "Keep a plan's world to start another short from.",
+        body: [
+          "A recipe keeps this plan's world, cast, look and sound. Save or load one from Plan tools; Load asks before it replaces shots.",
+          "Variants copy the list and change one setting: format, hook, or length.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "editor",
+    title: "Editor",
+    summary: "Arrange clips, review takes and export a saved cut.",
+    sections: [
+      {
+        id: "generative",
+        title: "Generative edits",
+        summary: "Fix, extend, bridge, reframe, add sound, speak or sharpen a clip.",
+        body: [
+          "Select a clip, then open the ✦ button on the timeline toolbar (or press G). Each edit asks first with its price. Fix an area changes one marked part of the picture. Extend adds seconds that carry on from the last frame. Bridge makes a short clip from one clip into another. Reframe changes the shape and fills the new edges.",
+          "Sound effects make a sound from a few words. Voiceover turns words into speech. Lip sync makes a face speak a sound you choose. Voiceover and lip sync ask you to confirm the voice is yours, a voice the provider lists for anyone, or used with permission. Upscale makes the clip sharper at a larger size. Music makes a music bed from a few words.",
+          "The result arrives as a new clip after the others, or a new sound on the sound track. Nothing already on the timeline changes. One edit works at a time. The models come from Settings, Models: Video edit, Sound effects, Speech, Lip sync and Music.",
+        ],
+        related: [toolLink("editor"), toolLink("audio-assets")],
+      },
+      {
+        id: "play",
+        title: "Player and timeline",
+        summary: "The timeline is the source of what plays and exports.",
+        body: [
+          "The monitor sits above the timeline. The project pane’s Assets tab holds source clips, stills and sound. Open the inspector for Clip, Look, Fix and Sound settings, then switch to Sent or Review for the saved take. On narrow screens both panes open as sheets.",
+          "Edits show Saving, Saved or Save failed. Export, project changes and reshoots wait for your edits to save. After a failure, your values stay visible. Reload edit reads the latest saved sequence without losing them; then choose Save again, or confirm Discard unsaved changes.",
+          "Open Editor from the rail. Use the plus in the project pane’s Assets tab to import clips. Drag a clip or sound onto the timeline, or select its card to add it. Create takes can arrive through Add to edit. Removing a clip from the timeline keeps its source in Assets.",
+          "Drag a clip to change its order, press Option and an arrow key, or choose Move earlier or Move later from its actions menu. An export keeps the clips and trims selected when you started it.",
+          "Open Export to choose the delivery size and finish. The monitor shows the chosen frame shape. When a clip differs, choose Pad with bars or Crop to fill. Look has a Clip finish setting for a gentle grade on that clip.",
+          "Space plays or pauses. Play continues into the next shot. J jumps to the next shot and pauses. The playhead is a green line with a small triangle.",
+          "Format, in the Planner header, sets the project’s picture shape (16:9, 9:16 and so on) for new takes. Takes already made keep the shape they were made in. Once you choose one, a model that cannot make that shape is refused before anything is spent, and the Editor delivers in that shape until you pick another Delivery size.",
+          "Other apps can use Riff through its MCP server, and Riff can run tools from other apps. Both are in Extensions and apps, in this guide.",
+          "A transparent clip (from Remove background on a clip) can sit on the main track. Behind a transparent clip picks the colour it sits on at export: black unless you choose another.",
+          "Finish is Off by default, so an export is exactly the edit you built. Natural runs four steps once, at export: it evens out loudness to about -14 LUFS, matches colour between clips to the first clip, applies one gentle grade, and adds fine grain that is the same every time for the same project. Smooth flicker also runs on a clip, but only when that clip’s brightness is flickering. Advanced turns each step on or off. If a picture step would make the edit softer, flickery or off-colour, it is dropped and the export says so in one line; the sound step stays. Steps your computer cannot run show as not available. Finishing costs nothing.",
+          "Cmd or Ctrl plus Enter opens Export, and Download appears when the file is ready. R opens Review and focuses Reshoot. Let it rip confirms the new take with its estimate.",
+        ],
+        related: [{ href: "/editor", label: "Open Editor" }, toolLink("editor")],
+        image: { src: "/guide/editor.webp", alt: "The Editor with the monitor above the timeline." },
+      },
+      {
+        id: "sequence",
+        title: "Edit a sequence",
+        summary: "Change the cut while keeping each source intact.",
+        body: [
+          "Select a clip, scrub the ruler, then choose Split at playhead, Duplicate clip or Remove from timeline. Remove from timeline only takes that use off the sequence; the source stays in Project media and Assets, where Delete is a separate action. Editing does not make a model call. Each use has its own In and Out range.",
+          "Drag clips into order, or use Move earlier and Move later. Gaps close when a clip is removed or shortened. Undo and Redo cover sequence edits; prompt and camera changes belong to the shot.",
+          "Select, Razor and Trim use V, C and T. The clip menu holds Split at playhead, Duplicate and Remove. Undo and Redo sit in the header. Timeline options holds Zoom, Fit timeline and Height. Zoom, height and snapping are remembered in this browser. The playhead follows the selected source frame after reorder, trim and history changes.",
+          "Space plays or pauses outside a control. Focus the ruler and use arrows for 10-millisecond moves or Shift plus an arrow for 100; Home and End go to the ends. Snapping does not trap keyboard scrubbing. J selects the next clip. Escape closes a popup first, then clears mark-up or Compare, then clears the selection. Buttons and exact fields provide alternatives to dragging.",
+        ],
+        related: [{ href: "/editor", label: "Open Editor" }, toolLink("sequence-edit")],
+      },
+      {
+        id: "clip-effects",
+        title: "Effects and tracks",
+        summary: "Speed, volume, crop, text, transitions, an overlay track and a sound track, all applied on export.",
+        body: [
+          "Clip holds speed from 0.25x to 4x and volume from muted to 200%. Speed changes the clip’s length. In Look, Zoom crops into the picture and Across and Down choose which part stays. Text adds up to eight lines to a clip, each with its own start, end, size, colour and position.",
+          "Transition in blends a clip from the one before it with a fade, dissolve, wipe or slide. The two clips overlap, so the edit gets shorter by the transition’s length. The first clip has nothing to blend from. The preview shows speed, volume, crop, text and the sound track; transitions and overlay sound are mixed in when you export.",
+          "Use + Track or open Sound to add an overlay or a sound track. An overlay is a clip placed on top of the edit with its own start, size, corner, opacity and sound level. A sound clip uses another clip’s audio, placed at a start time, with its own volume and a Mute button. Each track holds up to six clips, and anything past the end of the edit is cut off. Undo and Redo cover every one of these changes, and Export freezes them with the rest of the sequence.",
+        ],
+        related: [{ href: "/editor", label: "Open Editor" }],
+      },
+      {
+        id: "trim",
+        title: "Trim",
+        summary: "In and Out belong to each use of a clip in the sequence.",
+        body: [
+          "Drag the selected clip’s edges, or enter exact In and Out milliseconds in the inspector’s Clip section. Remove trim brings back the whole source clip, and Undo puts the trim back. Arrow keys move a focused edge by 10 milliseconds; Shift plus an arrow moves it by 100. Home and End stay inside the source. Escape cancels an unfinished drag.",
+          "Open Clip actions, choose Save trimmed clip to Assets, and enter a name. Match this motion can pick it. An unfinished drag or invalid range blocks export; release the handle or correct the fields first.",
+          "Trim changes the selected timeline use and leaves its source media and authored shot intact. Export freezes the saved sequence revision, clip bytes, ranges, order and original sound. Editing afterward leaves that export unchanged.",
+        ],
+        related: [{ href: "/editor", label: "Open Editor" }, toolLink("trim")],
+      },
+      {
+        id: "markup",
+        title: "Mark-up",
+        summary: "Arrows and notes ride the existing Reshoot path.",
+        body: [
+          "Open the inspector’s Review tab and choose Mark up. Tools are Arrow and Note. On small screens, close the inspector to mark the frame, then reopen Review to save. Save mark-up stores the overlay on the selected take.",
+          "Reshoot uses this mark-up as a start frame plus a short note. It does not open a second generate form.",
+        ],
+        related: [{ href: "/editor", label: "Open Editor" }, toolLink("mark-up"), toolLink("reshoot")],
+      },
+      {
+        id: "compare",
+        title: "Compare",
+        summary: "Side-by-side takes when two or more exist.",
+        body: [
+          "Review shows Compare when the selected shot has two finished takes. Choose a take there without making a new job. Compare opens the same side-by-side link as before.",
+          "Play both. Select one as the take. Hide Compare when there is only one variant.",
+        ],
+        related: [{ href: "/editor?review=side", label: "Open Compare" }, toolLink("compare")],
+      },
+    ],
+  },
+  {
+    id: "library",
+    title: "Assets",
+    summary: "Everything you upload and make, in one place.",
+    sections: [
+      {
+        id: "generated",
+        title: "Find your media",
+        summary: "One grid, with tabs for All, Video, Stills, Audio, References and Cast.",
+        body: [
+          "Assets, on the rail, holds everything in one grid. The tabs filter it: All, Video, Stills, Audio, References and Cast. Search finds an item by name or tag.",
+          "Video and Stills hold what you made and what you uploaded. References holds the pictures you keep to guide a look: a character, a place, a product or a style pack. Cast holds the people you made from a photo. Pictures uploaded through a picker are saved in References.",
+          "Upload adds files. Select an item to see its details on the right: where it is used, and what you can do with it.",
+          "Rename an item here or in its tool. The name belongs to the file and does not change the prompt that made it. Delete asks first, and takes that used a deleted item keep their saved inputs.",
+        ],
+        related: [{ href: "/library", label: "Open Assets" }],
+        image: { src: "/guide/assets.webp", alt: "Assets with its tabs, search and the Upload button." },
+      },
+      {
+        id: "preview", title: "Preview and actions", summary: "Open pictures and clips over the whole screen, and reuse them.",
+        body: ["Open Preview on a reference, a still or a clip. Pictures keep their full shape; videos have playback controls. Close preview or press Escape to return to the tool.",
+          "Audio holds sounds you add: MP3, WAV or M4A, up to 30 MB and 10 minutes. Play, rename, download or delete them there.",
+          "Each item has actions: Use in Create, Remove background (pictures and clips), Export and resize, and Download. Remove background works on pictures with a plain or studio backdrop, runs on this computer, costs nothing and saves a new transparent PNG; busy backgrounds are refused with a reason. Use the model instead sends the picture to a model and shows the price first. On a clip it saves a transparent WebM, billed per second, that you can add as an overlay in the Editor.",
+          "Export offers YouTube, Reel, Square, Story and Feed sizes for images. Resizing happens on this computer and costs nothing. A video downloads as made; resize a video with Delivery size in the Editor.",
+          "Add to edit says which project received the clip, and Open Editor follows that project. Removing media from Assets is a separate action."],
+        related: [{ href: "/library", label: "Open Assets" }],
+      },
+      {
+        id: "roles",
+        title: "Roles",
+        summary: "Each attached picture has a role and a strength.",
+        body: [
+          "Character is a face or a person. Product is an object. Pose is a body position or motion. The other roles are Style, Outfit, Scene and Colour.",
+          "Strength is 0 to 100 on the slider.",
+          "The default role follows the kind you saved. You can change it before Use. In a dropdown, use arrows or Home and End to move, type to find a label, Enter to choose and Escape to cancel.",
+        ],
+        related: [{ href: "/library", label: "Open Assets" }, toolLink("references"), toolLink("projects")],
+      },
+      {
+        id: "packs",
+        title: "Style packs and stills",
+        summary: "A style pack needs 3 to 7 images.",
+        body: [
+          "Other kinds of reference need at least one image, and at most 12.",
+          "Make a still opens Create set to an image with that reference attached. Make a view opens Edit with references and an angle.",
+          "A character sheet is one run when the model can return four images.",
+          "Stills and clips stay listed even when tagging is off or a tag job fails. Download saves the file. Add to edit puts a clip on the current project's edit.",
+        ],
+        related: [toolLink("view")],
+      },
+      {
+        id: "avatars",
+        title: "Cast members",
+        summary: "A person you make once from a photo and reuse in every shot.",
+        body: [
+          "Open Assets, then Cast. New cast member walks Photo, Style, Body, Features and Review. It needs a name and one face photo; a style is optional. Create, Make the sheet and Reshoot show a price before they spend, and need an image key.",
+          "Create makes one sheet: close-up on the left, full body on the right. Later shots send that sheet as the character. They do not send the original photo or the style words.",
+          "With a photo and no style, or the Realistic or Realistic 3D style, one cheap check compares the sheet with your photo and shows Likeness from 0 to 100. Under 70 it suggests Reshoot. It never reshoots on its own.",
+          "Lock keeps a cast member from changing. If the sheet is missing, Make the sheet makes it again.",
+          "The picture picker has a Cast tab. Choosing someone adds them as Character at strength 100, and you can lower it. Add them to the project pane's Cast tab to use them in every shot.",
+        ],
+        related: [{ href: "/library/avatars", label: "Open Cast" }, toolLink("avatars"), toolLink("view")],
+        image: { src: "/guide/cast.webp", alt: "Assets, Cast with the steps for a new cast member." },
+      },
+    ],
+  },
+  {
+    id: "memory",
+    title: "Project memory",
+    summary: "One cast, look and set of world rules for the whole project.",
+    sections: [
+      {
+        id: "project",
+        title: "The project pane",
+        summary: "Cast, Look, World and Assets, the same in every tool.",
+        body: [
+          "The project pane and the inspector start closed. Open or close them with the buttons at the top corners of the canvas, or with the [ and ] keys; each tool remembers what you chose. Selecting a shot or a take never opens or closes them. When a closed pane has something new, such as a finished take to review, its toggle shows a dot. On a narrow screen they open as sheets when you ask for them.",
+          "Cast holds the people, products and creatures you add from Assets. Look holds lens, grain and notes. World holds short rules such as no visible logos. Each item is either Always used or Used when named. At most eight items can be Always used.",
+          "If two tabs change the project at once, the second one reloads the latest and tells you, so nothing is overwritten. A cast member whose picture was deleted shows as missing, and clips already made keep their pictures.",
+        ],
+        related: [toolLink("references"), toolLink("projects")],
+      },
+      {
+        id: "sent",
+        title: "What's sent",
+        summary: "Your words, plus anything Riff added, and the choice to send them as written.",
+        body: [
+          "Your words are always kept and always shown. Riff may add a shot type, a camera move, a realism line or a world rule when you set one. Each addition says why, and the inspector's Sent tab marks additions with an underline. See what's sent, under the prompt, opens it.",
+          "A model with no sound gets spoken lines on the Voice track instead of in the picture. A model with no negative field never receives your avoid list inside the prompt. Real brand and person names are flagged, never removed.",
+          "Send my words as written skips every addition. Camera, look and style that you chose still apply. A take you already made, its HD version and a reshoot of it never change when a model profile is updated.",
+        ],
+        related: [toolLink("cameras"), toolLink("style")],
+      },
+    ],
+  },
+  {
+    id: "usage",
+    title: "History",
+    summary: "Every take you made and what each one cost.",
+    sections: [
+      {
+        id: "ledger",
+        title: "Your takes",
+        summary: "One row for each take or call, grouped by day.",
+        body: [
+          "Open History on the rail. Each row shows its picture, its name, whether it is Ready, the model that made it and what it cost.",
+          "Select a row to review it on the right: the saved request, the recorded calls and Download.",
+          "The header shows the total for the range, how many takes it covers and how many failed. Choose 7 days, 30 days or All time.",
+          "Before you make anything it says No takes yet, with a link to make one.",
+        ],
+        related: [{ href: "/usage", label: "Open History" }],
+        image: { src: "/guide/history.webp", alt: "History with takes grouped by day, their models and costs." },
+      },
+      {
+        id: "header",
+        title: "Spent and the chart",
+        summary: "The running total, and spend by day.",
+        body: [
+          "Spent, in the top bar, is the running total. Open Activity to see what is running now and what finished today and this week.",
+          "Chart, in History, shows spend by day across the whole range. Days are in UTC, and days with no calls are left out. Chart data lists the exact amounts.",
+          "A finished call uses the cost its provider reported. When none is reported the listed estimate is used and marked est.; a call with neither says Not reported. Work done on this computer, such as trims, joins and exports, costs nothing.",
+          "Estimate accuracy compares listed prices with reported costs for each model.",
+        ],
+        related: [{ href: "/usage", label: "Open History" }, { href: "/settings/budget", label: "Open Budget" }, { href: "/guide/pricing", label: "Open Pricing" }],
+      },
+    ],
+  },
+  {
+    id: "pricing",
+    title: "Pricing",
+    summary: "The price is shown before every paid step.",
+    sections: [
+      {
+        id: "about",
+        title: "The price before you spend",
+        summary: "Every button that spends shows what it will cost first.",
+        body: [
+          "The price sits beside the button, for example ~$0.20. It is one take of what you are about to make, at the listed rate of the model that will make it. Hover it to see each line.",
+          "Where there is room it reads About $0.20 · up to $0.45. Up to adds Make it HD, and extra takes when Careful is chosen in Settings, Quality.",
+          "A plus sign after the price means part of the work has no listed price; the hover names it. No price listed means the model publishes no rate, so Riff does not guess. Full price unknown means part of the cost cannot be worked out ahead, such as a charge for long inputs. What a call really costs is still recorded under Spent.",
+          "The numbers update when you change the length, the number of shots, the quality or the model.",
+          "Planner shows the same thing for a whole film: Drafts to finish, Then HD for the final cut, and Spent so far.",
+        ],
+        related: [{ href: "/generate", label: "Open Create" }, toolLink("rates")],
+      },
+      {
+        id: "auto",
+        title: "Checks and retakes",
+        summary: "Careful pays for checks and remakes; Fast never does.",
+        body: [
+          "Settings, Quality decides it. Careful checks each picture and take and remakes one that fails, and every check is in the price before you start. Fast makes no checks and never remakes anything unless you ask.",
+          "With Fast, up to is one take plus HD. With Careful, up to follows the most retakes allowed and your call caps.",
+        ],
+        related: [{ href: "/settings/quality", label: "Open Quality settings" }, { href: "/guide/quality", label: "Open Quality and checks" }],
+      },
+      {
+        id: "spent",
+        title: "Spent",
+        summary: "The top bar updates after every finished call.",
+        body: [
+          "Spent uses the cost the provider reported. Until a call finishes it shows the estimate, marked est.",
+          "When a paid call finishes, its reported cost replaces the estimate. If none is reported, the row in History says Not reported.",
+        ],
+        related: [{ href: "/usage", label: "Open History" }],
+      },
+    ],
+  },
+  {
+    id: "spending",
+    title: "Spending limits",
+    summary: "Caps that stop a job or a project before it runs away.",
+    sections: [
+      {
+        id: "estimates",
+        title: "Prices",
+        summary: "A listed price sits on every button that spends.",
+        body: [
+          "Pricing, in this guide, explains how the price is worked out and what Careful adds.",
+        ],
+        related: [{ href: "/guide/pricing", label: "Open Pricing" }],
+      },
+      {
+        id: "caps",
+        title: "Call caps",
+        summary: `${DEFAULT_BUDGET.perJobCalls} calls and ${DEFAULT_BUDGET.perJobRetries} retries per job. ${DEFAULT_BUDGET.perProjectCalls} calls and ${DEFAULT_BUDGET.perProjectRetries} retries per project.`,
+        body: [
+          "A call is one paid run. A retry is an extra attempt after a failure the app can retry.",
+          "When a cap is hit, the job stops and says whether the job or the project reached it. Raise the cap in Settings, Budget, or choose Fast in Settings, Quality, so nothing is remade for you.",
+          "A Planner confirm shows the price, not these numbers. It names the project's limit only when few calls are left.",
+          "A job that was interrupted keeps its place against the cap when the app resumes it.",
+        ],
+        related: [{ href: "/settings/budget", label: "Open Budget" }, { href: "/usage", label: "Open History" }],
+      },
+    ],
+  },
+  {
+    id: "quality",
+    title: "Quality and checks",
+    summary: "Careful or Fast, the quality presets, real faces and scores.",
+    sections: [
+      {
+        id: "careful-or-fast",
+        title: "Careful or Fast",
+        summary: "One choice sets every check.",
+        body: [
+          "Open Settings, then Quality. Careful plans in steps, reviews each plan, checks every picture and take, and remakes one that fails. Each check is a paid call, and each shows in the price before anything is made.",
+          "Fast makes one planning call and no checks. Nothing is remade unless you ask.",
+          "Settings you saved before this choice existed keep working until you pick one. A still start or end is always cut from the Planner cut: it is free.",
+          "A Planner cut always has a quiet room tone under it and lets a shot's first line start just before its cut. Neither is a setting.",
+        ],
+        related: [{ href: "/settings/quality", label: "Open Quality settings" }],
+      },
+      {
+        id: "presets",
+        title: "Quality presets",
+        summary: "Medium is the default. It sets every role.",
+        body: [
+          "Open Settings, then Models. Onboarding Models has the same Quality control.",
+          "Low, Medium, and High set every role at once. Models lists the model name, provider and id for each role without editable controls.",
+          "Custom has a provider pick and a searchable model input with a dropdown of checked models for that provider and role. You can also paste a model id. Use owner/name or owner/name:version.",
+          "Change one role and the preset becomes Custom.",
+          "With no key, each role shows the default name and Add a key to change models.",
+        ],
+        related: [{ href: "/settings/models", label: "Open Models" }],
+        image: { src: "/guide/settings-models.webp", alt: "Settings, Models with the Quality choice and the model for each role." },
+      },
+      {
+        id: "faces",
+        title: "Face references",
+        summary: "Which roles can take supplied photos.",
+        body: [
+          "Supplied photos and avatar views need a model that accepts face references. Input review checks start frames, end frames, and Recast source clips locally before Let it rip. A selected start frame uploads first so the model notice and cost can update.",
+          "A real face is not the same as any image input. Seedance cannot take real-looking faces. Face jobs prefer proven support before a nearby quality tier, and the swap is shown before spend.",
+          "Veo 3.1 keeps supplied reference images and uses eight seconds at 16:9. Video accepts four, six or eight seconds and 720p or 1080p. Review the updated cost before Let it rip, Reshoot or Make it HD.",
+          "Planner, Image, Image edit, Video preview, Video final, QA vision, and Describe list face-capable picks when a key is connected.",
+          "Depth, Segment, Stem split, and Upscale do not take face references.",
+          "If a role has no model that can take real faces, the shot stops before spend so you can pick another in Settings or edit the inputs.",
+          "After a likeness rejection, Create and Recast offer a different eligible model or Edit inputs. Rejected models are not repeated; when none remain, only Edit inputs is offered. Recast also needs a motion-guide video field, so a face-only pick is not used for Recast.",
+          "Onboarding Models lets you set Quality and roles. This page is where the face-reference detail lives.",
+        ],
+        related: [{ href: "/settings/models", label: "Open Models" }],
+      },
+      {
+        id: "qa",
+        title: "QA",
+        summary: "Draft scores against your photos. Reshoots wait for you unless you turn them on.",
+        body: [
+          "After a draft clip with photos, Review shows Identity and Style as two digits. Motion is shown and does not gate.",
+          "With Fast chosen in Settings, Quality, nothing is remade for you. A miss shows Identity 62, under 70. with Reshoot and Keep this take.",
+          "Choose Careful to remake a failed take up to the cap without waiting. The same why line stays on screen, plus Reshooting · take 2 of 3. Keep this take stops the loop.",
+          "Model and Quality are in Create's output options. They change this job only: Quality sets the Low, Medium or High pick for the role, Model picks any listed model from a provider with a saved key. Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
+          "Choose models for me, in Settings, Advanced, lets Create and Planner pick a model for each shot. How Riff picks a model, in this guide, explains the rules.",
+          "Make it HD has two ways. Finish this take enlarges the exact draft you approved and costs a fraction of a re-render; it is the default for a draft of 720 lines or more. Re-render in HD makes the clip again on the final model; it is the default for a smaller draft, where an enlarged picture would look soft. Both show their price, and the one you pick is frozen in the job.",
+          "Look can add lens, light and texture words, such as Natural film. The take saves its effective Look for reshoot and HD.",
+          "In Advanced for a still, Make two and pick the better makes two stills and runs one check that picks the closer match. The picked still comes first; the other is kept and linked as See the other. It costs two stills and one check, both in the price shown before you start.",
+          "If a finished take already has the same inputs, Let it rip says so before it spends: Reuse it opens that take, Make a new take renders another. Setting a seed counts as different inputs.",
+          "A video take with weak motion shows a warning line and still passes. With Careful chosen in Settings, Quality, motion counts against the score. A shot that asks for someone talking in place is judged on the face and hands, not on how far things travel, and a take that is one held frame always fails. A reshoot adds one line for the weakest score and changes the seed unless the project fixes it.",
+          "At the limit, or after Keep this take, Use this take marks the take and opens Make it HD.",
+          "If the score could not be read, Score again scores the same clip. It does not run a new draft.",
+          "On Recast, identity also covers body, wardrobe, materials and proportions. Replacement appearance and source-motion fidelity are checked on each piece: either below 50 stops; 50–69 needs review at the default floor of 70. Face similarity and appearance scores are different measures. Placement warnings on a completed draft keep Make it HD off until Use this take.",
+          "No photos on the shot means no QA block and no extra call.",
+        ],
+        related: [{ href: "/generate?section=review", label: "Open Review" }, { href: "/editor", label: "Open Editor" }, { href: "/guide/models", label: "How Riff picks a model" }, toolLink("qa")],
+      },
+      {
+        id: "reshoot",
+        title: "Reshoot",
+        summary: "Run the same shot again with the stored photos.",
+        body: [
+          "On Review, tap Reshoot or press R. It works even when the last take passed. Command or Control plus R reloads and does not reshoot.",
+          "The new take keeps the stored photos. It counts as a manual take and does not reset the automatic cap.",
+        ],
+        related: [{ href: "/generate?section=review", label: "Open Review" }, { href: "/editor", label: "Open Editor" }, toolLink("reshoot")],
+      },
+      {
+        id: "tags",
+        title: "Auto-tags",
+        summary: "Short labels on a still or a clip after it lands.",
+        body: [
+          "When a still or clip lands, Riff asks for short lowercase labels and stores them on the asset.",
+          "Assets shows them as quiet chips. Search finds an item by a tag.",
+          "Turn Auto-tag new items off in Settings, Advanced, if you do not want labels.",
+        ],
+        related: [{ href: "/library", label: "Open Assets" }, toolLink("auto-tags")],
+      },
+    ],
+  },
+  {
+    id: "models",
+    title: "How Riff picks a model",
+    summary: "Roles, what each model can take, the limits that follow, and automatic routing.",
+    sections: [
+      {
+        id: "roles",
+        title: "One model for each job",
+        summary: "Riff splits the work into roles, and each role has a model.",
+        body: [
+          "Making a film is several different jobs: planning the shots, making pictures, editing pictures, making draft clips, making final clips, checking results, describing pictures, and making sound. Riff calls each one a role and uses one model for it.",
+          "Settings, Models sets them. Low, Medium and High choose every role at once. Custom lets you choose the model for one role from any provider with a saved key, or paste a model id.",
+          "Model and Quality, in Create's output options, change the pick for one job only. Your Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
+          "Recast has its own choice, Recast video model, on the same page.",
+        ],
+        related: [{ href: "/settings/models", label: "Open Models" }, { href: "/guide/quality#presets", label: "Quality presets" }],
+      },
+      {
+        id: "capacity",
+        title: "What a model can take",
+        summary: "Riff reads each model's own description and offers only what it can do.",
+        body: [
+          "Every model publishes a list of its inputs. When you save a key, and again when you press Refresh model list, Riff reads that list for each model and records its capacity: how long a prompt it takes, which lengths, shapes and sizes it makes, how many pictures it takes, whether it takes a start frame, an end frame, a guide clip or sound, and what it charges.",
+          "The screens follow what was read. Length, shape and size list only what the chosen model makes. The picture picker shows the model's limit beside your count. Native sound appears only for a model that makes sound. A model whose inputs do not fit a role is not offered for it.",
+          "When the inputs say nothing about a limit, Riff uses the model's own documentation where it has it, and a stated fallback only when there is nothing else. It does not add a tighter limit of its own.",
+          "Some limits are written nowhere. When a model refuses a request and says why, such as pictures of people sent together with an end frame, Riff treats the refusal as the limit and fits the next clip for that model to it.",
+        ],
+        related: [{ href: "/settings/models", label: "Open Models" }, { href: "/guide/connect#model-schema", label: "What a model reports" }],
+      },
+      {
+        id: "limits",
+        title: "Limits follow the model",
+        summary: "Characters, seconds, pictures and shots come from the model in use.",
+        body: [
+          "Prompt length. Your words go first and are never cut. Riff adds camera, look and style words after them where there is room, and drops its own additions in a fixed order when the model is short. A clip is never refused for lines Riff added. The count in Advanced shows what will be sent.",
+          "Clip length. A clip is made at a length the model offers. A Planner shot whose length the model cannot make moves to the nearest one it can, and the shot says so. A spoken line longer than the model's longest clip is split across a continue shot.",
+          "Pictures. When a shot carries more pictures than the model takes, every character keeps its face first, then its full body, then one picture of the place.",
+          "Cuts. A layout with cuts goes only to a model that follows cuts. Otherwise the reason is shown and you can remove them.",
+          "Change the model and these limits change with it. Limits, in this guide, lists the numbers that are Riff's own, such as file sizes and the shots in one plan.",
+        ],
+        related: [{ href: "/guide/limits", label: "Open Limits" }, { href: "/guide/memory#sent", label: "What's sent" }],
+      },
+      {
+        id: "swaps",
+        title: "Swaps that always apply",
+        summary: "When your pick cannot take a shot, Riff says so before anything is spent.",
+        body: [
+          "A few shots need something not every model has. For these Riff picks a model that can take the shot, shows the pick and the reason on the card, and prices that model. Nothing is spent until you press Let it rip.",
+          "Real faces. Photos of real people go only to models that have taken them. If one refuses a face anyway, Riff offers a different model or Edit inputs and does not repeat the one that refused.",
+          "A blocked shot. A 3D layout goes to a model that takes a guide video.",
+          "Recast. The source clip and the cast pictures go to a model that takes both.",
+          "A model you choose in Create's output options always wins. Riff then only notes a problem it can see beside your pick.",
+        ],
+        related: [{ href: "/guide/quality#faces", label: "Face references" }, { href: "/guide/blocked-shot#models", label: "Which models take a layout" }],
+      },
+      {
+        id: "routing",
+        title: "Choose models for me",
+        summary: "Automatic routing picks the model for each shot. It is off until you turn it on.",
+        body: [
+          "Turn on Choose models for me in Settings, Advanced. Create and Planner then pick a model for each new draft. Recast always uses your saved picks.",
+          "Riff looks at the shot: whether it shows real faces, starts from a picture or continues the shot before, carries a layout, how long it is, and how hard it is. A shot is harder with more than four pictures, two or more people, a difficult camera move such as an orbit or a dolly zoom, a clip longer than 8 seconds, or native sound.",
+          "It then takes the first rule that fits. Real faces go to a model proven on them, the same one for the draft and the final. A start picture or a continue cut goes to a model with a start frame. A clip longer than your Settings model allows goes to one that covers it. Any other shot keeps your Settings pick.",
+          "A preference changes the rest. Economy sends short simple shots to the cheapest listed model and may skip the draft. Quality drafts a hard shot on a cheap model and finishes it on a premium one. The default, balanced, does neither. A shot or project set to Photoreal prefers the models listed for real-looking footage.",
+          "A model is never picked without a saved key for its provider, without a listed price, or when the final clip would cost more than the policy's cap. If no model qualifies, the card says Auto could not pick a model and why, and your Settings model is used.",
+          "The card says what was picked and the reason. The pick is frozen with the draft, so Make it HD, Reshoot and a resumed job never change model halfway.",
+        ],
+        related: [{ href: "/settings/advanced", label: "Open Advanced" }, { href: "/settings/models", label: "Open Models" }],
+        image: { src: "/guide/settings-advanced.webp", alt: "Settings, Advanced with Choose models for me." },
+      },
+      {
+        id: "routing-file",
+        title: "Change the routing rules",
+        summary: "A file in your data folder adds models and sets the preference.",
+        body: [
+          "Riff ships with a routing policy. To change it, put a routing.json in your data folder. What you write is laid over the built-in policy, so you only list what you change. A file that cannot be read is ignored with a warning, and the built-in policy is used.",
+          code({ preference: "economy", maxFinalUsd: 3, models: { "fal:example/video-pro": { tier: "premium", realFaces: "unknown", startFrame: true, durationSec: [4, 10], resolutions: ["720p", "1080p"], usdPerSec: { "720p": 0.08, "1080p": 0.12 } } }, chains: { premium: ["fal:example/video-pro"] } }),
+          "preference is economy, balanced, quality or realism. maxFinalUsd is the most one final clip may cost. requirePriceListed, true by default, keeps out a model with no price.",
+          "models describes each model by provider:id: its tier (economy, standard or premium), realFaces (yes, sometimes, unknown or no), whether it takes a startFrame, its durationSec range, its resolutions from draft to final, and usdPerSec for each. A price the provider lists wins over the file. realFaces can only be stricter than what Riff has verified.",
+          "chains are the ordered lists the rules walk: faces, startFrame, noStartFrame, premium, realism and layout. The first model in a list that can take the shot is picked. A list you write replaces the built-in list of that name.",
+        ],
+        related: [{ href: "/settings/advanced", label: "Open Advanced" }],
+      },
+    ],
+  },
+  {
+    id: "connect",
+    part: "extensions",
+    title: "Extensions and apps",
+    summary: "Add models, themes and tools, and use Riff from other apps.",
+    sections: [
+      {
+        id: "kinds",
+        title: "Kinds of extension",
+        summary: "Providers, themes and tools. Each adds something without changing Riff.",
+        body: [
+          "There are three kinds. A provider is where models come from and what they cost. A theme is a set of colours. A tool is one action from another app.",
+          "Settings, Extensions has four parts. Providers lists Replicate and Fal, your local models and any provider you install. Themes chooses the colours. Tools adds and runs tools from other apps. Connect apps gives another app what it needs to use Riff.",
+          "Replicate, Fal, Riff Dark and Riff Light are extensions too. Riff installs them the first time it runs, in the same shape as any you add. They cannot be removed. Turn a provider off to hide its models; its saved key stays. Restore defaults repairs a missing one.",
+          "Providers and themes are folders under extensions in your data folder, each with a riff-extension.json that says what it is. Tools are listed in extensions.json beside them. The forms in Settings write these files for you, and you can also write them by hand.",
+          "Replicate and Fal run inside Riff, because their code ships with it. Local models have no code at all. A provider with code from anywhere else runs in a process of its own.",
+        ],
+        related: [{ href: "/settings/extensions", label: "Open Extensions" }],
+        image: { src: "/guide/settings-extensions.webp", alt: "Settings, Extensions with the providers and Add local models." },
+      },
+      {
+        id: "local",
+        title: "Local models",
+        summary: "Use models that run on this computer. Nothing is sent to a provider and nothing is paid for.",
+        body: [
+          "A local model runs on this computer or your network, behind a model server. Riff talks to that server directly.",
+          "Open Settings, Extensions, Providers and choose Add local models. Type the address your model server shows, press Find models, tick the ones to use and say what each does: Writes text, Reads pictures, Makes pictures or Makes clips. Add and turn on saves them. No key is needed unless your server asks for one.",
+          "Then open Settings, Models, choose Custom and pick your provider for a role. A model that writes text can be the Planner. One that reads pictures can also be QA vision and Describe. One that makes pictures can be Image, and one that makes clips can be Video preview and Video final. The other roles stay on your other providers.",
+          "Riff uses the request shapes most local model servers offer, under the address you gave: chat/completions for text and for reading pictures, images/generations for pictures, and videos for clips. Pictures you attach are sent inline, so the server does not have to reach your files.",
+          "For a clip, Riff posts model, prompt, seconds, aspect_ratio, resolution and image to videos. The server answers with the finished clip as url or b64_json, or with an id and a status. Riff then asks videos/<id> every two seconds until the status is completed, and loads the clip from videos/<id>/content.",
+          "A local model's price is zero. Its takes show in History at no cost and count toward your call caps like any other. A call may run for up to 15 minutes. One that is cut short when Riff restarts fails and asks you to run it again.",
+          "Local models follow the storage rule: while files are kept on this computer only, Home and Create show the storage card. Picture edits, sound, upscaling and Recast are not offered for local models.",
+          "Edit models changes the list later. It is saved as one file, with no code beside it:",
+          code({ id: "my-computer", name: "My computer", version: "1.0.0", kind: "provider", main: "builtin:local", permissions: { net: ["127.0.0.1"] }, contributes: { key: { label: "My computer key" }, local: { address: "http://127.0.0.1:8080/v1", models: [{ id: "my-writer", name: "My writer", does: "text" }, { id: "my-clips", does: "video", seconds: [4, 6], shapes: ["16:9", "9:16"], sizes: ["480p", "720p"], startPicture: true }] } } }),
+          "does is text, vision, image or video. promptChars is the longest prompt it takes. shapes lists the shapes it makes. For video, seconds lists the clip lengths, sizes the sizes, and startPicture says it takes a picture to start from. Riff treats these as the model's limits, the same way it reads a provider's own description.",
+        ],
+        related: [{ href: "/settings/extensions", label: "Open Extensions" }, { href: "/settings/models", label: "Open Models" }, { href: "/guide/models#capacity", label: "What a model can take" }],
+      },
+      {
+        id: "use-riff",
+        title: "Use Riff from another app",
+        summary: "Riff speaks MCP over stdin and stdout. No port opens.",
+        body: [
+          "Any app that can launch an MCP server can use Riff. Open Settings, Extensions, Connect apps and press Copy config. The entry already holds this install's own paths. Paste it into the other app's MCP settings.",
+          "The entry runs node with scripts/mcp.mjs from your Riff folder, and RIFF_DATA_DIR names your data folder:",
+          code({"mcpServers": {"riff": {"command": "node", "args": ["/path/to/riff/scripts/mcp.mjs"], "env": {"RIFF_DATA_DIR": "/path/to/riff/data"}}}}),
+          "Use node directly, not npm run, which prints a banner that breaks the protocol. Run npm start once first so the data folder exists. The packaged build does not include this launcher.",
+          "Reading is always on: list_assets, get_asset, estimate and job_status. Starting paid work is off until you turn on Let other apps start paid jobs in Settings, Advanced. Then create_job needs maxUsd and an idempotencyKey, and a job priced above maxUsd, or with no listed price, does not start. cancel_job stops a job you started. Your call caps still apply.",
+          "The app still has to be running for queued work to render: the launcher only queues jobs, it does not start the worker. Open Riff with npm start and the jobs run.",
+        ],
+        related: [{ href: "/settings/extensions?section=connect", label: "Open Connect apps" }, { href: "/settings/advanced", label: "Open Advanced" }],
+      },
+      {
+        id: "extensions",
+        title: "Add a tool from another app",
+        summary: "Paste the server's entry, tick its tools, and run them from Settings.",
+        body: [
+          "Open Settings, Extensions, Tools and choose Add a tool. Paste the server entry from the tool's instructions: the mcpServers block other apps use, one server's command, args and env, or the command line itself.",
+          "Find tools starts the server once and lists what it offers. No tool is run. Tick the tools you want, say what each makes (text, a picture, a sound or a clip) and add them.",
+          "Each tool then has a form built from the inputs it publishes. Fill it, read the price and press Let it rip. A picture, sound or clip it returns is saved to Assets. Remove this tool takes it out again.",
+          "The tools are kept in extensions.json in your data folder. Edit it to set a price, or to let an input take a picture, sound or clip from your library:",
+          code({"extensions": [{"id": "poster-maker", "label": "Poster maker", "tool": "make_poster", "produces": "image", "inputs": {"prompt": {"type": "string", "required": true}, "style": {"type": "string", "options": ["flat", "photo"], "default": "flat"}, "logo": {"type": "asset", "accept": "image"}}, "cost": {"kind": "per-call", "usd": 0.05}, "server": {"command": "node", "args": ["/path/to/server.js"], "env": {"API_TOKEN": "..."}}}]}),
+          "id is lowercase letters, numbers and dashes. tool is the tool name on the MCP server. produces is text, image, audio or video. Inputs may be string, number, boolean, asset (with accept: image, video or audio), list or json, and may list options (shown as a menu), a default and a description. cost is per-call or per-second with usd; leave it out and Riff shows No price listed and asks for a yes each run.",
+          "Riff starts the server for each run and stops it afterwards. MCP has no video block of its own, so a clip must come back as an embedded resource with a video mime type (video/mp4, video/webm or video/quicktime), up to 60 MB; pictures and sounds up to 20 MB.",
+          "A bad entry is skipped with a warning on the Tools page, so one typo does not hide the rest. The server command is read from the file when the job runs and is never stored with the job.",
+        ],
+        related: [{ href: "/settings/extensions?section=tools", label: "Open Tools" }],
+      },
+      {
+        id: "providers",
+        title: "Add a provider with code",
+        summary: "A folder with a manifest and a module. For a service that needs its own code.",
+        body: [
+          "Local models need no code. For a service that needs its own, write a provider extension. This is the manifest Riff installs for Replicate, and the shape every provider extension has:",
+          code({"id": "replicate", "name": "Replicate", "version": "1.0.0", "kind": "provider", "main": "builtin:replicate", "permissions": {"net": ["api.replicate.com", "replicate.com", "replicate.delivery"]}, "contributes": {"key": {"label": "Replicate API token", "url": "https://replicate.com/account/api-tokens"}}}),
+          "A main that starts with builtin: names a module that ships with Riff (builtin:local is the one behind local models); any other main is a file in the folder that Riff runs in a process of its own.",
+          "A provider extension is a folder under extensions in your data folder, named for its id, with a riff-extension.json manifest and the module the manifest names. Open Settings, Extensions, Providers, and turn it on. Its card then shows whether a key is saved. Add or change the key in Settings, Keys, under Other providers, and pick its models in Settings, Models: they are listed there once the key is saved and tested, in the roles their schema fits. Each field of the manifest, and what Riff reads from a model's schema, is explained in the next sections of this topic.",
+          "The manifest declares: id, name, version, kind provider, main (the file to run), permissions.net (the hosts it says it reaches) and contributes: the key field and the models it offers per role and tier.",
+          "The module runs in a process of its own, started on the first call. It may read its own folder and nothing else, and it cannot start other programs. Riff does not block its network, so the hosts it lists are shown to you, and Riff downloads results only from those hosts. Turn on only what you trust.",
+          "Your key stays in Riff, saved with the other keys, and is handed to the extension once when its process starts. What the extension needs to keep between calls it asks Riff to store: storage.get, storage.set, storage.delete and storage.list, each with a collection and a key, answered from Riff's own database and only ever under the extension's own id. It has no database connection and writes no SQL. Each extension may store 5 MB, 10,000 items and 64 KB a value; removing the extension deletes what it stored.",
+          "The extension answers a fixed set of calls over newline-delimited JSON on stdin and stdout: initialize, countModels, listModels, searchModels, getModel, listPrices, getVersion, submit, getPrediction and cancelPrediction. The same calls Replicate and Fal answer.",
+          "Prices use these tariff keys, in dollars as text: usd_per_image, usd_per_run, usd_per_second, and usd_per_second_480p, usd_per_second_720p, usd_per_second_1080p, usd_per_second_4k or usd_per_second_audio for sized or sound-on seconds. A model with no tariff shows No price listed.",
+          "Low, Medium and High stay on the models that ship with Riff. Choose an added provider's models under Custom.",
+        ],
+        related: [{ href: "/settings/extensions", label: "Open Extensions" }, { href: "/settings/keys", label: "Open Keys" }],
+      },
+      {
+        id: "themes",
+        title: "Themes",
+        summary: "Riff Dark and Riff Light are theme extensions. Use them, or your own.",
+        body: [
+          "Choose a theme in Settings, Extensions, Themes. It applies at once and is kept. Riff Dark and Riff Light are theme extensions that Riff installs in the extensions folder; they stay installed, and you can also add your own. With no theme installed, Riff uses its dark colours.",
+          "A theme extension is a folder under extensions in your data folder with a riff-extension.json whose kind is theme and whose contributes.themes lists themes: id, label, scheme (dark or light) and tokens. It has no code.",
+          "Tokens are colours only: --bg, --surface, --surface-2, --surface-3, --hairline, --line, --text, --muted, --volt, --hot, --steel, --amber, --peach, --blood, --steel-text, --blood-text, --on-accent, --on-hot, --scrim, --shadow, and --chrome as a gradient. Anything left out comes from Riff Dark or Riff Light, by scheme.",
+          "Riff checks text on every surface (4.5 to 1), borders (3 to 1) and button text on its fill, and refuses a theme that fails, naming the pair. The RIFF wordmark and the fonts do not change.",
+        ],
+        related: [{ href: "/settings/extensions", label: "Open Extensions" }],
+      },
+      {
+        id: "provider-fields",
+        title: "Provider manifest, field by field",
+        summary: "What each key in riff-extension.json is for.",
+        body: referenceLines(PROVIDER_MANIFEST_ROWS),
+        related: [{ href: "/settings/extensions", label: "Open Extensions" }],
+      },
+      {
+        id: "model-schema",
+        title: "What a model reports",
+        summary: "The fields a provider sends for each model, and what Riff does with them.",
+        body: referenceLines(MODEL_SCHEMA_ROWS),
+      },
+      {
+        id: "provider-calls",
+        title: "Calls a provider module answers",
+        summary: "The messages Riff sends a provider extension, and the ones it may send back.",
+        body: referenceLines(CONTRACT_ROWS),
+      },
+      {
+        id: "theme-fields",
+        title: "Theme fields and colours",
+        summary: "What each token in a theme is for.",
+        body: referenceLines(THEME_TOKEN_ROWS),
+      },
+      {
+        id: "tool-fields",
+        title: "Tool fields",
+        summary: "What each key of an extensions.json entry is for.",
+        body: referenceLines(TOOL_ROWS),
+      },
+      {
+        id: "limits",
+        title: "What to expect",
+        summary: "Prices, limits and what is not covered.",
+        body: [
+          "A per-second price is charged on the length of the sound or clip that came back. A call with no price still shows in History, with no cost.",
+          "A run lasts up to 4 minutes and then fails; stopping the job stops the tool. A tool can report progress, and the message it sends shows as the progress line. A tool can ask you a question while it runs: the question appears on the Tools page with its choices, and Skip declines it. An unanswered question is declined after five minutes.",
+          "Inputs can be text, numbers, switches, a list (one item per line), JSON, or a picture, sound or clip from your library (sent to the tool as a data URL, up to 20 MB, or as a short-lived HTTPS link when the input is set to `as: \"url\"`, which needs a bucket). A tool can return several pictures, sounds or clips, which are all saved, and a page it drew, which Riff shows in a box with no network and no access to the app.",
+          "Set keepAlive to true on an entry to keep its server running between calls; it is closed after a minute without one. Otherwise Riff starts the server fresh for each run.",
+          "Not covered: a tool that needs a live back-and-forth screen, or results that are not text, a picture, a sound, a clip or a page.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "r2", title: "Set up Cloudflare R2", summary: "A bucket for live generation.",
+    sections: [
+      { id: "bucket", title: "Create a bucket and key", summary: "Keep your bucket private; Riff signs temporary links.", body: [
+        "In the Cloudflare dashboard, open R2 Object Storage and create a bucket. Copy its name.",
+        "Open Manage R2 API Tokens and create an Object Read & Write token scoped to this bucket. Copy the Access Key ID and Secret Access Key once; save them only in Riff Settings, Storage.",
+        "Copy the S3 API endpoint from the bucket settings. Use the host only, for example https://<ACCOUNT_ID>.r2.cloudflarestorage.com. Do not put the bucket name on the end; that goes in Bucket.",
+        "In Riff Storage, choose S3. Endpoint, Region (use auto for R2), Bucket, Access key, and Secret are required. Path-style is optional and stays on for R2. Test connection, then save. Riff verifies a signed download link; no public bucket is needed.",
+        "Other S3-compatible buckets work too. Use their endpoint and region. Local storage remains available for editing and saving files on this computer.",
+      ], related: [{ href: "https://developers.cloudflare.com/r2/api/tokens/", label: "Cloudflare R2 API tokens" }, { href: "/settings/storage", label: "Open Storage" }] },
+    ],
+  },
+  {
+    id: "limits",
+    title: "Limits",
+    summary: "The numbers that are Riff's own. Everything else follows the model.",
+    sections: [
+      {
+        id: "create-limits",
+        title: "Create",
+        summary: "Prompt, start frame, references and length.",
+        body: [
+          "Prompt: as long as the model takes. When a model lists no limit, Riff allows 1,000 characters for a clip in Create and 4,000 for an image or a Planner shot. The count in Advanced shows what will be sent.",
+          "Start frame: one PNG, JPEG or WebP, up to 20 MB, Video only, and not with avatars.",
+          "Avatars can go with a setting, objects and other people in one take. Style packs and style pictures work with text and pictures, not avatars. How many pictures go depends on the model: some take one, others up to 14. References shows the limit and your count; a setting picture is told to give only the place, so its people are not taken for your cast.",
+          "Length, shape and size list only what the selected model renders. Seed is a whole number from 0 up to 2,147,483,646. Native sound is off until you turn it on in Advanced, and only models that list audio accept it.",
+          "Match this motion takes one clip, from an upload (up to 200 MB) or Assets. Real faces only go to models that have accepted them; Riff swaps the model before spending if yours cannot.",
+          `A job stops at ${DEFAULT_BUDGET.perJobCalls} calls and ${DEFAULT_BUDGET.perJobRetries} retries; a project at ${DEFAULT_BUDGET.perProjectCalls} calls and ${DEFAULT_BUDGET.perProjectRetries} retries. These are the defaults; change them in Settings, Budget. A 20-shot short with Make it HD uses about 100.`,
+        ],
+        related: [{ href: "/generate", label: "Open Create" }, toolLink("video"), toolLink("image")],
+      },
+      {
+        id: "recast-limits",
+        title: "Recast",
+        summary: "Clip length, cast size and what each mode can track.",
+        body: [
+          "Source clip: 3 to 30 seconds, up to 200 MB. Use Trim to cut a longer clip to a range; nothing is spent.",
+          "Cast: up to four stills as Character, Product or Outfit. Each bound still replaces one subject. Unbound subjects keep their look.",
+          "With two or more characters, Recast shows who becomes whom before it starts: each person from your clip beside their character. Swap them there if it is wrong; nothing is spent until you say it looks right.",
+          "Prompt: up to 4,000 characters, optional.",
+          "Fast: one person talking to camera. Advanced: several people or full-body motion. Advanced + face: full body with face mesh for up to eight faces.",
+          "Restyle is hidden with avatars. Swap needs the target (character, outfit or product) chosen first.",
+          "Each cast piece is scored out of 100. Under 50, or unreadable, stops the draft with the held piece. 50 to 69 finishes with a QA warning.",
+          "A picture gap of 0.25 to 0.5 seconds holds the last frame on export; a larger gap fails. Make it HD needs a passing appearance score or Use this take.",
+        ],
+        related: [{ href: "/recast", label: "Open Recast" }, { href: "/guide/recast", label: "Open the Recast guide" }],
+      },
+      {
+        id: "planner-limits",
+        part: "planner",
+        title: "Planner",
+        summary: "Shots, plans and formats.",
+        body: [
+          "A plan holds up to 20 shots; extra shots are dropped and the screen says so.",
+          "Every shot needs a prompt before a picture or render. Unknown camera moves are dropped.",
+          "Three alternative plans needs a format and runs three planning jobs. Planning output never starts video.",
+          "One Make it HD per project. The final joined file starts after every HD shot has finished.",
+        ],
+        related: [{ href: "/planner", label: "Open Planner" }],
+      },
+      {
+        id: "editor-limits",
+        title: "Editor",
+        summary: "Clips, text, tracks and effects.",
+        body: [
+          "Text: up to 8 lines per clip, 80 characters each. Drag a text bar on the Text lane to move it within its clip.",
+          "Overlay track: up to 6 clips. Sound track: up to 6 clips. Drag a bar to change its start. Anything past the end of the edit is cut off on export.",
+          "Speed 0.25x to 4x. Volume 0 to 200%. Zoom 1x to 4x. Transitions last 0.2 to 2 seconds and cannot be on the first clip.",
+          "Clip name: up to 80 characters. Trim In and Out stay inside the source, with Out after In.",
+          "Import uploads are up to 200 MB each. Marked frames and mark-up ride the Reshoot path.",
+        ],
+        related: [{ href: "/editor", label: "Open Editor" }],
+      },
+      {
+        id: "library-limits",
+        title: "Assets and cast",
+        summary: "Images per reference and per cast member.",
+        body: [
+          "A style pack needs 3 to 7 images. Other reference kinds take 1 to 12.",
+          "Pictures are up to 30 MB each.",
+          "A cast member needs a name and one photo; a style is optional. It keeps one sheet: close-up on the left, full body on the right. With Realistic or Realistic 3D, a likeness under 70 out of 100 suggests Reshoot.",
+          "Extension tools accept pictures, sounds or clips up to 20 MB each.",
+        ],
+        related: [{ href: "/library", label: "Open Assets" }],
+      },
+    ],
+  },
+  {
+    id: "troubleshooting",
+    title: "Troubleshooting",
+    summary: "Keys, storage, caps, and a job that resumes.",
+    sections: [
+      {
+        id: "rejected-key",
+        title: "Rejected key",
+        summary: "The key was rejected.",
+        body: [
+          "Check the key in Settings and test again.",
+          "A Saved badge with the last four characters means a key is on file. Paste a new one to replace it.",
+        ],
+        related: [{ href: "/settings/keys", label: "Open Keys" }],
+      },
+      {
+        id: "setup-card",
+        title: "Storage setup card",
+        summary: "Making pictures and clips needs a bucket.",
+        body: [
+          "The storage card replaces the prompt on Home and Create while files are kept on this computer only.",
+          "Local keeps media on this computer. A model loads your pictures from a link, which needs an S3-compatible bucket.",
+          "Open Storage, test a bucket, then save.",
+        ],
+        related: [{ href: "/settings/storage", label: "Open Storage" }, { href: "/guide/r2", label: "Set up Cloudflare R2" }],
+      },
+      {
+        id: "cap-hit",
+        title: "A cap was reached",
+        summary: "The job stops and asks.",
+        body: [
+          "Raise the cap in Settings, or wait and run fewer jobs.",
+          "The message names the job cap or the project cap.",
+        ],
+        related: [{ href: "/settings/budget", label: "Open Budget" }],
+      },
+      {
+        id: "resume",
+        title: "A job was interrupted",
+        summary: "A restart resumes queued and running jobs.",
+        body: [
+          "The card stays Working. Riff collects the same run. It does not submit again.",
+          "Leave the app open until Ready, or come back after a restart. The job is still there.",
+        ],
+      },
+    ],
+  },
+];
+
+/** A link a deployment can follow: not a hidden tool's page, nor the catalog page of an entry the deployment leaves out. */
+function linkShown(ed: Deployment, href: string): boolean {
+  if (linkState(ed, href) === "hidden") return false;
+  const catalog = /^\/(?:features|tools)\/([^/?#]+)/.exec(href);
+  const row = catalog ? catalogById(catalog[1]!) : null;
+  return !row || catalogShown(row, ed);
+}
+
+/** The Guide a deployment shows: topics and sections about a tool it leaves out are dropped, and so are links to them. */
+export function guideTopicsFor(ed: Deployment): readonly GuideTopic[] {
+  return ALL_GUIDE_TOPICS
+    .filter(topic => !topic.part || toolShown(ed, topic.part))
+    .map(topic => ({
+      ...topic,
+      sections: topic.sections
+        .filter(section => !section.part || toolShown(ed, section.part))
+        .map(section => (section.related ? { ...section, related: section.related.filter(link => linkShown(ed, link.href)) } : section)),
+    }));
+}
+
+export const GUIDE_TOPICS: readonly GuideTopic[] = guideTopicsFor(deployment);
+
+/** How the topics are grouped in the list, so a person can see where they are. Every topic belongs to one group. */
+export const GUIDE_GROUPS: ReadonlyArray<{ label: string; ids: readonly string[] }> = [
+  { label: "Start here", ids: ["start", "explore"] },
+  { label: "Tools", ids: ["generate", "cameras", "styles", "motion", "blocked-shot", "recast", "planner", "editor"] },
+  { label: "Your work", ids: ["library", "memory", "usage"] },
+  { label: "Costs", ids: ["pricing", "spending"] },
+  { label: "Models and extensions", ids: ["quality", "models", "connect"] },
+  { label: "Help", ids: ["r2", "limits", "troubleshooting"] },
+];
+
+export function topicHref(id: string): string {
+  return id === "start" ? "/guide" : `/guide/${id}`;
+}
+
+export function guideTopic(id: string | undefined): GuideTopic | null {
+  return GUIDE_TOPICS.find(row => row.id === (id ?? "start")) ?? null;
+}
+
+export function allGuideSections(): Array<{ topic: GuideTopic; section: GuideSection }> {
+  const rows: Array<{ topic: GuideTopic; section: GuideSection }> = [];
+  for (const topic of GUIDE_TOPICS) {
+    for (const section of topic.sections) {
+      rows.push({ topic, section });
+    }
+  }
+  return rows;
+}

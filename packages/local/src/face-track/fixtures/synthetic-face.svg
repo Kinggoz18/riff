@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+<radialGradient id="skin" cx="40%" cy="32%" r="68%"><stop stop-color="#f5d2b2"/><stop offset=".6" stop-color="#c99370"/><stop offset="1" stop-color="#6c453a"/></radialGradient>
+<radialGradient id="eye"><stop stop-color="#111"/><stop offset=".5" stop-color="#363b39"/><stop offset=".8" stop-color="#8b8263"/><stop offset="1" stop-color="#24201c"/></radialGradient>
+<linearGradient id="nose"><stop stop-color="#92634c"/><stop offset=".48" stop-color="#e9bd98"/><stop offset="1" stop-color="#ad7555"/></linearGradient>
+<filter id="blur"><feGaussianBlur stdDeviation="6"/></filter>
+</defs>
+<rect width="512" height="512" fill="#667782"/>
+<path d="M90 512 Q95 404 200 395 L200 350 H304 V395 Q415 405 422 512" fill="#344654"/>
+<path d="M208 348 V411 Q256 442 302 411 V348" fill="url(#skin)"/>
+<ellipse cx="151" cy="255" rx="18" ry="36" fill="#ac785e"/><ellipse cx="359" cy="255" rx="18" ry="36" fill="#ac785e"/>
+<path d="M153 196 Q153 98 256 96 Q356 99 358 197 L352 288 Q339 355 287 379 Q256 392 224 378 Q171 349 160 288 Z" fill="url(#skin)"/>
+<path d="M150 220 Q123 121 184 89 Q236 53 295 80 Q379 102 360 222 L342 171 Q294 163 273 129 Q219 171 170 165 Z" fill="#302720"/>
+<ellipse cx="205" cy="228" rx="34" ry="22" fill="#8c5d48" opacity=".4" filter="url(#blur)"/>
+<ellipse cx="307" cy="228" rx="34" ry="22" fill="#8c5d48" opacity=".4" filter="url(#blur)"/>
+<path d="M177 229 Q202 207 230 230 Q201 245 177 229" fill="#f0e8dc" stroke="#634435" stroke-width="2"/>
+<path d="M282 230 Q309 207 335 229 Q308 245 282 230" fill="#f0e8dc" stroke="#634435" stroke-width="2"/>
+<ellipse cx="205" cy="228" rx="10" ry="13" fill="url(#eye)"/><ellipse cx="307" cy="228" rx="10" ry="13" fill="url(#eye)"/>
+<circle cx="202" cy="224" r="3" fill="white"/><circle cx="304" cy="224" r="3" fill="white"/>
+<path d="M174 207 Q201 193 230 205 M283 205 Q311 193 337 207" fill="none" stroke="#49352a" stroke-width="7"/>
+<path d="M249 224 Q236 268 233 281 Q255 297 278 281 Q267 265 264 224" fill="url(#nose)"/>
+<ellipse cx="241" cy="282" rx="7" ry="4" fill="#6c4436"/><ellipse cx="271" cy="282" rx="7" ry="4" fill="#6c4436"/>
+<path d="M219 319 Q240 307 256 315 Q272 307 293 319 Q276 337 256 338 Q235 335 219 319" fill="#a6665f"/>
+<path d="M219 319 Q255 324 293 319" fill="none" stroke="#5d3b36" stroke-width="2"/>
+<ellipse cx="255" cy="352" rx="24" ry="9" fill="#e1ad8c" opacity=".5"/>
+</svg>

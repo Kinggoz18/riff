@@ -1,0 +1,24 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import "./globals.css";
+import { readActiveTheme } from "@/composition";
+import { UsageEventsProvider } from "@/ui/usage/usage-events";
+
+export const metadata: Metadata = { title: "Riff", description: "AI video studio",
+  icons: { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/art/favicon-32.png", sizes: "32x32" }, { url: "/art/favicon-512.png", sizes: "512x512" }], apple: "/art/favicon-180.png" },
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const theme = await readActiveTheme();
+  return (
+    <html lang="en" data-theme={theme.id} suppressHydrationWarning>
+      <head>
+        {/* The chosen theme's colours. The default theme needs none: globals.css is already it. */}
+        <style id="riff-theme" dangerouslySetInnerHTML={{ __html: theme.css }} />
+      </head>
+      <body suppressHydrationWarning><UsageEventsProvider>{children}</UsageEventsProvider></body>
+    </html>
+  );
+}

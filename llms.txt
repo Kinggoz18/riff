@@ -1,0 +1,28 @@
+# Riff
+
+> Riff is an AI video studio that runs on your own computer with your own model provider keys: write shots, make stills and clips, reuse characters, recast a video, then trim and export a cut. It is a TypeScript monorepo (Next.js app plus core and local packages). It is source-available under the PolyForm Noncommercial License 1.0.0: free for non-commercial use; commercial use needs a license or Riff's paid online service.
+
+Riff runs every film through one pipeline; kinds of film differ only by settings. Prompt lengths, seconds, pictures and shots always come from the model's own schema. Tests and the demo use a fake provider and never make paid calls.
+
+## Start here
+
+- [SETUP.md](https://github.com/Kinggoz18/riff/blob/main/SETUP.md): step-by-step setup for an agent: check Node 22.13+, clone, `npm ci`, demo, `npm run setup`, `npm run doctor`, `npm start`, connect MCP
+- [README.md](https://github.com/Kinggoz18/riff/blob/main/README.md): what Riff does, tools, Work in progress tools, MCP setup per client, checks
+- [AGENTS.md](https://github.com/Kinggoz18/riff/blob/main/AGENTS.md): guide for coding agents: commands, where things live, standing rules, security rules, commit style
+
+## Working on the code
+
+- [docs/ARCHITECTURE.md](https://github.com/Kinggoz18/riff/blob/main/docs/ARCHITECTURE.md): interfaces, composition and extension points
+- [docs/agents](https://github.com/Kinggoz18/riff/tree/main/docs/agents): recipes: add a model to a role, add a catalog entry, add a job handler
+- [CONTRIBUTING.md](https://github.com/Kinggoz18/riff/blob/main/CONTRIBUTING.md): issues first, CLA, what is not accepted, checks
+
+## License and policies
+
+- [LICENSE](https://github.com/Kinggoz18/riff/blob/main/LICENSE): PolyForm Noncommercial License 1.0.0
+- [COMMERCIAL.md](https://github.com/Kinggoz18/riff/blob/main/COMMERCIAL.md): using Riff in a business
+- [SECURITY.md](https://github.com/Kinggoz18/riff/blob/main/SECURITY.md): report security problems privately
+
+## Optional
+
+- [MCP server](https://github.com/Kinggoz18/riff/blob/main/packages/local/src/mcp/server.ts): tools list_assets, get_asset, estimate, job_status, create_job and cancel_job; started with `node scripts/mcp.mjs`
+- [Riff online](https://riffstudioai.com): Riff's paid online service

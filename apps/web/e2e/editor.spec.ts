@@ -1,0 +1,444 @@
+import { draftOption } from "./planner-fixture";
+import { expect, test, type Page } from "./test";
+import AxeBuilder from "@axe-core/playwright";
+import { seedEditorMedia } from "./editor-fixture";
+import { createSection, pickSelect, shotDir, snap, openEditorControls, closeEditorControls, rip, editorClipMenu, openEditorAssets, openEditorExport, exportEditor, confirmCreate } from "./shot";
+
+const dir = shotDir("editor");
+
+const MEDIUM_ROLES = {
+  planner: "replicate:deepseek-ai/deepseek-v3.1",
+  image: "replicate:bytedance/seedream-4.5",
+  imageEdit: "replicate:bytedance/seedream-4.5",
+  videoPreview: "fal:alibaba/wan-3.0/reference-to-video",
+  videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
+  qaVision: "replicate:google/gemini-3-flash",
+  describe: "replicate:google/gemini-3-flash",
+  depth: "fal:fal-ai/depth-anything-video",
+  segment: "fal:fal-ai/sam-3/video",
+  stemSplit: "fal:fal-ai/demucs",
+  upscale: "replicate:topazlabs/video-upscale",
+};
+
+function backgroundAlpha(color: string): number {
+  const rgba = color.match(/rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/i);
+  if (rgba) return Number(rgba[1]);
+  const slash = color.match(/\/\s*([\d.]+)\s*\)/);
+  if (slash) return Number(slash[1]);
+  return 1;
+}
+
+async function onboard(page: Page, keys: { replicateKey?: string; falKey?: string } = { replicateKey: "", falKey: "" }) {
+  await page.request.put("/api/settings", {
+    data: {
+      onboarded: true,
+      storage: { kind: "local", localDir: "files" },
+      retentionDays: 14,
+      budget: { perJobCalls: 8, perProjectCalls: 80, perJobRetries: 3, perProjectRetries: 24 },
+      ...keys,
+    },
+  });
+}
+
+async function seedKeys(page: Page) {
+  await onboard(page, { replicateKey: "fake-token", falKey: "fake-token" });
+  await page.request.put("/api/settings", { data: { modelRoles: MEDIUM_ROLES } });
+  await page.request.post("/api/planner", { data: { action: "reset" } });
+}
+
+async function seedPlayable(page: Page) {
+  await onboard(page, { replicateKey: "fake-token", falKey: "fake-token" });
+  await page.request.put("/api/settings", { data: { modelRoles: MEDIUM_ROLES } });
+  await seedEditorMedia(page, false, 2);
+}
+
+async function seedShots(page: Page) {
+  await seedKeys(page);
+  await page.goto("/planner");
+  await page.getByLabel(/^brief or script$/i).fill("[plan] A paper boat crosses a rainy city.");
+  await rip(page);
+  await expect(page.getByText(/^2 shots · \d/).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("tab", { name: /^watch$/i }).click();
+  await draftOption(page);
+  await rip(page);
+  await expect
+    .poll(
+      async () => {
+        try {
+          const res = await page.request.get("/api/editor");
+          if (!res.ok()) return false;
+          const data = (await res.json()) as { shots?: Array<{ assetId?: string | null }> };
+          return data.shots?.some((shot) => Boolean(shot.assetId)) === true;
+        } catch {
+          return false;
+        }
+      },
+      { timeout: 90_000 },
+    )
+    .toBe(true);
+}
+
+test("editor empty state", async ({ page }, info) => {
+  await onboard(page);
+  await page.request.post("/api/planner", { data: { action: "reset" } });
+  await page.goto("/editor");
+  await expect(page.getByRole("heading", { name: /^editor$/i })).toHaveClass(/sr-only/);
+  await expect(page.getByText("No shots yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import clips", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+  await snap(page, dir, info, "editor-empty", false);
+  await page.getByRole("button", { name: "Editor menu", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Editor menu", exact: true });
+  await expect(menu.getByRole("menuitem", { name: /^open planner$/i })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^open create$/i })).toBeVisible();
+});
+
+test("Editor keeps the frame while the edit loads or fails to load", async ({ page }, info) => {
+  await onboard(page);
+  let release = () => {};
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/editor(?:\?|$)/, async route => {
+    await blocked;
+    await route.fulfill({ status: 503, json: { message: "Edit unavailable" } });
+  });
+  await page.goto("/editor");
+  try {
+    await expect(page.getByText("Loading edit…", { exact: true })).toBeVisible();
+    await expect(page.locator(".kit-canvas-header")).toHaveCount(1);
+    await snap(page, dir, info, "editor-loading", false);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("region", { name: "Program monitor", exact: true }).getByRole("alert")).toContainText("The edit could not be loaded.");
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+  await snap(page, dir, info, "editor-error", false);
+});
+
+test("Editor uses the kit and removes the toolbar, headings, chip tabs and inline trims", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await onboard(page);
+  await seedEditorMedia(page, true);
+  await page.goto("/editor");
+  await page.locator(".editor-v3.editor-ready").waitFor();
+  await expect(page.locator(".kit-canvas-header")).toHaveCount(1);
+  await expect(page.locator(".kit-canvas-header .btn-primary")).toHaveText("Export");
+  await expect(page.locator(".editor-bar, .editor-inspector-tabs, .timeline-commands, .timeline-exact, main [data-delivery-control], main [data-finish-control]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(preview|timeline)$/i })).toHaveCount(0);
+  const timeline = page.locator(".kit-dock-timeline");
+  expect(Math.round((await timeline.boundingBox())!.height)).toBe(240);
+  const tools = page.getByRole("toolbar", { name: "Timeline tools", exact: true });
+  await expect(tools).toBeVisible();
+  expect(Math.round((await tools.boundingBox())!.height)).toBe(40);
+  expect(Math.round((await page.locator(".timeline-track-label").first().boundingBox())!.width)).toBe(120);
+  await expect(page.getByRole("list", { name: "Sound track", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Move earlier", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save trimmed clip to Assets", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("In", { exact: true })).toHaveCount(0);
+  await expect.poll(() => page.locator(".editor-monitor video").evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThanOrEqual(3);
+  await snap(page, dir, info, "editor-v3-populated", false);
+  await openEditorControls(page, "Clip");
+  await expect(page.getByLabel("In", { exact: true })).toBeVisible();
+  const issues = await new AxeBuilder({ page }).withRules(["color-contrast", "button-name", "label"]).analyze();
+  expect(issues.violations, JSON.stringify(issues.violations, null, 2)).toEqual([]);
+  await snap(page, dir, info, "editor-v3-inspector", false);
+  const assets = await openEditorAssets(page);
+  await expect(assets.getByRole("button", { name: "Import clips", exact: true })).toBeVisible();
+  await assets.getByRole("button", { name: "Video", exact: true }).click();
+  await expect(assets.locator(".kit-card")).toHaveCount(3);
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLVideoElement>(".editor-bin video")].every(video => video.readyState >= 2));
+  await snap(page, dir, info, "editor-v3-assets", false);
+  await assets.getByRole("button", { name: "Audio", exact: true }).click();
+  await expect(assets.getByRole("button", { name: /Add sound · Studio bed/ })).toBeVisible();
+  await assets.getByRole("button", { name: "Close project pane", exact: true }).click();
+  await page.getByRole("button", { name: "Editor menu", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Safe-area guides", exact: true }).click();
+  await expect(page.locator(".editor-monitor")).toHaveAttribute("data-guides", "true");
+});
+
+test("space toggles play", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^play$/i })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".btn-primary")).toHaveCount(1);
+  await expect(page.locator(".btn-primary")).toHaveText(/export/i);
+  await openEditorControls(page, "Review");
+  await expect(page.getByRole("button", { name: /^reshoot$/i })).not.toHaveClass(/btn-primary/);
+  await closeEditorControls(page);
+  await page.locator(".editor-monitor").focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: /^pause$/i })).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: /^play$/i })).toBeVisible();
+  const picture = await page.locator(".editor-picture").boundingBox();
+  expect(picture?.height).toBeGreaterThanOrEqual(160);
+  if (info.project.name === "desktop") {
+    const timeline = await page.locator(".editor-timeline").boundingBox();
+    expect(timeline!.y + timeline!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  }
+  await snap(page, dir, info, "editor-player");
+});
+
+test("j selects the next shot", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  const blocks = page.locator(".timeline-block");
+  await expect(blocks).toHaveCount(2, { timeout: 60_000 });
+  await expect(blocks.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("j");
+  await expect(blocks.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await snap(page, dir, info, "editor-next-shot");
+});
+
+test("player issues a range request", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  const video = page.locator(".editor-monitor video");
+  await expect(video).toBeVisible({ timeout: 60_000 });
+  await page.waitForFunction(() => {
+    const el = document.querySelector("video");
+    return Boolean(el && el.readyState >= 1 && el.currentSrc);
+  });
+  const src = await video.getAttribute("src");
+  expect(src).toBeTruthy();
+  const ranged = await page.request.get(src ?? "", { headers: { Range: "bytes=0-1023" } });
+  expect(ranged.status()).toBe(206);
+  expect(ranged.headers()["content-range"] ?? "").toMatch(/^bytes 0-1023\//);
+  await page.waitForFunction(() => {
+    const el = document.querySelector("video");
+    return Boolean(el && el.readyState >= 3);
+  });
+  const t0 = Date.now();
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => {
+    const el = document.querySelector("video");
+    return Boolean(el && !el.paused);
+  });
+  expect(Date.now() - t0).toBeLessThan(1000);
+});
+
+test("export is the only primary", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^export/i })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".btn-primary")).toHaveCount(1);
+  await expect(page.locator(".btn-primary")).toHaveText(/^export/i);
+  await openEditorControls(page, "Generation");
+  const chip = page.getByRole("button", { name: /^orbit left$/i });
+  if (await chip.count()) {
+    await chip.scrollIntoViewIfNeeded();
+    if ((await chip.getAttribute("aria-pressed")) !== "true") await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    const color = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(backgroundAlpha(color)).toBeLessThan(0.2);
+  }
+  await snap(page, dir, info, "editor-export");
+});
+
+test("save trimmed clip to library", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  await openEditorControls(page, "Clip");
+  await expect(page.getByLabel(/^in$/i)).toBeVisible();
+  await expect(page.getByLabel(/^out$/i)).toBeVisible();
+  const clipName = `Rain gutter ${Date.now()}`;
+  await (await editorClipMenu(page)).getByRole("menuitem", { name: "Save trimmed clip to Assets", exact: true }).click();
+  await page.getByLabel(/^clip name$/i).fill(clipName);
+  await page.getByRole("dialog", { name: "Save trimmed clip", exact: true }).getByRole("button", { name: "Save", exact: true }).click();
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get("/api/library/clips");
+        const data = (await res.json()) as { items?: Array<{ name?: string }> };
+        return data.items?.some((row) => row.name === clipName) === true;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+  await page.goto("/generate?section=motion");
+  await createSection(page, "Frames");
+  await pickSelect(page, /^motion clip$/i, new RegExp(`^${clipName}$`));
+  await expect(page.getByRole("combobox", { name: "Motion clip", exact: true })).toContainText(clipName);
+  await expect(page.getByLabel(/^in$/i)).toHaveCount(0);
+  await snap(page, dir, info, "editor-save-clip");
+});
+
+test("reshoot sends the mark-up frame", async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedShots(page);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^play$/i })).toBeVisible({ timeout: 60_000 });
+  await openEditorControls(page, "Review");
+  await page.getByRole("button", { name: /^mark up$/i }).click();
+  await page.getByRole("button", { name: /^arrow$/i }).click();
+  await closeEditorControls(page);
+  const canvas = page.locator("canvas");
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.move(box!.x + 24, box!.y + 24);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + 120, box!.y + 80);
+  await page.mouse.up();
+  await openEditorControls(page, "Review");
+  await page.getByRole("button", { name: /^save mark-up$/i }).click();
+  await page.getByRole("button", { name: /^reshoot$/i }).click();
+  await confirmCreate(page);
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get("/api/editor");
+        const data = (await res.json()) as {
+          jobs?: Array<{ kind?: string; payload?: { startImageAssetId?: string | null } }>;
+        };
+        return data.jobs?.some((job) => job.kind === "video" && Boolean(job.payload?.startImageAssetId)) === true;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+});
+
+test("two-shot playback crosses the cut", async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedPlayable(page);
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get("/api/editor");
+        const data = (await res.json()) as {
+          shots?: Array<{ assetId?: string | null; missing?: boolean; block?: string }>;
+        };
+        return (
+          data.shots?.length === 2 &&
+          data.shots.every((shot) => Boolean(shot.assetId) && shot.missing !== true && shot.block !== "generating" && shot.block !== "queued")
+        );
+      },
+      { timeout: 90_000 },
+    )
+    .toBe(true);
+  await page.goto("/editor");
+  const blocks = page.locator(".timeline-block");
+  await expect(blocks).toHaveCount(2, { timeout: 60_000 });
+  await expect(blocks.nth(0)).toHaveAttribute("aria-pressed", "true");
+  const video = page.locator(".editor-monitor video");
+  await expect(video).toBeVisible();
+  await page.waitForFunction(() => {
+    const el = document.querySelector("video");
+    return Boolean(el && el.readyState >= 3 && Number.isFinite(el.duration) && el.duration > 0);
+  });
+  await page.getByRole("button", { name: /^play$/i }).click();
+  await expect(page.getByRole("button", { name: /^pause$/i })).toBeVisible();
+  await video.evaluate((el) => {
+    const node = el as HTMLVideoElement;
+    node.currentTime = Math.max(0, node.duration - 0.05);
+  });
+  await expect(blocks.nth(1)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+});
+
+test("export finishes with a downloadable nonempty file matching trims/audio", async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
+  await exportEditor(page);
+  const download = page.getByRole("link", { name: /^download$/i });
+  await expect(download).toBeVisible({ timeout: 90_000 });
+  const href = await download.getAttribute("href");
+  expect(href).toBeTruthy();
+  const res = await page.request.get(href!);
+  expect(res.ok()).toBe(true);
+  expect((await res.body()).byteLength).toBeGreaterThan(1000);
+});
+
+test("Finish stays Off by default, offers its steps, and sends the choice with Export", async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  const confirm = await openEditorExport(page);
+  const control = confirm.locator("[data-finish-control]");
+  await expect(control.getByRole("combobox", { name: /^finish$/i })).toContainText(/off/i);
+  await control.getByText(/^advanced$/i).click();
+  await expect(control.getByRole("checkbox")).toHaveCount(5);
+  await expect(control.getByRole("checkbox", { name: /even out loudness/i })).not.toBeChecked();
+  await pickSelect(page, /^finish$/i, /^natural$/i);
+  await expect(control.getByRole("checkbox", { name: /even out loudness/i })).toBeChecked();
+  await control.getByRole("checkbox", { name: /fine grain/i }).uncheck();
+  await expect(confirm.locator(".btn-primary")).toHaveCount(1);
+  const [request] = await Promise.all([
+    page.waitForRequest(req => req.url().endsWith("/api/editor") && req.method() === "POST" && String(req.postData()).includes('"export"'), { timeout: 15_000 }),
+    confirm.getByRole("button", { name: /^export$/i }).click(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({ action: "export", finish: { mode: "natural", steps: { grain: false } } });
+  await expect(page.getByRole("link", { name: /^download$/i })).toBeVisible({ timeout: 120_000 });
+});
+
+test("only one Import clips button is visible at a time at every desktop width", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  for (const width of [1024, 1440, 1700]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/editor");
+    await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
+    const buttons = page.getByRole("button", { name: /^import clips$/i });
+    let visible = 0;
+    for (let i = 0; i < await buttons.count(); i++) if (await buttons.nth(i).isVisible()) visible += 1;
+    expect(visible, `visible Import clips buttons at ${width}px`).toBeLessThanOrEqual(1);
+  }
+});
+
+test("an uploaded sound goes on the sound track and the export carries it", async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedPlayable(page);
+  const rate = 8000, data = Buffer.alloc(rate * 2);
+  for (let i = 0; i < data.length; i++) data[i] = Math.floor(i / 16) % 2 ? 150 : 106;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + data.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
+  const up = await page.request.post("/api/uploads", { multipart: { file: { name: "Bed.wav", mimeType: "audio/wav", buffer: Buffer.concat([head, data]) } } });
+  expect(up.ok()).toBe(true);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
+  await openEditorControls(page, "Tracks");
+  await page.getByRole("button", { name: /^add uploaded sound$/i }).click();
+  // A row on the sound track, not just the name in the picker: the add must have been saved.
+  await expect(page.getByText(/^Sound · Bed/)).toBeVisible({ timeout: 15_000 });
+  await closeEditorControls(page);
+  await exportEditor(page);
+  const download = page.getByRole("link", { name: /^download$/i });
+  await expect(download).toBeVisible({ timeout: 120_000 });
+  const res = await page.request.get((await download.getAttribute("href"))!);
+  expect(res.ok()).toBe(true);
+  expect((await res.body()).byteLength).toBeGreaterThan(1000);
+});
+
+test("compare shows two variants", async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedShots(page);
+  await page.goto("/editor");
+  await openEditorControls(page, "Review");
+  await expect(page.getByRole("button", { name: /^reshoot$/i })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: /^compare$/i })).toHaveCount(0);
+  await page.getByRole("button", { name: /^reshoot$/i }).click();
+  await confirmCreate(page);
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get("/api/editor");
+        const data = (await res.json()) as { shots?: Array<{ takes?: unknown[] }> };
+        return (data.shots?.[0]?.takes?.length ?? 0) >= 2;
+      },
+      { timeout: 90_000 },
+    )
+    .toBe(true);
+  await page.reload();
+  await openEditorControls(page, "Review");
+  await page.getByRole("button", { name: /^compare$/i }).click();
+  await closeEditorControls(page);
+  await expect(page).toHaveURL(/review=side/);
+  await expect(page.locator(".editor-monitor video")).toHaveCount(2);
+});

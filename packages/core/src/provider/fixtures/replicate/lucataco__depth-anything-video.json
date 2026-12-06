@@ -1,0 +1,33 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "lucataco/depth-anything-video",
+    "version": "9143691405afc64c7952499a1e81e3f779535a8916c8da7154a9995f145d5e6d"
+  },
+  "components": {
+    "schemas": {
+      "Input": {
+        "type": "object",
+        "required": ["video"],
+        "properties": {
+          "video": {
+            "type": "string",
+            "format": "uri",
+            "description": "Input video"
+          },
+          "encoder": {
+            "type": "string",
+            "enum": ["vits", "vitb", "vitl"],
+            "default": "vits",
+            "description": "Model type"
+          }
+        }
+      },
+      "Output": {
+        "type": "string",
+        "format": "uri",
+        "description": "Depth visualization MP4 using OpenCV Inferno colormap (colour, near=warm)."
+      }
+    }
+  }
+}

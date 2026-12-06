@@ -1,0 +1,1157 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { beatSeconds, stillWords, filmLength, PLAN_TEMPLATES } from "@riff/core";
+import { spawnSync } from "node:child_process";
+import { resolveFfmpeg } from "../../ffmpeg/bin.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadRoleModel, picksForTier, planFieldRoom, resolveRole, shotPromptRoom, type ReferenceUse } from "@riff/core";
+import { fakeStillBytes } from "@riff/core/testing";
+import { createFakeProvider } from "@riff/core/testing";
+import { nodeSha256 } from "../../hash.js";
+import { openLocal } from "../../runtime.js";
+import { createPlanHandler } from "./plan.js";
+import { resetWorkerForTests } from "../loop.js";
+import { clearHandlers } from "../registry.js";
+import { enqueuePlanJob } from "../../jobs/plan-api.js";
+import { voiceLines } from "../../jobs/planner-sound.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  resetWorkerForTests();
+  clearHandlers();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tmp(): string {
+  const dir = mkdtempSync(join(tmpdir(), "riff-plan-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, "files"), { recursive: true });
+  mkdirSync(join(dir, "tmp"), { recursive: true });
+  writeFileSync(join(dir, "secret.key"), randomBytes(32));
+  return dir;
+}
+
+describe("plan handler", () => {
+  it("plan writes shots only when the project is empty", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "planner");
+    const client = createFakeProvider({ kind: "replicate" });
+    const handler = createPlanHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      storage: s.getStorage(),
+      artifacts: s.getArtifacts(),
+      repository: s.repository,
+      usage: s.usage,
+      ledger: s.ledger,
+      log: s.log,
+      dataDir,
+      clock: { now: () => Date.now() },
+      hash: nodeSha256,
+      clientFor: () => ({ client, pick }),
+    }));
+    const job = await enqueuePlanJob({
+      ownerId: "local",
+      body: { short: "[plan] A paper boat crosses a rainy city.", groupId: "group_TESTPLAN00000000" },
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      hash: nodeSha256,
+    });
+    const claimed = await s.jobQueue.claim({ kinds: ["plan"] });
+    expect(claimed?.id).toBe(job.id);
+    const ctx = {
+      queue: s.jobQueue,
+      heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+        s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+    };
+    await handler(claimed!, ctx, new AbortController().signal);
+    const shots = await s.repository.listShots((claimed!.payload as { projectId: string }).projectId);
+    expect(shots.items).toHaveLength(2);
+    expect(shots.items[0]?.cut).toBe("hard");
+    expect(shots.items[0]?.mood).toBe("quiet");
+  });
+
+  /** `reply` replaces what the fake planner answers, for plan shapes the fixtures do not cover. */
+  async function runPlan(short: string, setup?: (s: ReturnType<typeof openLocal>) => Promise<{ references?: ReferenceUse[] }>, reply?: string | ((prompt: string) => string), before?: (s: ReturnType<typeof openLocal>, claimed: { id: string; claimToken: string }) => Promise<void>) {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    s.secrets.set("fal", Buffer.from("fake-token"));
+    // Kling Omni lists 3 to 15 seconds, so script timing has limits to fit.
+    const roles = { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v3-omni-video" };
+    s.settings.set("modelRoles", roles);
+    const prompts: string[] = [];
+    const extra = setup ? await setup(s) : {};
+    const handler = createPlanHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository,
+      usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256,
+      clientFor: ({ role }) => {
+        const pick = resolveRole(roles, role);
+        const client = createFakeProvider({ kind: pick.provider === "fal" ? "fal" : "replicate" });
+        const submit = client.submit.bind(client);
+        client.submit = (req, signal) => { prompts.push(String((req.input as { prompt?: unknown }).prompt ?? "")); return submit(req, signal); };
+        if (reply && role === "planner") {
+          const get = client.getPrediction.bind(client);
+          client.getPrediction = async (...args) => { const pred = await get(...args); return pred.status === "succeeded" ? { ...pred, output: typeof reply === "string" ? reply : reply(prompts.at(-1) ?? "") } : pred; };
+        }
+        return { client, pick };
+      },
+    }));
+    await enqueuePlanJob({ ownerId: "local", body: { short, groupId: "group_TESTPLAN00000000", ...extra }, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
+    const claimed = await s.jobQueue.claim({ kinds: ["plan"] });
+    if (before) await before(s, claimed!);
+    const ctx = { queue: s.jobQueue, heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) };
+    const result = await handler(claimed!, ctx, new AbortController().signal);
+    const projectId = (claimed!.payload as { projectId: string }).projectId;
+    return { shots: (await s.repository.listShots(projectId)).items, project: (await s.repository.getProject(projectId))!, prompts, result: result as Record<string, unknown> };
+  }
+
+  it("people the plan invents join the project cast with one look line, and each shot that shows them names them", async () => {
+    const { shots, project, prompts } = await runPlan("[plan-cast] A phone ad for a cold brew bottle.");
+    expect(prompts[0]).toContain('"characters":[{"name":"","look":"","voice":""}]');
+    const cast = project.world.memory!.cast;
+    expect(cast.map((item) => [item.name, item.description, item.kind, item.pin])).toEqual([["Maya", "person, 30s, short black hair, green bomber jacket", "person", "named"]]);
+    expect(shots[0]!.spec?.subjects?.map((subject) => subject.castId)).toEqual([cast[0]!.id]);
+    expect(shots[1]!.spec?.subjects ?? []).toEqual([]);
+  });
+
+  it("people the plan invents stay in the cast when the plan also settles the one place the short is set in", async () => {
+    const reply = JSON.stringify({
+      story: "",
+      scene: { setting: "a sunny kitchen", lighting: "morning sun", props: "", colours: "", camera: "" },
+      characters: [{ name: "Maya", look: "30s, short black hair, green bomber jacket" }],
+      shots: [{ prompt: "Maya pours cold brew in a sunny kitchen", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Maya"] }],
+    });
+    const { shots, project } = await runPlan("[plan] A cold brew ad.", undefined, reply);
+    const cast = project.world.memory!.cast;
+    expect(cast.map((item) => [item.name, item.description])).toEqual([["Maya", "person, 30s, short black hair, green bomber jacket"]]);
+    expect(shots[0]!.spec?.subjects?.map((subject) => subject.castId)).toEqual([cast[0]!.id]);
+    expect(project.world.scene?.setting).toBe("a sunny kitchen");
+    expect(project.world.memory!.scene?.setting).toBe("a sunny kitchen");
+  });
+
+  it("the planner is told the room its video model gives a shot, and the plan is fitted to that same room", async () => {
+    const pick = resolveRole({ ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v3-omni-video" }, "videoPreview");
+    const model = await loadRoleModel(createFakeProvider({ kind: "replicate" }), pick);
+    const room = shotPromptRoom(model.caps.promptMax, pick.id);
+    const long = "Maya walks slowly along the wet harbour wall at dusk, coat collar up, watching the boats rock. ".repeat(60);
+    const reply = JSON.stringify({ story: "", shots: [{ prompt: long, durationSec: 5, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: long }] });
+    const { shots, prompts } = await runPlan("[plan] A walk by the harbour.", undefined, reply);
+    const fields = planFieldRoom(room);
+    expect(prompts[0]).toContain(`Keep every shot prompt under ${fields.words} characters`);
+    expect(prompts[0]).toContain(`motion (under ${fields.motion} characters`);
+    // The words and the motion line together fit the room the clip is sent with, and use far more of it than the old 600.
+    const [words, motion] = shots[0]!.prompt.split(" Motion: ");
+    expect(words!.length).toBeLessThanOrEqual(fields.words!);
+    expect(motion!.length).toBeLessThanOrEqual(fields.motion + 2);
+    expect(shots[0]!.prompt.length).toBeLessThanOrEqual(room);
+    expect(words!.length).toBeGreaterThan(600);
+  });
+
+  describe("planning in steps", () => {
+    const steps = async (s: ReturnType<typeof openLocal>) => { s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: false, planInPasses: true }); return {}; };
+    const kind = (p: string) => p.startsWith("Write the treatment") ? "treatment" : p.startsWith("Break this treatment") ? "beats" : p.startsWith("Review this shot list") ? "review" : p.includes('"shots":[{"prompt"') ? "shots" : "other";
+
+    it("goes treatment, beats, shots, then a review, and the review's edits land", async () => {
+      const { shots, prompts, result } = await runPlan("[plan] A paper boat crosses a rainy city.", steps);
+      expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["treatment", "beats", "shots", "review"]);
+      // The shots pass is told the story and how to cover each scene.
+      expect(prompts.find((p) => kind(p) === "shots")).toContain("Cover each scene");
+      expect(prompts.find((p) => kind(p) === "shots")).toContain("[Street] A child sets the boat on the stream");
+      // The scripted review moves shot 1 to a wide with a slow push in.
+      expect(shots[0]!.spec?.shotType).toBe("wide");
+      expect(result).toMatchObject({ passes: ["treatment", "beats", "shots", "review"], review: { edits: 1 } });
+    });
+
+    it("writes the look and the world once, into the project, where nothing was written", async () => {
+      const { project } = await runPlan("[plan] A paper boat crosses a rainy city.", steps);
+      const memory = project.world.memory!;
+      expect(memory.look.bible?.palette).toBe("wet greys with one red boat");
+      expect(memory.places?.map((p) => p.name)).toEqual(["Harbour"]);
+      // What the plan wrote is marked as the plan's, so a plan from another brief does not inherit it.
+      expect(memory.props?.[0]).toEqual({ name: "paper boat", look: "folded from red newspaper", by: "plan" });
+      expect(memory.look.bibleBy).toBe("plan");
+    });
+
+    it("picks up after a restart without paying again for the steps already made", async () => {
+      const { FAKE_TREATMENT, FAKE_BEATS } = await import("@riff/core/testing");
+      const { prompts } = await runPlan("[plan] A paper boat crosses a rainy city.", steps, undefined, async (s, claimed) => {
+        await s.jobQueue.heartbeat(claimed.id, claimed.claimToken, { checkpoint: { passes: { treatment: FAKE_TREATMENT, beats: FAKE_BEATS } } });
+      });
+      expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["shots", "review"]);
+    });
+
+    it("plans in one call as before, and says why, when the call cap is too low for every step", async () => {
+      const { prompts, result } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => { await steps(s); s.settings.set("budget", { perJobCalls: 3, perProjectCalls: 80, perJobRetries: 3, perProjectRetries: 24 }); return {}; });
+      expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["shots"]);
+      expect(String(result.passNote)).toContain("Planned in one step");
+    });
+
+    it("steps are off by default, and the plan is still reviewed: the shots, then the review", async () => {
+      const { prompts, result } = await runPlan("[plan] A paper boat crosses a rainy city.");
+      expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["shots", "review"]);
+      expect(result).toMatchObject({ passes: ["shots", "review"], review: { edits: 1 } });
+      expect(result.passNote).toBeUndefined();
+      // The review is shown the whole shot and the rules the plan was written to.
+      const review = prompts.find((p) => kind(p) === "review")!;
+      expect(review).toContain("Actions, not feelings");
+      expect(review).toContain('"durationSec"');
+    });
+
+    it("the review can be switched off: one call", async () => {
+      const { prompts, result } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => { s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: false, planReview: false }); return {}; });
+      expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["shots"]);
+      expect(result.passes).toBeUndefined();
+    });
+
+    it("the review stays inside the call cap: too few calls plans in one step and says so", async () => {
+      const { prompts, result, shots } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => { s.settings.set("budget", { perJobCalls: 2, perProjectCalls: 80, perJobRetries: 3, perProjectRetries: 24 }); return {}; });
+      expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["shots"]);
+      expect(String(result.passNote)).toContain("without the review");
+      expect(shots.length).toBeGreaterThan(0);
+    });
+
+    it("a pasted script keeps its words and gets the review only", async () => {
+      const script = "SCENE 1. A paper boat leaves the harbour at dawn.\nSCENE 2. The boat meets a storm on open water.";
+      const { shots, prompts, result } = await runPlan(script, steps);
+      expect(prompts.map(kind).filter((k) => k === "treatment" || k === "beats")).toEqual([]);
+      expect(prompts.some((p) => kind(p) === "review")).toBe(true);
+      expect(result.passes).toEqual(["review"]);
+      expect(shots[0]!.prompt).toContain("A paper boat leaves the harbour at dawn.");
+    });
+  });
+
+  describe("direction: a real plan that came back as slow, sincere portraits", () => {
+    const soap = async (setup?: Parameters<typeof runPlan>[1]) => {
+      const { SOAP_BRIEF, SOAP_PLAN } = await import("@riff/core/testing");
+      const reply = JSON.stringify({ story: "", characters: [{ name: "Marco", look: "45, salt-and-pepper hair, red apron" }, { name: "Lisa", look: "38, blonde ponytail, blue chef jacket" }], shots: SOAP_PLAN });
+      return { ...(await runPlan(SOAP_BRIEF, setup, reply)), plan: SOAP_PLAN };
+    };
+
+    it("a parody brief is planned as comedy, and a genre the person chose still wins", async () => {
+      const { prompts } = await soap();
+      expect(prompts[0]).toContain("Genre: Comedy");
+      expect(prompts[0]).toContain("played completely straight");
+      expect(prompts[0]).not.toContain("Pick the one genre");
+      const chosen = await soap(async () => ({ genre: "drama" }) as never);
+      expect(chosen.prompts[0]).toContain("Genre: Drama");
+      expect(chosen.prompts[0]).not.toContain("Genre: Comedy");
+    });
+
+    it("the review is told what the free checks found", async () => {
+      const { prompts } = await soap();
+      const review = prompts.find((p) => p.startsWith("Review this shot list"))!;
+      expect(review).toContain("Names a feeling");
+      expect(review).toContain("Asks for small face acting");
+      expect(review).toContain("Another face close-up");
+      expect(review).toContain("Asks for words to be shown in the picture");
+      expect(review).toContain("No shared place was written");
+      expect(review).toContain("show one person alone");
+      expect(review).toContain("Brief: Two rival food-truck owners");
+    });
+
+    it("the saved shots are corrected even though the review changed nothing", async () => {
+      const { shots, project, result, plan } = await soap();
+      const words = shots.map((shot) => shot.prompt).join("\n");
+      expect(words).not.toMatch(/Marco's Tacos|Lisa's Kitchen/);
+      expect(words).not.toMatch(/\btears?\b|trembl|glisten|vulnerab|defian|raw emotion|\bslow(?:ly)?\b/i);
+      // No shot is dropped, lines are kept word for word, and the short is shorter than it came back.
+      expect(shots).toHaveLength(plan.length);
+      expect(shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []).map(({ who, line }) => ({ who, line }))).toEqual(plan.flatMap((shot) => shot.dialogue ?? []));
+      expect(shots.reduce((sum, shot) => sum + shot.durationSec, 0)).toBeLessThan(plan.reduce((sum, shot) => sum + shot.durationSec, 0));
+      // Fewer face close-ups than the seven it came back with.
+      expect(shots.filter((shot) => shot.spec?.shotType === "close" || shot.spec?.shotType === "extreme-close").length).toBeLessThanOrEqual(5);
+      // The place is kept for every picture and clip, close shots included.
+      expect(project.world.scene?.setting).toMatch(/food trucks/i);
+      expect(project.world.memory?.scene?.setting).toMatch(/food trucks/i);
+      expect(result.directed).toMatchObject({ sign: 1 });
+      expect(Object.keys(result.directed as object)).toEqual(expect.arrayContaining(["feeling", "micro", "portrait", "pace", "slow", "eyeline"]));
+    });
+
+    it("the same checks run when the review is off", async () => {
+      const { shots, prompts } = await soap(async (s) => { s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: false, planReview: false }); return {}; });
+      expect(prompts.some((p) => p.startsWith("Review this shot list"))).toBe(false);
+      expect(shots.map((shot) => shot.prompt).join("\n")).not.toMatch(/Marco's Tacos|\btears?\b|vulnerab/i);
+    });
+  });
+
+  describe("direction: the same brief planned again, with a late third person and a still camera", () => {
+    const again = async (setup?: Parameters<typeof runPlan>[1], review?: string) => {
+      const { SOAP_BRIEF, SOAP_AFTER, SOAP_AFTER_PEOPLE } = await import("@riff/core/testing");
+      // The review answers with no purposes and no characters unless a test gives it more.
+      const shots = SOAP_AFTER.map(({ purpose: _purpose, ...shot }) => shot);
+      const plan = JSON.stringify({ story: "", characters: SOAP_AFTER_PEOPLE, scene: { setting: "asphalt parking lot", lighting: "overcast", props: "red truck frame-left, yellow truck frame-right", colours: "", camera: "static" }, shots });
+      return runPlan(SOAP_BRIEF, setup, (prompt) => (prompt.startsWith("Review this shot list") ? review ?? '{"edits":[]}' : plan));
+    };
+
+    it("a person who speaks but was never listed joins the cast with a look, and every shot he is in names him", async () => {
+      const { shots, project, prompts, result } = await again();
+      const cast = project.world.memory!.cast;
+      expect(cast.map((item) => item.name)).toEqual(["Maria", "Frank", "Ricardo"]);
+      const ricardo = cast[2]!;
+      expect(ricardo.description).toContain("grey hair slicked back");
+      for (const n of [12, 13, 15, 19]) expect(shots[n - 1]!.spec?.subjects?.map((subject) => subject.castId), `shot ${n}`).toContain(ricardo.id);
+      expect(shots[11]!.prompt).not.toMatch(/identical/i);
+      // The review is told who is missing and asked for a look.
+      const review = prompts.find((p) => p.startsWith("Review this shot list"))!;
+      expect(review).toContain("Ricardo speaks but is not among the characters");
+      expect(review).toContain('"characters":[{"name":"","look":""}]');
+      expect(Object.keys(result.directed as object)).toEqual(expect.arrayContaining(["cast", "twin", "still", "stunt", "purpose"]));
+    });
+
+    it("a look the review writes for him is the one kept", async () => {
+      const { project } = await again(undefined, JSON.stringify({ edits: [], characters: [{ name: "Ricardo", look: "50s, bald, thick moustache, green overalls" }] }));
+      expect(project.world.memory!.cast.map((item) => item.name)).toEqual(["Maria", "Frank", "Ricardo"]);
+      expect(project.world.memory!.cast.find((item) => item.name === "Ricardo")!.description).toBe("person, 50s, bald, thick moustache, green overalls");
+    });
+
+    it("every shot keeps a purpose on the shot itself, even when the review wrote none", async () => {
+      const { shots } = await again();
+      for (const shot of shots) expect(shot.spec?.purpose, shot.title).toBeTruthy();
+      expect(shots[2]!.spec?.purpose).toMatch(/^Maria: That recipe is mine/);
+    });
+
+    it("the camera moves in at least one shot in six, and the spin and the drop are smaller moves", async () => {
+      const { shots } = await again();
+      expect(shots.filter((shot) => shot.cameraPresetId === "push-in").length).toBeGreaterThanOrEqual(3);
+      const words = shots.map((shot) => shot.prompt).join("\n");
+      expect(words).not.toMatch(/360|full circle|knees buckle|drops to her knees/i);
+      expect(words).toContain("turns halfway and back");
+    });
+  });
+
+  describe("direction: a third plan, whose prompts open with the shot size", () => {
+    const third = async () => {
+      const { SOAP_BRIEF, SOAP_THIRD, SOAP_THIRD_PEOPLE } = await import("@riff/core/testing");
+      const plan = JSON.stringify({ story: "", characters: SOAP_THIRD_PEOPLE, scene: { setting: "asphalt parking lot", lighting: "midday sun", props: "red truck frame-left, blue truck frame-right", colours: "", camera: "" }, shots: SOAP_THIRD });
+      // The review moves nothing here, so what the saved shots show is what the free fixes did after it.
+      return runPlan(SOAP_BRIEF, undefined, (prompt) => (prompt.startsWith("Review this shot list") ? '{"edits":[]}' : plan));
+    };
+
+    it("nobody but the plan's people is put in a shot, and the cast stays Marco and Linda", async () => {
+      const { shots, project } = await third();
+      expect(project.world.memory!.cast.map((item) => item.name)).toEqual(["Marco", "Linda"]);
+      const words = shots.map((shot) => shot.prompt).join("\n");
+      expect(words).not.toMatch(/Medium's shoulder|Close's shoulder/);
+      expect(words).toMatch(/Seen over Marco's shoulder: Marco at the frame-left edge/);
+      for (const shot of shots) for (const subject of shot.spec?.subjects ?? []) expect(["Marco", "Linda"]).toContain(subject.label);
+    });
+
+    it("every shot has a camera, at least one in six moves, and half or fewer of the people-shots are one person alone", async () => {
+      const { shots } = await third();
+      const moves = (shot: (typeof shots)[number]) => (shot.cameraPresetId && shot.cameraPresetId !== "static") || !/^static$/.test(shot.spec?.camera?.motion ?? "static");
+      // A pick, or camera words that name a move no pick has (shot 2 pans right).
+      for (const shot of shots) expect(Boolean(shot.cameraPresetId) || moves(shot), shot.title).toBe(true);
+      expect(shots[1]!.spec?.camera?.motion).toBe("pan right following Marco's walk");
+      expect(shots.filter(moves).length).toBeGreaterThanOrEqual(3);
+      const withPeople = shots.filter((shot) => (shot.spec?.subjects ?? []).length > 0);
+      expect(withPeople.filter((shot) => shot.spec!.subjects!.length === 1).length).toBeLessThanOrEqual(Math.floor(withPeople.length / 2));
+    });
+
+    it("camera words that name a pick choose it, and a shot with no pick and still words is still", async () => {
+      const reply = JSON.stringify({ story: "", shots: [
+        { prompt: "A boat leaves the quay.", durationSec: 4, cameraPreset: "static", cameraMotion: "push in over 4 seconds", mood: "", lighting: "", cut: "hard", references: [] },
+        { prompt: "The quay, empty.", durationSec: 4, cameraPreset: "not-a-pick", cameraMotion: "static", mood: "", lighting: "", cut: "hard", references: [] },
+      ] });
+      const { shots } = await runPlan("[plan] A boat leaves.", undefined, (prompt) => (prompt.startsWith("Review this shot list") ? '{"edits":[]}' : reply));
+      expect(shots.map((shot) => shot.cameraPresetId)).toEqual(["push-in", "static"]);
+    });
+  });
+
+  describe("coherence: a plan whose shots said two things", () => {
+    const fourth = async () => {
+      const { SOAP_BRIEF, SOAP_FOURTH, SOAP_FOURTH_PEOPLE } = await import("@riff/core/testing");
+      const plan = JSON.stringify({ story: "", characters: SOAP_FOURTH_PEOPLE, scene: { setting: "empty parking lot", lighting: "overcast", props: "red truck frame-left, yellow truck frame-right", colours: "", camera: "" }, shots: SOAP_FOURTH });
+      return runPlan(SOAP_BRIEF, undefined, (prompt) => (prompt.startsWith("Review this shot list") ? '{"edits":[]}' : plan));
+    };
+
+    it("the saved shots pass every invariant: one camera, a cast the words show, a size the words open with", async () => {
+      const { shotIncoherence } = await import("@riff/core");
+      const { project } = await fourth();
+      const people = project.world.memory!.cast.map((item) => ({ name: item.name }));
+      expect(shotIncoherence(project.world.shots as import("@riff/core").PlannedShot[], { people })).toEqual([]);
+    });
+
+    it("someone the words call off screen is not a subject of the shot, so their picture is not attached", async () => {
+      const { shots } = await fourth();
+      const who = (n: number) => (shots[n - 1]!.spec?.subjects ?? []).map((subject) => subject.label);
+      // "stares camera-left at Miguel offscreen", "Rosa's face fills the frame", "stares camera-right at Rosa offscreen".
+      expect(who(5)).toEqual(["Rosa"]);
+      expect(who(13)).toEqual(["Rosa"]);
+      expect(who(14)).toEqual(["Miguel"]);
+      for (const shot of shots) {
+        const listener = /Seen over (\w+)'s shoulder/.exec(shot.prompt)?.[1];
+        if (listener) { expect((shot.spec?.subjects ?? []).map((subject) => subject.label)).toContain(listener); expect(shot.prompt).not.toMatch(new RegExp(`${listener} offscreen`)); }
+      }
+      const withPeople = shots.filter((shot) => (shot.spec?.subjects ?? []).length > 0);
+      expect(withPeople.filter((shot) => shot.spec!.subjects!.length === 1).length).toBeLessThanOrEqual(Math.floor(withPeople.length / 2));
+    });
+
+    it("the pick and the words say one thing about the camera", async () => {
+      const { shots } = await fourth();
+      expect(shots[4]!.prompt).toContain("camera still");
+      expect([shots[4]!.cameraPresetId, shots[4]!.spec?.camera?.motion, shots[4]!.spec?.recipe]).toEqual(["static", "static", undefined]);
+      expect(shots[8]!.cameraPresetId).toBe("pan-right");
+      for (const shot of shots) if (shot.cameraPresetId && shot.cameraPresetId !== "static") expect(shot.prompt, shot.title).not.toMatch(/camera still/);
+    });
+  });
+
+  describe("spatial continuity: a plan whose people swapped sides", () => {
+    const fifth = async (extra: Record<string, unknown> = {}, review = '{"edits":[]}') => {
+      const { SOAP_BRIEF, SOAP_FIFTH, SOAP_FIFTH_PEOPLE, SOAP_SCENES } = await import("@riff/core/testing");
+      const plan = JSON.stringify({ story: "", characters: SOAP_FIFTH_PEOPLE, scene: { ...SOAP_SCENES.fifth, lighting: "midday sun", colours: "", camera: "" }, shots: SOAP_FIFTH, ...extra });
+      return runPlan(SOAP_BRIEF, undefined, (prompt) => (prompt.startsWith("Review this shot list") ? review : plan));
+    };
+
+    it("the planner is asked for a layout, and the review is told where everyone stands", async () => {
+      const { prompts } = await fifth();
+      expect(prompts[0]).toContain('"layout":[{"place":"","people":[{"name":"","side":"left","by":""}]');
+      expect(prompts[0]).toContain("Keep the line");
+      const review = prompts.find((p) => p.startsWith("Review this shot list"))!;
+      expect(review).toContain("Where everyone stands: Marco stands frame-left and faces camera-right; Linda stands frame-right and faces camera-left; red taco truck frame-left; yellow taco truck frame-right");
+      expect(review).toContain("Marco is frame-right here but stands frame-left in this place");
+    });
+
+    it("every saved shot keeps Marco frame-left and Linda frame-right, facing each other", async () => {
+      const { shotIncoherence } = await import("@riff/core");
+      const { shots, project, result } = await fifth();
+      const people = project.world.memory!.cast.map((item) => ({ name: item.name }));
+      expect(shotIncoherence(project.world.shots as import("@riff/core").PlannedShot[], { people, scene: project.world.scene })).toEqual([]);
+      const words = shots.map((shot) => shot.prompt).join("\n");
+      expect(words).not.toMatch(/Marco frame-right|Linda frame-left/);
+      expect(shots[3]!.prompt).toMatch(/^Marco frame-left faces camera-right/);
+      expect(shots[4]!.prompt).toMatch(/^Linda frame-right faces camera-left/);
+      expect(Object.keys(result.directed as object)).toEqual(expect.arrayContaining(["coherent"]));
+    });
+
+    it("a layout the planner writes is the one the shots are held to, and one the review writes replaces it", async () => {
+      const flipped = [{ place: "", people: [{ name: "Marco", side: "right" }, { name: "Linda", side: "left" }], props: [] }];
+      const planned = await fifth({ layout: flipped });
+      expect(planned.shots[3]!.prompt).toMatch(/^Marco frame-right faces camera-left/);
+      expect(planned.shots[2]!.prompt).toContain("Marco frame-right");
+      const reviewed = await fifth({ layout: flipped }, JSON.stringify({ edits: [], layout: [{ place: "", people: [{ name: "Marco", side: "left" }, { name: "Linda", side: "right" }], props: [] }] }));
+      expect(reviewed.shots[3]!.prompt).toMatch(/^Marco frame-left faces camera-right/);
+    });
+  });
+
+  it("a plan picks a staged shot per shot from the recipe list, and the shot keeps it", async () => {
+    const reply = JSON.stringify({ story: "", shots: [
+      { prompt: "Mia and Sam walk along the quay, talking", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], recipe: "walk-and-talk" },
+      { prompt: "The paper boat on the water", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [] },
+    ] });
+    const { shots, prompts } = await runPlan("[plan] Two friends on a quay.", undefined, reply);
+    expect(prompts[0]).toContain("walk-and-talk (walk and talk:");
+    expect(shots[0]!.spec?.recipe).toBe("walk-and-talk");
+    expect(shots[1]!.spec?.recipe).toBeUndefined();
+  });
+
+  it("a shot keeps its size and beats, ending on how it ends, so the critic can check both", async () => {
+    const reply = JSON.stringify({
+      story: "",
+      shots: [{ prompt: "A woman lifts a cup by a window", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], shotType: "medium-close", beats: ["She lifts the cup", "She looks out"], endState: "She sets the cup down" }],
+    });
+    const { shots } = await runPlan("[plan] A quiet morning.", undefined, reply);
+    expect(shots[0]!.spec?.shotType).toBe("medium-close");
+    expect(shots[0]!.spec?.beats).toEqual(["She lifts the cup", "She looks out", "She sets the cup down"]);
+  });
+
+  it("spoken lines stay on the shot exactly as written and the shot lasts as long as they take to say", async () => {
+    const { shots } = await runPlan("[plan-cast] A phone ad for a cold brew bottle.");
+    expect(shots[0]!.spec?.sound?.dialogue?.map(({ who, line }) => ({ who, line }))).toEqual([{ who: "Maya", line: "I have used this every single morning for a month and I am never going back" }]);
+    // Every line says how it is said; the words themselves are untouched.
+    expect(shots[0]!.spec?.sound?.dialogue?.[0]?.delivery).toBeTruthy();
+    // 16 words at about 2.6 a second plus a breath is 7 s, inside the model's 3 to 15 s.
+    expect(shots[0]!.durationSec).toBe(7);
+    expect(shots[1]!.durationSec).toBe(4);
+  });
+
+  it("people already in the short are offered by name so a new plan does not invent them again", async () => {
+    const { project, prompts } = await runPlan("[plan-cast] A second ad.", async (s) => {
+      const p = await s.repository.saveProject({ id: "prj_known", ownerId: "local", title: "Ad", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: null, shots: [], memory: { revision: 1, cast: [{ id: "cast_maya", name: "Maya", kind: "person", sourceId: null, references: [], sheetAssetId: null, viewAssetIds: [], description: "green jacket", pin: "named", identityAssets: [] }], look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id } as never;
+    });
+    expect(prompts[0]).toContain("People already in this short (keep their names and looks, do not list them in characters): Maya: green jacket.");
+    expect(project.world.memory!.cast.map((item) => item.id)).toEqual(["cast_maya"]);
+  });
+
+  it("a format that sells something, or cuts to a track, cannot be planned without it", async () => {
+    const s = openLocal({ dataDir: tmp(), start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    s.settings.set("modelRoles", picksForTier("medium"));
+    const plan = (format: string) => enqueuePlanJob({ ownerId: "local", body: { short: "An ad.", format, groupId: "group_TESTPLAN00000000" }, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
+    await expect(plan("ugc-ad")).rejects.toThrow("Add a product picture first.");
+    await expect(plan("music-video")).rejects.toThrow("Add the track first.");
+    await expect(plan("short-story")).resolves.toBeTruthy();
+  });
+
+  it("a product attached from the Library is looked at and named too, and a shot whose words skip it does not get it", async () => {
+    const reply = JSON.stringify({ story: "", shots: [
+      { prompt: "Maya taps through photos on the phone", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Maya", "the light blue smartphone"] },
+      { prompt: "Maya fills a water bottle at the sink", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Maya", "the light blue smartphone"] },
+    ] });
+    const { shots, project, prompts } = await runPlan("[plan] A short phone-shot ad.", async (s) => {
+      const bytes = fakeStillBytes(); const key = "assets/local/ast_lib_phone/original.png";
+      await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+      await s.repository.saveAsset({ id: "ast_LIBPHONE", ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+      await s.repository.saveReference({ id: "ref_phone", ownerId: "local", kind: "character", name: "phione", notes: "", assetIds: ["ast_LIBPHONE"], createdAt: NOW, updatedAt: NOW });
+      const product = { id: "cast_product_ref_phone", name: "The product", kind: "product", sourceId: "ref_phone", references: [{ source: { type: "reference", id: "ref_phone" }, role: "object", strength: 1, character: "The product" }], sheetAssetId: null, viewAssetIds: [], description: "", pin: "named", identityAssets: [] };
+      const p = await s.repository.saveProject({ id: "prj_libphone", ownerId: "local", title: "Ad", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: "ugc-ad", shots: [], memory: { revision: 1, cast: [product], look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id, format: "ugc-ad" } as never;
+    }, reply);
+    const plan = prompts.find((text) => text.includes("Return JSON only"))!;
+    expect(plan).toContain("Product: the light blue smartphone (a light blue phone with three round rear cameras");
+    const product = project.world.memory!.cast.find((item) => item.kind === "product")!;
+    expect(product.name).toBe("the light blue smartphone");
+    expect(shots[0]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(true);
+    // The planner listed the phone on the bottle shot too; its words never show it, so its picture stays off.
+    expect(shots[1]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(false);
+  });
+
+  it("the product photo is looked at once and named, the planner is told what it is, and only shots that show it get it", async () => {
+    const { shots, project, prompts } = await runPlan("[plan-product] A phone ad.", async (s) => {
+      const bytes = fakeStillBytes(); const key = "assets/local/ast_phone/original.png";
+      await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+      await s.repository.saveAsset({ id: "ast_PHONE", ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+      const product = { id: "cast_product_ast_PHONE", name: "The product", kind: "product", sourceId: "ast_PHONE", references: [{ source: { type: "asset", id: "ast_PHONE" }, role: "object", strength: 1, character: "The product" }], sheetAssetId: "ast_PHONE", viewAssetIds: [], description: "", pin: "always", identityAssets: [] };
+      const p = await s.repository.saveProject({ id: "prj_phone", ownerId: "local", title: "Ad", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: "ugc-ad", shots: [], memory: { revision: 1, cast: [product], look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id, format: "ugc-ad" } as never;
+    });
+    const plan = prompts.find((text) => text.includes("Return JSON only"))!;
+    expect(plan).toContain('Product: the light blue smartphone (a light blue phone with three round rear cameras in a vertical row and a flat glass screen Used: held in one hand, tapped and swiped). This is the exact product being sold.');
+    expect(plan).not.toMatch(/Cast \(.*The product/);
+    const product = project.world.memory!.cast.find((item) => item.kind === "product")!;
+    expect([product.name, product.pin]).toEqual(["the light blue smartphone", "named"]);
+    expect(shots[0]!.spec?.subjects?.map((row) => row.label).sort()).toEqual(["Maya", "the light blue smartphone"]);
+    expect(shots[0]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(true);
+    expect(shots[1]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(false);
+  });
+
+  it("a short that moves between places gives each shot its own setting and keeps no single place for all", async () => {
+    const { shots, project } = await runPlan("[plan-places] A day in two places.");
+    expect(shots.map((shot) => [shot.spec?.setting, shot.spec?.light])).toEqual([["a small sunny kitchen with pastel cupboards", "morning sun"], ["a city rooftop with string lights", "dusk"]]);
+    expect(project.world.scene?.setting ?? "").toBe("");
+  });
+
+  it("a spoken part longer than the longest clip is split across a continue shot, never over a different picture", async () => {
+    const { shots } = await runPlan("[plan-long] A long testimonial.");
+    expect(shots.length).toBeGreaterThan(1);
+    expect(shots.slice(1).every((shot) => shot.cut === "continue")).toBe(true);
+    expect(shots.every((shot) => shot.durationSec <= 15)).toBe(true);
+    const said = shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []).map((row) => row.line).join(" ");
+    expect(said).toBe("I tried every cold brew in the shop and none of them tasted like this one. It is smooth, it is not bitter, and it keeps me going through the whole morning. Honestly I buy two boxes every week now and my sister does too.");
+  });
+
+  it("a music video is cut on its track's beats: shots are made at model lengths and trimmed to a beat", async () => {
+    const { shots, prompts } = await runPlan("[over] A dancer on a roof.", async (s) => {
+      const dir = mkdtempSync(join(tmpdir(), "riff-track-")); dirs.push(dir);
+      const path = join(dir, "track.wav");
+      const made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "aevalsrc='if(lt(mod(t,0.6),0.02),0.9*sin(2*PI*1000*t),0)':s=22050:d=90", path]);
+      expect(made.status).toBe(0);
+      const bytes = readFileSync(path); const key = "assets/local/ast_track/original.wav";
+      await s.getStorage().put(key, (async function* () { yield new Uint8Array(bytes); })(), { contentType: "audio/wav" });
+      await s.repository.saveAsset({ id: "ast_TRACK", ownerId: "local", kind: "audio", source: "upload", storageKey: key, contentType: "audio/wav", bytes: bytes.length, width: null, height: null, durationSec: 90, posterKey: null, createdAt: NOW });
+      const p = await s.repository.saveProject({ id: "prj_track", ownerId: "local", title: "Song", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "music-video", shots: [], sound: { talking: "voice", music: { assetId: "ast_TRACK", volume: 1 }, narratorVoiceId: "" } }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id, format: "music-video" } as never;
+    });
+    // The track sets the length, so the planner is not also told to keep under 30 seconds.
+    expect(prompts[0]).toContain("The short lasts about 90 seconds, the length of its track");
+    expect(prompts[0]).not.toContain("so plan at most");
+    expect(shots.some((shot) => shot.trimOutMs !== null)).toBe(true);
+    // A continue from a shot trimmed to a beat would start from a frame the cut never shows.
+    shots.forEach((shot, i) => { if (i > 0 && shots[i - 1]!.trimOutMs !== null) expect(shot.cut).toBe("hard"); });
+    // Every cut lands on a click (one each 0.6 s), within 60 ms.
+    let at = 0;
+    for (const shot of shots.slice(0, -1)) {
+      at += shot.trimOutMs ?? shot.durationSec * 1000;
+      expect(Math.abs(at - Math.round(at / 600) * 600), `cut at ${at} ms`).toBeLessThan(60);
+      expect(shot.trimOutMs ?? 0).toBeLessThanOrEqual(shot.durationSec * 1000);
+    }
+  });
+
+  it("music laid under a format is cut to the edit, so its length does not set the plan's", async () => {
+    const { prompts } = await runPlan("[plan] A morning routine.", async (s) => {
+      await s.repository.saveAsset({ id: "ast_BED", ownerId: "local", kind: "audio", source: "upload", storageKey: "assets/local/ast_bed/original.wav", contentType: "audio/wav", bytes: 10, width: null, height: null, durationSec: 90, posterKey: null, createdAt: NOW });
+      const p = await s.repository.saveProject({ id: "prj_bed", ownerId: "local", title: "Routine", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: "influencer", shots: [], sound: { talking: "voice", music: { assetId: "ast_BED", volume: 0.8 }, narratorVoiceId: "" } }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id, format: "influencer" } as never;
+    });
+    expect(prompts[0]).not.toContain("Track: 90 seconds");
+    // The format's own short length sets the plan, not the bed's 90 seconds.
+    expect(prompts[0]).toContain("This format is a short and the brief states no length: plan 5 to 9 shots, 20 seconds to 45 seconds in all");
+    expect(prompts[0]).not.toContain("as many shots as the story needs");
+    expect(prompts[0]).not.toContain("90 seconds");
+  });
+
+  it("for every format, the same brief with no length comes back inside that format's shot range, however long the planner's answer", async () => {
+    const twenty = JSON.stringify({ story: "A day.", shots: Array.from({ length: 20 }, (_v, i) => ({ prompt: `Oksana does thing ${i + 1} in a new place`, durationSec: 13, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: [] })) });
+    // A format that needs a product picture or a track cannot be planned here without one: its length is covered by the
+    // rule's own test, which walks every format.
+    for (const format of PLAN_TEMPLATES.filter((row) => !row.needs.includes("product") && !row.needs.includes("track"))) {
+      const { shots, prompts } = await runPlan('A "day in my life" vlog of a houseplant influencer who takes fame very seriously.', async () => ({ format: format.id }) as never, twenty);
+      const held = filmLength(format.id, "no length here");
+      if (!held) { expect(shots.length, format.id).toBe(20); continue; }
+      expect(prompts[0], format.id).toContain(`plan ${held.shots[0]} to ${held.shots[1]} shots`);
+      expect(shots.length, format.id).toBeLessThanOrEqual(held.shots[1]);
+      expect(shots.length, format.id).toBeGreaterThanOrEqual(held.shots[0]);
+      // The opening and the ending are the planner's own.
+      expect(shots[0]!.prompt).toContain("thing 1 ");
+      expect(shots.at(-1)!.prompt).toContain("thing 20 ");
+    }
+    // A length the brief states is kept: twenty shots asked for, twenty planned.
+    const asked = await runPlan("A 20 shot day in the life of a houseplant influencer.", async () => ({ format: "influencer" }) as never, twenty);
+    expect(asked.shots).toHaveLength(20);
+    // No format and no length: a story takes what it needs, as before.
+    const story = await runPlan("A day in the life of a houseplant influencer.", undefined, twenty);
+    expect(story.shots).toHaveLength(20);
+  }, 120_000);
+
+  it("a plan whose lines run past its format's time asks once for shorter lines, and lands inside it", async () => {
+    const long = (n: number) => Array.from({ length: n }, (_v, i) => `word${i}`).join(" ");
+    const plan = JSON.stringify({ story: "A day.", shots: [26, 0, 20, 0, 28, 0, 0, 33].map((words, i) => ({ prompt: `Oksana does thing ${i + 1}`, durationSec: 8, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Oksana"], ...(words ? { dialogue: [{ who: "Oksana", line: long(words) }] } : {}) })) });
+    let asked = "";
+    const reply = (prompt: string) => {
+      if (!prompt.includes("Shorten each line")) return plan;
+      asked = prompt;
+      const rows = [...prompt.matchAll(/^(\d+)\.(\d+) \(Oksana, at most (\d+) words\)/gm)].map((m) => ({ shot: Number(m[1]), line: Number(m[2]), text: long(Number(m[3])) }));
+      return JSON.stringify({ lines: rows });
+    };
+    const { shots } = await runPlan('A "day in my life" vlog of a houseplant influencer who takes fame very seriously.', async () => ({ format: "influencer" }) as never, reply);
+    expect(asked).toContain("must run 20 to 45 seconds");
+    const total = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
+    expect(total).toBeLessThanOrEqual(45);
+    // Every spoken shot still has its line, now shorter; the silent shots are untouched in words.
+    expect(shots.filter((shot) => shot.spec?.sound?.dialogue?.length)).toHaveLength(4);
+    // A plan that already fits makes no extra call.
+    asked = "";
+    const short = JSON.stringify({ story: "A day.", shots: [6, 0, 6, 0, 6].map((words, i) => ({ prompt: `Oksana does thing ${i + 1}`, durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Oksana"], ...(words ? { dialogue: [{ who: "Oksana", line: long(words) }] } : {}) })) });
+    await runPlan("A day in the life of a plant influencer.", async () => ({ format: "influencer" }) as never, (prompt) => { if (prompt.includes("Shorten each line")) asked = prompt; return short; });
+    expect(asked).toBe("");
+  }, 120_000);
+
+  it("a chosen genre sends only its grammar and is kept on the project; without one the planner picks", async () => {
+    const chosen = await runPlan("[plan] A night shift in an empty hospital.", async () => ({ genre: "thriller" }) as never);
+    expect(chosen.prompts[0]).toContain("Genre: Thriller or horror: slow push-ins and long holds");
+    expect(chosen.prompts[0]).not.toContain("Pick the one genre");
+    expect(chosen.project.world.genre).toBe("thriller");
+    const open = await runPlan("[plan] A night shift in an empty hospital.");
+    expect(open.prompts[0]).toContain("Pick the one genre that fits the idea");
+    expect(open.project.world.genre).toBeUndefined();
+    // A story builds to its biggest moment; only feed formats lead with it.
+    expect(open.prompts[0]).not.toContain("Put the biggest moments early");
+    expect(open.prompts[0]).toContain("a story builds to its biggest moment near the end");
+  });
+
+  it("a format sends its own planner rules", async () => {
+    const { prompts } = await runPlan("[plan] A morning routine.", async () => ({ format: "influencer" }) as never);
+    expect(prompts[0]).toContain("Format: Influencer. Vertical, walk and talk");
+    expect(prompts[0]).toContain("Hook within the first 2 seconds and put the biggest moment early.");
+  });
+
+  it("a pasted script keeps its text and timing and the model only fills blanks", async () => {
+    const script = "Scene 1 (0:00–0:05)\nA kite lifts off a hill. [plan]\nCAMERA: slow tilt up.\nScene 2 (0:05–0:25)\nThe string snaps.\nEND: The kite drifts out of frame.";
+    const { shots, project, prompts } = await runPlan(script);
+    expect(prompts[0]).toContain("This is a script already split into 2 scenes.");
+    expect(prompts[0]).not.toContain("Avatars:");
+    expect(shots.map((shot) => shot.prompt)).toEqual(["A kite lifts off a hill. [plan]\nCAMERA: slow tilt up.", "The string snaps. Ends with: The kite drifts out of frame."]);
+    expect(shots[0]).toMatchObject({ cut: "hard", mood: "quiet", cameraPresetId: "push-in" });
+    expect(project.world.script).toMatchObject({ text: script, scriptSec: 25 });
+    expect(shots.map((shot) => shot.durationSec)).toEqual([5, 15]);
+    expect(project.world.script!.notes).toEqual({ [shots[1]!.id]: "Script asks 20 s. This model makes up to 15 s. Set to 15 s so it can be made. Carry on, or change the scene yourself." });
+  });
+
+  it("an unreadable reply still keeps one shot per scene", async () => {
+    const { shots, prompts: all } = await runPlan("1. A bell rings. [json-bad-twice]\n2. Pigeons scatter.\n3. The square is empty.");
+    const prompts = all.filter((p) => !p.startsWith("Review this shot list"));
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Previous output was unreadable.");
+    expect(shots.map((shot) => shot.prompt)).toEqual(["A bell rings. [json-bad-twice]", "Pigeons scatter.", "The square is empty."]);
+    // Three different pictures with no answer to say otherwise: each scene is its own hard cut, never a chain from the last frame.
+    expect(shots.map((shot) => shot.cut)).toEqual(["hard", "hard", "hard"]);
+  });
+
+  const NOW = "2026-11-03T00:00:00.000Z";
+  async function library(s: ReturnType<typeof openLocal>) {
+    for (const [id, name] of [["ref_mara", "Mara"], ["ref_dock", "Dock"], ["ref_other", "Library Only"]] as const) {
+      await s.repository.saveReference({ id, ownerId: "local", kind: "character", name, notes: "", assetIds: [], createdAt: NOW, updatedAt: NOW });
+    }
+    const use = (id: string): ReferenceUse => ({ source: { type: "reference", id }, role: "identity", strength: 1 });
+    return { references: [use("ref_mara"), use("ref_dock"), use("ref_missing")] };
+  }
+
+  it("plan sends only attached references and the library list is not in the prompt", async () => {
+    const { shots, prompts } = await runPlan("1. Mara walks onto the pier. [plan]\n2. Image 2 at night, empty.\n3. Rain on the water.", library);
+    expect(prompts[0]).toContain("Mara (from a picture); Dock (from a picture)");
+    expect(prompts[0]).not.toContain("Library Only");
+    expect(prompts[0]).not.toContain("ref_missing");
+    expect(prompts[0]).not.toMatch(/^Avatars:|^References:/m);
+    expect(shots.map((shot) => shot.references.map((use) => use.source.id))).toEqual([["ref_mara"], ["ref_dock"], ["ref_mara", "ref_dock"]]);
+    // A script's words are the writer's: "Image 2" there means that picture and stays as written.
+    expect(shots[1]!.prompt).toMatch(/^Image 2 at night, empty\./);
+  });
+
+  it("an attached picture a script cuts to stays on the shot, and one the words call off screen is left off", async () => {
+    const { shots } = await runPlan("1. Mara walks onto the pier. [plan]\n2. Hard cut to Image 2, empty, lamps coming on.\n3. Mara turns, Dock offscreen behind her.", library);
+    expect(shots.map((shot) => shot.references.map((use) => use.source.id))).toEqual([["ref_mara"], ["ref_dock"], ["ref_mara"]]);
+  });
+
+  it("a brief plan with no attachments gives shots no cast", async () => {
+    const { shots, prompts } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => { await library(s); return {}; });
+    expect(prompts[0]).not.toContain("Cast (");
+    expect(prompts[0]).not.toContain("Mara");
+    expect(shots.every((shot) => shot.references.length === 0)).toBe(true);
+  });
+
+  async function sceneAssets(s: ReturnType<typeof openLocal>, ids: Array<{ id: string; stored: boolean }>) {
+    for (const { id, stored } of ids) {
+      const bytes = fakeStillBytes(); const key = `assets/local/${id.toLowerCase()}/original.png`;
+      if (stored) await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+      await s.repository.saveAsset({ id, ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+    }
+    return ids.map(({ id }): ReferenceUse => ({ source: { type: "asset", id }, role: "scene", strength: 0.8 }));
+  }
+
+  it("a scene picture from the Library is a place, described and offered as one, never cast as a person", async () => {
+    const { prompts } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => {
+      await sceneAssets(s, [{ id: "ast_01LIBHARBOUR", stored: true }]);
+      await s.repository.saveReference({ id: "ref_harbour", ownerId: "local", kind: "scene", name: "Harbour", notes: "", assetIds: ["ast_01LIBHARBOUR"], createdAt: NOW, updatedAt: NOW } as never);
+      return { references: [{ source: { type: "reference", id: "ref_harbour" }, role: "scene", strength: 0.8 }] };
+    });
+    const plannerPrompt = prompts.find((row) => row.includes("Return JSON only"))!;
+    expect(plannerPrompt).toContain("Scenes (pictures of the places this short is set in): Harbour: A harbour village at dusk.");
+    expect(plannerPrompt).not.toContain("Cast (only these may appear");
+  });
+
+  it("scene pictures are described, offered to the planner and set on each shot, with the places they hold", async () => {
+    const { shots, project, prompts } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => ({ references: await sceneAssets(s, [{ id: "ast_01HARBOUR", stored: true }]) }));
+    const plannerPrompt = prompts.find((row) => row.includes("Scenes (pictures of the places"))!;
+    expect(plannerPrompt).toContain("Scene 1: A harbour village at dusk.. Places: lighthouse (tall tower on the left); market square (stalls in the centre).");
+    expect(project.world.sceneNotes?.ast_01HARBOUR?.places.map((row) => row.name)).toEqual(["lighthouse", "market square"]);
+    expect(shots.every((shot) => shot.references.some((use) => use.source.id === "ast_01HARBOUR" && use.role === "scene"))).toBe(true);
+    expect(shots.every((shot) => /Setting: Scene 1(: [^\n]+)?\.$/.test(shot.prompt))).toBe(true);
+  });
+
+  it("a shot that names a place gets it, and a scene that cannot be read is still attached", async () => {
+    const script = "1. Wide on the lighthouse at dusk. [plan]\n2. A rope on a barrel.\n3. Rain on a window.";
+    const { shots, project } = await runPlan(script, async (s) => ({ references: await sceneAssets(s, [{ id: "ast_01HARBOUR", stored: true }, { id: "ast_missing", stored: false }]) }));
+    expect(shots[0]!.prompt).toMatch(/^Wide on the lighthouse at dusk\. \[plan\] Setting: lighthouse \(Scene 1\)(: [^\n]+)?\.$/);
+    expect(shots[1]!.prompt).toMatch(/^A rope on a barrel\. Setting: Scene 1(: [^\n]+)?\.$/);
+    expect(shots.every((shot) => shot.references.some((use) => use.source.id === "ast_01HARBOUR"))).toBe(true);
+    expect(shots.some((shot) => shot.references.some((use) => use.source.id === "ast_missing"))).toBe(false);
+    expect(Object.keys(project.world.sceneNotes ?? {})).toEqual(["ast_01HARBOUR"]);
+  });
+
+  it("looking at scenes leaves room for the planner within the per-job call cap", async () => {
+    const { shots, project, prompts } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => {
+      s.settings.set("budget", { ...s.settings.getBudget(), perJobCalls: 2 });
+      return { references: await sceneAssets(s, [{ id: "ast_01ONE", stored: true }, { id: "ast_01TWO", stored: true }]) };
+    });
+    expect(shots).toHaveLength(2);
+    expect(project.world.sceneNotes).toBeUndefined();
+    expect(prompts.filter((row) => row.includes("Scenes (pictures of the places"))).toHaveLength(1);
+  });
+
+  it("a markdown script with bold labels plans one shot per scene and the model is not asked to copy the text", async () => {
+    const md = "# Scene prompts\n\n## 01 · The meeting\n**00:00–00:04 · Tension**\n\n**OPEN:** A grey harbour.\n\n**CAMERA:** Slow push in.\n\n**END:** They face each other.\n\n## 02 · The turn\n**00:04–00:09 · Speed**\n\n**OPEN:** One walks away.\n\n## 03 · The end\n**00:09–00:12 · Quiet**\n\n**OPEN:** Mist on the water.";
+    const { shots, prompts } = await runPlan(md);
+    expect(shots).toHaveLength(3);
+    expect(shots.map((shot) => shot.durationSec)).toEqual([4, 5, 3]);
+    expect(shots[1]!.prompt).toBe("The turn\nSpeed\nOPEN: One walks away.");
+    expect(shots[0]!.prompt).toContain("OPEN: A grey harbour.\nCAMERA: Slow push in. Ends with: They face each other.");
+    expect(prompts[0]).toContain("set each prompt to just the scene number");
+    expect(prompts[0]).not.toContain("A grey harbour.\nCAMERA");
+  });
+
+  it("long text with no markers keeps every paragraph, word for word, and the model only picks where shots start", async () => {
+    const paras = ["Dawn on the harbour.", "A fisher unties a boat.", "The boat leaves.", "Gulls follow it.", "Fog closes in. [plan]"];
+    const { shots, prompts } = await runPlan(paras.join("\n\n"));
+    expect(prompts[0]).toContain("split into 5 numbered paragraphs");
+    expect(prompts[0]).toContain("[3] The boat leaves.");
+    expect(shots.map((shot) => shot.prompt)).toEqual(paras);
+    expect(shots[0]!.cut).toBe("hard");
+  });
+
+  it("a shot with an avatar keeps its scene picture and its Setting sentence", async () => {
+    const { shots } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => {
+      await s.repository.saveAvatar({ id: "avt_ada", ownerId: "local", name: "Ada", look: "Cel. woman", stylePackId: "cel", traits: { gender: "woman" }, sourceAssetId: null, locked: true, views: [], createdAt: NOW, updatedAt: NOW } as never);
+      const scene = await sceneAssets(s, [{ id: "ast_01HARBOUR", stored: true }]);
+      return { references: [{ source: { type: "avatar", id: "avt_ada" }, role: "identity", strength: 1 } as ReferenceUse, ...scene] };
+    });
+    expect(shots.every((shot) => shot.references.some((use) => use.source.type === "avatar") && shot.references.some((use) => use.source.id === "ast_01HARBOUR"))).toBe(true);
+    expect(shots.every((shot) => /Setting: Scene 1(: [^\n]+)?\.$/.test(shot.prompt))).toBe(true);
+  });
+
+  describe("routing: the plan is made for the model its shots really go to", () => {
+    // A draft model that takes pictures as references only, no start frame; the fallback's lengths are a list from 3 s.
+    const NO_START = "fal:alibaba/wan-3.0/reference-to-video";
+    const TAKES_START = "fal:fal-ai/kling-video/o3/standard/reference-to-video";
+    const shot = (prompt: string, durationSec: number) => ({ prompt, durationSec, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [] });
+    const idea = JSON.stringify({ story: "A boat.", shots: [shot("Wide shot of a harbour at dawn as a paper boat leaves the quay", 2), shot("Close shot of the paper boat rocking on a wave", 5)] });
+    const onNoStart = async (s: ReturnType<typeof openLocal>) => { s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: NO_START }); s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: false, planReview: false }); return {}; };
+
+    it("an idea is told, and fitted to, the lengths of the model a pictured shot goes to, and each shot carries its route", async () => {
+      const { shots, prompts } = await runPlan("[plan] A paper boat crosses a harbour.", onNoStart, idea);
+      // Planned for the Settings model (which lists no lengths) and made on another, the 2 s shot fit no model.
+      expect(prompts[0]).toContain("The video model only makes shots of 3, 4, 5,");
+      expect(shots[0]!.durationSec).toBe(3);
+      expect(shots.every((row) => row.durationSec >= 3)).toBe(true);
+      expect(shots[0]!.spec!.route).toMatchObject({ model: TAKES_START, madeSec: 3 });
+      expect(shots[0]!.spec!.route!.note).toMatch(/^Goes to .+: .+ does not accept a start frame\.$/);
+    });
+
+    it("a script's timing is fitted to the routed model's lengths, with the script's own note saying so", async () => {
+      const script = "Scene 1 (0:00–0:02)\nA kite lifts off a hill. [plan]\nScene 2 (0:02–0:08)\nThe string snaps.";
+      const { shots, project } = await runPlan(script, onNoStart);
+      // Fitted to the Settings model, which lists no lengths, the 2 s scene stayed 2 s and no model could make it.
+      expect(shots.map((row) => row.durationSec)).toEqual([3, 6]);
+      expect(project.world.script!.notes![shots[0]!.id]).toMatch(/^Script asks 2 s\. This model makes 3, 4, .+ s\. Set to 3 s so it can be made\. Carry on, or change the scene yourself\.$/);
+      expect(shots[0]!.spec!.route).toMatchObject({ model: TAKES_START, madeSec: 3 });
+    });
+  });
+
+  describe("context: what a plan invents belongs to that plan", () => {
+    it("marks the place it settled and the people it invented, so a plan from another brief does not inherit them", async () => {
+      const reply = JSON.stringify({ story: "Two cooks.", scene: { setting: "An empty car park with two food trucks", lighting: "noon", props: "", colours: "", camera: "" }, characters: [{ name: "Marcus", look: "40s, shaved head, white apron" }],
+        shots: [{ prompt: "Wide shot of Marcus standing by a red truck in the car park", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Marcus"] }] });
+      const { project } = await runPlan("[plan] Two cooks argue in a car park.", async (s) => { s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: false, planReview: false }); return {}; }, reply);
+      const memory = project.world.memory!;
+      expect(memory.sceneBy).toBe("plan");
+      expect(memory.cast.find((item) => item.name === "Marcus")).toMatchObject({ by: "plan" });
+    });
+  });
+
+  describe("improve", () => {
+    async function improve(prompt: string, extra: { planner?: boolean; maxChars?: number } = {}) {
+      const dataDir = tmp();
+      const s = openLocal({ dataDir, start: false });
+      s.secrets.set("replicate", Buffer.from("fake-token"));
+      const roles = picksForTier("medium");
+      s.settings.set("modelRoles", roles);
+      const pick = resolveRole(roles, "planner");
+      const client = createFakeProvider({ kind: "replicate" });
+      const handler = createPlanHandler(() => ({
+        sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository,
+        usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }),
+      }));
+      const project = (await s.repository.listProjects("local", { limit: 1 })).items[0] ?? (await (await import("../../jobs/plan-api.js")).ensurePlannerProject({ ownerId: "local", repository: s.repository }));
+      const { enqueueImproveJob } = await import("../../jobs/plan-api.js");
+      await enqueueImproveJob({ ownerId: "local", projectId: project.id, groupId: "group_IMPROVE0000000000", prompt, modelId: "kwaivgi/kling-v4.0", ...extra, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
+      const claimed = await s.jobQueue.claim({ kinds: ["plan"] });
+      const ctx = { queue: s.jobQueue, heartbeat: (u?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, u) };
+      const result = (await handler(claimed!, ctx, new AbortController().signal)) as unknown as { improve: { prompt: string; changed: boolean; line: string | null } };
+      return { result, shots: (await s.repository.listShots(project.id)).items };
+    }
+    it("a Planner shot is improved in its description only: how it ends and its cast line stay as written", async () => {
+      const { result } = await improve("[improve] Maya waves at the door Ends with: She steps out.\nPeople in frame are limited to Maya (at most one person).", { planner: true });
+      expect(result.improve.prompt).toBe("Wide shot. [improve] Maya waves at the door Camera: static. Ends with: She steps out.\nPeople in frame are limited to Maya (at most one person).");
+    });
+    it("returns an improved prompt, writes no shots", async () => {
+      const { result, shots } = await improve("[improve] A fox runs.");
+      expect(result.improve).toMatchObject({ changed: true, line: null });
+      expect(result.improve.prompt).toContain("Wide shot.");
+      expect(shots).toHaveLength(0);
+    });
+    it("returns the original when there is nothing to add", async () => {
+      const { result } = await improve("[improve-same] A fox runs.");
+      expect(result.improve).toEqual({ prompt: "[improve-same] A fox runs.", changed: false, line: null });
+    });
+    it("keeps the original and says so when the model answers with something unreadable", async () => {
+      const { result } = await improve("[json-bad-twice] A fox runs.");
+      expect(result.improve).toEqual({ prompt: "[json-bad-twice] A fox runs.", changed: false, line: "Improve didn't finish. Your prompt is unchanged." });
+    });
+  });
+
+  describe("action over time: a pasted heist script, replanned", () => {
+    const HEIST = `Tidebreak. A high-intensity heist told as a cel-shaded 2D action animation, played straight.
+1. Storm sea, night. A sky-fortress hangs over black waves, searchlights sweeping. Three figures drop onto its hull from an airship: Volt lands first and cracks the plating, Grim rolls out of the landing, Marella lands lightly, crests flaring. MARELLA: "Ninety seconds before the tide turns. Don't be late."
+2. Vault corridor, a grid of red lasers. Marella flips through the beams in slow motion; Grim slices a gap with the plasma blade, sparks. GRIM: "Volt. The door is yours."
+3. Corridor. Four guard drones swarm in. Volt's shoulder cannon fires and a drone explodes into the lens; Grim cuts one in two mid-air; Marella kicks a third into the wall. Fast cuts, speed lines. VOLT: "Calculating. No. Smashing."
+4. The vault. Volt punches the door off its hinges. Inside, the Abyss Pearl glows blue on a pedestal. Marella lifts it and the room floods with light. MARELLA: "Got it. Everyone out."
+5. Fortress, alarms. A huge guard mech drops from the ceiling and swings. Grim vaults its arm, Marella slides under it, Volt catches the next blow with both hands, sparks and screaming metal.
+6. The hull at dawn. The fortress explodes behind them. The three leap from the hull as the airship swoops in; Marella dives off the edge toward the sea, the Pearl in her hand, a wide shot over the water.
+About 30 seconds, 6 shots.`;
+    // What a planner told to list beats and an opening returns for these scenes; the lengths are the 4 s it gave.
+    const BEATS = [
+      ["Volt lands first and cracks the plating", "Grim rolls out of the landing", "Marella lands lightly, crests flaring"],
+      ["Marella flips through the beams in slow motion", "Grim slices a gap with the plasma blade"],
+      ["Volt's shoulder cannon fires and a drone explodes into the lens", "Grim cuts one drone in two mid-air", "Marella kicks a third into the wall"],
+      ["Volt punches the door off its hinges", "Marella steps in and lifts the Pearl", "The room floods with light"],
+      ["A guard mech drops from the ceiling and swings", "Grim vaults its arm", "Marella slides under it", "Volt catches the next blow with both hands"],
+      ["The fortress explodes behind them", "The three leap from the hull", "Marella dives toward the sea with the Pearl"],
+    ];
+    const OPENS = ["The empty fortress hull at night, an airship low overhead with three figures at its hatch", "The corridor's laser grid unbroken, the three at its near end", "The red corridor, the three in a line, four drones entering at the far end", "The shut vault door, Volt squared up to it, Marella a step behind", "The fortress hall under alarm lights, the three looking up as a mech falls from the ceiling", "The hull at dawn, the three running toward its edge, the fortress intact behind them"];
+    const reply = (prompt: string) => prompt.startsWith("Review this shot list") ? JSON.stringify({ edits: [] }) : JSON.stringify({ shots: BEATS.map((beats, i) => ({ prompt: String(i + 1), durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: "Everything happens.", beats, openState: OPENS[i], endState: "They move on" })) });
+
+    it("each scene opens on its first moment, plays its beats in order, lasts as long as they need, and the closing note is nobody's words", async () => {
+      const { shots, prompts, result } = await runPlan(HEIST, undefined, reply);
+      expect(shots).toHaveLength(6);
+      // The planner was asked for beats and an opening.
+      expect(prompts[0]).toContain("Always set beats: every separate action the scene describes, in the order it happens");
+      expect(prompts[0]).toContain("Always set openState: the first frame of the scene before any of those actions has happened");
+      for (const [i, shot] of shots.entries()) {
+        // The person's scene is kept word for word.
+        expect(shot.prompt.startsWith(HEIST.split("\n")[i + 1]!.replace(/^\d\.\s/, ""))).toBe(true);
+        expect(shot.prompt).toContain(`Opens with: ${OPENS[i]}.`);
+        expect(shot.prompt).toContain(`Motion: First, ${BEATS[i]![0]}.`);
+        expect(shot.prompt).toContain(`Finally, ${BEATS[i]!.at(-1)}.`);
+        expect(shot.prompt).not.toContain("Everything happens");
+        expect(shot.prompt).not.toMatch(/About 30 seconds|6 shots/);
+        // No shot has less time than its beats need: none of the six is the 4 s it had.
+        expect(shot.durationSec).toBeGreaterThanOrEqual(beatSeconds(BEATS[i]));
+        // Its picture is drawn from the opening only.
+        const picture = stillWords(shot.prompt);
+        expect(picture.startsWith(`${OPENS[i]}.`)).toBe(true);
+        for (const beat of BEATS[i]!) expect(picture).not.toContain(beat);
+      }
+      expect(shots.map((shot) => shot.durationSec)).toEqual([5, 4, 5, 5, 6, 5]);
+      // 30 s for "About 30 seconds", against the 24 s the planner gave.
+      expect(shots.reduce((sum, shot) => sum + shot.durationSec, 0)).toBe(30);
+      expect(String((result as { note?: string }).note ?? "")).not.toMatch(/longer than/);
+    });
+  });
+
+  describe("a pasted heist script on a model with room", () => {
+    const HEIST = `Tidebreak. A high-intensity heist told as a cel-shaded 2D action animation, played straight.
+1. Storm sea, night. A sky-fortress hangs over black waves, searchlights sweeping. Three figures drop onto its hull from an airship: Volt lands first and cracks the plating, Grim rolls out of the landing, Marella lands lightly, crests flaring. MARELLA: "Ninety seconds before the tide turns. Don't be late."
+2. Vault corridor, a grid of red lasers. Marella flips through the beams in slow motion; Grim slices a gap with the plasma blade, sparks. GRIM: "Volt. The door is yours."
+3. Corridor. Four guard drones swarm in. Volt's shoulder cannon fires and a drone explodes into the lens; Grim cuts one in two mid-air; Marella kicks a third into the wall. Fast cuts, speed lines. VOLT: "Calculating. No. Smashing."
+4. The vault. Volt punches the door off its hinges. Inside, the Abyss Pearl glows blue on a pedestal. Marella lifts it and the room floods with light. MARELLA: "Got it. Everyone out."
+5. Fortress, alarms. A huge guard mech drops from the ceiling and swings. Grim vaults its arm, Marella slides under it, Volt catches the next blow with both hands, sparks and screaming metal.
+6. The hull at dawn. The fortress explodes behind them. The three leap from the hull as the airship swoops in; Marella dives off the edge toward the sea, the Pearl in her hand, a wide shot over the water.
+About 30 seconds, 6 shots.`;
+    // Lines as a planner wrote them, whole: each is longer than the 120 characters a script's fields once had.
+    const BLOCKING = [
+      "Three figures drop from airship above onto the fortress hull, landing in sequence left to right",
+      "Marella flips through the laser grid from left, Grim slices a gap from right sending sparks across the frame",
+      "Four drones swarm in from above, Volt fires left, Grim cuts centre, Marella kicks right, speed lines fill the frame",
+      "Volt punches the vault door off its hinges frame-left, Marella walks to the pedestal frame-right and lifts the Pearl, light floods the room",
+      "Huge guard mech drops from ceiling centre, Grim vaults its arm left, Marella slides under it left-to-right, Volt catches the blow frame-right",
+      "Fortress explodes behind, all three run left-to-right along the hull edge and leap off, Marella dives last holding the Pearl out ahead of her",
+    ];
+    const ENDS = [
+      "All three stand on the cracked hull, Marella frame-right with crests glowing, searchlights sweeping behind them",
+      "Marella has cleared the beams in a crouch, Grim stands frame-right holding the blade with sparks falling around the severed emitters",
+      "Drone debris scattered on the floor, Volt standing left with cannon smoking, Grim landed centre, Marella in follow-through frame-right",
+      "Marella holds the glowing Pearl at chest height, the entire vault washed in bright blue-white light, Volt silhouetted in the doorway",
+      "Volt holds the mech's fist locked in both hands, sparks and screaming metal, Grim and Marella clear on either side",
+      "Wide shot over dawn sea, fortress crumbling in fire behind, Marella mid-dive toward the water with the glowing Pearl, airship banking in above",
+    ];
+    const BEATS = [
+      ["Volt drops from the airship and lands heavy on the hull, cracking the plating", "Grim drops and rolls out of the landing into a crouch", "Marella lands lightly, crests flaring bright"],
+      ["Marella flips through the red laser beams in slow motion", "Grim swings the plasma blade and slices a gap in the grid, sparks flying"],
+      ["Four guard drones swarm in from above", "Volt's shoulder cannon fires and a drone explodes into the lens", "Grim cuts a drone in two mid-air with the plasma blade", "Marella kicks a third drone into the wall"],
+      ["Volt punches the vault door off its hinges", "The Abyss Pearl is revealed glowing blue on its pedestal", "Marella steps forward and lifts the Pearl from the pedestal", "The room floods with bright light from the Pearl"],
+      ["A huge guard mech drops from the ceiling", "The mech swings its arm at the team", "Grim vaults over the mech's arm", "Marella slides under the mech"],
+      ["The fortress explodes in a fireball behind the three", "Volt and Grim sprint along the hull and leap off toward the airship", "Marella dives off the hull edge toward the sea, Pearl glowing in her hand", "The airship swoops in over the golden water"],
+    ];
+    const OPENS = ["Storm sea at night, the sky-fortress hangs over black waves with searchlights sweeping, an airship hovers above, hull empty of figures", "Narrow corridor, red laser grid fills the frame, Marella stands at the far left edge poised to move, Grim stands frame-right with plasma blade drawn", "Wide corridor, emergency lights, Volt stands frame-left with shoulder cannon raised, Grim centre with blade ready, Marella frame-right in fighting stance", "Circular vault, heavy sealed door intact, Volt stands frame-left with fist drawn back, Marella behind Volt", "Large fortress bay, red alarm lights spinning, ceiling hatch closed, Grim stands frame-left, Marella centre, Volt frame-right, all looking up", "Hull exterior at dawn, golden sky over the sea, the fortress intact behind, Volt and Grim stand frame-left at the hull edge, Marella frame-right"];
+    const PLACES = [{ name: "Fortress hull", setting: "the outer hull of a sky-fortress above a storm sea", lighting: "searchlights" }, { name: "Vault corridor", setting: "a narrow steel corridor inside the fortress", lighting: "red emergency light" }, { name: "The vault", setting: "a circular vault with one pedestal", lighting: "cool blue glow" }, { name: "Fortress bay", setting: "a large hangar bay inside the fortress", lighting: "spinning red alarm lights" }];
+    const AT = ["Fortress hull", "Vault corridor", "Vault corridor", "The vault", "Fortress bay", "Fortress hull"];
+    const reply = (prompt: string) => prompt.startsWith("Review this shot list") ? JSON.stringify({ edits: [] }) : JSON.stringify({ places: PLACES, shots: BEATS.map((beats, i) => ({ prompt: String(i + 1), durationSec: 6, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: "Everything happens.", beats, openState: OPENS[i], blocking: BLOCKING[i], endState: ENDS[i], location: AT[i] })) });
+
+    it("no line ends inside a word, each scene knows its place, and each spoken line keeps its speaker", async () => {
+      const { shots, prompts } = await runPlan(HEIST, undefined, reply);
+      expect(shots).toHaveLength(6);
+      // The planner is told the sizes this model leaves a script's fields, not the smallest ones, and to name each scene's place.
+      const sizes = /blocking \(under (\d+) characters\), motion \(under (\d+) characters/.exec(prompts[0]!)!;
+      expect(Number(sizes[1])).toBeGreaterThanOrEqual(120);
+      expect(Number(sizes[2])).toBeGreaterThanOrEqual(240);
+      expect(prompts[0]).toContain("Always fill places, even when the script never moves");
+      for (const [i, shot] of shots.entries()) {
+        // The person's scene is kept word for word.
+        expect(shot.prompt.startsWith(HEIST.split("\n")[i + 1]!.replace(/^\d\.\s/, ""))).toBe(true);
+        // Every direction line is the planner's line, whole, or that line cut where a clause or a word ends.
+        for (const [label, written] of [["Blocking", BLOCKING[i]!], ["Ends with", ENDS[i]!], ["Opens with", OPENS[i]!]] as const) {
+          const kept = new RegExp(`${label}: ([^\\n]*?)\\.(?: (?:Motion|Blocking|Ends with):|\\n|$)`).exec(shot.prompt)![1]!;
+          expect(written.startsWith(kept)).toBe(true);
+          expect(written.slice(kept.length, kept.length + 1)).toMatch(/^$|[\s,;.]/);
+        }
+        // The beats in order are the motion, with room for all of them.
+        expect(shot.prompt).toContain(`Motion: First, ${BEATS[i]![0]}.`);
+        expect(shot.prompt).toContain(`Finally, ${BEATS[i]!.at(-1)}.`);
+        expect(shot.prompt).not.toMatch(/holding the P\.|Pearl gl\.|, ai\.|, li\./);
+        expect(shot.spec?.setting ?? "").toContain(PLACES.find((row) => row.name === AT[i])!.setting);
+      }
+      // Only shots of one place read as one place: the two corridor shots, and the hull at the start and the end.
+      const where = shots.map((shot) => shot.spec?.setting);
+      expect(where[1]).toBe(where[2]);
+      expect(where[0]).toBe(where[5]);
+      expect(new Set(where).size).toBe(4);
+      expect(shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []).map((row) => row.who.toLowerCase())).toEqual(["marella", "grim", "volt", "marella"]);
+    });
+
+    it("with the cast attached: who is in each first frame, two people kept off one spot, and the film's things keep one look", async () => {
+      // Shot 5's opening as a planner wrote it: Grim and Marella both at frame-left.
+      // Shot 1's opening as a planner wrote it: nobody listed for the first frame, three figures in its words.
+      const opens = OPENS.map((row, i) => (i === 4 ? "Large fortress bay, red alarm lights spinning, ceiling hatch closed, Grim stands frame-left, Marella frame-left, Volt frame-right, all looking up" : i === 0 ? "Storm hull at night, black waves far below, searchlights sweeping from turrets. The sky-fortress hull stretches wide. The airship hovers above, three small figures visible at its open bay" : row));
+      // As a planner listed them: two are things a cast member carries.
+      const THINGS = [{ name: "sky-fortress", look: "a vast armoured fortress of dark steel held in the air by four engine pods, high above the sea" }, { name: "airship", look: "a long grey cargo airship with one gondola and no guns" }, { name: "mech", look: "a guard machine three times Volt's height, rust-red, four arms, one white eye" }, { name: "Volt", look: "a robot" }, { name: "Shoulder cannon", look: "Compact rotating barrel mounted on Volt's right shoulder" }, { name: "Plasma blade", look: "Short one-handed sword with a bright white-hot edge" }];
+      // The review answers with an edit for every shot, and the planner lists only three of the four
+      // places: the bay is named on its shot alone.
+      const replyWithCast = (prompt: string) => prompt.startsWith("Review this shot list") ? JSON.stringify({ edits: BEATS.map((_row, i) => ({ shot: i + 1, purpose: `Why shot ${i + 1} is here` })) }) : JSON.stringify({ places: PLACES.slice(0, 3), things: THINGS, shots: BEATS.map((beats, i) => ({ prompt: String(i + 1), durationSec: 6, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: "Everything happens.", beats: i === 0 ? [beats[0], "Grim rolls out of her landing into a crouch", beats[2]] : beats, openState: opens[i], ...(i === 0 ? { openPeople: [] } : {}), blocking: BLOCKING[i], endState: ENDS[i], location: AT[i] })) });
+      const { shots, project, prompts } = await runPlan(HEIST, async (s) => {
+        const names = ["Marella", "Grim", "Volt"];
+        const use = (name: string) => ({ source: { type: "avatar", id: `avt_${name.toLowerCase()}` }, role: "identity", strength: 1, character: name }) as ReferenceUse;
+        for (const name of names) await s.repository.saveAvatar({ id: `avt_${name.toLowerCase()}`, ownerId: "local", name, look: "Cel.", stylePackId: "cel", traits: {}, sourceAssetId: null, locked: true, views: [], createdAt: NOW, updatedAt: NOW } as never);
+        // The project's cast card, as the Planner keeps it once avatars are attached.
+        // The cast card's own words.
+        const card: Record<string, { description: string; wardrobe: string }> = { Marella: { description: "Atlantean fishwoman: teal scaled skin, fin-crests at the forearms and a flowing dorsal crest, gills at the neck.", wardrobe: "A sleek form-fitting teal-and-silver armour suit" }, Grim: { description: "Anthropomorphic dog-man: lean, grey fur, a torn left ear.", wardrobe: "A long dark coat, flight goggles, a plasma blade on the forearm" }, Volt: { description: "Towering matte-black combat robot: one amber visor slit, a shoulder cannon, scuffed plating.", wardrobe: "Scuffed matte-black armour plating" } };
+        const cast = names.map((name) => ({ id: `cast_avt_${name.toLowerCase()}`, name, kind: "person", sourceId: `avt_${name.toLowerCase()}`, references: [use(name)], sheetAssetId: null, viewAssetIds: [], ...card[name]!, pin: "named", identityAssets: [] }));
+        const p = await s.repository.saveProject({ id: "prj_tidebreak", ownerId: "local", title: "Tidebreak", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "short-story", shots: [], defaults: { references: names.map(use), stylePresetId: "cel" }, memory: { revision: 1, cast, look: { photoreal: false, stylePackId: "cel", lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+        return { projectId: p.id, references: names.map(use) } as never;
+      }, replyWithCast);
+      expect(prompts[0]).toContain("Always set openPeople with it");
+      expect(prompts[0]).toContain('Also return "things":[{"name":"","look":""}]');
+      const entering = shots.map((shot) => (shot.spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label).sort());
+      const listed = shots.map((shot) => (shot.spec?.subjects ?? []).map((row) => row.label).sort());
+      // Shot 1: the hull is empty, all three drop in. Shot 2: Volt is spoken to, not in frame. The rest open with everyone they list.
+      expect(listed[0]).toEqual(["Grim", "Marella", "Volt"]);
+      expect(entering).toEqual([["Grim", "Marella", "Volt"], ["Volt"], [], [], [], []]);
+      // The clip is still sent everyone the shot lists: its picture is what holds only the first frame.
+      expect(shots[0]!.references.filter((use) => use.source.type === "avatar")).toHaveLength(3);
+      expect(shots[4]!.prompt).toContain("Volt frame-right, all looking up, Grim and Marella side by side with clear space between them.");
+      // An opening the plan lists nobody for shows nobody, in the picture's words and the clip's.
+      expect(shots[0]!.prompt).toContain("Opens with: Storm hull at night, black waves far below, searchlights sweeping from turrets. The sky-fortress hull stretches wide. The airship hovers above. Motion:");
+      expect(shots[0]!.prompt).not.toContain("three small figures");
+      // "Grim rolls out of her landing" is the planner's slip.
+      expect(shots[0]!.prompt).toContain("Then, Grim rolls out of his landing into a crouch.");
+      for (const i of [0, 1, 2, 3]) expect(shots[i]!.prompt).not.toContain("side by side");
+      // The speakers are the cast's own names now.
+      expect(shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []).map((row) => row.who)).toEqual(["Marella", "Grim", "Volt", "Marella"]);
+      // The things the scenes share are kept once, with one look; a cast member is never one of them.
+      expect((project.world.memory?.props ?? []).map((row) => [row.name, row.by])).toEqual([["sky-fortress", "plan"], ["airship", "plan"], ["mech", "plan"]]);
+      // Every scene still knows its place after the review's edits; a place the planner named on a shot but did not list is kept by its name.
+      const where = shots.map((shot) => shot.spec?.setting ?? "");
+      expect(where.every(Boolean)).toBe(true);
+      expect(where[1]).toBe(where[2]);
+      expect(where[4]).toBe("Fortress bay");
+      expect(shots.map((shot) => shot.spec?.purpose)).toEqual(BEATS.map((_row, i) => `Why shot ${i + 1} is here`));
+      expect(prompts[0]).toContain("one setting phrase a camera can see and its light");
+    });
+  });
+
+  describe("tailor", () => {
+    async function tailor(prompt: string, maxChars: number) {
+      const dataDir = tmp();
+      const s = openLocal({ dataDir, start: false });
+      s.secrets.set("replicate", Buffer.from("fake-token"));
+      const roles = picksForTier("medium");
+      s.settings.set("modelRoles", roles);
+      const pick = resolveRole(roles, "planner");
+      const base = createFakeProvider({ kind: "replicate" });
+      const asked: string[] = [];
+      const client = { ...base, submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => { asked.push(JSON.stringify(body.input)); return base.submit(body, signal); } };
+      const handler = createPlanHandler(() => ({
+        sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository,
+        usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }),
+      }));
+      const { ensurePlannerProject, enqueueTailorJob } = await import("../../jobs/plan-api.js");
+      const project = await ensurePlannerProject({ ownerId: "local", repository: s.repository });
+      await enqueueTailorJob({ ownerId: "local", projectId: project.id, groupId: "group_TAILOR00000000000", prompt, tailor: { riffWords: "Replace only mapped subjects from their stills.", maxChars, castNames: ["Ada", "Bo"] }, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
+      const claimed = await s.jobQueue.claim({ kinds: ["plan"] });
+      const ctx = { queue: s.jobQueue, heartbeat: (u?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, u) };
+      const result = (await handler(claimed!, ctx, new AbortController().signal)) as unknown as { tailor: { prompt: string; changed: boolean; line: string | null }; costMicroUsd: number };
+      return { result, asked, shots: (await s.repository.listShots(project.id)).items };
+    }
+    const direction = "Ada becomes the driver and Bo the passenger. Replace only the two men [riff]. Everyone else stays as they are [riff]. Warm late light.";
+    it("takes out what Riff already says and keeps the rest, within the room, in one call; writes no shots", async () => {
+      const { result, asked, shots } = await tailor(direction, 100);
+      expect(result.tailor).toEqual({ prompt: "Ada becomes the driver and Bo the passenger. Warm late light.", changed: true, line: null });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain("Replace only mapped subjects from their stills.");
+      expect(asked[0]).toContain("100 characters or fewer");
+      expect(shots).toHaveLength(0);
+    });
+    it("asks once more, with the limit, when the first answer is too long", async () => {
+      const { result, asked } = await tailor(`[tailor-long-once] ${direction}`, 100);
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toContain("The previous answer was too long: it must be 100 characters or fewer.");
+      expect(result.tailor).toMatchObject({ changed: true, line: null });
+      expect(result.tailor.prompt.length).toBeLessThanOrEqual(100);
+    });
+    it("keeps the direction and says so when even the second answer does not fit", async () => {
+      const { result, asked } = await tailor(direction, 20);
+      expect(asked).toHaveLength(2);
+      expect(result.tailor).toEqual({ prompt: direction, changed: false, line: "Tailor could not shorten it enough. Your direction is unchanged." });
+    });
+  });
+
+  describe("one name per person, and a pictured person's look, through every step of a plan", () => {
+    // The setup: a presenter the user gave a picture and a product, with steps and the review on. The planner names the
+    // presenter by the picture's place, lists that place as a new character, and every step dresses her.
+    const kind = (p: string) => p.startsWith("Write the treatment") ? "treatment" : p.startsWith("Break this treatment") ? "beats" : p.startsWith("Review this shot list") ? "review" : "shots";
+    const TREATMENT = JSON.stringify({ logline: "A late-night bottle pitch.", treatment: "The presenter confesses a secret, reveals the bottle and pitches it.", tone: "Breathless.", scenes: [{ name: "Kitchen", purpose: "The pitch" }], places: [{ name: "Kitchen", dressing: "dish rack, cutting board", time: "night" }], wardrobe: [{ name: "Presenter", clothes: "rumpled shirt" }], props: [] });
+    const BEATS = JSON.stringify({ beats: [{ scene: "Kitchen", beat: "She confesses", feeling: "urgency" }, { scene: "Kitchen", beat: "She reveals the bottle", feeling: "awe" }] });
+    const SHOTS = JSON.stringify({ story: "", characters: [{ name: "Image 1", look: "rumpled shirt" }], shots: [
+      { prompt: "The presenter leans over the kitchen counter at night. They wear a rumpled shirt. Warm overhead light.", durationSec: 3, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Image 1"], shotType: "medium", dialogue: [{ who: "Image 1", line: "I've been hiding something from you." }] },
+      { prompt: "Presenter lifts the glowing bottle into frame.", durationSec: 3, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["presenter"], shotType: "close", dialogue: [{ who: "Presenter", line: "It remembers how I feel." }] },
+      { prompt: "Image 1 holds the bottle beside her face.", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Image 1"], shotType: "wide", dialogue: [{ who: "@image1", line: "Every sip knows." }] },
+    ] });
+    // The review writes the slot and the clothes back in.
+    const REVIEW = JSON.stringify({ edits: [{ shot: 3, prompt: "Image 1, wearing a rumpled shirt, holds the bottle beside her face." }] });
+    const answer = (prompt: string) => ({ treatment: TREATMENT, beats: BEATS, shots: SHOTS, review: REVIEW })[kind(prompt)];
+
+    async function w1(brief: string) {
+      return runPlan(brief, async (s) => {
+        s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: false, planInPasses: true, planReview: true });
+        const bytes = fakeStillBytes();
+        for (const id of ["ast_PRESENTER", "ast_BOTTLE"]) {
+          const key = `assets/local/${id.toLowerCase()}/original.png`;
+          await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+          await s.repository.saveAsset({ id, ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+        }
+        const presenterUse = { source: { type: "asset", id: "ast_PRESENTER" }, role: "identity", strength: 1, character: "The presenter" } as const;
+        const productUse = { source: { type: "asset", id: "ast_BOTTLE" }, role: "object", strength: 1, character: "The product" } as const;
+        const cast = [
+          { id: "cast_product_ast_BOTTLE", name: "The product", kind: "product", sourceId: "ast_BOTTLE", references: [productUse], sheetAssetId: "ast_BOTTLE", viewAssetIds: [], description: "", pin: "named", identityAssets: [] },
+          { id: "cast_ast_PRESENTER", name: "The presenter", kind: "person", sourceId: "ast_PRESENTER", references: [presenterUse], sheetAssetId: "ast_PRESENTER", viewAssetIds: [], description: "", pin: "named", identityAssets: [], voiceId: "voice_presenter" },
+        ];
+        const p = await s.repository.saveProject({ id: "prj_w1", ownerId: "local", title: "Untitled 2", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "ugc-ad", shots: [], defaults: { references: [productUse, presenterUse], stylePresetId: null }, memory: { revision: 1, cast, look: { photoreal: true, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+        return { projectId: p.id, format: "ugc-ad" } as never;
+      }, answer);
+    }
+
+    it("every line is said by The presenter and reaches her voice, whatever name each step used", async () => {
+      const { shots, project, prompts } = await w1("A breathless late-night infomercial for a water bottle that \"remembers your feelings\".");
+      expect(prompts.map(kind)).toContain("review");
+      const lines = shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []);
+      expect(lines.map((row) => row.who)).toEqual(["The presenter", "The presenter", "The presenter"]);
+      const memory = project.world.memory!;
+      expect(voiceLines(shots, memory, "").map((row) => row.voiceId)).toEqual(["voice_presenter", "voice_presenter", "voice_presenter"]);
+      // The slot the planner listed as a character is the presenter, not a new person.
+      expect(memory.cast.map((row) => row.name).sort()).toEqual(["The presenter", "the light blue smartphone"].sort());
+      const presenter = memory.cast.find((row) => row.name === "The presenter")!;
+      for (const shot of shots) {
+        expect(shot.prompt).not.toMatch(/@?image[ _]?\d/i);
+        expect(shot.spec?.subjects?.some((row) => row.castId === presenter.id)).toBe(true);
+      }
+      // The planner was told names only, and that a pictured person keeps their picture's look; so was the treatment.
+      const shotsPrompt = prompts.find((p) => p.includes('"shots":[{"prompt"'))!;
+      expect(shotsPrompt).not.toMatch(/Image \d:/);
+      expect(shotsPrompt).toContain("A person from a picture looks exactly as in it");
+      expect(prompts.find((p) => kind(p) === "treatment")).toContain("a person from a picture keeps the clothes in it");
+    });
+
+    it("nothing any step wrote dresses the presenter: not the treatment's wardrobe, the shots or the review", async () => {
+      const { shots, project } = await w1("A breathless late-night infomercial for a water bottle that \"remembers your feelings\".");
+      for (const shot of shots) expect(shot.prompt).not.toMatch(/rumpled|\bwear/i);
+      expect(shots[2]!.prompt).toMatch(/^The presenter holds the bottle beside her face\./);
+      expect(project.world.memory!.cast.find((row) => row.name === "The presenter")!.wardrobe).toBeUndefined();
+    });
+
+    it("a brief that asks for a look gets it, marked as the plan's", async () => {
+      const { shots, project } = await w1("A breathless late-night infomercial for a water bottle, the presenter dressed in a rumpled shirt.");
+      expect(shots[0]!.prompt).toContain("They wear a rumpled shirt.");
+      expect(project.world.memory!.cast.find((row) => row.name === "The presenter")).toMatchObject({ wardrobe: "rumpled shirt", wardrobeBy: "plan" });
+    });
+  });
+});

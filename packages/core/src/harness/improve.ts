@@ -1,0 +1,72 @@
+import type { ModelProfile } from "./profiles/index.js";
+import type { CastItem } from "./memory.js";
+import { fitPromptLength } from "../planner/lint.js";
+
+export const IMPROVE_FAILED_LINE = "Improve didn't finish. Your prompt is unchanged.";
+
+/** What Improve knows besides the words: the model, the kind of media, who and what is in it, and how long the prompt may be. */
+export type ImproveOpts = { imageToVideo: boolean; castNames: readonly string[]; media?: "video" | "image"; context?: string; maxChars?: number | null };
+
+/** The system prompt for the optional Improve call (a `plan` job in `improve` mode). */
+export function improveSystem(profile: ModelProfile, opts: ImproveOpts): string {
+  const still = opts.media === "image";
+  const variant = still
+    ? "Describe one moment: who or what, what they are doing, where, the light and the framing. No camera motion and no time order."
+    : opts.imageToVideo
+      ? "The shot starts from a picture, so describe only motion and change, never what the picture already shows."
+      : "Start with the action, then describe only what can be seen.";
+  const shape = still ? "Name one shot type and keep it to one paragraph with no labels" : "Name one shot type, state the camera motion (or static), keep time order in one paragraph with no labels, and quote any dialogue exactly as written";
+  const cast = opts.castNames.length ? ` The only named people or items you may mention are: ${opts.castNames.join(", ")}.` : " Do not name any person or item that is not in the text.";
+  const context = opts.context?.trim() ? ` Keep these true and call them by these names: ${opts.context.trim()}` : "";
+  const limit = typeof opts.maxChars === "number" && opts.maxChars > 0 ? ` The prompt must be under ${opts.maxChars} characters.` : "";
+  return `Return JSON only: {"prompt":""}. Rewrite a short ${still ? "picture" : "video"} prompt for a ${profile.label} ${still ? "image" : "video"} model. ${variant} ${shape}. Never add real brands, artists or celebrities.${cast}${context}${limit} If the text already has all of this, return it unchanged.`;
+}
+
+/**
+ * A Planner shot's words split for Improve: the description it may rewrite, and the labelled parts it must not touch
+ * (lens, motion, blocking, how the shot ends, the setting, the cast line), which continuity and scene matching read back.
+ */
+export function improvableWords(prompt: string): { words: string; rejoin: (improved: string) => string } {
+  const [first = "", ...rest] = prompt.split("\n");
+  const at = first.search(/\s(?:Lens|Opens with|Motion|Blocking|Ends with|Setting):\s/);
+  const words = (at >= 0 ? first.slice(0, at) : first).trim();
+  const kept = at >= 0 ? first.slice(at).trim() : "";
+  return { words, rejoin: (improved) => `${improved.trim()}${kept ? ` ${kept}` : ""}${rest.length ? `\n${rest.join("\n")}` : ""}` };
+}
+
+const named = (words: string, name: string) => new RegExp(`(^|[^\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(words);
+
+/**
+ * Who and what is in a take, as plain sentences an Improve or an edit keeps true: each person's look, the product kept
+ * exactly as it is, and the place. People and products come from the shot's own cast and the names its words use.
+ */
+export function takeContext(opts: { cast: readonly CastItem[]; words: string; subjectIds?: readonly string[]; setting?: string | null }): string {
+  const here = (item: CastItem) => (opts.subjectIds ?? []).includes(item.id) || named(opts.words, item.name) || (item.kind === "product" && /\bthe product\b/i.test(opts.words));
+  const people = opts.cast.filter((item) => item.kind !== "product" && !item.missing && here(item)).slice(0, 4);
+  const product = opts.cast.find((item) => item.kind === "product" && !item.missing && here(item));
+  const lines = people.map((item) => (item.description.trim() ? `${item.name}: ${item.description.trim().replace(/[.\s]+$/, "")}.` : ""));
+  if (people.length) lines.push(`Keep ${people.map((item) => item.name).join(" and ")} looking exactly the same: face, hair, skin tone and clothes.`);
+  if (product) lines.push(`Keep ${product.name.replace(/^The\b/, "the")} exactly as it is${product.description.trim() ? ` (${product.description.trim().replace(/[.\s]+$/, "")})` : ""}.`);
+  if (opts.setting?.trim()) lines.push(`Setting: ${opts.setting.trim().replace(/[.\s]+$/, "")}.`);
+  return lines.filter(Boolean).join(" ");
+}
+
+export type ImproveResult = { prompt: string; changed: boolean; error?: undefined } | { prompt: string; changed: false; error: "unreadable" | "invented" };
+
+/**
+ * Reads the model's answer. Anything unreadable, empty or that names a person not in memory or the words
+ * leaves the original prompt in place. It is never applied without the person's Accept.
+ */
+export function parseImprove(text: string, original: string, allowedNames: readonly string[] = [], maxChars?: number | null): ImproveResult {
+  const body = text.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "").replace(/^[\s\S]*?<\/think>/, "").trim();
+  let value: unknown;
+  try { value = JSON.parse(body); } catch { return { prompt: original, changed: false, error: "unreadable" }; }
+  const next = value && typeof value === "object" && typeof (value as { prompt?: unknown }).prompt === "string" ? (value as { prompt: string }).prompt.trim() : "";
+  if (!next) return { prompt: original, changed: false, error: "unreadable" };
+  if (next === original.trim()) return { prompt: original, changed: false };
+  const known = new Set([...allowedNames.map((n) => n.toLowerCase()), ...(original.match(/\b[A-Z][a-z]+\b/g) ?? []).map((n) => n.toLowerCase())]);
+  const added = (next.match(/\b[A-Z][a-z]+\b/g) ?? []).filter((w) => !known.has(w.toLowerCase()) && !/^(The|A|An|Camera|Wide|Medium|Close|Extreme|Shot|Static|Slow|Fast|He|She|They|It|His|Her|Their|Then|As|With|In|On|At)$/.test(w));
+  if (added.length >= 3) return { prompt: original, changed: false, error: "invented" };
+  // A rewrite longer than the model takes is cut back at whole sentences, never sent over its limit.
+  return { prompt: typeof maxChars === "number" && maxChars > 0 ? fitPromptLength(next, maxChars) : next, changed: true };
+}

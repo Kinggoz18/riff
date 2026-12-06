@@ -1,0 +1,121 @@
+import {
+  assertEditPayload, conflict, EDIT_ROLE, editChoices, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
+  isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, type ProviderKind,
+  type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
+} from "@riff/core";
+import { capablePick } from "../provider/for-role.js";
+import { clientForRole } from "../provider/for-role.js";
+import type { SecretBox } from "../secrets/secrets.js";
+import type { SettingsStore } from "../settings/settings-store.js";
+
+/**
+ * What stops an edit step before it is queued: its own model's published limits against the clip or the line it is about to
+ * be sent. Null when it fits, when the model publishes no limit, or when the model cannot be read (the step then runs as
+ * before). The message names the model, the limit and what was sent.
+ */
+export async function editStepProblem(opts: { op: EditOp; pick: { provider: string; id: string }; clip?: { durationSec: number | null; bytes?: number; width?: number | null; height?: number | null } | null; text?: string | null; settings: SettingsStore; secrets: SecretBox }): Promise<string | null> {
+  try {
+    const role = EDIT_ROLE[opts.op];
+    const { client } = clientForRole({ roles: opts.settings.getModelRoles(), role, getKey: (kind) => opts.secrets.getText(kind) });
+    const model = await loadRoleModel(client, { ...opts.pick, version: null } as RolePick);
+    const problem = stepInputProblem(model, { clip: opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text });
+    return problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A set of steps made at once (every voice line, every clip's sound, every lip sync of a short) is checked whole before any
+ * is queued, so one clip the model cannot take stops the set with its shot named instead of leaving half of it made.
+ */
+export async function assertEditSteps(opts: { op: EditOp; items: ReadonlyArray<{ label: string; assetId?: string | null; text?: string | null }>; repository: Repository; settings: SettingsStore; secrets: SecretBox }): Promise<void> {
+  const role = EDIT_ROLE[opts.op];
+  const pick = parseRolePick(opts.settings.getModelRoles()[role] ?? "") ?? parseRolePick(picksForTier("medium")[role] ?? "");
+  if (!pick) return;
+  for (const item of opts.items) {
+    const clip = item.assetId ? await opts.repository.getAsset(item.assetId) : null;
+    const stuck = await editStepProblem({ op: opts.op, pick, clip: clip?.kind === "video" ? clip : null, text: item.text, settings: opts.settings, secrets: opts.secrets });
+    if (stuck) throw invalidInput(`${item.label}: ${stuck}`, EDIT_STEP_FIX);
+  }
+}
+
+/** The hint that goes with a step its model cannot take. */
+export const EDIT_STEP_FIX = "Shorten or change it, or choose another model for this step in Settings.";
+
+/** Starts one generative edit. The model is the role's pick in Settings, frozen into the job so it prices and runs as quoted. */
+export async function enqueueEditJob(opts: {
+  ownerId: string; body: Record<string, unknown>; groupId: string; again?: boolean;
+  /** Planner sound runs a set of lines at once; the caller already keeps one set per short. */
+  batch?: boolean;
+  queue: JobQueue; repository: Repository; settings: SettingsStore; secrets: SecretBox; hash: HashFactory;
+  /** Re-made seconds run on the model the take itself was made on, not on the clip-edit role. */
+  onModel?: { provider: ProviderKind; id: string } | null;
+}): Promise<Job<EditPayload>> {
+  const groupId = opts.groupId.trim();
+  if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
+  const draft = assertEditPayload({ ...opts.body, provider: "replicate", modelId: "pending" });
+  const role = EDIT_ROLE[draft.op];
+  const roles = opts.settings.getModelRoles();
+  // A cut or a hold needs no model and no key. Re-made seconds use the take's own model. Everything else uses its role.
+  const local = isLocalFix(draft);
+  let pick: RolePick;
+  if (local) pick = { provider: LOCAL_FIX.provider, id: LOCAL_FIX.modelId, version: null } as unknown as RolePick;
+  else {
+    const set = (draft.fixKind === "motion" && opts.onModel ? ({ provider: opts.onModel.provider, id: opts.onModel.id, version: null } as RolePick) : null) ?? parseRolePick(roles[role] ?? "") ?? parseRolePick(picksForTier("medium")[role] ?? "");
+    if (!set) throw invalidInput("No model is set for this edit.", "Choose one in Settings.");
+    if (draft.fixKind === "motion" && !opts.onModel) throw invalidInput("The model this take was made on is not known, so part of it cannot be re-made.", "Use Reshoot to make the clip again.");
+    if (!opts.secrets.getText(set.provider)) { const copy = missingProviderMessage(set.provider); throw invalidInput(copy.message, copy.hint); }
+    // A model its provider has retired is replaced by one that does the same job, found by what its schema takes and returns.
+    pick = draft.fixKind === "motion" ? (set as RolePick) : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind) })).pick;
+  }
+  const own = async (id: string | null) => {
+    if (!id) return null;
+    const asset = await opts.repository.getAsset(id);
+    if (!asset || asset.ownerId !== opts.ownerId) throw invalidInput("That media was not found.", "Choose it again.");
+    return asset;
+  };
+  const source = await own(draft.assetId);
+  await own(draft.secondAssetId);
+  // Checked against this step's own model before it is queued: a clip or a line it does not take is refused here.
+  const stuck = local || draft.fixKind === "motion" ? null : await editStepProblem({ op: draft.op, pick, clip: source?.kind === "video" ? source : null, text: draft.op === "speech" ? draft.text : null, settings: opts.settings, secrets: opts.secrets });
+  if (stuck) throw invalidInput(stuck, EDIT_STEP_FIX);
+  // As many edits at once as the worker runs side by side (the Editor shows each on its clip); one more waits its turn.
+  const active = await opts.queue.list({ ownerId: opts.ownerId, kind: ["edit"], status: ["queued", "running"] }, { limit: JOB_CONCURRENCY });
+  if (active.items.length >= JOB_CONCURRENCY && !opts.batch) throw conflict(`${JOB_CONCURRENCY} edits are already working.`, "Wait for one to finish, or cancel it.");
+  const payload = assertEditPayload({ ...opts.body, provider: pick.provider, modelId: pick.id, durationSec: source?.durationSec ?? draft.durationSec, name: draft.name || source?.name || "" });
+  return opts.queue.enqueue<EditPayload>({
+    ownerId: opts.ownerId, kind: "edit", payload, groupId,
+    idempotencyKey: editIdempotencyKey(payload, opts.hash(), opts.again ? newId("job") : ""),
+    // The same edit asked for again after it failed or was stopped starts afresh (a voice, a lip sync, an effect); a finished
+    // one is still reused, so nothing is paid for twice.
+    freshIfDead: true,
+    timeoutMs: 20 * 60 * 1000, maxAttempts: 2,
+  });
+}
+
+const choiceCache = new Map<string, { at: number; choices: EditChoices }>();
+
+/** Extend lengths and Reframe shapes the Video edit model lists, read from its live schema. Nulls when it lists none or cannot be read. */
+export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<EditChoices> {
+  const roles = opts.settings.getModelRoles();
+  const key = String(roles[EDIT_ROLE.extend] ?? "");
+  const hit = choiceCache.get(key);
+  if (hit && Date.now() - hit.at < 300_000) return hit.choices;
+  let choices: EditChoices = { seconds: null, aspects: null };
+  try {
+    const { client, pick } = clientForRole({ roles, role: EDIT_ROLE.extend, getKey: (kind) => opts.secrets.getText(kind) });
+    choices = editChoices((await loadRoleModel(client, pick)).schema);
+  } catch { choices = { seconds: null, aspects: null }; }
+  choiceCache.set(key, { at: Date.now(), choices });
+  return choices;
+}
+
+/** What the Improve sheet may offer for the Video edit model: a real mask or only words, and the words and clip length it takes. */
+export async function readImproveOptions(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<ImproveOptions> {
+  const none: ImproveOptions = { mask: false, promptMax: null, clipMinSec: null, clipMaxSec: null };
+  try {
+    const { client, pick } = clientForRole({ roles: opts.settings.getModelRoles(), role: EDIT_ROLE.fix, getKey: (kind) => opts.secrets.getText(kind) });
+    return improveOptions(await loadRoleModel(client, pick));
+  } catch { return none; }
+}

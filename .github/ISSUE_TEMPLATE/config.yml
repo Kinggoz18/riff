@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Kinggoz18/riff/security/advisories/new
+    about: Please report security problems privately, never in a public issue.
+  - name: Commercial license
+    url: https://riffstudioai.com
+    about: Using Riff in a business? See COMMERCIAL.md.

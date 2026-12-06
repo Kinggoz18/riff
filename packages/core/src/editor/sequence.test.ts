@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { MemoryRepository } from "../testing/memory-repository.js";
+import { applySequenceEdit, normalizeSequenceHistory, sequenceView, type SequenceHistory } from "./sequence.js";
+
+const clip = { id: "clip", shotId: null, generationId: null, assetId: "asset", title: "Clip", sourceDurationMs: 2000, trimInMs: 0, trimOutMs: null };
+const initial = (): SequenceHistory => ({ revision: 0, clips: [clip], canvas: null, overlays: [], music: [], past: [], future: [] });
+
+describe("replacing a clip's take", () => {
+  it("keeps a trim the new take still reaches", () => {
+    const trimmed = applySequenceEdit(initial(), 0, { action: "trim", clipId: "clip", trimInMs: 200, trimOutMs: 1500 });
+    const replaced = applySequenceEdit(trimmed, 1, { action: "replace", clipId: "clip", assetId: "hd", generationId: "gen", sourceDurationMs: 2000 });
+    expect(replaced.clips[0]).toMatchObject({ assetId: "hd", trimInMs: 200, trimOutMs: 1500, sourceDurationMs: 2000 });
+  });
+  it("opens a trim that runs past a shorter take, so the take still fits", () => {
+    const trimmed = applySequenceEdit(initial(), 0, { action: "trim", clipId: "clip", trimInMs: 200, trimOutMs: 1500 });
+    expect(applySequenceEdit(trimmed, 1, { action: "replace", clipId: "clip", assetId: "cut", generationId: null, sourceDurationMs: 1000 }).clips[0])
+      .toMatchObject({ trimInMs: 200, trimOutMs: null, sourceDurationMs: 1000 });
+    const late = applySequenceEdit(initial(), 0, { action: "trim", clipId: "clip", trimInMs: 1200, trimOutMs: null });
+    expect(applySequenceEdit(late, 1, { action: "replace", clipId: "clip", assetId: "cut", generationId: null, sourceDurationMs: 1000 }).clips[0])
+      .toMatchObject({ trimInMs: 0, trimOutMs: null });
+  });
+});
+
+describe("sequence delivery canvas", () => {
+  it("undoes clips and canvas together without aliasing the selected canvas", () => {
+    const canvas = { width: 1080, height: 1350, fit: "crop" as const };
+    const sized = applySequenceEdit(initial(), 0, { action: "canvas", canvas });
+    canvas.width = 720;
+    expect(sized.canvas?.width).toBe(1080);
+    const trimmed = applySequenceEdit(sized, 1, { action: "trim", clipId: "clip", trimInMs: 200, trimOutMs: 1500 });
+    const undo = applySequenceEdit(trimmed, 2, { action: "undo" });
+    expect(undo.canvas).toEqual(sized.canvas);
+    expect(undo.clips).toEqual(sized.clips);
+    const native = applySequenceEdit(undo, 3, { action: "undo" });
+    expect(native.canvas).toBeNull();
+    expect(applySequenceEdit(native, 4, { action: "redo" }).canvas).toEqual(sized.canvas);
+    expect(sequenceView("project", sized).canvas).toEqual(sized.canvas);
+    expect(applySequenceEdit(sized, 1, { action: "canvas", canvas: sized.canvas })).toBe(sized);
+    expect(() => applySequenceEdit(sized, 0, { action: "canvas", canvas: null })).toThrow(/another window/);
+  });
+
+  it.each([
+    { width: 63, height: 64, fit: "pad" }, { width: 1081, height: 1350, fit: "crop" },
+    { width: 4098, height: 64, fit: "pad" }, { width: 4096, height: 4096, fit: "crop" },
+    { width: 1080, height: Number.NaN, fit: "pad" }, { width: 1080, height: 1350, fit: "stretch" },
+  ])("rejects unsafe dimensions/fit: %j", canvas => {
+    expect(() => applySequenceEdit(initial(), 0, { action: "canvas", canvas: canvas as never })).toThrow();
+  });
+
+  it("normalizes old clip-array undo/redo stacks at the stored-history boundary", () => {
+    const legacy = { revision: 3, clips: [clip], past: [[], [clip]], future: [[{ ...clip, id: "later" }]], applications: ["job"] };
+    const history = normalizeSequenceHistory(legacy);
+    expect(history.canvas).toBeNull();
+    expect(history.past).toEqual([{ clips: [], canvas: null, overlays: [], music: [] }, { clips: [clip], canvas: null, overlays: [], music: [] }]);
+    expect(history.future).toEqual([{ clips: [{ ...clip, id: "later" }], canvas: null, overlays: [], music: [] }]);
+    expect(applySequenceEdit(history, 3, { action: "redo" }).clips[0]?.id).toBe("later");
+    expect(normalizeSequenceHistory(history)).toEqual(history);
+  });
+});
+
+
+it("memory repository preserves isolated canvas snapshots and clears redo after a new edit", async () => {
+  const repository = new MemoryRepository();
+  await repository.saveProject({ id: "p", ownerId: "u", title: "A", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: null, shots: [] }, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" });
+  await repository.initializeSequence("u", "p", []);
+  const sized = await repository.changeSequence("u", "p", 0, { action: "canvas", canvas: { width: 1080, height: 1350, fit: "crop" } });
+  sized.canvas!.width = 64;
+  expect((await repository.getSequence("u", "p"))?.canvas?.width).toBe(1080);
+  await expect(repository.changeSequence("u", "p", 0, { action: "canvas", canvas: null })).rejects.toMatchObject({ code: "conflict" });
+  await repository.changeSequence("u", "p", 1, { action: "undo" });
+  const native = await repository.changeSequence("u", "p", 2, { action: "redo" });
+  expect(native.canvas).toEqual({ width: 1080, height: 1350, fit: "crop" });
+  await repository.changeSequence("u", "p", 3, { action: "canvas", canvas: null });
+  const result = await repository.getSequence("u", "p");
+  expect(result?.canvas).toBeNull();
+  expect(result?.canRedo).toBe(false);
+});

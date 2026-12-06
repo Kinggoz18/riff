@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { keepValidLinks, resolveAtNames, castEntries, castForShot, castLine, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, usesAvatar } from "./names.js";
+
+const lookup = {
+  avatars: [{ id: "avt_1", name: "Rina" }],
+  references: [{ id: "ref_1", name: "Boat" }],
+};
+
+describe("resolveAtNames", () => {
+  it("at-name attaches the avatar", () => {
+    const got = resolveAtNames("A close shot of @Rina on the dock", lookup);
+    expect(got.references).toEqual([{ source: { type: "avatar", id: "avt_1" }, role: "identity", strength: 1 }]);
+    expect(got.prompt).toContain("@Rina");
+  });
+
+  it("unknown at-name stays text", () => {
+    const got = resolveAtNames("A wide shot of @Nobody", lookup);
+    expect(got.references).toEqual([]);
+    expect(got.prompt).toBe("A wide shot of @Nobody");
+  });
+
+  it("first match wins on duplicate names", () => {
+    const got = resolveAtNames("@Boat and @boat again", {
+      avatars: [],
+      references: [
+        { id: "ref_1", name: "Boat" },
+        { id: "ref_2", name: "boat" },
+      ],
+    });
+    expect(got.references).toEqual([{ source: { type: "reference", id: "ref_1" }, role: "identity", strength: 1 }]);
+  });
+});
+
+describe("keepValidLinks", () => {
+  it("drops invented ids", () => {
+    const kept = keepValidLinks(
+      [
+        { source: { type: "avatar", id: "avt_1" }, role: "identity", strength: 1 },
+        { source: { type: "avatar", id: "avt_missing" }, role: "identity", strength: 1 },
+      ],
+      { avatars: new Set(["avt_1"]), references: new Set(), assets: new Set() },
+    );
+    expect(kept).toEqual([{ source: { type: "avatar", id: "avt_1" }, role: "identity", strength: 1 }]);
+  });
+});
+
+describe("attached cast", () => {
+  const mara = { source: { type: "avatar", id: "av_mara" }, role: "identity", strength: 1 } as const;
+  const patio = { source: { type: "asset", id: "ast_patio" }, role: "scene", strength: 0.8 } as const;
+  const loose = { source: { type: "asset", id: "ast_loose" }, role: "object", strength: 0.8 } as const;
+  const cast = castEntries([{ use: mara, name: "Mara" }, { use: patio, name: "patio-wide" }, { use: loose, name: null }]);
+
+  it("labels by name, else by position", () => {
+    expect(cast.map((entry) => entry.label)).toEqual(["Mara", "patio-wide", "Image 3"]);
+    // The planner is told names, never a picture's place, so it cannot write "Image 1" as who speaks.
+    expect(castLine(cast)).toContain("Mara (avatar); patio-wide (from a picture); Image 3 (from a picture)");
+    expect(castLine(cast)).not.toContain("Image 1");
+    expect(castLine(cast)).toContain("Call each one exactly by the name written here");
+    expect(castLine(cast)).toContain("never describe their face, hair, skin, build or clothes");
+    expect(castLine(cast)).toContain("even when the text names someone else");
+    expect(castLine([])).toBe("");
+  });
+
+  it("a shot naming Image 2 gets that reference", () => {
+    expect(castForShot("Wide shot of Image 2 at dusk.", {}, cast)).toEqual([patio]);
+    expect(castForShot("@Mara waves.", {}, cast)).toEqual([mara]);
+    expect(castForShot("mara and the PATIO-WIDE view", {}, cast)).toEqual([mara, patio]);
+    expect(castForShot("Nobody here.", { cast: ["Image 3"] }, cast)).toEqual([loose]);
+  });
+
+  it("a shot naming nobody gets the project cast", () => {
+    expect(castForShot("Rain on a window.", {}, cast)).toEqual([mara, patio, loose]);
+    expect(castForShot("Rain on a window.", {}, [])).toEqual([]);
+  });
+
+  it("an invented id is dropped", () => {
+    const invented = { source: { type: "avatar", id: "av_ghost" }, role: "identity", strength: 1 } as const;
+    expect(castForShot("Marathon runners pass.", { references: [invented], cast: ["Ghost"] }, cast)).toEqual([mara, patio, loose]);
+    expect(castForShot("Rain.", { references: [{ ...patio }] }, cast)).toEqual([patio]);
+  });
+});
+
+describe("avatars and scene pictures", () => {
+  const avatar = { source: { type: "avatar", id: "av_1" }, role: "identity", strength: 1 } as const;
+  const scene = { source: { type: "asset", id: "ast_s" }, role: "scene", strength: 0.8 } as const;
+  const object = { source: { type: "asset", id: "ast_o" }, role: "object", strength: 0.8 } as const;
+  const style = { source: { type: "asset", id: "ast_y" }, role: "style", strength: 0.8 } as const;
+  it("a shot with an avatar keeps its scene picture and loses only what restyles the avatar", () => {
+    expect(usesAvatar([avatar, scene])).toBe(true);
+    expect(framedInputs([avatar, scene, object, style], null, "cel")).toEqual({ references: [avatar, scene, object], stylePresetId: null });
+    expect(framedInputs([scene, style], null, "cel")).toEqual({ references: [scene, style], stylePresetId: "cel" });
+  });
+});
+
+describe("castSentence", () => {
+  const a = { source: { type: "reference", id: "r_a" }, role: "identity", strength: 1 } as const;
+  const b = { source: { type: "reference", id: "r_b" }, role: "identity", strength: 1 } as const;
+  const cast = castEntries([{ use: a, name: "Kai" }, { use: b, name: "Ren" }]);
+
+  it("tells the video model who is in frame when the text names someone else", () => {
+    const line = castSentence("Naruto lunges at Sasuke.", [a, b], cast);
+    expect(line).toContain("Kai and Ren");
+    expect(line).toContain("at most two people");
+    expect(line).toContain("whatever the text calls them");
+    expect(line).toContain("each with the look in their picture rather than a known character's");
+    expect(line).not.toMatch(/\bno one\b/i);
+  });
+
+  it("is short when the text already names them, and empty with no cast", () => {
+    expect(castSentence("Kai and Ren fight.", [a, b], cast)).toBe("People in frame are limited to Kai and Ren (at most two people).");
+    expect(castSentence("Rain.", [], cast)).toBe("");
+  });
+});
+
+describe("framedInputs", () => {
+  const avatar = { source: { type: "avatar", id: "av_1" }, role: "identity", strength: 1 } as const;
+  const scene = { source: { type: "asset", id: "ast_s" }, role: "scene", strength: 0.8 } as const;
+  const ref = { source: { type: "reference", id: "r_1" }, role: "identity", strength: 1 } as const;
+
+  it("a clip that starts from a frame leaves the avatars out, since the frame already carries their look", () => {
+    expect(framedInputs([avatar, scene], "ast_frame", "cel")).toEqual({ references: [scene], stylePresetId: "cel" });
+  });
+
+  it("avatars with no frame go with the setting and other people, without style", () => {
+    expect(framedInputs([avatar, scene, ref], null, "cel")).toEqual({ references: [avatar, scene, ref], stylePresetId: null });
+  });
+
+  it("without avatars nothing changes", () => {
+    expect(framedInputs([scene, ref], "ast_frame", "cel")).toEqual({ references: [scene, ref], stylePresetId: "cel" });
+  });
+});
+
+describe("empty cast and framed notes", () => {
+  const entries = castEntries([
+    { use: { source: { type: "avatar", id: "av_1" }, role: "identity", strength: 1 }, name: "Naruto" },
+    { use: { source: { type: "avatar", id: "av_2" }, role: "identity", strength: 1 }, name: "Sasuke" },
+  ]);
+  it("a shot the planner listed no one for gets no one; a shot with no list still gets the whole cast", () => {
+    expect(castForShot("A river between cliffs.", { cast: [] }, entries)).toEqual([]);
+    expect(castForShot("A river between cliffs.", {}, entries)).toHaveLength(2);
+    expect(castForShot("Naruto runs.", { cast: [] }, entries).map((use) => use.source.id)).toEqual(["av_1"]);
+  });
+
+  const avatar = { source: { type: "avatar", id: "av_1" }, role: "identity", strength: 1 } as const;
+  it("a clip from a frame without its avatars is told to hold the look", () => {
+    expect(framedNotes([avatar], "ast_frame", "cel")).toEqual([HOLD_LOOK]);
+  });
+  it("avatars alone lose the style preset, so its phrase is said in words", () => {
+    const notes = framedNotes([avatar], null, "cel");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/\w/);
+    expect(framedNotes([avatar], null, null)).toEqual([]);
+  });
+  it("without avatars nothing is added", () => {
+    expect(framedNotes([], "ast_frame", "cel")).toEqual([]);
+  });
+});
+
+describe("hideCastNames", () => {
+  it("swaps a name that has a picture for that picture's label, with or without the @", () => {
+    const handles = new Map([["naruto uzumaki", "<<<image_1>>>"], ["sasuke", "<<<image_2>>>"]]);
+    expect(hideCastNames("Naruto and @Sasuke face off. Naruto Uzumaki's fist glows.", handles)).toBe("<<<image_1>>> and <<<image_2>>> face off. <<<image_1>>>'s fist glows.");
+  });
+
+  it("calls a name with no picture here the first, second character, and leaves other words alone", () => {
+    expect(hideCastNames("Kakashi watches. Itachi nods. Kakashi leaves.", new Map(), ["Kakashi", "Itachi"])).toBe("the first character watches. the second character nods. the first character leaves.");
+    expect(hideCastNames("Ada's adapter hums.", new Map([["ada", "Image 1"]]))).toBe("Image 1's adapter hums.");
+  });
+
+  it("changes nothing when no one is named, and is safe to run twice", () => {
+    expect(hideCastNames("A paper boat drifts.", new Map(), [])).toBe("A paper boat drifts.");
+    const once = hideCastNames("Naruto runs.", new Map([["naruto", "Image 1"]]));
+    expect(hideCastNames(once, new Map([["naruto", "Image 1"]]))).toBe(once);
+  });
+});

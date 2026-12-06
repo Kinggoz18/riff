@@ -1,0 +1,98 @@
+import type { Sequence, SequenceClip, SequenceEdit } from "./editor/sequence.js";
+import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, Page, PageRequest, Project, Reference, ReferenceKind, Shot, User } from "./types.js";
+
+/** Fields a caller may change on an existing shot. Position changes go through `moveShot`. */
+export type ShotPatch = Partial<Omit<Shot, "id" | "projectId" | "index" | "createdAt">>;
+
+/**
+ * All data access goes through Repository. Records are plain data; the caller sets ids and timestamps.
+ *
+ * Contract:
+ * - get* returns null for an unknown id. Nothing throws for a missing record except `updateShot` and `moveShot`
+ *   (RiffError "not_found") and `insertShot` when the project does not exist ("not_found").
+ * - Owner ids are not foreign keys. A project, asset or reference may be saved before its user row exists.
+ *   Implementations must not reject that. Shots do require their project row.
+ * - save* is an upsert keyed by id and returns the stored record, equal (deep) to the input.
+ * - Writes are atomic: after a call resolves, every later read sees it; after it rejects, nothing changed.
+ * - list* are scoped to the given owner or project, paginated (see Page), and ordered:
+ *   projects by updatedAt desc then id desc; shots by index asc; references, assets, generations and avatars by createdAt desc then id desc.
+ *   Walking every page returns each record exactly once, including records with equal timestamps.
+ * - delete* is idempotent. deleteProject also deletes its shots and sequence/history, retaining media and generations. Deleting an asset or reference does not
+ *   touch Storage, and does not rewrite shots or references that mention the deleted id. The caller removes bytes.
+ * - Shot order invariant: the indices of a project's shots are always exactly 0..n-1.
+ *   insertShot puts the shot at `shot.index` (clamped to 0..n) and shifts later shots up.
+ *   Inserting an id that already exists rejects with "conflict" and changes nothing.
+ *   moveShot and deleteShot keep the indices dense.
+ * - Invalid input (empty title, durationSec <= 0, strength outside 0..1, unsafe storage key) rejects with
+ *   RiffError "invalid_input". Implementations call the `validate*` functions before writing.
+ */
+export interface Repository {
+  getUser(id: Id): Promise<User | null>;
+  saveUser(user: User): Promise<User>;
+
+  getProject(id: Id): Promise<Project | null>;
+  listProjects(ownerId: Id, page?: PageRequest): Promise<Page<Project>>;
+  saveProject(project: Project): Promise<Project>;
+  deleteProject(id: Id): Promise<void>;
+  /**
+   * Owned compare-and-set write of the project's memory. The expected revision must equal the stored one (conflict otherwise);
+   * a missing or unowned project is not_found. More than the allowed always-pinned items is invalid_input. Atomic.
+   */
+  updateProjectMemory(ownerId: Id, projectId: Id, expectedRevision: number, patch: import("./harness/memory.js").MemoryPatch): Promise<import("./harness/memory.js").ProjectMemory>;
+  /** Local-only learning rows. Appending the same id again replaces it. Reset removes every row for the owner and is idempotent. */
+  recordVerdict(verdict: HarnessVerdict): Promise<HarnessVerdict>;
+  listVerdicts(ownerId: Id, filter?: { takeId?: Id }): Promise<HarnessVerdict[]>;
+  resetVerdicts(ownerId: Id): Promise<number>;
+
+  getShot(id: Id): Promise<Shot | null>;
+  listShots(projectId: Id, page?: PageRequest): Promise<Page<Shot>>;
+  insertShot(shot: Shot): Promise<Shot>;
+  updateShot(id: Id, patch: ShotPatch): Promise<Shot>;
+  moveShot(id: Id, toIndex: number): Promise<Shot[]>;
+  deleteShot(id: Id): Promise<void>;
+
+  /**
+   * Owned non-destructive edit. Reads return null for missing/unowned projects or an uninitialized sequence.
+   * Initialization is atomic and idempotent, including an intentionally empty sequence; existing state wins.
+   * Changes require the exact acknowledged revision (conflict otherwise), increment it, and durably retain
+   * undo/redo. A new edit clears redo. New authored shots append a default use, never resurrecting
+   * one found in history. A newly selected authored take updates still-linked legacy uses atomically;
+   * split/duplicate/explicit take choices are independent. Undo restores the prior media selection. Split/duplicate reuse media; remove never deletes media or shots.
+   * Source ranges are integer milliseconds, at least 1ms and within the recorded source duration.
+   * New media/lineage must belong to this owner/project; an owned generation can prove a missing output. Historical missing media may remain
+   * in an edit/history so removal and undo still work; it must not become another owner's readable media.
+   * Unknown/unowned writes reject not_found; invalid media/bounds reject invalid_input. Any rejection is atomic.
+   * deleteProject removes its sequence/history only, retaining assets and generations.
+   */
+  /** A terminal job applies its selected take once. Replay cannot erase undo or a later choice.
+   * Missing/unowned sequences return null. Removed/reselected clips are kept; the application is recorded.
+   * A result shorter than the current trim remains available without changing that clip.
+   */
+  completeSequenceTake(ownerId: Id, projectId: Id, applicationId: Id, clipId: Id, previousGenerationId: Id | null, generationId: Id): Promise<Sequence | null>;
+  getSequence(ownerId: Id, projectId: Id): Promise<Sequence | null>;
+  initializeSequence(ownerId: Id, projectId: Id, clips: SequenceClip[]): Promise<Sequence>;
+  /** Explicit authoring reset drops only the sequence/history; the next open maps the current shots. */
+  resetSequence(ownerId: Id, projectId: Id): Promise<void>;
+  changeSequence(ownerId: Id, projectId: Id, expectedRevision: number, edit: SequenceEdit): Promise<Sequence>;
+
+  getAsset(id: Id): Promise<Asset | null>;
+  listAssets(ownerId: Id, filter?: { kind?: AssetKind; kinds?: AssetKind[]; source?: AssetSource; sources?: AssetSource[] }, page?: PageRequest): Promise<Page<Asset>>;
+  saveAsset(asset: Asset): Promise<Asset>;
+  deleteAsset(id: Id): Promise<void>;
+  /** True while any asset row, artifact or take still points at this storage key (as its file or poster). */
+  storageKeyInUse(key: string): Promise<boolean>;
+
+  getReference(id: Id): Promise<Reference | null>;
+  listReferences(ownerId: Id, filter?: { kind?: ReferenceKind }, page?: PageRequest): Promise<Page<Reference>>;
+  saveReference(ref: Reference): Promise<Reference>;
+  deleteReference(id: Id): Promise<void>;
+
+  getGeneration(id: Id): Promise<Generation | null>;
+  listGenerations(ownerId: Id, page?: PageRequest): Promise<Page<Generation>>;
+  saveGeneration(row: Generation): Promise<Generation>;
+
+  getAvatar(id: Id): Promise<Avatar | null>;
+  listAvatars(ownerId: Id, page?: PageRequest): Promise<Page<Avatar>>;
+  saveAvatar(row: Avatar): Promise<Avatar>;
+  deleteAvatar(id: Id): Promise<void>;
+}

@@ -1,0 +1,201 @@
+import { describe, expect, it } from "vitest";
+import { shotIncoherence, type CoherenceContext } from "./coherence.js";
+import { directShots, type DirectionContext } from "./direct.js";
+import { parsePlan, type PlannedShot } from "./parse.js";
+import { mirrored, parseLayout, propsInWords, showsCross, spatialFaults, spatialLine, spatialPlans } from "./spatial.js";
+import { SOAP_AFTER, SOAP_AFTER_PEOPLE, SOAP_BRIEF, SOAP_FIFTH, SOAP_FIFTH_PEOPLE, SOAP_FOURTH, SOAP_FOURTH_PEOPLE, SOAP_PLAN, SOAP_SCENES, SOAP_THIRD, SOAP_THIRD_PEOPLE } from "./direct.fixture.js";
+
+const shot = (over: Partial<PlannedShot>): PlannedShot => ({ prompt: "Ada walks in.", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], purpose: "x", ...over });
+const two = [{ name: "Ada", look: "30s, red coat" }, { name: "Ben", look: "40s, grey suit" }];
+const spatial = (rows: ReturnType<typeof shotIncoherence>) => rows.filter((row) => ["side", "facing", "shoulder"].includes(row.invariant));
+
+/** The fixes and the check, the way the plan worker runs them. */
+function settle(shots: readonly PlannedShot[], ctx: DirectionContext) {
+  const fixed = directShots(shots, ctx);
+  const check: CoherenceContext = { keepWords: ctx.keepWords, keepLengths: ctx.keepLengths, limits: ctx.limits, layout: ctx.layout, scene: ctx.scene, ...(ctx.people ? { people: [...ctx.people, ...fixed.characters] } : {}) };
+  return { ...fixed, left: shotIncoherence(fixed.shots, check) };
+}
+const plain = (shots: PlannedShot[], ctx: Partial<DirectionContext> = {}) => settle(shots, { brief: "x", hasScene: true, people: two, ...ctx });
+
+describe("five recorded plans of one brief", () => {
+  const story = { brief: SOAP_BRIEF, hasScene: true, genre: "comedy" };
+  const plans: Array<[string, PlannedShot[], DirectionContext]> = [
+    ["the first plan", SOAP_PLAN, { brief: SOAP_BRIEF, hasScene: true }],
+    ["the second", SOAP_AFTER, { ...story, people: SOAP_AFTER_PEOPLE, scene: SOAP_SCENES.after }],
+    ["the third", SOAP_THIRD, { ...story, people: SOAP_THIRD_PEOPLE, scene: SOAP_SCENES.third }],
+    ["the fourth", SOAP_FOURTH, { ...story, people: SOAP_FOURTH_PEOPLE, scene: SOAP_SCENES.fourth }],
+    ["the fifth", SOAP_FIFTH, { ...story, people: SOAP_FIFTH_PEOPLE, scene: SOAP_SCENES.fifth }],
+  ];
+
+  it.each(plans)("%s has nobody on the wrong side or facing the wrong way after the fixes, and no other invariant broken", (_name, shots, ctx) => {
+    const { shots: fixed, left } = settle(shots, ctx);
+    expect(left).toEqual([]);
+    expect(fixed).toHaveLength(shots.length);
+    expect(fixed.map((row) => row.dialogue?.map(({ who, line }) => ({ who, line })))).toEqual(shots.map((row) => row.dialogue?.map(({ who, line }) => ({ who, line }))));
+    // Fixing it again changes no side.
+    expect(spatial(settle(fixed, ctx).left)).toEqual([]);
+  });
+
+  const fifth = plans[4]![2];
+  const names = SOAP_FIFTH_PEOPLE.map((row) => row.name);
+
+  it("the fifth plan's spatial plan comes from the trucks: each owner stands on their truck's side", () => {
+    const plan = spatialPlans(SOAP_FIFTH, { names, scene: SOAP_SCENES.fifth }).get("")!;
+    expect([...plan.sides]).toEqual([["Marco", "left"], ["Linda", "right"]]);
+    expect([...plan.from.values()]).toEqual(["prop", "prop"]);
+    expect(plan.props).toEqual([{ name: "red taco truck", side: "left" }, { name: "yellow taco truck", side: "right" }]);
+    expect(spatialLine(plan)).toContain("Marco stands frame-left and faces camera-right");
+  });
+
+  it("the fifth plan, as saved, faces them away from each other in shots 2 and 3 and swaps their sides from shot 4 on", () => {
+    const faults = spatialFaults(SOAP_FIFTH, { names, scene: SOAP_SCENES.fifth });
+    expect(faults.filter((row) => row.kind === "facing").map((row) => row.shot).filter((n, i, all) => all.indexOf(n) === i)).toEqual([2, 3]);
+    expect([...new Set(faults.filter((row) => row.kind === "side").map((row) => row.shot))]).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  });
+
+  it("the repair turns each wrong shot round as one frame, and turns a look toward the other person", () => {
+    const { shots } = settle(SOAP_FIFTH, fifth);
+    expect(shots[1]!.prompt).toContain("steps down from red taco truck frame-left");
+    expect(shots[1]!.prompt).toContain("turns to face camera-right toward yellow truck");
+    expect(shots[2]!.prompt).toContain("Marco frame-left facing camera-right and Linda in yellow apron stepping down from yellow taco truck frame-right");
+    expect(shots[2]!.prompt).toContain("turns to face camera-left toward Marco");
+    expect(shots[3]!.prompt).toMatch(/^Marco frame-left faces camera-right, Linda visible over his right shoulder in background, Marco uncrosses arms and points camera-right/);
+    expect(shots[5]!.prompt).toMatch(/^Linda frame-right faces camera-left, Marco visible in background frame-left/);
+    expect(shots[7]!.prompt).toContain("takes two quick steps camera-left across asphalt toward Marco");
+    expect(shots[13]!.prompt).toContain("turning counterclockwise to face camera-left again toward Marco");
+    // The establishing wide and the last wide already agreed with the layout and are left alone.
+    expect(shots[0]!.prompt).toBe(SOAP_FIFTH[0]!.prompt);
+    expect(shots[17]!.prompt).toBe(SOAP_FIFTH[17]!.prompt);
+    // A listener a fix adds stands on their own side.
+    for (const row of shots) { const over = /Seen over (\w+)'s shoulder: \1 at the frame-(left|right) edge/.exec(row.blocking ?? ""); if (over) expect(over[2]).toBe(over[1] === "Marco" ? "left" : "right"); }
+  });
+});
+
+describe("where a spatial plan comes from", () => {
+  const wide = shot({ prompt: "Wide shot: Ada frame-left at the counter, Ben frame-right by the door.", shotType: "wide", cast: ["Ada", "Ben"] });
+
+  it("the planner's own layout comes first, then the prop a person belongs to, then the first wide shot, then the first shot that places them", () => {
+    const layout = parseLayout([{ place: "", people: [{ name: "Ada", side: "right" }, { name: "Ben", side: "frame-left" }], props: [] }]);
+    expect([...spatialPlans([wide], { names: ["Ada", "Ben"], layout }).get("")!.sides]).toEqual([["Ada", "right"], ["Ben", "left"]]);
+    const vans = { props: "Blue van frame-left, green van frame-right" };
+    const owned = [shot({ prompt: "Medium shot of Ada frame-left.", cast: ["Ada"] }), shot({ prompt: "Ada climbs out of the green van and Ben leans against the blue van.", cast: ["Ada", "Ben"] })];
+    const plan = spatialPlans(owned, { names: ["Ada", "Ben"], scene: vans }).get("")!;
+    expect([[...plan.sides], [...plan.from.values()]]).toEqual([[["Ada", "right"], ["Ben", "left"]], ["prop", "prop"]]);
+    const late = [shot({ prompt: "Close shot of Ada frame-right.", shotType: "close", cast: ["Ada"] }), wide];
+    expect(spatialPlans(late, { names: ["Ada", "Ben"] }).get("")!.from.get("Ada")).toBe("wide");
+    expect(spatialPlans([late[0]!], { names: ["Ada", "Ben"] }).get("")!.from.get("Ada")).toBe("first");
+  });
+
+  it("a layout the planner writes is read from the plan, and a person may be placed by their prop", () => {
+    const plan = parsePlan(JSON.stringify({ shots: [{ prompt: "p", durationSec: 4 }], layout: [{ place: "", people: [{ name: "Ada", side: "", by: "green van" }], props: [{ name: "green van", side: "right" }, { name: "x", side: "middle" }] }] }));
+    if ("error" in plan) throw new Error("unreadable");
+    expect(plan.layout).toEqual([{ place: "", people: [{ name: "Ada", side: null, by: "green van" }], props: [{ name: "green van", side: "right" }] }]);
+    expect(spatialPlans([shot({})], { names: ["Ada"], layout: plan.layout }).get("")!.sides.get("Ada")).toBe("right");
+  });
+
+  it("reads the fixed props from a scene's words", () => {
+    expect(propsInWords("Red taco truck frame-left, yellow taco truck frame-right, white parking lines on asphalt")).toEqual([{ name: "red taco truck", side: "left" }, { name: "yellow taco truck", side: "right" }]);
+    expect(mirrored("Ada frame-left looks camera-right over Ben's left shoulder, turning clockwise.")).toBe("Ada frame-right looks camera-left over Ben's right shoulder, turning counterclockwise.");
+  });
+});
+
+describe("edge cases", () => {
+  const wide = shot({ prompt: "Wide shot: Ada frame-left at the counter, Ben frame-right by the door.", shotType: "wide", cast: ["Ada", "Ben"] });
+
+  it("three people in a place: one misplaced person is put back, and a look goes to whoever it is aimed at", () => {
+    const three = [...two, { name: "Cy", look: "20s, green cap" }];
+    const start = shot({ prompt: "Wide shot: Ada frame-left, Ben frame-right, Cy frame-right behind Ben.", shotType: "wide", cast: ["Ada", "Ben", "Cy"] });
+    const out = plain([start, shot({ prompt: "Medium shot: Ada frame-left, Ben frame-right, Cy frame-left between them.", cast: ["Ada", "Ben", "Cy"] }), shot({ prompt: "Medium shot of Cy frame-right, looking camera-right at Ada.", cast: ["Cy"] }), shot({ prompt: "Medium shot of Cy frame-right, looking camera-right.", cast: ["Cy"] })], { people: three });
+    expect(out.left).toEqual([]);
+    expect(out.shots[1]!.prompt).toBe("Medium shot: Ada frame-left, Ben frame-right, Cy frame-right between them.");
+    expect(out.shots[2]!.prompt).toContain("looking camera-left at Ada");
+    // With three people and nobody named, a look is not guessed.
+    expect(out.shots[3]!.prompt).toContain("looking camera-right.");
+  });
+
+  it("a walk past each other is a real cross: the new sides hold from then on, and a later slip back is repaired", () => {
+    const cross = shot({ prompt: "Wide shot: Ada walks past Ben to the door.", shotType: "wide", cast: ["Ada", "Ben"], endState: "Ada stands frame-right at the door, Ben frame-left." });
+    expect(showsCross(cross, ["Ada", "Ben"])).toBe(true);
+    expect(showsCross(shot({ prompt: "Ada clasps her hands in front of her, a shadow behind him." }), ["Ada", "Ben"])).toBe(false);
+    const after = shot({ prompt: "Medium shot of Ada frame-right, looking camera-left at Ben.", cast: ["Ada"] });
+    const slip = shot({ prompt: "Medium shot of Ada frame-left, looking camera-right at Ben.", cast: ["Ada"] });
+    const out = plain([wide, cross, after, slip]);
+    expect(out.left).toEqual([]);
+    expect(out.shots[1]!.prompt).toBe(cross.prompt);
+    expect(out.shots[2]!.prompt).toBe(after.prompt);
+    expect(out.shots[3]!.prompt).toBe(after.prompt);
+  });
+
+  it("a reverse angle keeps the line: one that flips the sides is turned back, one that holds them is left", () => {
+    const flipped = shot({ prompt: "Reverse angle, medium shot of Ben frame-left looking camera-right at Ada.", cast: ["Ben"] });
+    const held = shot({ prompt: "Reverse angle, medium shot of Ben frame-right looking camera-left at Ada.", cast: ["Ben"] });
+    const out = plain([wide, flipped, held]);
+    expect(out.left).toEqual([]);
+    expect(out.shots[1]!.prompt).toBe(held.prompt);
+    expect(out.shots[2]!.prompt).toBe(held.prompt);
+  });
+
+  it("a person who enters from off screen takes the side they enter on", () => {
+    const out = plain([shot({ prompt: "Medium shot of Ada frame-left at the counter.", cast: ["Ada"] }), shot({ prompt: "Wide shot: Ben enters from frame-right and stops at the door.", shotType: "wide", cast: ["Ben"] }), shot({ prompt: "Medium shot of Ben frame-right, looking camera-right at Ada.", cast: ["Ben"] })]);
+    expect(out.left).toEqual([]);
+    expect(out.shots[2]!.prompt).toContain("looking camera-left at Ada");
+  });
+
+  it("a one-person short has no line to keep", () => {
+    const alone = [shot({ prompt: "Medium shot of Ada frame-left at the window, looking camera-left.", cast: ["Ada"] }), shot({ prompt: "Medium shot of Ada frame-right at the stove.", cast: ["Ada"] })];
+    const out = plain(alone, { people: [two[0]!] });
+    expect(out.left).toEqual([]);
+    expect(out.shots.map((row) => row.prompt)).toEqual(alone.map((row) => row.prompt));
+  });
+
+  it("a new place starts its own spatial plan", () => {
+    const kitchen = shot({ prompt: "Wide shot: Ada frame-left, Ben frame-right in the kitchen.", shotType: "wide", cast: ["Ada", "Ben"], location: "kitchen" });
+    const garden = shot({ prompt: "Wide shot: Ada frame-right, Ben frame-left in the garden.", shotType: "wide", cast: ["Ada", "Ben"], location: "garden" });
+    const back = shot({ prompt: "Medium shot of Ada frame-right in the kitchen.", cast: ["Ada"], location: "kitchen" });
+    const out = plain([kitchen, garden, back]);
+    expect(out.left).toEqual([]);
+    expect(out.shots[1]!.prompt).toBe(garden.prompt);
+    expect(out.shots[2]!.prompt).toBe("Medium shot of Ada frame-left in the kitchen.");
+  });
+
+  it("an object insert has nobody to place", () => {
+    const insert = shot({ prompt: "Close shot of a brass key on the table, a cup frame-right.", framing: "insert", shotType: "close", cast: [] });
+    const out = plain([wide, insert]);
+    expect(out.left).toEqual([]);
+    expect(out.shots[1]!.prompt).toBe(insert.prompt);
+  });
+
+  it("a script's sides are reported and never rewritten", () => {
+    const script = [wide, shot({ prompt: "Medium shot of Ada frame-right, looking camera-right at Ben.", cast: ["Ada"], durationSec: 7 })];
+    const out = plain(script, { keepWords: true });
+    expect(out.shots.map((row) => [row.prompt, row.durationSec])).toEqual(script.map((row) => [row.prompt, row.durationSec]));
+    expect(spatial(out.left).map((row) => [row.shot, row.invariant])).toEqual([[2, "side"]]);
+  });
+
+  it("a music-video shot keeps its length and its performer's side", () => {
+    const out = plain([wide, shot({ prompt: "Medium shot of Ada frame-right, singing camera-right toward Ben.", cast: ["Ada"], durationSec: 9 })], { format: "music-video", keepLengths: true });
+    expect(out.left).toEqual([]);
+    expect([out.shots[1]!.prompt, out.shots[1]!.durationSec]).toEqual(["Medium shot of Ada frame-left, singing camera-right toward Ben.", 9]);
+  });
+
+  it("a turn away, a step back and a view from behind are the shot's own choice", () => {
+    const away = [wide, shot({ prompt: "Medium shot of Ada frame-left, she turns away, facing camera-left.", cast: ["Ada"] }), shot({ prompt: "Medium shot of Ben frame-right, he steps back camera-right.", cast: ["Ben"] })];
+    const out = plain(away);
+    expect(out.left).toEqual([]);
+    expect(out.shots.slice(1).map((row) => row.prompt)).toEqual(away.slice(1).map((row) => row.prompt));
+  });
+
+  it("a shot over a shoulder has that shoulder on its owner's side", () => {
+    const over = shot({ prompt: "Medium shot of Ada frame-left, looking camera-right.", cast: ["Ada", "Ben"], blocking: "Seen over Ben's shoulder: Ben at the frame-left edge, back to the camera, not speaking.", dialogue: [{ who: "Ada", line: "Well?" }] });
+    const out = plain([wide, over]);
+    expect(out.left).toEqual([]);
+    expect(out.shots[1]!.blocking).toContain("Ben at the frame-right edge");
+  });
+
+  it("a layout the planner wrote wins over the shots, which are turned to match it", () => {
+    const layout = parseLayout([{ place: "", people: [{ name: "Ada", side: "right" }, { name: "Ben", side: "left" }], props: [] }]);
+    const out = plain([wide], { layout });
+    expect(out.left).toEqual([]);
+    expect(out.shots[0]!.prompt).toBe("Wide shot: Ada frame-right at the counter, Ben frame-left by the door.");
+  });
+});

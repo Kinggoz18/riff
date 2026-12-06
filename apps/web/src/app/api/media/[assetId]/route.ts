@@ -1,0 +1,66 @@
+import { httpError, readGenerateAsset } from "@/composition";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function toWeb(body: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
+  const it = body[Symbol.asyncIterator]();
+  return new ReadableStream({
+    async pull(controller) {
+      const { value, done } = await it.next();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    async cancel() {
+      await it.return?.();
+    },
+  });
+}
+
+function parseRange(header: string | null, size: number): { start: number; end: number } | null {
+  if (!header) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m) return null;
+  const start = m[1] ? Number(m[1]) : 0;
+  const end = m[2] ? Number(m[2]) : size - 1;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end) return null;
+  return { start, end: Math.min(end, size - 1) };
+}
+
+export async function GET(req: Request, ctx: { params: Promise<{ assetId: string }> }) {
+  try {
+    const { assetId } = await ctx.params;
+    const got = await readGenerateAsset(assetId);
+    if (!got) return Response.json({ message: "The clip could not be saved.", hint: "Reshoot." }, { status: 404 });
+    const url = new URL(req.url);
+    const poster = url.searchParams.get("poster") === "1";
+    const download = url.searchParams.has("download");
+    const key = poster ? got.asset.posterKey ?? (got.asset.kind === "image" ? got.asset.storageKey : null) : got.asset.storageKey;
+    if (!key) return new Response(null, { status: 404 });
+    const rangeHeader = req.headers.get("range");
+    const head = await got.storage.head(key);
+    if (!head) return new Response(null, { status: 404 });
+    const range = parseRange(rangeHeader, head.bytes);
+    const obj = await got.storage.get(key, range ? { range: { start: range.start, end: range.end } } : undefined);
+    if (!obj) return new Response(null, { status: 404 });
+    const headers = new Headers();
+    const imagePoster = poster && key === got.asset.posterKey;
+    headers.set("Content-Type", imagePoster ? "image/png" : obj.info.contentType);
+    headers.set("Accept-Ranges", "bytes");
+    if (!download) headers.set("Cache-Control", poster ? "private, max-age=86400" : "private, max-age=3600");
+    if (download && !poster) {
+      const ext = got.asset.kind === "audio" ? (got.asset.contentType.includes("wav") ? "wav" : got.asset.contentType.includes("mpeg") ? "mp3" : got.asset.contentType.includes("aac") ? "aac" : "m4a") : got.asset.kind === "image" ? (got.asset.contentType.includes("jpeg") ? "jpg" : got.asset.contentType.includes("webp") ? "webp" : "png") : "mp4";
+      headers.set("Content-Disposition", `attachment; filename="riff-${got.asset.id}.${ext}"`);
+    }
+    if (range && obj.range) {
+      headers.set("Content-Range", `bytes ${obj.range.start}-${obj.range.end}/${head.bytes}`);
+      headers.set("Content-Length", String(obj.range.end - obj.range.start + 1));
+      return new Response(toWeb(obj.body), { status: 206, headers });
+    }
+    headers.set("Content-Length", String(head.bytes));
+    return new Response(toWeb(obj.body), { status: 200, headers });
+  } catch (e) {
+    const err = httpError(e);
+    return Response.json({ message: err.message, hint: err.hint }, { status: err.status });
+  }
+}

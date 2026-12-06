@@ -1,0 +1,34 @@
+{
+  "id": "toy",
+  "name": "Toy provider",
+  "version": "1.0.0",
+  "kind": "provider",
+  "main": "main.cjs",
+  "permissions": {
+    "net": [
+      "files.toy.test"
+    ]
+  },
+  "contributes": {
+    "key": {
+      "label": "Toy API key",
+      "hint": "Any text works."
+    },
+    "presets": [
+      {
+        "role": "image",
+        "tier": "low",
+        "id": "toy/painter",
+        "version": "v1",
+        "name": "Toy painter"
+      },
+      {
+        "role": "image",
+        "tier": "medium",
+        "id": "toy/painter",
+        "version": "v1",
+        "name": "Toy painter"
+      }
+    ]
+  }
+}

@@ -1,0 +1,193 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { invalidInput, ManualClock } from "@riff/core";
+import { MemoryJobQueue } from "@riff/core/testing";
+import { LEASE_MS, retryInMs } from "./constants.js";
+import { clearHandlers, register } from "./registry.js";
+import { resetWorkerForTests, startWorker } from "./loop.js";
+
+afterEach(async () => {
+  const g = globalThis as { [k: symbol]: { stop?: () => Promise<void> } };
+  const handle = g[Symbol.for("riff.worker")];
+  if (handle?.stop) await handle.stop();
+  clearHandlers();
+  resetWorkerForTests();
+});
+
+describe("retryInMs", () => {
+  it("backs off from two seconds and caps at a minute", () => {
+    expect(retryInMs(0, null)).toBe(2_000);
+    expect(retryInMs(1, null)).toBe(4_000);
+    expect(retryInMs(0, 10)).toBe(10_000);
+    expect(retryInMs(10, null)).toBe(60_000);
+  });
+});
+
+describe("worker loop", () => {
+  it("runs periodic work on its own clock, never twice at once, and keeps going after a failure", async () => {
+    const queue = new MemoryJobQueue();
+    let runs = 0;
+    let open = 0;
+    let most = 0;
+    const events: Array<Record<string, unknown>> = [];
+    const w = startWorker({
+      queue,
+      handleSignals: false,
+      log: (fields) => { events.push(fields); },
+      periodic: [{
+        name: "settle-costs",
+        everyMs: 1,
+        run: async () => {
+          runs += 1;
+          open += 1;
+          most = Math.max(most, open);
+          await new Promise((r) => setTimeout(r, 30));
+          open -= 1;
+          if (runs === 1) throw new Error("bill not readable");
+        },
+      }],
+    });
+    try {
+      await expect.poll(() => runs, { timeout: 5_000 }).toBeGreaterThanOrEqual(3);
+      expect(most).toBe(1);
+      expect(events.some((e) => e.event === "periodic_failed" && e.code === "settle-costs:internal")).toBe(true);
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("heartbeats twice and completes", async () => {
+    const queue = new MemoryJobQueue();
+    let beats = 0;
+    register("video", async (_job, ctx) => {
+      await ctx.heartbeat({ progress: { fraction: 0.2, label: "Rendering", etaSec: 10 } });
+      await ctx.heartbeat({ progress: { fraction: 0.8, label: "Rendering", etaSec: 2 } });
+      beats = 2;
+      return { ok: true };
+    });
+    const job = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 } });
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined });
+    try {
+      await expect.poll(() => queue.get(job.id).then((j) => j?.status)).toBe("succeeded");
+      expect(beats).toBe(2);
+      expect((await queue.get(job.id))?.result).toEqual({ ok: true });
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("abort after claim requeues with the checkpoint", async () => {
+    const clock = new ManualClock();
+    const queue = new MemoryJobQueue(clock);
+    register("video", async (_job, ctx, signal) => {
+      await ctx.heartbeat({ checkpoint: { providerJobId: "p" } });
+      await new Promise<void>((_, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    });
+    const job = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 }, maxAttempts: 3 });
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined });
+    try {
+      await expect.poll(() => queue.get(job.id).then((j) => j?.checkpoint)).toEqual({ providerJobId: "p" });
+      await w.stop();
+      expect((await queue.get(job.id))?.status).toBe("running");
+      clock.advance(LEASE_MS + 1);
+      expect(await queue.recover()).toBe(1);
+      const again = await queue.get(job.id);
+      expect(again?.status).toBe("queued");
+      expect(again?.checkpoint).toEqual({ providerJobId: "p" });
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("calls onJobTerminal only when the job is finished", async () => {
+    const queue = new MemoryJobQueue();
+    const seen: string[] = [];
+    register("video", async () => {
+      throw invalidInput("The prompt is empty.", "Write a prompt, then try again.");
+    });
+    const job = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 }, maxAttempts: 1 });
+    const w = startWorker({
+      queue,
+      handleSignals: false,
+      log: () => undefined,
+      onJobTerminal: (row) => {
+        seen.push(`${row.id}:${row.status}`);
+      },
+    });
+    try {
+      await expect.poll(() => queue.get(job.id).then((j) => j?.status)).toBe("failed");
+      expect(seen).toEqual([`${job.id}:failed`]);
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("a second start returns without logging again", async () => {
+    const queue = new MemoryJobQueue();
+    const events: unknown[] = [];
+    const log = (f: Record<string, unknown>) => {
+      events.push(f);
+    };
+    const a = startWorker({ queue, log, handleSignals: false });
+    const b = startWorker({ queue, log, handleSignals: false });
+    expect(a).toBe(b);
+    expect(events).toEqual([{ event: "worker_started", jobId: null, kind: "worker", code: "started" }]);
+    await a.stop();
+  });
+
+  it("runs a qa job while both model slots are busy", async () => {
+    const queue = new MemoryJobQueue();
+    const release: Array<() => void> = [];
+    register("video", () => new Promise<void>((resolve) => release.push(resolve)));
+    register("qa", async () => ({ ok: true }));
+    const a = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 } });
+    const b = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 2 } });
+    const qa = await queue.enqueue({ ownerId: "u1", kind: "qa", payload: { n: 3 } });
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined });
+    try {
+      await expect.poll(() => queue.get(qa.id).then((j) => j?.status)).toBe("succeeded");
+      expect((await queue.get(a.id))?.status).toBe("running");
+      expect((await queue.get(b.id))?.status).toBe("running");
+    } finally {
+      for (const r of release) r();
+      await w.stop();
+    }
+  });
+});
+
+describe("Stop", () => {
+  it("lets a running job finish and cancels only queued ones", async () => {
+    const queue = new MemoryJobQueue();
+    register("video", async () => { await new Promise((resolve) => setTimeout(resolve, 300)); return { ok: true }; });
+    const job = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 } });
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined, cancelPollMs: 20, cancelGraceMs: 60 });
+    try {
+      await expect.poll(() => queue.get(job.id).then((j) => j?.status)).toBe("running");
+      await queue.cancel(job.id);
+      await expect.poll(() => queue.get(job.id).then((j) => j?.status), { timeout: 3_000 }).toBe("succeeded");
+    } finally {
+      await w.stop();
+    }
+  });
+});
+
+describe("recovery clean-up", () => {
+  it("keeps the worker running when the clean-up cannot reach storage", async () => {
+    const clock = new ManualClock();
+    const queue = new MemoryJobQueue(clock);
+    let tried = 0;
+    register("video", async () => ({ ok: true }));
+    const job = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 } });
+    const claimed = (await queue.claim({ kinds: ["video"] }))!;
+    clock.advance(LEASE_MS + 1_000);
+    void claimed;
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined, onRecover: async () => { tried++; throw invalidInput("Storage could not be reached.", "Check the connection."); } });
+    try {
+      await expect.poll(() => queue.get(job.id).then((j) => j?.status)).toBe("succeeded");
+      expect(tried).toBeGreaterThan(0);
+    } finally {
+      await w.stop();
+    }
+  });
+});

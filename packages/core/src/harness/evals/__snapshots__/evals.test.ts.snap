@@ -1,0 +1,448 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`eval set on the fake provider > compile output is stable for bytedance/seedance-2.0 1`] = `
+[
+  {
+    "id": "person-1",
+    "negative": null,
+    "prompt": "A woman in a green coat waits at a bus stop in light rain,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "person-2",
+    "negative": null,
+    "prompt": "An older man laughs while he repairs a bicycle in his garage,. Close-up. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "person-3",
+    "negative": null,
+    "prompt": "A child in a yellow raincoat jumps in a puddle. Wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "product-1",
+    "negative": null,
+    "prompt": "A glass bottle of olive oil on a wooden counter beside fresh bread,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "product-2",
+    "negative": null,
+    "prompt": "A pair of white sneakers rotates on a plain grey pedestal. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-1",
+    "negative": null,
+    "prompt": "A small red fox runs across a snowy field at dawn. Wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-2",
+    "negative": null,
+    "prompt": "A paper dragon unfolds and takes flight over a night market.",
+    "voice": 0,
+  },
+  {
+    "id": "dialogue-1",
+    "negative": null,
+    "prompt": "Mara looks into the camera and answers calmly. Close-up. Mara (a dry, steady voice, adult, General American accent, brisk pace) says: "We leave at dawn."",
+    "voice": 0,
+  },
+  {
+    "id": "dialogue-2",
+    "negative": null,
+    "prompt": "Ines laughs and answers in French. Medium close-up. Ines (a deep, calm voice, adult, General American accent, even pace) says: "Je suis prête."",
+    "voice": 0,
+  },
+  {
+    "id": "camera-1",
+    "negative": null,
+    "prompt": "A lighthouse on a cliff as storm clouds gather. Extreme wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "camera-2",
+    "negative": null,
+    "prompt": "A cyclist rides through a tunnel of trees. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "camera-3",
+    "negative": null,
+    "prompt": "A chef plates a dessert in a quiet kitchen. Extreme close-up.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-1",
+    "negative": null,
+    "prompt": "A cel-shaded robot waters plants on a balcony.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-2",
+    "negative": null,
+    "prompt": "A watercolour harbour at sunset with small boats.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-3",
+    "negative": null,
+    "prompt": "A clay-animation bakery with a smiling cat behind the counter.",
+    "voice": 0,
+  },
+  {
+    "id": "two-1",
+    "negative": null,
+    "prompt": "Two friends share an umbrella and argue about directions. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "two-2",
+    "negative": null,
+    "prompt": "Two coworkers review a drawing at a drafting table,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "two-3",
+    "negative": null,
+    "prompt": "A mother and daughter plant seeds in a window box. Close-up.",
+    "voice": 0,
+  },
+  {
+    "id": "script-1",
+    "negative": null,
+    "prompt": "INT. KITCHEN - MORNING. Sunlight crosses the table. A kettle starts to whistle.",
+    "voice": 0,
+  },
+  {
+    "id": "script-2",
+    "negative": null,
+    "prompt": "EXT. STREET - NIGHT. Neon puddles reflect a passing taxi,. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "script-3",
+    "negative": null,
+    "prompt": "INT. LIBRARY - DAY. A student finds a note tucked inside an old book.",
+    "voice": 0,
+  },
+  {
+    "id": "person-4",
+    "negative": null,
+    "prompt": "A street musician plays violin under a bridge,. Medium close-up. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "product-3",
+    "negative": null,
+    "prompt": "A ceramic mug steams beside an open notebook.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-3",
+    "negative": null,
+    "prompt": "A heron stands still in shallow water as ripples spread.",
+    "voice": 0,
+  },
+]
+`;
+
+exports[`eval set on the fake provider > compile output is stable for google/veo-3.1 1`] = `
+[
+  {
+    "id": "person-1",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "A woman in a green coat waits at a bus stop in light rain,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "person-2",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "An older man laughs while he repairs a bicycle in his garage,. Close-up. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "person-3",
+    "negative": null,
+    "prompt": "A child in a yellow raincoat jumps in a puddle. Wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "product-1",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "A glass bottle of olive oil on a wooden counter beside fresh bread,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "product-2",
+    "negative": null,
+    "prompt": "A pair of white sneakers rotates on a plain grey pedestal. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-1",
+    "negative": null,
+    "prompt": "A small red fox runs across a snowy field at dawn. Wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-2",
+    "negative": null,
+    "prompt": "A paper dragon unfolds and takes flight over a night market.",
+    "voice": 0,
+  },
+  {
+    "id": "dialogue-1",
+    "negative": "subtitles, captions",
+    "prompt": "Mara looks into the camera and answers calmly. Close-up. Mara (a dry, steady voice, adult, General American accent, brisk pace) says: "We leave at dawn."",
+    "voice": 0,
+  },
+  {
+    "id": "dialogue-2",
+    "negative": "subtitles, captions",
+    "prompt": "Ines laughs and answers in French. Medium close-up. Ines (a deep, calm voice, adult, General American accent, even pace) says: "Je suis prête."",
+    "voice": 0,
+  },
+  {
+    "id": "camera-1",
+    "negative": null,
+    "prompt": "A lighthouse on a cliff as storm clouds gather. Extreme wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "camera-2",
+    "negative": null,
+    "prompt": "A cyclist rides through a tunnel of trees. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "camera-3",
+    "negative": null,
+    "prompt": "A chef plates a dessert in a quiet kitchen. Extreme close-up.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-1",
+    "negative": null,
+    "prompt": "A cel-shaded robot waters plants on a balcony.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-2",
+    "negative": null,
+    "prompt": "A watercolour harbour at sunset with small boats.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-3",
+    "negative": null,
+    "prompt": "A clay-animation bakery with a smiling cat behind the counter.",
+    "voice": 0,
+  },
+  {
+    "id": "two-1",
+    "negative": null,
+    "prompt": "Two friends share an umbrella and argue about directions. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "two-2",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "Two coworkers review a drawing at a drafting table,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "two-3",
+    "negative": null,
+    "prompt": "A mother and daughter plant seeds in a window box. Close-up.",
+    "voice": 0,
+  },
+  {
+    "id": "script-1",
+    "negative": null,
+    "prompt": "INT. KITCHEN - MORNING. Sunlight crosses the table. A kettle starts to whistle.",
+    "voice": 0,
+  },
+  {
+    "id": "script-2",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "EXT. STREET - NIGHT. Neon puddles reflect a passing taxi,. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "script-3",
+    "negative": null,
+    "prompt": "INT. LIBRARY - DAY. A student finds a note tucked inside an old book.",
+    "voice": 0,
+  },
+  {
+    "id": "person-4",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "A street musician plays violin under a bridge,. Medium close-up. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "product-3",
+    "negative": null,
+    "prompt": "A ceramic mug steams beside an open notebook.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-3",
+    "negative": null,
+    "prompt": "A heron stands still in shallow water as ripples spread.",
+    "voice": 0,
+  },
+]
+`;
+
+exports[`eval set on the fake provider > compile output is stable for kwaivgi/kling-v4.0 1`] = `
+[
+  {
+    "id": "person-1",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "A woman in a green coat waits at a bus stop in light rain,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "person-2",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "An older man laughs while he repairs a bicycle in his garage,. Close-up. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "person-3",
+    "negative": null,
+    "prompt": "A child in a yellow raincoat jumps in a puddle. Wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "product-1",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "A glass bottle of olive oil on a wooden counter beside fresh bread,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "product-2",
+    "negative": null,
+    "prompt": "A pair of white sneakers rotates on a plain grey pedestal. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-1",
+    "negative": null,
+    "prompt": "A small red fox runs across a snowy field at dawn. Wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-2",
+    "negative": null,
+    "prompt": "A paper dragon unfolds and takes flight over a night market.",
+    "voice": 0,
+  },
+  {
+    "id": "dialogue-1",
+    "negative": "subtitles, captions",
+    "prompt": "Mara looks into the camera and answers calmly. Close-up. Mara (a dry, steady voice, adult, General American accent, brisk pace) says: "We leave at dawn."",
+    "voice": 0,
+  },
+  {
+    "id": "dialogue-2",
+    "negative": "subtitles, captions",
+    "prompt": "Ines laughs and answers in French. Medium close-up. Ines (a deep, calm voice, adult, General American accent, even pace) says: "Je suis prête."",
+    "voice": 0,
+  },
+  {
+    "id": "camera-1",
+    "negative": null,
+    "prompt": "A lighthouse on a cliff as storm clouds gather. Extreme wide shot.",
+    "voice": 0,
+  },
+  {
+    "id": "camera-2",
+    "negative": null,
+    "prompt": "A cyclist rides through a tunnel of trees. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "camera-3",
+    "negative": null,
+    "prompt": "A chef plates a dessert in a quiet kitchen. Extreme close-up.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-1",
+    "negative": null,
+    "prompt": "A cel-shaded robot waters plants on a balcony.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-2",
+    "negative": null,
+    "prompt": "A watercolour harbour at sunset with small boats.",
+    "voice": 0,
+  },
+  {
+    "id": "stylized-3",
+    "negative": null,
+    "prompt": "A clay-animation bakery with a smiling cat behind the counter.",
+    "voice": 0,
+  },
+  {
+    "id": "two-1",
+    "negative": null,
+    "prompt": "Two friends share an umbrella and argue about directions. Medium shot.",
+    "voice": 0,
+  },
+  {
+    "id": "two-2",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "Two coworkers review a drawing at a drafting table,. Medium shot. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "two-3",
+    "negative": null,
+    "prompt": "A mother and daughter plant seeds in a window box. Close-up.",
+    "voice": 0,
+  },
+  {
+    "id": "script-1",
+    "negative": null,
+    "prompt": "INT. KITCHEN - MORNING. Sunlight crosses the table. A kettle starts to whistle.",
+    "voice": 0,
+  },
+  {
+    "id": "script-2",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "EXT. STREET - NIGHT. Neon puddles reflect a passing taxi,. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "script-3",
+    "negative": null,
+    "prompt": "INT. LIBRARY - DAY. A student finds a note tucked inside an old book.",
+    "voice": 0,
+  },
+  {
+    "id": "person-4",
+    "negative": "plastic skin, waxy, airbrushed, over-sharpened, oversaturated, CGI, extra fingers, warped text",
+    "prompt": "A street musician plays violin under a bridge,. Medium close-up. Shot like real footage: natural skin texture, available light, small imperfections, real motion blur.",
+    "voice": 0,
+  },
+  {
+    "id": "product-3",
+    "negative": null,
+    "prompt": "A ceramic mug steams beside an open notebook.",
+    "voice": 0,
+  },
+  {
+    "id": "creature-3",
+    "negative": null,
+    "prompt": "A heron stands still in shallow water as ripples spread.",
+    "voice": 0,
+  },
+]
+`;

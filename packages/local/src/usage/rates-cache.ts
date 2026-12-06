@@ -1,0 +1,143 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { REPLICATE_LISTED_RATES, REPLICATE_PAGE_RATES, replicateListedRates, createProviderClient, liveProviderAllowed, listedRateFromRaw, providerPresets, PROVIDER_KINDS, type ListedRate, type ProviderClient, type ProviderKind, type RateTable, RECAST_MODELS, falListedRates } from "@riff/core";
+
+
+const DAY_MS = 86_400_000;
+/** Retry sooner while Fal prices are missing (no key yet, or the price lookup failed). */
+const RETRY_MS = 5 * 60_000;
+
+export type RatesKeySource = { getKey: (kind: ProviderKind) => string | null | undefined | Promise<string | null | undefined>; extraIds?: () => string[] };
+const keySources = new Map<string, RatesKeySource>();
+
+/** Lets live mode fetch Fal prices with the saved key. Replicate prices need no key. */
+export function setRatesKeySource(dataDir: string, source: RatesKeySource): void {
+  keySources.set(dataDir, source);
+}
+
+const memo = new Map<string, CacheFile>();
+const pending = new Map<string, Promise<RateTable>>();
+type CacheFile = { version: 2; fetchedAt: string; rates: RateTable };
+
+function cachePath(dataDir: string): string {
+  return join(dataDir, "rates-cache.json");
+}
+
+function asTable(raw: unknown): RateTable | null {
+  if (!raw || typeof raw !== "object") return null;
+  const out: RateTable = {};
+  for (const [id, row] of Object.entries(raw as Record<string, unknown>)) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Partial<ListedRate>;
+    if (typeof r.model !== "string") continue;
+    const unit = r.unit === "second" || r.unit === "image" || r.unit === "run" ? r.unit : "run";
+    const microUsd = typeof r.microUsd === "number" && Number.isInteger(r.microUsd) ? r.microUsd : null;
+    const tariffs = r.tariffs && Object.values(r.tariffs).every(value => typeof value === "string") ? r.tariffs : undefined;
+    out[id] = { model: r.model, unit, microUsd, tariffs };
+  }
+  return out;
+}
+
+export function readRatesCache(dataDir: string): CacheFile | null {
+  const path = cachePath(dataDir);
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown; fetchedAt?: unknown; rates?: unknown };
+    if (parsed.version !== 2 || typeof parsed.fetchedAt !== "string") return null;
+    const rates = asTable(parsed.rates);
+    if (!rates) return null;
+    return { version: 2, fetchedAt: parsed.fetchedAt, rates };
+  } catch {
+    return null;
+  }
+}
+
+export function writeRatesCache(dataDir: string, rates: RateTable, at = new Date().toISOString()): CacheFile {
+  mkdirSync(dataDir, { recursive: true });
+  const stored: CacheFile = { version: 2, fetchedAt: at, rates };
+  writeFileSync(cachePath(dataDir), `${JSON.stringify(stored)}\n`);
+  memo.set(dataDir, stored);
+  return stored;
+}
+
+function addRates(rates: RateTable, id: string, tariffs: Record<string, string>): void {
+  rates[id] = { ...listedRateFromRaw(id, tariffs), tariffs };
+}
+
+/** Live mode without explicit clients: the Replicate table plus Fal's price list when a key is saved. */
+async function liveRates(dataDir: string): Promise<{ rates: RateTable; complete: boolean }> {
+  const rates: RateTable = {};
+  for (const id of new Set([...Object.keys(REPLICATE_PAGE_RATES), ...Object.keys(REPLICATE_LISTED_RATES)])) addRates(rates, id, replicateListedRates(id));
+  const source = keySources.get(dataDir);
+  if (!source) return { rates, complete: false };
+  // Every provider other than Replicate publishes its prices through `listPrices`, in the tariff keys of the price schema.
+  let complete = false;
+  for (const kind of PROVIDER_KINDS) {
+    if (kind === "replicate") continue;
+    const key = await Promise.resolve(source.getKey(kind)).catch(() => null);
+    if (!key) continue;
+    const ids = [...new Set([...providerPresets().filter((p) => p.provider === kind).map((p) => p.id), ...recastIds(kind), ...(kind === "fal" ? source.extraIds?.() ?? [] : [])])];
+    try {
+      const client = createProviderClient({ key, kind });
+      const prices = (await client.listPrices?.(ids)) ?? {};
+      for (const [id, tariffs] of Object.entries(prices)) addRates(rates, id, tariffs);
+      complete = true;
+    } catch {
+      /* One provider's price list failing leaves the others. */
+    }
+  }
+  // A Recast model is called by name, not through a role: its page price stands when the price list gives none.
+  for (const kind of PROVIDER_KINDS) for (const id of recastIds(kind)) if (!rates[id]) addRates(rates, id, kind === "fal" ? falListedRates(id) : replicateListedRates(id));
+  return { rates, complete };
+}
+
+/** The Recast models on a provider (chosen in Settings): priced like role models although no role names them. */
+function recastIds(kind: string): string[] {
+  return [...new Set(RECAST_MODELS.filter((row) => row.provider === kind).flatMap((row) => [row.draft, row.final]))];
+}
+
+export async function refreshRatesCache(dataDir: string, clients: ProviderClient[]): Promise<RateTable> {
+  let rates: RateTable = {};
+  let complete = true;
+  if (clients.length === 0 && liveProviderAllowed()) {
+    ({ rates, complete } = await liveRates(dataDir));
+  } else {
+    const sources = clients.length > 0 ? clients : PROVIDER_KINDS.map((kind) => createProviderClient({ key: "", kind }));
+    for (const client of sources) {
+      const listed = await client.listModels();
+      for (const model of listed) addRates(rates, model.id, model.rates);
+      for (const id of recastIds(client.kind)) if (!rates[id]) { const model = await client.getModel(id).catch(() => null); if (model) addRates(rates, id, model.rates); }
+      const missing = listed.filter((model) => Object.keys(model.rates).length === 0).map((model) => model.id);
+      if (client.kind !== "replicate" && client.listPrices && missing.length && clients.length > 0) {
+        const wanted = providerPresets().filter((p) => p.provider === client.kind).map((p) => p.id);
+        const prices = await client.listPrices(wanted).catch(() => ({}) as Record<string, Record<string, string>>);
+        for (const [id, tariffs] of Object.entries(prices)) addRates(rates, id, tariffs);
+      }
+    }
+  }
+  // An incomplete table is stamped as already old enough to retry in five minutes.
+  const fetchedAt = new Date(complete ? Date.now() : Date.now() - DAY_MS + RETRY_MS).toISOString();
+  const stored: CacheFile = { version: 2, fetchedAt, rates };
+  await mkdir(dataDir, { recursive: true });
+  const temporary = `${cachePath(dataDir)}.${process.pid}.part`;
+  await writeFile(temporary, `${JSON.stringify(stored)}\n`); await rename(temporary, cachePath(dataDir));
+  memo.set(dataDir, stored);
+  return rates;
+}
+
+export async function loadRates(dataDir: string, clients: ProviderClient[] = []): Promise<RateTable> {
+  let cached = memo.get(dataDir);
+  if (!cached) {
+    try {
+      const parsed = JSON.parse(await readFile(cachePath(dataDir), "utf8")) as CacheFile;
+      const rates = asTable(parsed.rates);
+      if (parsed.version === 2 && typeof parsed.fetchedAt === "string" && rates) { cached = { ...parsed, rates }; memo.set(dataDir, cached); }
+    } catch { /* No usable cached catalog rates. */ }
+  }
+  const age = cached ? Date.now() - Date.parse(cached.fetchedAt) : Infinity;
+  if (cached && Number.isFinite(age) && age < DAY_MS && Object.keys(cached.rates).length) return cached.rates;
+  let refresh = pending.get(dataDir);
+  if (!refresh) { refresh = refreshRatesCache(dataDir, clients).finally(() => pending.delete(dataDir)); pending.set(dataDir, refresh); }
+  return refresh;
+}

@@ -1,0 +1,17 @@
+import type { Brand, Capabilities } from "@riff/core";
+import { deploymentFor } from "@riff/core";
+
+/** Which build this is, fixed at build time (`next.config.ts`). Screens read its fields, never its name. */
+export const deployment = deploymentFor(process.env.RIFF_DEPLOYMENT);
+
+export const capabilities: Capabilities = {
+  storageKinds: ["local", "s3"],
+  recast: true,
+  extraVideoProvider: false,
+  usageLedger: true,
+};
+
+export const brand: Brand = {
+  name: "Riff",
+  logo: { src: "/art/logo-riff.webp", src2x: "/art/logo-riff@2x.webp", width: 126, height: 43, alt: "Riff" },
+};

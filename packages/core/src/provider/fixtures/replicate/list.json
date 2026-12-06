@@ -1,0 +1,22 @@
+{
+  "next": null,
+  "results": [
+    {
+      "owner": "acme",
+      "name": "one",
+      "description": "a",
+      "latest_version": {
+        "id": "v1",
+        "openapi_schema": {
+          "components": {
+            "schemas": {
+              "Input": { "properties": { "prompt": { "type": "string" } }, "required": ["prompt"] },
+              "Output": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    { "owner": "acme", "name": "two", "description": "b" }
+  ]
+}

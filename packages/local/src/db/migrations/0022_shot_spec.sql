@@ -1,0 +1,1 @@
+ALTER TABLE shots ADD COLUMN spec_json TEXT NOT NULL DEFAULT '{}';

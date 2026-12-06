@@ -1,0 +1,101 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { picksForTier } from "@riff/core";
+import { nodeSha256 } from "../hash.js";
+import { writeRatesCache } from "../usage/rates-cache.js";
+import { openLocal } from "../runtime.js";
+import { createMcpHandler, serveStdio, toolNames, type RpcRequest } from "./server.js";
+
+const dirs: string[] = [];
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+function setup() {
+  const dataDir = mkdtempSync(join(tmpdir(), "riff-mcp-")); dirs.push(dataDir);
+  mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
+  const s = openLocal({ dataDir, start: false });
+  s.settings.set("modelRoles", picksForTier("medium"));
+  s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
+  return { s, dataDir, handle: createMcpHandler({ ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: nodeSha256 } }) };
+}
+const call = (id: number, name: string, args: Record<string, unknown> = {}): RpcRequest => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+const text = (res: Awaited<ReturnType<ReturnType<typeof setup>["handle"]>>) => JSON.parse(((res!.result as { content: Array<{ text: string }> }).content[0]!.text));
+
+describe("MCP server", () => {
+  it("answers initialize and lists the read-only tools without any that spend", async () => {
+    const { handle, s } = setup();
+    const init = await handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    expect(init!.result).toMatchObject({ capabilities: { tools: {} }, serverInfo: { name: "riff" } });
+    expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
+    const list = await handle({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    expect((list!.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(["list_assets", "get_asset", "estimate", "job_status"]);
+    expect(toolNames()).not.toContain("create_job");
+    expect((await handle({ jsonrpc: "2.0", id: 3, method: "nope" }))!.error?.code).toBe(-32601);
+    s.db.close();
+  });
+
+  it("lists and reads assets, quotes a price and reports a job, only for the owner", async () => {
+    const { handle, s } = setup();
+    const now = new Date().toISOString();
+    await s.repository.saveAsset({ id: "ast_a", ownerId: "local", kind: "audio", source: "upload", storageKey: "k", contentType: "audio/wav", bytes: 10, width: null, height: null, durationSec: 2, posterKey: null, name: "Bed", createdAt: now });
+    await s.repository.saveAsset({ id: "ast_b", ownerId: "someone", kind: "image", source: "upload", storageKey: "k2", contentType: "image/png", bytes: 10, width: 1, height: 1, durationSec: null, posterKey: null, createdAt: now });
+    expect(text(await handle(call(1, "list_assets"))).items.map((i: { id: string }) => i.id)).toEqual(["ast_a"]);
+    expect(text(await handle(call(2, "list_assets", { kind: "video" }))).items).toEqual([]);
+    expect(text(await handle(call(3, "get_asset", { id: "ast_a" })))).toMatchObject({ kind: "audio", name: "Bed", durationSec: 2 });
+    expect((await handle(call(4, "get_asset", { id: "ast_b" })))!.result).toMatchObject({ isError: true });
+    const quote = text(await handle(call(5, "estimate", { kind: "video", durationSec: 4 })));
+    expect(quote).toHaveProperty("lines");
+    const job = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { n: 1 } });
+    expect(text(await handle(call(6, "job_status", { id: job.id })))).toMatchObject({ id: job.id, kind: "video", status: "queued" });
+    expect((await handle(call(7, "job_status", { id: "nope" })))!.result).toMatchObject({ isError: true });
+    expect((await handle(call(8, "estimate", { kind: "weird" })))!.error?.code).toBe(-32602);
+    expect((await handle(call(9, "no_such_tool")))!.error?.message).toMatch(/Unknown tool/);
+    s.db.close();
+  });
+
+  it("speaks newline-delimited JSON-RPC over a stream", async () => {
+    const { handle, s } = setup();
+    const out: string[] = [];
+    const lines = [JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) + "\n", "not json\n", JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n", JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })];
+    await serveStdio(handle, (async function* () { for (const l of lines) yield l; })(), (line) => out.push(line));
+    const parsed = out.map((l) => JSON.parse(l));
+    expect(parsed.find((m) => m.id === 1)).toMatchObject({ result: {} });
+    expect(parsed.find((m) => m.error?.code === -32700)).toBeTruthy();
+    expect(parsed.find((m) => m.id === 2).result.tools).toHaveLength(4);
+    expect(parsed).toHaveLength(3);
+    s.db.close();
+  });
+
+  it("keeps the spending tools off until the switch is on, then refuses a price above maxUsd and replays by key", async () => {
+    const { handle, s, dataDir } = setup();
+    writeRatesCache(dataDir, { "alibaba/wan-3.0/reference-to-video": { model: "alibaba/wan-3.0/reference-to-video", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
+    const names = async () => ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(await names()).not.toContain("create_job");
+    const off = await handle(call(2, "create_job", { kind: "video", prompt: "a boat", maxUsd: 5, idempotencyKey: "k1" }));
+    expect(off!.result).toMatchObject({ isError: true });
+    expect(JSON.stringify(off!.result)).toMatch(/Paid tools are off/);
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
+
+    s.settings.set("mcpSpend", true);
+    expect(await names()).toEqual(["list_assets", "get_asset", "estimate", "job_status", "create_job", "cancel_job"]);
+    for (const bad of [{ prompt: "x", maxUsd: 1, idempotencyKey: "k" }, { kind: "video", prompt: "x", idempotencyKey: "k" }, { kind: "video", prompt: "x", maxUsd: 1 }, { kind: "video", prompt: "x", maxUsd: 0, idempotencyKey: "k" }]) {
+      expect((await handle(call(3, "create_job", bad)))!.error?.code).toBe(-32602);
+    }
+    const tooMuch = text(await handle(call(4, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 0.1, idempotencyKey: "k2" })));
+    expect(tooMuch.refused).toMatch(/above maxUsd/);
+    expect(tooMuch.estimate.lines[0]).toMatchObject({ label: "Draft", microUsd: 400000 });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
+
+    const made = text(await handle(call(5, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 1, idempotencyKey: "k3" })));
+    expect(made.job).toMatchObject({ kind: "video", status: "queued" });
+    const again = text(await handle(call(6, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 1, idempotencyKey: "k3" })));
+    expect(again.job.id).toBe(made.job.id);
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(1);
+
+    expect(text(await handle(call(7, "cancel_job", { id: made.job.id }))).ok).toBe(true);
+    expect((await handle(call(8, "cancel_job", { id: "nope" })))!.result).toMatchObject({ isError: true });
+    s.db.close();
+  });
+});
+

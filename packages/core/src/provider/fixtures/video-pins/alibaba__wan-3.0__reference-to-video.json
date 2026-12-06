@@ -1,0 +1,31 @@
+{
+  "resolution": {
+    "enum": [
+      "480p",
+      "720p",
+      "1080p"
+    ],
+    "title": "Resolution",
+    "type": "string",
+    "default": "1080p",
+    "description": "Output video resolution tier."
+  },
+  "reference_video_urls": {
+    "items": {
+      "type": "string"
+    },
+    "title": "Reference Video Urls",
+    "maxItems": 5,
+    "type": "array",
+    "description": "Up to 5 reference video URLs totaling at most 15 seconds. Each clip must be at least 16 fps. Input video duration is billed in addition to output duration."
+  },
+  "duration": {
+    "title": "Duration",
+    "default": 5,
+    "description": "Output duration in seconds. Set to null for smart duration, which lets the model pick a length from the prompt and reference media.",
+    "type": [
+      "integer",
+      "null"
+    ]
+  }
+}

@@ -1,0 +1,284 @@
+import { mkdir, rename } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  assertEditPayload, buildEditInput, createProviderClient, editPrompt, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
+  isLocalFix, isProviderKind, readPaidCheckpoint, RiffError, runPaid,
+  type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
+  type Repository, type Storage, type UsageMeter,
+} from "@riff/core";
+import { paidWithEstimate, recordCharge } from "../../usage/record.js";
+import type { SecretBox } from "../../secrets/secrets.js";
+import type { SettingsStore } from "../../settings/settings-store.js";
+import type { Ledger } from "../../ledger/reservations.js";
+import type { AgentLog } from "../../ledger/agent-log.js";
+import { extractLastFrame, extractPoster, probeMedia } from "../../ffmpeg/poster.js";
+import { makeRegionMask } from "../../ffmpeg/edit-mask.js";
+import { cutEnd, cutSpan, frameAt, holdFrom, restoreOutside, retimeTo, spliceSpan } from "../../ffmpeg/splice.js";
+import { placeVoice } from "../../ffmpeg/trim.js";
+import { speechSpans } from "../../ffmpeg/sound.js";
+import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
+import { jobTmpDir, putObjectFile, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
+import { assetLink } from "./input-urls.js";
+import type { JobHandler, WorkerCtx } from "../registry.js";
+
+export type EditHandlerDeps = {
+  queue: JobQueue; settings: SettingsStore; secrets: SecretBox; storage: Storage; artifacts: ArtifactStore; repository: Repository;
+  usage: UsageMeter; ledger: Ledger; log: AgentLog; dataDir: string; clock: Clock;
+  clientFor?: (provider: ProviderKind, key: string) => ProviderClient;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+};
+
+const CANCELLED = () => new RiffError("cancelled", "This job was cancelled.", "Start a new one if you still want it.");
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(CANCELLED()); return; }
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(t); reject(CANCELLED()); }, { once: true });
+  });
+}
+
+const LABEL = "Making your edit";
+
+/**
+ * One paid call for one generative edit. The clip or sound goes in, one new clip or sound comes out and is saved as a new
+ * Library asset. Nothing on the timeline changes until the person adds it.
+ */
+export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
+  return async (job: ClaimedJob, ctx: WorkerCtx, signal: AbortSignal) => {
+    const deps = getDeps();
+    const payload = assertEditPayload(job.payload);
+    if (liveProviderAllowed()) deps.artifacts.requireRemote();
+    // A cut or a hold is made on this computer: no provider, no key, no model, no charge.
+    const local = isLocalFix(payload);
+    const provider = isProviderKind(payload.provider) ? payload.provider : null;
+    if (!local && (!provider || !payload.modelId)) throw invalidInput("No model is set for this edit.", "Choose one in Settings.");
+    const owned = async (id: string | null, kind: "video" | "audio") => {
+      if (!id) return null;
+      const asset = await deps.repository.getAsset(id);
+      if (!asset || asset.ownerId !== job.ownerId || asset.kind !== kind) throw invalidInput(kind === "video" ? "That clip was not found." : "That sound was not found.", "Choose it again.");
+      return asset;
+    };
+    const source = await owned(payload.assetId, "video");
+    const second = payload.op === "lipsync" ? await owned(payload.secondAssetId, "audio") : payload.op === "bridge" ? await owned(payload.secondAssetId, "video") : null;
+    const key = local ? "" : deps.secrets.getText(provider!);
+    if (!local && !key) { const copy = missingProviderMessage(provider!); throw invalidInput(copy.message, copy.hint); }
+    const makeClient = deps.clientFor ?? ((kind: ProviderKind, secret: string) => createProviderClient({ key: secret, kind }));
+    const client = (local ? null : makeClient(provider!, key!)) as ReturnType<typeof makeClient>;
+    const tmp = jobTmpDir(deps.dataDir, job.id);
+    await mkdir(tmp, { recursive: true });
+    const role = EDIT_ROLE[payload.op];
+    const resultKind = EDIT_RESULT[payload.op];
+    try {
+      const model = local ? ({ schema: null, caps: { promptMax: null }, versionId: null, rates: null } as unknown as Awaited<ReturnType<typeof client.getModel>>) : await client.getModel(payload.modelId);
+      const pick = { provider: provider!, id: payload.modelId, version: model.versionId };
+      const urls: { video?: string; audio?: string; first?: string; last?: string; mask?: string; promptCap?: number | null; like?: { width: number; height: number; seconds: number } } = { promptCap: model.caps.promptMax ?? null };
+      // Improve a clip between two times: only that span goes to the model, and the result is put back at the same frames.
+      let span: { startSec: number; endSec: number; info: Awaited<ReturnType<typeof probeMedia>> } | null = null;
+      /** Lip sync: where the voice was placed in the clip, once it really was. */
+      let placedAt: number | undefined;
+      /** Re-made seconds whose last frame was pinned to the clip's own frame. */
+      let pinnedEnd = false;
+      const derived = async (name: string, path: string, contentType = "image/png") => {
+        const k = `tmp/edit/${job.id.toLowerCase()}/${name}`;
+        const stored = await putObjectFile(deps.storage, k, path, contentType);
+        return assetLink({ storage: deps.storage, storageKey: stored.key, assetId: `${job.id}-${name}` });
+      };
+      if (source) {
+        urls.video = await assetLink({ storage: deps.storage, storageKey: source.storageKey, assetId: source.id });
+        const sourcePath = join(tmp, "source.mp4");
+        if (["extend", "bridge", "fix"].includes(payload.op)) await writeObjectFile(deps.storage, source.storageKey, sourcePath);
+        if (payload.op === "fix" && !local) {
+          const info = await probeMedia(sourcePath);
+          const length = info.videoDurationSec ?? info.durationSec ?? 0;
+          const asked = payload.startMs !== null && payload.endMs !== null;
+          const startSec = asked ? Math.max(0, payload.startMs! / 1000) : 0, endSec = asked ? Math.min(length, payload.endMs! / 1000) : length;
+          const part = length > 0 && endSec - startSec >= 0.5 && (startSec > 0.05 || endSec < length - 0.05);
+          // Every fix goes back through the splice, the whole clip too: that is what holds its size, frame rate, length and sound.
+          if (length > 0) span = part ? { startSec, endSec, info } : { startSec: 0, endSec: length, info };
+          if (span) urls.like = { width: info.width ?? 1280, height: info.height ?? 720, seconds: span.endSec - span.startSec };
+          if (payload.fixKind === "motion") {
+            // Re-made seconds: no clip goes in. The model starts on the clip's own frame where the span starts and, when the
+            // span stops before the end, arrives on the clip's own frame there.
+            if (!span || !part) throw invalidInput("Mark the seconds that move wrong.", "To make the whole clip again, use Reshoot.");
+            delete urls.video;
+            const firstPath = join(tmp, "span-first.png");
+            if (!(await frameAt(sourcePath, firstPath, span.startSec))) throw new RiffError("internal", "The frame the change starts on could not be read.", "Try a different start.");
+            urls.first = await derived("span-first.png", firstPath);
+            if (span.endSec < length - 0.05) {
+              const lastPath = join(tmp, "span-last.png");
+              if (!(await frameAt(sourcePath, lastPath, span.endSec))) throw new RiffError("internal", "The frame the change ends on could not be read.", "Try a different end.");
+              urls.last = await derived("span-last.png", lastPath);
+              pinnedEnd = true;
+            }
+          } else if (span) {
+            const spanPath = join(tmp, "span.mp4");
+            if (!(await cutSpan(sourcePath, spanPath, span.startSec, span.endSec))) throw new RiffError("internal", "That part of the clip could not be cut out.", "Try a different start or end.");
+            if (part) urls.video = await derived("span.mp4", spanPath, "video/mp4");
+          }
+        }
+        if (payload.op === "extend") { const f = join(tmp, "last.png"); if (await extractLastFrame(sourcePath, f)) urls.first = await derived("last.png", f); }
+        if (payload.op === "bridge") {
+          const f = join(tmp, "a-last.png"); if (await extractLastFrame(sourcePath, f)) urls.first = await derived("a-last.png", f);
+          if (second) { const bPath = join(tmp, "b.mp4"); await writeObjectFile(deps.storage, second.storageKey, bPath); const g = join(tmp, "b-first.png"); if (await extractPoster(bPath, g)) urls.last = await derived("b-first.png", g); }
+        }
+        if (payload.op === "fix" && payload.region && !local && payload.fixKind !== "motion") {
+          const info = await probeMedia(sourcePath);
+          const m = join(tmp, "mask.png");
+          await makeRegionMask({ width: info.width ?? 1280, height: info.height ?? 720, region: payload.region, out: m });
+          urls.mask = await derived("mask.png", m);
+        }
+      }
+      if (payload.op === "lipsync" && second) {
+        urls.audio = await assetLink({ storage: deps.storage, storageKey: second.storageKey, assetId: second.id });
+        // The voice goes where the line starts in the shot, inside a sound as long as the clip: the mouth then moves when
+        // the shot says, and the clip keeps its length whatever the model does with a sound shorter than its clip.
+        const clipSec = source?.durationSec ?? 0;
+        if (typeof payload.audioStartMs === "number" && clipSec > 0) {
+          const voicePath = join(tmp, `voice${/\.(wav|mp3|m4a|aac|ogg)$/i.exec(second.storageKey)?.[0] ?? ".mp3"}`);
+          const placedPath = join(tmp, "voice-placed.wav");
+          // A voice that cannot be laid out (a file ffmpeg cannot read) is synced as it came, and the result says so.
+          try {
+            await writeObjectFile(deps.storage, second.storageKey, voicePath);
+            await placeVoice(voicePath, placedPath, payload.audioStartMs, clipSec, signal);
+            urls.audio = await derived("voice-placed.wav", placedPath, "audio/wav");
+            placedAt = payload.audioStartMs;
+          } catch (error) {
+            if (signal.aborted) throw error;
+          }
+        }
+      }
+      // A speaker with a saved voice: a speech model that takes a sound to match is given the sample.
+      if (payload.op === "speech" && payload.voiceSampleAssetId) {
+        const sample = await deps.repository.getAsset(payload.voiceSampleAssetId);
+        if (sample && sample.ownerId === job.ownerId) (urls as { voiceSample?: string }).voiceSample = await assetLink({ storage: deps.storage, storageKey: sample.storageKey, assetId: sample.id });
+      }
+      const input = local ? {} : buildEditInput(model.schema, payload, urls);
+      const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();
+      const saved: Artifact[] = [];
+      const beat = async (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => {
+        const hb = await ctx.heartbeat(update);
+        if (hb.cancelRequested) throw CANCELLED();
+      };
+      const result = local ? null : await runPaid(
+        { jobId: job.id, projectId: null, role, inputs: input },
+        {
+          timeoutMs: job.timeoutMs,
+          startedAt,
+          now: () => deps.clock.now(),
+          sleep: deps.sleep ?? sleep,
+          submit: (requestId) => client.submit({ version: model.versionId ?? payload.modelId, model: payload.modelId, input: input as Record<string, unknown>, idempotencyKey: requestId }, signal),
+          get: async (id, urls2, getSignal) => {
+            const elapsed = Math.max(0, deps.clock.now() - startedAt);
+            await beat({ progress: { fraction: Math.min(0.9, elapsed / 300_000), label: LABEL, etaSec: null } });
+            return client.getPrediction(id, getSignal ?? signal, urls2);
+          },
+          cancel: (id, urls2, cancelSignal) => client.cancelPrediction(id, cancelSignal ?? AbortSignal.timeout(15_000), urls2),
+          streamOutputs: async (outUrls) => {
+            const arts: Artifact[] = [];
+            for (const url of outUrls.slice(0, 1)) {
+              const got = await client.streamUrl(url, signal);
+              arts.push(await deps.artifacts.put(got.body, { kind: resultKind, contentType: got.contentType || (resultKind === "audio" ? "audio/mpeg" : "video/mp4"), inputs: input, jobId: job.id, projectId: null, quality: null }));
+            }
+            saved.push(...arts);
+            const paid: PaidArtifact[] = arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
+            return paid;
+          },
+          reserve: async () => ({ id: deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider }).id }),
+          settle: async (callId, cost, predictionId) => { deps.ledger.settle(callId, cost, predictionId); },
+          release: async (callId) => { deps.ledger.release(callId); },
+          checkpoint: async () => readPaidCheckpoint(((await deps.queue.get(job.id))?.checkpoint ?? {}) as PaidCheckpoint),
+          saveCheckpoint: async (cp: PaidCheckpoint) => { await beat({ checkpoint: { ...(((await deps.queue.get(job.id))?.checkpoint ?? {}) as object), ...cp } }); },
+          log: async (entry) => { deps.log.append({ jobId: job.id, projectId: null, actor: entry.actor === "user" ? "user" : "runner", action: entry.action, stage: entry.stage ?? null, detail: entry.detail ?? {} }); },
+        },
+        signal,
+      );
+      if (result) await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role, pick, result, modelRates: model.rates, units: payload.op === "speech" ? 1 : Math.max(1, Math.round(payload.durationSec)) }));
+      const art = saved[0];
+      if (!art && !local) throw new RiffError("provider_rejected", "The model returned nothing.", "Try again, or change the words.");
+      const assetId = newId("asset", deps.clock);
+      // The file name follows what the model returned, so a WAV is stored and probed as a WAV.
+      const ext = resultKind === "audio" ? (/wav/i.test(art?.contentType ?? "") ? "wav" : /mp4|m4a|aac/i.test(art?.contentType ?? "") ? "m4a" : /ogg/i.test(art?.contentType ?? "") ? "ogg" : "mp3") : "mp4";
+      const outPath = join(tmp, `result.${ext}`);
+      if (art) await writeObjectFile(deps.storage, art.storageKey, outPath);
+      else {
+        // The free fixes: the clip cut at the moment, or held on that frame to its end.
+        const whole = join(tmp, "source.mp4");
+        const info = await probeMedia(whole);
+        const length = info.videoDurationSec ?? info.durationSec ?? 0;
+        const at = Math.min(length, Math.max(0, (payload.startMs ?? 0) / 1000));
+        if (at < 0.2 || at > length - 0.04) throw invalidInput("Choose a moment inside the clip.", "Move the marker away from the very start or end.");
+        const ok = payload.fixKind === "cut" ? await cutEnd(whole, outPath, at, info.hasAudio) : await holdFrom(whole, outPath, at, { durationSec: length, hasAudio: info.hasAudio });
+        if (!ok) throw new RiffError("internal", "The clip could not be changed.", "Try a different moment.");
+      }
+      if (span && source && pinnedEnd) {
+        // The model's own length is rarely the span's: the re-made seconds are played at the speed that lands the pinned last frame on its frame.
+        const made = (await probeMedia(outPath)).durationSec ?? 0;
+        const want = span.endSec - span.startSec;
+        if (made > 0 && Math.abs(made - want) > 0.05) { const timed = join(tmp, "retimed.mp4"); if (await retimeTo(outPath, timed, made, want)) await rename(timed, outPath); }
+      }
+      if (span && source && payload.region && payload.fixKind !== "motion") {
+        // Outside the marked area the original's own pixels go back, whatever the model changed there.
+        const kept = join(tmp, "kept.mp4");
+        const info = span.info;
+        if (!(await restoreOutside(join(tmp, "span.mp4"), outPath, join(tmp, "mask.png"), kept, { width: info.width ?? 1280, height: info.height ?? 720, fps: info.fps ?? 24, durationSec: span.endSec - span.startSec }))) throw new RiffError("internal", "The change could not be laid over the clip.", "Try again.");
+        await rename(kept, outPath);
+      }
+      if (span && source) {
+        // The edited span goes back between the untouched parts, under the clip's own sound.
+        const whole = join(tmp, "source.mp4");
+        const spliced = join(tmp, "spliced.mp4");
+        const info = span.info;
+        if (!(await spliceSpan(whole, outPath, spliced, span, { width: info.width ?? 1280, height: info.height ?? 720, fps: info.fps ?? 24, durationSec: info.videoDurationSec ?? info.durationSec ?? span.endSec, hasAudio: info.hasAudio }))) throw new RiffError("internal", "The changed part could not be put back into the clip.", "Try again.");
+        await rename(spliced, outPath);
+      }
+      let probe;
+      try { probe = await probeMedia(outPath); } catch { throw new RiffError("invalid_input", "The result could not be read.", "Try again."); }
+      const stored = await putObjectFile(deps.storage, `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/original.${ext}`, outPath, art?.contentType || (resultKind === "audio" ? "audio/mpeg" : "video/mp4"));
+      let posterKey: string | null = null;
+      if (resultKind === "video") {
+        const posterPath = join(tmp, "poster.png");
+        try { if (await extractPoster(outPath, posterPath)) { posterKey = `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/poster.png`; await putObjectFile(deps.storage, posterKey, posterPath, "image/png"); } } catch { posterKey = null; }
+      }
+      const base = (payload.name || source?.name || (payload.op === "speech" ? "Voiceover" : "Clip")).slice(0, 60);
+      const suffix: Record<string, string> = { fix: "fixed", extend: "extended", bridge: "bridge", reframe: "reframed", sfx: "sound", speech: "voiceover", lipsync: "lip sync", upscale: "upscaled" };
+      const name = payload.op === "speech" ? base : `${base} ${suffix[payload.op]}`.slice(0, 80);
+      await deps.repository.saveAsset({
+        id: assetId, name, ownerId: job.ownerId, kind: resultKind, source: "generated", storageKey: stored.key, contentType: stored.contentType, bytes: stored.bytes,
+        width: probe.width, height: probe.height, durationSec: probe.durationSec, posterKey, createdAt: iso(deps.clock.now()),
+      });
+      // An improved take is a take: it gets its own generation (with the frame a continue shot starts from) and becomes its shot's current take.
+      let generationId: string | undefined;
+      if (payload.take && resultKind === "video") {
+        const sourceJob = await deps.queue.get(payload.take.sourceJobId);
+        const sourceGenId = (sourceJob?.result as { generationId?: string } | null)?.generationId;
+        const sourceGen = sourceGenId ? await deps.repository.getGeneration(sourceGenId) : null;
+        let lastAssetId: string | null = null;
+        const lastPath = join(tmp, "last.png");
+        const chain = await extractChainFrame(outPath, lastPath, join(tmp, "tail"), probe.fps ?? null);
+        if (chain.ok) {
+          lastAssetId = newId("asset", deps.clock);
+          const storedLast = await putObjectFile(deps.storage, `assets/${job.ownerId.toLowerCase()}/${lastAssetId.toLowerCase()}/original.png`, lastPath, "image/png");
+          await deps.repository.saveAsset({ id: lastAssetId, ownerId: job.ownerId, kind: "image", source: "frame", storageKey: storedLast.key, contentType: storedLast.contentType, bytes: storedLast.bytes, width: probe.width, height: probe.height, durationSec: null, posterKey: storedLast.key, createdAt: iso(deps.clock.now()) });
+        }
+        generationId = newId("generation", deps.clock);
+        await deps.repository.saveGeneration({
+          id: generationId, ownerId: job.ownerId, kind: "video", prompt: editPrompt(payload, model.caps.promptMax ?? null), model: payload.modelId,
+          params: { ...((sourceGen?.params ?? {}) as Record<string, import("@riff/core").Json>), durationSec: probe.durationSec ?? payload.durationSec, lastAssetId, ...(chain.ok && chain.offsetMs > 0 ? { lastFrameOffsetMs: chain.offsetMs } : {}), improvedFrom: payload.take.sourceJobId, projectId: payload.take.projectId },
+          references: sourceGen?.references ?? [], jobId: job.id, outputAssetId: assetId, seed: sourceGen?.seed ?? null, createdAt: iso(deps.clock.now()),
+        });
+        if (payload.take.shotId) {
+          const shot = await deps.repository.getShot(payload.take.shotId);
+          // It replaces the take it was made from, while the shot still uses that one; a version picked since is left alone.
+          if (shot && shot.projectId === payload.take.projectId && (!shot.latestGenerationId || shot.latestGenerationId === sourceGenId)) await deps.repository.updateShot(shot.id, { latestGenerationId: generationId, updatedAt: iso(deps.clock.now()) });
+        }
+      }
+      await beat({ progress: { fraction: 1, label: LABEL, etaSec: null } });
+      // A voice is listened to once, free: where its speech is, so captions follow the words and not an even split.
+      const speech = payload.op === "speech" ? await speechSpans(outPath, signal).catch(() => []) : [];
+      const out: EditResult = { assetId, kind: resultKind, durationMs: probe.durationSec ? Math.round(probe.durationSec * 1000) : null, model: payload.modelId, op: payload.op, ...(speech.length ? { speech } : {}), ...(placedAt !== undefined ? { audioStartMs: placedAt } : {}), ...(generationId ? { generationId } : {}) };
+      return out;
+    } finally {
+      await removeDir(tmp);
+    }
+  };
+}

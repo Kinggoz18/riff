@@ -1,0 +1,76 @@
+import { createElement, StrictMode } from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useEstimate, type EstimateQuery } from "./use-estimate";
+import type { Estimate } from "@riff/core";
+let latest: Estimate | null = null;
+let view: ReactTestRenderer | undefined;
+function Probe({ query }: { query: EstimateQuery }) { latest = useEstimate(query); return null; }
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); latest = null; });
+afterEach(async () => { if (view) await act(async () => view!.unmount()); view = undefined; vi.unstubAllGlobals(); });
+
+it("quotes the project cast and invalidates the quote when project memory changes", async () => {
+  const fetcher = vi.fn(async (_url: string) => Response.json({ oneTake: 100000, upTo: 100000, lines: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  const query = { kind: "video", projectId: "project-quote", projectRevision: 3, prompt: "Mara waits.", castIds: ["mara"], photoreal: true };
+  await act(async () => { view = create(createElement(Probe, { query })); });
+  const first = new URL(String(fetcher.mock.calls[0]?.[0]), "http://localhost");
+  expect(Object.fromEntries(first.searchParams)).toMatchObject({ projectId: "project-quote", projectRevision: "3", prompt: "Mara waits.", castIds: "mara", photoreal: "1" });
+  await act(async () => { view!.update(createElement(Probe, { query: { ...query, projectRevision: 4 } })); });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("waits for the matching media review instead of showing the previous cost", async () => {
+  const pending: Array<(response: Response) => void> = [];
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => pending.push(resolve))));
+  await act(async () => { view = create(createElement(Probe, { query: { kind: "video", startImageAssetId: "first-review" } })); });
+  expect(latest).toBeNull();
+  await act(async () => { pending[0]!(Response.json({ oneTake: 800000, upTo: 800000, lines: [] })); });
+  expect(latest?.oneTake).toBe(800000);
+  await act(async () => { view!.update(createElement(Probe, { query: { kind: "video", startImageAssetId: "second-review" } })); });
+  expect(latest).toBeNull();
+  await act(async () => { pending[1]!(Response.json({ oneTake: 1600000, upTo: 1600000, lines: [], review: { durationSec: 8 } })); });
+  expect(latest?.oneTake).toBe(1600000);
+});
+
+it("shows a failed review without leaving an unhandled request", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+  await act(async () => { view = create(createElement(Probe, { query: { kind: "video", startImageAssetId: "failed-review" } })); });
+  expect(latest?.reviewError).toBe("Inputs and cost could not be checked. Reload the page.");
+});
+
+it("times out a stuck estimate instead of leaving Checking on screen", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+  try {
+    await act(async () => { view = create(createElement(Probe, { query: { kind: "video", startImageAssetId: "stuck-review" } })); });
+    expect(latest).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(latest?.reviewError).toBe("Inputs and cost could not be checked. Reload the page.");
+  } finally { vi.useRealTimers(); }
+});
+
+it("quotes the selected native format and drops the old quote when size changes", async () => {
+  const pending: Array<(response: Response) => void> = [];
+  const fetcher = vi.fn((_url: string) => new Promise<Response>(resolve => pending.push(resolve)));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { view = create(createElement(Probe, { query: { kind: "video", durationSec: 6, aspectRatio: "9:16", resolution: "720p" } })); });
+  const first = new URL(fetcher.mock.calls[0]![0], "http://localhost");
+  expect(Object.fromEntries(first.searchParams)).toMatchObject({ durationSec: "6", aspectRatio: "9:16", resolution: "720p" });
+  await act(async () => { pending[0]!(Response.json({ oneTake: 600000, upTo: 600000, lines: [] })); });
+  expect(latest?.oneTake).toBe(600000);
+  await act(async () => { view!.update(createElement(Probe, { query: { kind: "video", durationSec: 6, aspectRatio: "1:1", resolution: "1080p" } })); });
+  expect(latest).toBeNull(); expect(fetcher).toHaveBeenCalledTimes(2);
+  const second = new URL(fetcher.mock.calls[1]![0], "http://localhost");
+  expect(Object.fromEntries(second.searchParams)).toMatchObject({ aspectRatio: "1:1", resolution: "1080p" });
+  await act(async () => { pending[1]!(Response.json({ oneTake: 1200000, upTo: 1200000, lines: [] })); });
+  expect(latest?.oneTake).toBe(1200000);
+});
+
+it("a strict-mode remount with the same inputs still gets a price", async () => {
+  const pending: Array<(response: Response) => void> = [];
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => pending.push(resolve))));
+  await act(async () => { view = create(createElement(StrictMode, null, createElement(Probe, { query: { kind: "video", durationSec: 5, aspectRatio: "4:3" } }))); });
+  await act(async () => { pending.at(-1)!(Response.json({ oneTake: 500000, upTo: 500000, lines: [] })); });
+  expect(latest?.oneTake).toBe(500000);
+});

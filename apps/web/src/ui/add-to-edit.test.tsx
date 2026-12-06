@@ -1,0 +1,20 @@
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: "a" }));
+import { AddToEdit } from "./add-to-edit";
+let view: ReactTestRenderer;
+afterEach(async () => { if (view) await act(async () => view.unmount()); vi.unstubAllGlobals(); });
+it("serializes repeated handoffs and links the returned project instead of a mutable default", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let finish!: (response: Response) => void;
+  const fetcher = vi.fn((_url: string, _init?: RequestInit) => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { view = create(<AddToEdit jobId="job-a" />); });
+  await act(async () => { const add = view.root.findByType("button").props.onClick; add(); add(); });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({ action: "add-clip", jobId: "job-a" });
+  await act(async () => { finish(Response.json({ projectId: "project-a", projectTitle: "A short", shotId: "shot-a" })); });
+  expect(view.root.findByType("a").props.href).toBe("/editor?project=project-a&shot=shot-a");
+  expect(view.root.findByProps({ role: "status" }).children.join("")).toContain("A short");
+});

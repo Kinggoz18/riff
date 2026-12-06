@@ -1,0 +1,299 @@
+import { styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SecretBox } from "../secrets/secrets.js";
+import { mediaHaveFaces } from "../face-track/inputs.js";
+import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
+import { reviewVideoInputs } from "./input-review.js";
+import { attachProjectCast, projectInputs } from "./project-inputs.js";
+import { planAutoRoute } from "./route-auto.js";
+
+/**
+ * The model a shot's draft will really be made on, decided the way the send decides it and before anything is planned,
+ * pictured or priced for it: the layout route for a blocked shot, auto routing in auto mode, else the Settings pick; then
+ * the input fallback for what the shot sends (a start frame, its pictures, real faces, the keys present). Everything that
+ * depends on the model (the plan's lengths and prompt room, the estimate, the confirmation, the request itself) reads this,
+ * so they cannot disagree. Models are told apart by what their schemas take, never by name.
+ */
+export type ShotRoute = {
+  /** `provider:id` of the model the draft is made on. Empty when no model can make the shot. */
+  model: string;
+  /** Its short name, for the person. */
+  name: string;
+  /** `provider:id` asked for first: the Settings pick, the auto pick or the layout route. */
+  requested: string;
+  via: "settings" | "auto" | "layout" | "shot";
+  /** Why the draft is not on the model asked for, in plain words. Null when it is. */
+  reason: string | null;
+  /** The routed model's own limits: what the plan and the request are fitted to. */
+  limits: { min: number | null; max: number | null; durations: readonly number[]; promptMax: number | null; modelId: string } | null;
+  /** The length the clip is made at on this model. */
+  durationSec: number;
+  /** Set when the shot cannot be made as it is: what is wrong and what to change. */
+  problem: { message: string; fix: string } | null;
+  /** The model its HD will be made on, and what to know when that differs from the draft. Null when it cannot be read. */
+  final: { model: string; name: string; note: string | null } | null;
+  /** The routed model lists a field for its own sound (its live schema). */
+  speaks: boolean;
+};
+
+export type RouteAsk = {
+  /** A blocked shot's layout clip: only models that take a guide clip can make it. */
+  layout?: { durationSec: number; cuts: readonly number[] } | null;
+  /** The clip starts from a picture or from the last frame of the shot before it. */
+  startFrame: boolean;
+  endFrame?: boolean;
+  references: readonly ReferenceUse[];
+  durationSec: number;
+  cut?: string;
+  cameraPresetId?: string | null;
+  generateAudio?: boolean;
+  photoreal?: boolean;
+  /** A real face is in the shot's start picture: a model that takes no real faces is not its route. */
+  faces?: boolean;
+  /** The film's style pack: in a drawn style the cast pictures are not real faces. */
+  stylePresetId?: string | null;
+  /** The project's picture shape. With `strictOutput` (the person chose it) a model that cannot make it is not a route. */
+  aspectRatio?: string;
+  strictOutput?: boolean;
+  /** The model the person chose for this shot: it is the route, and nothing is routed in its place. */
+  model?: ModelOverride | null;
+};
+
+export type RouteEnv = { settings: SettingsStore; secrets: SecretBox; repository: Repository; storage: Storage; dataDir: string; ownerId: string };
+
+/** A stand-in for a picture that does not exist yet: the route needs to know there will be one, not which. */
+const PLANNED = "planned";
+
+function filledRoles(settings: SettingsStore): ModelRoles {
+  const roles = settings.getModelRoles();
+  const extras = Object.fromEntries(Object.entries(roles).filter(([, v]) => v)) as Partial<ModelRoles>;
+  return { ...picksForTier("medium"), ...extras };
+}
+
+/** Routes asked for again within a few seconds (a screen that re-reads the plan) are answered from memory. */
+const recent = new Map<string, { at: number; route: ShotRoute }>();
+const RECENT_MS = 20_000;
+export function forgetRoutes(): void { recent.clear(); }
+
+const pinName = (key: string) => shortModelName(key.slice(key.indexOf(":") + 1));
+
+export async function routeShot(env: RouteEnv, ask: RouteAsk, clock: Clock = systemClock): Promise<ShotRoute> {
+  const roles = filledRoles(env.settings);
+  const mode = env.settings.getRoutingMode();
+  const keys = PROVIDER_KINDS.map((id) => (env.secrets.getText(id) ? id : "")).join(",");
+  const cacheKey = JSON.stringify([roles.videoPreview, mode, keys, ask.stylePresetId ?? null, ask.layout ?? null, ask.startFrame, ask.endFrame === true, ask.references.map((use) => `${use.role}:${use.source.type}:${use.source.id}`), ask.durationSec, ask.cut ?? "", ask.cameraPresetId ?? "", ask.generateAudio === true, ask.photoreal === true, ask.aspectRatio ?? "", ask.strictOutput === true, ask.faces === true, roles.videoFinal]);
+  const hit = recent.get(cacheKey);
+  if (hit && clock.now() - hit.at < RECENT_MS) return hit.route;
+  const route = await decide(env, ask, roles, mode);
+  recent.set(cacheKey, { at: clock.now(), route });
+  return route;
+}
+
+async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: string): Promise<ShotRoute> {
+  const references = [...ask.references];
+  const none = (requested: string, via: ShotRoute["via"], message: string, fix: string): ShotRoute => ({ model: "", name: "", requested, via, reason: null, limits: null, durationSec: ask.durationSec, problem: { message, fix }, final: null, speaks: false });
+  let override: ModelOverride | null = null;
+  let via: ShotRoute["via"] = "settings";
+  let autoFinal: ModelOverride | null = null;
+  const settingsPick = parseRolePick(roles.videoPreview);
+  // What a blocked shot is made on when the Settings model cannot take its layout, said on the shot.
+  let layoutReason: string | null = null;
+  if (ask.model) {
+    override = ask.model; via = "shot";
+  } else if (ask.layout) {
+    // A blocked shot goes to the layout route unless the person picks a model on the shot; the shot says so.
+    if (settingsPick) layoutReason = "a blocked shot is made on a layout model; pick another on the shot to change it";
+    const planned = await planAutoRoute({ body: { references, durationSec: ask.layout.durationSec, generateAudio: ask.generateAudio, photoreal: ask.photoreal, layoutClip: ask.layout, stylePresetId: ask.stylePresetId ?? null }, roles, secrets: env.secrets, dataDir: env.dataDir });
+    if (!planned || !("decision" in planned)) return none(roles.videoPreview, "layout", "No available model takes a layout clip for this shot.", "Add a key for a model that takes a guide video, or turn blocking off.");
+    override = planned.override; via = "layout"; autoFinal = { provider: planned.frozen.final.provider, id: planned.frozen.final.id };
+  } else if (mode === "auto") {
+    const planned = await planAutoRoute({ body: { references, durationSec: ask.durationSec, shotCut: ask.cut, startImageAssetId: ask.startFrame ? PLANNED : null, cameraPresetId: ask.cameraPresetId, generateAudio: ask.generateAudio, photoreal: ask.photoreal, stylePresetId: ask.stylePresetId ?? null }, roles, secrets: env.secrets, dataDir: env.dataDir });
+    if (planned && "decision" in planned) { override = planned.override; via = "auto"; autoFinal = { provider: planned.frozen.final.provider, id: planned.frozen.final.id }; }
+  }
+  const review = (pick: ModelOverride | null, quality: "draft" | "final" = "draft") => reviewVideoInputs({
+    // A layout sets its own length; any other Planner shot is fitted to the routed model.
+    fitLength: !ask.layout, inspectMedia: false, strictOutput: ask.strictOutput === true && !ask.layout,
+    input: { quality, references, stylePresetId: ask.stylePresetId ?? null, ...(ask.faces ? { hasPhotorealFace: true } : {}), ...(ask.aspectRatio ? { aspectRatio: ask.aspectRatio } : {}), durationSec: ask.layout?.durationSec ?? ask.durationSec, ...(!ask.layout && ask.startFrame ? { startImageAssetId: PLANNED } : {}), ...(!ask.layout && ask.endFrame ? { lastImageAssetId: PLANNED } : {}), ...(ask.layout ? { motionGuide: null } : {}) },
+    roles: withModelOverride(roles, quality === "final" ? "videoFinal" : "videoPreview", pick), repository: env.repository, storage: env.storage, dataDir: env.dataDir, ownerId: env.ownerId, getKey: (kind) => env.secrets.getText(kind),
+  });
+  let checked: Awaited<ReturnType<typeof review>>;
+  try {
+    checked = await review(override);
+  } catch (error) {
+    if (!isRiffError(error) || !["invalid_input", "unsupported", "not_found"].includes(error.code)) throw error;
+    // An auto pick the live model cannot take falls back to the Settings model, as the send does. A layout has no other route.
+    if (via !== "auto") return none(override ? encodeRolePick(override.provider, override.id) : roles.videoPreview, via, error.message, error.hint);
+    try { checked = await review(null); via = "settings"; override = null; } catch (again) {
+      if (!isRiffError(again) || !["invalid_input", "unsupported", "not_found"].includes(again.code)) throw again;
+      return none(roles.videoPreview, "settings", again.message, again.hint);
+    }
+  }
+  const requested = override ? encodeRolePick(override.provider, override.id) : roles.videoPreview;
+  const model = encodeRolePick(checked.provider as ModelOverride["provider"], checked.model);
+  const output = checked.limits.output;
+  const madeSec = ask.layout ? ask.layout.durationSec : checked.durationSec;
+  // A clip can be trimmed down to its shot, never stretched up to it.
+  const longest = output.max ?? (output.durations.length ? Math.max(...output.durations) : null);
+  const problem = !ask.layout && longest !== null && ask.durationSec > longest
+    ? { message: `${shortModelName(checked.model)} makes clips up to ${longest} s; this shot is ${ask.durationSec} s.`, fix: `Make it ${longest} s, or split it into two shots.` }
+    : null;
+  // HD is made on the model the route froze for it (auto, layout) or the Settings final model, checked for the same inputs.
+  // What differs from the draft is said now, on the shot, not first in the HD confirmation.
+  let final: ShotRoute["final"] = null;
+  try {
+    const hd = await review(via === "settings" ? null : autoFinal, "final");
+    const hdLongest = hd.limits.output.max ?? (hd.limits.output.durations.length ? Math.max(...hd.limits.output.durations) : null);
+    const hdName = shortModelName(hd.model);
+    const note = !ask.layout && hdLongest !== null && ask.durationSec > hdLongest ? `HD on ${hdName} makes clips up to ${hdLongest} s; this shot is ${ask.durationSec} s.`
+      : !ask.layout && hd.durationSec !== madeSec ? `HD on ${hdName} is made at ${hd.durationSec} s (the draft at ${madeSec} s).`
+      : hd.routeReason ? `HD goes to ${hdName}: ${hd.routeReason}.` : null;
+    final = { model: encodeRolePick(hd.provider as ModelOverride["provider"], hd.model), name: hdName, note };
+  } catch (error) {
+    if (!isRiffError(error) || !["invalid_input", "unsupported", "not_found"].includes(error.code)) throw error;
+    final = { model: "", name: "", note: `HD cannot be made as set: ${error.message}` };
+  }
+  return {
+    model, name: shortModelName(checked.model), requested, via,
+    reason: checked.routeReason ?? (checked.model !== requested.slice(requested.indexOf(":") + 1) ? `${pinName(requested)} cannot take these inputs` : via === "layout" && settingsPick && checked.model !== settingsPick.id ? layoutReason : null),
+    limits: { min: output.min, max: output.max, durations: output.durations, promptMax: checked.limits.promptMax ?? null, modelId: checked.model },
+    durationSec: madeSec,
+    problem,
+    final,
+    speaks: checked.limits.nativeAudio === true,
+  };
+}
+
+/** What a shot will send, read the way the send reads it: its own attachments plus the project cast it names or lists. */
+async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project: import("@riff/core").Project): Promise<RouteAsk | null> {
+  const world = project.world;
+  const blocked = isBlockedShot(shot);
+  // A blocked shot with no layout yet has nothing to route: drafting the layout comes first.
+  if (blocked && !shot.spec?.scene) return null;
+  const data = await projectInputs({ repository: env.repository, ownerId: env.ownerId, projectId: shot.projectId, text: shot.prompt, references: [...shot.references] });
+  const castIds = (shot.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : []));
+  const references = attachProjectCast(data.memory ?? emptyMemory(), shot.prompt, data.references, Number.MAX_SAFE_INTEGER, castIds).references;
+  const scene = shot.spec?.scene;
+  const talking = world.sound?.talking;
+  return {
+    layout: blocked && scene ? { durationSec: scene.durationSec, cuts: (scene as { cuts?: readonly number[] }).cuts ?? [] } : null,
+    // Every Planner shot starts from a picture: its own, or the last frame of the shot it continues. One with no picture yet
+    // is routed as it will be sent once Make pictures has run.
+    startFrame: !blocked && (Boolean(sentStartPicture(shot)) || shot.index === 0 || shot.cut === "hard" || shots[shot.index - 1] !== undefined),
+    endFrame: !blocked && Boolean(shot.endImageAssetId),
+    references,
+    durationSec: shot.durationSec,
+    cut: shot.cut,
+    cameraPresetId: shot.cameraPresetId,
+    generateAudio: talking === "native",
+    photoreal: data.memory?.look.photoreal === true,
+    // A drawn film's pictures are drawn in its style: a face found in one is not a real person's.
+    faces: !blocked && styleProfile(data.memory?.look.stylePackId).realFaces && shot.spec?.pictureFaces?.assetId === sentStartPicture(shot) && shot.spec.pictureFaces.faces === true,
+    stylePresetId: data.memory?.look.stylePackId ?? null,
+    aspectRatio: project.aspectRatio,
+    strictOutput: project.aspectSource === "user",
+    ...(shot.spec?.model ? { model: shot.spec.model } : {}),
+  };
+}
+
+/** The words shown on a shot about its route. Empty when it goes to the model asked for at its own length. */
+export function routeNote(route: ShotRoute, shot: Pick<Shot, "durationSec">, was?: string | null): string {
+  if (route.problem) return `${route.problem.message} ${route.problem.fix}`.trim();
+  const moved = was && was !== route.model ? `Now goes to ${route.name} (was ${pinName(was)})` : `Goes to ${route.name}`;
+  const parts: string[] = [];
+  if (route.reason) parts.push(`${moved}: ${route.reason}.`);
+  else if (was && was !== route.model) parts.push(`${moved}.`);
+  if (route.durationSec > shot.durationSec) parts.push(`Made at ${route.durationSec} s and trimmed to ${shot.durationSec} s: ${route.name} starts at ${route.durationSec} s.`);
+  if (route.final?.note) parts.push(route.final.note);
+  return parts.join(" ");
+}
+
+export type RouteSummary = {
+  /** Shots by the model they go to, in shot order, with why when it is not the model asked for. */
+  routes: Array<{ model: string; name: string; shots: number[]; reason: string | null; via: ShotRoute["via"] }>;
+  /** Shots no model can make as they are. */
+  problems: Array<{ shotId: string; shot: number; message: string; fix: string }>;
+};
+
+/**
+ * Routes every shot of a plan and saves the result on the shot (`spec.route`) when it changed, so the model a shot goes to is
+ * always on the shot before anything is sent: after planning, and again whenever the plan is read, which covers a change of
+ * Settings model, keys, blocking, length or picture. A shot that moved says so ("Now goes to ...").
+ */
+export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clock?: Clock; only?: readonly string[]; /** Runs of blocked shots that are sent as one clip, in shot order (see `groupedRuns`). */ runs?: ReadonlyArray<{ shotIds: readonly string[]; durationSec: number; cuts: readonly number[] }> }): Promise<RouteSummary & { shots: Shot[] }> {
+  const project = await env.repository.getProject(env.projectId);
+  const shots: Shot[] = [];
+  if (!project || project.ownerId !== env.ownerId) return { routes: [], problems: [], shots };
+  let cursor: string | undefined;
+  do { const page = await env.repository.listShots(project.id, { limit: 200, cursor }); shots.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
+  const summary: RouteSummary = { routes: [], problems: [] };
+  const now = () => iso((env.clock ?? systemClock).now());
+  const save = async (i: number, spec: Record<string, unknown>) => {
+    const saved = await env.repository.updateShot(shots[i]!.id, { spec: spec as never, updatedAt: now() });
+    shots[i] = saved ?? { ...shots[i]!, spec: spec as never };
+  };
+  const count = (route: ShotRoute, shot: Shot) => {
+    const row = summary.routes.find((item) => item.model === route.model && item.reason === route.reason);
+    if (row) row.shots.push(shot.index + 1); else summary.routes.push({ model: route.model, name: route.name, shots: [shot.index + 1], reason: route.reason, via: route.via });
+  };
+  // Several blocked shots sent as one clip are one request: the run is routed once, at its joined length, and its later
+  // shots are marked as made inside it. A run no route takes falls back to its shots one by one, as the send does.
+  const inRun = new Map<string, { head: string; route: ShotRoute }>();
+  for (const run of env.runs ?? []) {
+    const head = shots.find((row) => row.id === run.shotIds[0]);
+    if (!head) continue;
+    const ask = await askFor(env, head, shots, project);
+    if (!ask) continue;
+    const route = await routeShot(env, { ...ask, layout: { durationSec: run.durationSec, cuts: run.cuts }, durationSec: run.durationSec }, env.clock);
+    if (!route.problem) for (const id of run.shotIds) inRun.set(id, { head: head.id, route });
+  }
+  for (const [i, listed] of shots.entries()) {
+    let shot = listed;
+    if (!shot.prompt.trim() || (env.only && !env.only.includes(shot.id))) continue;
+    // A start picture is looked at once for a real face; the answer stays on the shot until the picture changes.
+    const start = isBlockedShot(shot) ? null : sentStartPicture(shot);
+    if (start && shot.spec?.pictureFaces?.assetId !== start) {
+      const faces = await pictureHasFace(env, start);
+      if (faces !== null) { await save(i, { ...shot.spec, pictureFaces: { assetId: start, faces } }); shot = shots[i]!; }
+    }
+    const run = inRun.get(shot.id);
+    const ask = run ? null : await askFor(env, shot, shots, project);
+    if (!run && !ask) continue;
+    const route = run ? run.route : await routeShot(env, ask!, env.clock);
+    const before = shot.spec?.route;
+    const joined = Boolean(run && run.head !== shot.id);
+    const head = run ? shots.find((row) => row.id === run.head)! : null;
+    const note = joined ? `Made in one clip with shot ${head!.index + 1}, on ${route.name}.`
+      : run ? `Made as one ${route.durationSec} s clip with the shots that follow, on ${route.name}.`
+      : routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "");
+    const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
+    if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { ...shot.spec, route: next });
+    if (route.problem) { summary.problems.push({ shotId: shot.id, shot: shot.index + 1, ...route.problem }); continue; }
+    count(route, shot);
+  }
+  return { ...summary, shots };
+}
+
+/** Whether a picture holds a real face. Null when it cannot be looked at, so it is tried again on the next read. */
+async function pictureHasFace(env: RouteEnv, assetId: string): Promise<boolean | null> {
+  const tmp = await mkdtemp(join(tmpdir(), "riff-route-faces-"));
+  try {
+    return await mediaHaveFaces({ repository: env.repository, storage: env.storage, dataDir: env.dataDir, ownerId: env.ownerId, assetIds: [assetId], tmp });
+  } catch {
+    return null;
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+}
+
+/** One line per model for a confirmation: how many shots go where, and why when it is not the model asked for. */
+export function routeLines(summary: RouteSummary): string[] {
+  const many = summary.routes.length > 1 || summary.routes.some((row) => row.reason);
+  if (!many) return [];
+  return summary.routes.map((row) => `${row.shots.length} ${row.shots.length === 1 ? "shot goes" : "shots go"} to ${row.name}${row.reason ? `: ${row.reason}` : ""}.`);
+}
+
+/** Refuses, before anything is queued, a shot no model can make, with the fix. */
+export function routeRefusal(summary: RouteSummary, shotIds?: readonly string[]): { message: string; fix: string } | null {
+  const hit = summary.problems.find((row) => !shotIds || shotIds.includes(row.shotId));
+  return hit ? { message: `Shot ${hit.shot} cannot be made: ${hit.message}`, fix: hit.fix } : null;
+}

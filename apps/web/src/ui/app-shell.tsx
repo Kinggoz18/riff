@@ -1,0 +1,141 @@
+"use client";
+
+import { Dialog } from "./dialog";
+import Link from "next/link";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { toolShown, type DeploymentTool } from "@riff/core";
+import { brand, capabilities, deployment } from "@/brand";
+import { AssetsIcon, CreateIcon, EditorIcon, ExploreIcon, HelpIcon, HistoryIcon, HomeIcon, MenuIcon, PlannerIcon, RecastLoopIcon, SearchIcon, SettingsIcon } from "./nav-icons";
+import { LoadingIndicator } from "./loading-indicator";
+import { Slashes } from "./slashes";
+import { useProviderKeys } from "./shell/provider-pill";
+import { ActivityButton } from "./shell/activity";
+import { ProjectMenu } from "./shell/project-menu";
+import { AppFrame, CanvasHeader, useAppFrame } from "./kit";
+import { ProjectPane } from "./shell/project-pane";
+import { useProject } from "./use-project";
+import { CommandPalette } from "./shell/command-palette";
+import { UndoToast } from "./undo";
+
+/** Which rail entry a screen belongs to. Catalog, guide and settings pages mark no tool. */
+export type RailId = "home" | "explore" | "generate" | "editor" | "planner" | "recast" | "library" | "usage" | "settings" | "guide";
+
+/** `part`: the deployment tool this entry is, when a deployment may leave it out (`deployment.ts`). */
+type Tool = { id: RailId; label: string; href: string; icon: (props: { size?: number }) => ReactNode; part?: DeploymentTool };
+
+const TOOLS: Tool[] = [
+  { id: "home", label: "Home", href: "/", icon: HomeIcon },
+  { id: "explore", label: "Explore", href: "/explore", icon: ExploreIcon },
+  { id: "generate", label: "Create", href: "/generate", icon: CreateIcon },
+  { id: "recast", label: "Recast", href: "/recast", icon: RecastLoopIcon },
+  { id: "planner", label: "Planner", href: "/planner", icon: PlannerIcon, part: "planner" },
+  { id: "editor", label: "Editor", href: "/editor", icon: EditorIcon },
+  { id: "library", label: "Assets", href: "/library", icon: AssetsIcon },
+  { id: "usage", label: "History", href: "/usage", icon: HistoryIcon },
+];
+
+export function AppShell({ children, current }: { children: ReactNode; current?: RailId }) {
+  const [menu, setMenu] = useState(false);
+  const [search, setSearch] = useState(false);
+  const { logo } = brand;
+  const keys = useProviderKeys();
+  // No dot while all is well; a blood dot only when no provider key is saved at all.
+  const keyProblem = keys !== null && !keys.fal && !keys.replicate;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setMenu(false);
+        setSearch(open => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Recast is not tied to a project, so it has no project pane; it has the inspector like the other tools.
+  const hasProject = current === "generate" || current === "planner" || current === "editor";
+  const showInspector = hasProject || current === "recast" || current === "library" || current === "usage";
+  const showDefaultHeader = false;
+  return <>
+    <AppFrame tool={current ?? "page"} underlay={<Slashes tone="app" />} project={hasProject ? <ShellProjectPane editor={current === "editor"} /> : undefined} inspector={showInspector}
+      topbar={<header className="topbar relative z-40">
+        <button type="button" className="topbar-icon topbar-menu" aria-label="Menu" title="Menu" aria-expanded={menu} onClick={() => setMenu(true)}>
+          <MenuIcon />
+        </button>
+        <Link href="/" className="topbar-brand" aria-label="RIFF Studio home">
+          <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={logo.width} height={logo.height} className="topbar-logo" />
+        </Link>
+        <ProjectMenu />
+        <button type="button" className="topbar-search cut-sm" onClick={() => setSearch(true)} aria-keyshortcuts="Meta+K Control+K">
+          <SearchIcon />
+          <span className="topbar-search-text">Search or describe what to make…</span>
+          <kbd className="topbar-kbd" aria-hidden="true">⌘K</kbd>
+        </button>
+        <div className="topbar-end">
+          <ActivityButton />
+          <Link href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on" : "topbar-icon"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
+            <HelpIcon />
+          </Link>
+          <Link href="/settings/keys" className={current === "settings" ? "topbar-icon topbar-icon-on topbar-gear" : "topbar-icon topbar-gear"} aria-label={keyProblem ? "Settings. A provider key needs attention." : "Settings"} aria-current={current === "settings" ? "page" : undefined} title="Settings">
+            <SettingsIcon />
+            {keyProblem ? <span aria-hidden="true" className="key-dot" /> : null}
+          </Link>
+        </div>
+      </header>}
+      rail={<aside aria-label="Rail" className="rail hidden min-[900px]:flex"><RailNav current={current} layout="rail" /></aside>}>
+      <Suspense fallback={null}><LoadingIndicator /></Suspense>
+      {showDefaultHeader ? <div className="kit-default-header"><CanvasHeader /></div> : null}
+      <div className="kit-legacy">{children}</div>
+    </AppFrame>
+
+      {menu ? (
+        <Dialog label="Menu" className="rail-dialog" onClose={() => setMenu(false)}>
+          <aside className="relative z-10 flex h-full w-[248px] flex-col gap-4 overflow-y-auto bg-bg p-4">
+            <button type="button" className="btn-outline cut min-h-11 px-3 text-xs" onClick={() => setMenu(false)}>Close menu</button>
+            <RailNav current={current} layout="drawer" onNavigate={() => setMenu(false)} />
+            <nav className="rail-nav rail-nav-drawer rail-nav-more" aria-label="Help and settings">
+              <Link href="/guide" className={current === "guide" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "guide" ? "page" : undefined} onClick={() => setMenu(false)}><HelpIcon size={20} /><span className="label">Guide</span></Link>
+              <Link href="/settings/keys" className={current === "settings" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "settings" ? "page" : undefined} onClick={() => setMenu(false)}><SettingsIcon size={20} /><span className="label">Settings</span></Link>
+            </nav>
+          </aside>
+        </Dialog>
+      ) : null}
+      {search ? <CommandPalette onClose={() => setSearch(false)} /> : null}
+      <UndoToast />
+  </>;
+}
+
+function RailNav({ current, layout, onNavigate }: { current?: RailId; layout: "rail" | "drawer"; onNavigate?: () => void }) {
+  return (
+    <nav className={layout === "rail" ? "rail-nav" : "rail-nav rail-nav-drawer"} aria-label="App">
+      {TOOLS.map((tool) => {
+        if (tool.id === "recast" && !capabilities.recast) return null;
+        if (tool.part && !toolShown(deployment, tool.part)) return null;
+        const Icon = tool.icon;
+        const selected = current === tool.id;
+        return (
+          <Link
+            key={tool.id}
+            href={tool.href}
+            className={selected ? "rail-tool rail-tool-on cut" : "rail-tool cut"}
+            aria-current={selected ? "page" : undefined}
+            onClick={onNavigate}
+          >
+            <Icon size={layout === "rail" ? 24 : 20} />
+            <span className="label">{tool.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** The project pane shows the selected project's memory. The first project is the default, as in the switcher. */
+function ShellProjectPane({ editor }: { editor: boolean }) {
+  // The tab's project id is known before its memory loads, so the pane says Loading rather than asking for a project.
+  const { id } = useProject();
+  const { setAssetsTarget } = useAppFrame();
+  return <ProjectPane projectId={id} assets={editor ? <div ref={setAssetsTarget} /> : undefined} />;
+}

@@ -1,0 +1,25 @@
+{
+  "style": "Cinematic 16:9 still, dark studio, sharp geometry, magenta and volt-green practical lights, no smoke, no lightning, no mascot, no text, no letters, no watermark.",
+  "tiles": {
+    "video": "A small paper boat drifting past neon shop signs in a rainy city gutter at dusk.",
+    "still": "A single keyframe photograph of that boat on a dark light table.",
+    "image": "A single keyframe photograph of that boat on a dark light table.",
+    "style": "The boat scene as bold cel-shaded comic art with thick ink outlines.",
+    "avatars": "Young person in a red coat, front view, locked identity, dark studio.",
+    "references": "A cork board of stills: a face, a rainy street, a small product can.",
+    "view": "The same person in a red coat, three-quarter view, eye level.",
+    "cameras": "A camera on a dolly track pushing toward the paper boat.",
+    "planner": "A numbered storyboard wall of the boat journey, six stills in a grid.",
+    "chaining": "Two adjacent frames, the last of one shot becoming the first of the next.",
+    "stitch": "A film strip of three joined rainy-city clips on a dark table.",
+    "projects": "Dark metal drawers of stills and short clips on a desk.",
+    "qa": "A draft clip on a dark monitor with two small score badges.",
+    "reshoot": "A dark timeline with one clip marked by a hot-pink in and out.",
+    "editor": "A dark edit bay, one clip on a monitor with trim handles and a volt-green playhead.",
+    "recast": "A person in a red coat stands in the same pose as a swapped figure, rainy street, paper boat at their feet.",
+    "auto-tags": "An open dark metal filing drawer of paper-boat stills and filmstrip pieces, blank unlettered index tabs.",
+    "trim": "A dark metal edit desk, a rainy-city paper-boat filmstrip pinched by two unlabeled metal clamps, a volt-green needle, no letters.",
+    "mark-up": "A dark monitor with a rainy-city paper-boat frame, a hot-pink geometric arrow overlay, and a blank unlettered note card.",
+    "compare": "Two side-by-side dark monitors in an edit bay, each a slightly different take of the rainy-city paper boat, left monitor outlined in hot pink."
+  }
+}

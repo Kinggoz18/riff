@@ -1,0 +1,216 @@
+import type { ReferenceUse } from "../types.js";
+import { stylePhrase } from "../styles/packs.js";
+import { PICTURED_LOOK_RULE } from "./people.js";
+
+export type NameLookup = {
+  avatars: Array<{ id: string; name: string }>;
+  references: Array<{ id: string; name: string }>;
+};
+
+const TOKEN = /@([A-Za-z][\w-]*)/g;
+
+export function resolveAtNames(prompt: string, lookup: NameLookup): { prompt: string; references: ReferenceUse[] } {
+  const avatars = indexByName(lookup.avatars);
+  const refs = indexByName(lookup.references);
+  const seen = new Set<string>();
+  const references: ReferenceUse[] = [];
+  for (const match of prompt.matchAll(TOKEN)) {
+    const name = match[1]!;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    const avatar = avatars.get(key);
+    if (avatar) {
+      seen.add(key);
+      references.push({ source: { type: "avatar", id: avatar.id }, role: "identity", strength: 1 });
+      continue;
+    }
+    const ref = refs.get(key);
+    if (ref) {
+      seen.add(key);
+      references.push({ source: { type: "reference", id: ref.id }, role: "identity", strength: 1 });
+    }
+  }
+  return { prompt, references };
+}
+
+function indexByName(rows: Array<{ id: string; name: string }>): Map<string, { id: string; name: string }> {
+  const out = new Map<string, { id: string; name: string }>();
+  for (const row of rows) {
+    const key = row.name.trim().toLowerCase();
+    if (!key || out.has(key)) continue;
+    out.set(key, row);
+  }
+  return out;
+}
+
+export function mergeReferences(base: ReferenceUse[], extra: ReferenceUse[]): ReferenceUse[] {
+  const out = [...base];
+  const seen = new Set(base.map((row) => `${row.source.type}:${row.source.id}`));
+  for (const row of extra) {
+    const key = `${row.source.type}:${row.source.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
+
+export const usesAvatar = (uses: readonly ReferenceUse[]) => uses.some((use) => use.source.type === "avatar");
+
+export function keepValidLinks(
+  uses: ReferenceUse[],
+  valid: { avatars: Set<string>; references: Set<string>; assets: Set<string> },
+): ReferenceUse[] {
+  return uses.filter((row) => {
+    if (row.source.type === "avatar") return valid.avatars.has(row.source.id);
+    if (row.source.type === "reference") return valid.references.has(row.source.id);
+    return valid.assets.has(row.source.id);
+  });
+}
+
+/** One attached item as the planner sees it: its label, plus every name a shot's text may use for it. */
+export type CastEntry = { label: string; use: ReferenceUse; names: string[] };
+
+/** Labels attached items by name (avatar, Library or character name), else by position: `Image 1`, `Image 2`. */
+export function castEntries(attached: readonly { use: ReferenceUse; name: string | null }[]): CastEntry[] {
+  return attached.map(({ use, name }, i) => {
+    const position = `Image ${i + 1}`;
+    const names = [name, use.character ?? null, position].filter((row): row is string => !!row && !!row.trim()).map((row) => row.trim());
+    return { label: names[0] ?? position, use, names: [...new Set(names)] };
+  });
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const mentions = (text: string, name: string) => new RegExp(`(?:^|[^\\w])@?${escape(name)}(?![\\w])`, "i").test(text);
+
+/** The cast line the planner sees. Nothing outside the attached list is offered. */
+export function castLine(cast: readonly CastEntry[]): string {
+  if (!cast.length) return "";
+  // People by their names only: a picture's place ("Image 1") is a handle for a model, and a plan that used it as a name
+  // sent it on as who speaks, so no voice or cast entry matched.
+  const rows = cast.map((entry) => `${entry.label} (${entry.use.source.type === "avatar" ? "avatar" : "from a picture"})`);
+  return `Cast (only these may appear, and no one else, even when the text names someone else such as a famous character: treat every named person as one of these, in the order they appear. Call each one exactly by the name written here: in the words, in each shot's cast array and as who says each line): ${rows.join("; ")}. ${PICTURED_LOOK_RULE}`;
+}
+
+const COUNT = ["no one", "one person", "two people", "three people", "four people"];
+
+/**
+ * One sentence for a shot that carries cast pictures: who may be in frame, and that nobody else is, whatever the text calls them.
+ * It limits people and never requires them, so an empty landscape stays empty. Without it a video model draws the names it
+ * knows (a famous character) and fills the frame with extra people.
+ */
+export function castSentence(text: string, uses: readonly ReferenceUse[], cast: readonly CastEntry[]): string {
+  const here = cast.filter((entry) => uses.some((use) => use.source.type === entry.use.source.type && use.source.id === entry.use.source.id));
+  if (!here.length) return "";
+  const labels = here.map((entry) => entry.label);
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0]!;
+  const most = `at most ${COUNT[here.length] ?? `${here.length} people`}`;
+  const named = here.every((entry) => entry.names.some((name) => mentions(text, name)));
+  // Said as what is in frame, not as "no one else": a video model reads "no one" next to "people" and often draws more of them.
+  // The extra people go in the negative field instead (CAST_AVOID), where the model has one.
+  return named
+    ? `People in frame are limited to ${list} (${most}).`
+    : `People in frame are limited to ${list} from the attached pictures (${most}), whatever the text calls them, each with the look in their picture rather than a known character's.`;
+}
+
+/** The cast line as written now, and as earlier plans wrote it into their shots. */
+export const CAST_LINE = /^(?:People in frame are limited to|Any people shown are only)\b/m;
+/** What the cast line keeps out, for a model with a negative field. */
+export const CAST_AVOID = ["extra people", "crowd", "bystanders"];
+
+/**
+ * A shot's references come from the attached cast only: whoever its text names (`@Name`, the plain name, or `Image N`),
+ * plus any label or attached id the planner listed. A shot that names nobody gets the whole project cast. Invented ids are dropped.
+ */
+const GROUP_WORDS: ReadonlyArray<[RegExp, number]> = [[/\b(?:the two|both of them|the pair|the duo|all two)\b/i, 2], [/\b(?:the three|all three|the trio|three of them)\b/i, 3], [/\b(?:the four|all four|the quartet|four of them)\b/i, 4], [/\b(?:the five|all five|five of them)\b/i, 5]];
+/** How many people the words name as one group, or null. */
+function groupOf(text: string): number | null {
+  const plain = text.replace(/"[^"]*"|“[^”]*”/g, " ");
+  return GROUP_WORDS.find(([re]) => re.test(plain))?.[1] ?? null;
+}
+
+export function castForShot(text: string, planned: { cast?: readonly string[]; references?: readonly ReferenceUse[] }, cast: readonly CastEntry[]): ReferenceUse[] {
+  const picked = cast.filter((entry) =>
+    entry.names.some((name) => mentions(text, name))
+    || (planned.cast ?? []).some((label) => entry.names.some((name) => name.toLowerCase() === label.trim().toLowerCase()))
+    || (planned.references ?? []).some((use) => use.source.type === entry.use.source.type && use.source.id === entry.use.source.id));
+  // Words that name the whole group by its number ("the three leap", "all three", "the trio") mean everyone in the cast when
+  // the cast is that many people: naming one of them as well ("Marella dives") does not leave the others out.
+  const people = cast.filter((entry) => entry.use.role === "identity");
+  if (people.length > 1 && groupOf(text) === people.length) return cast.filter((entry) => people.includes(entry) || picked.includes(entry)).map((entry) => ({ ...entry.use }));
+  // A planner that listed an empty cast said nobody appears (a landscape, an explosion): that shot gets no one, not the whole cast.
+  const nobody = Array.isArray(planned.cast) && planned.cast.length === 0;
+  return (picked.length ? picked : nobody ? [] : cast).map((entry) => ({ ...entry.use }));
+}
+
+/**
+ * What a Planner clip or picture may send. Avatars keep their own look, so nothing restyles them.
+ * A clip that starts from a frame (a shot picture, or the shot before's last frame) uses the frame: the frame already
+ * carries the avatar's look, so the avatars stay out. A shot with avatars and no frame sends the avatars with its setting,
+ * objects and other people, but no style picture or style preset.
+ */
+export function framedInputs<S>(uses: readonly ReferenceUse[], start: string | null | undefined, style: S | null): { references: ReferenceUse[]; stylePresetId: S | null } {
+  if (!usesAvatar(uses)) return { references: [...uses], stylePresetId: style };
+  if (start) return { references: uses.filter((use) => use.source.type !== "avatar"), stylePresetId: style };
+  return { references: uses.filter((use) => use.source.type === "avatar" ? use.role === "identity" : use.role !== "style" && use.role !== "colour"), stylePresetId: null };
+}
+
+/** Said on a clip that starts from a frame while its avatars stay out, so the model keeps the look and does not fall back on a known character. */
+export const HOLD_LOOK = "Keep every person exactly as in the first frame: the same face, hair, outfit and colours from start to end.";
+/** Said in place of it when nobody is in the first frame: everyone comes into the shot from their own picture. */
+export const ARRIVE_LOOK = "Everyone who comes into frame looks exactly as in their attached picture: the same face, hair, outfit and colours, from the moment they appear to the end. Each comes in once and stays one figure: nobody has a double, and nobody else is in the shot.";
+/** Added to it when some of the shot's people come into frame after the first frame. */
+export const LATER_LOOK = "Anyone who comes into frame later looks exactly as in their attached picture, comes in once and stays one figure.";
+
+/** Whether a shot's people are in its first frame: all of them arrive during it, some do, or none (null). */
+export function arrivingOf(subjects: ReadonlyArray<{ enters?: boolean }> | undefined): "all" | "some" | null {
+  const late = (subjects ?? []).filter((row) => row.enters).length;
+  return !late ? null : late === (subjects ?? []).length ? "all" : "some";
+}
+
+/** The wording earlier takes used, still found in saved shots. */
+export const HOLD_LOOK_BEFORE = "Keep every person exactly as in the first frame: same outfit, hair and colours; add no cloak, mask or new clothing.";
+/** What holding the look keeps out, for a model with a negative field. */
+export const HOLD_AVOID = ["costume change", "new clothing", "added accessories"];
+
+/**
+ * Prompt lines for what `framedInputs` leaves out. A clip that starts from a frame loses its avatars, so it is told to hold the look;
+ * a shot that sends avatars alone loses its style preset, so the style's own phrase goes in the prompt instead.
+ */
+export function framedNotes(uses: readonly ReferenceUse[], start: string | null | undefined, style: string | null, arriving: "all" | "some" | null = null): string[] {
+  if (!usesAvatar(uses)) return [];
+  // People who come into frame during the shot are not in its first frame, so "as in the first frame" says nothing of them.
+  if (start) return arriving === "all" ? [ARRIVE_LOOK] : arriving === "some" ? [HOLD_LOOK, LATER_LOOK] : [HOLD_LOOK];
+  const phrase = stylePhrase(style);
+  return phrase ? [phrase.replace(/[\s]+$/, "")] : [];
+}
+
+const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth"];
+
+/** A name as people write it: the whole name, and the first word of a longer one when that is long enough to stand for them. */
+function spellings(name: string): string[] {
+  const whole = name.trim().replace(/\s+/g, " ");
+  const first = whole.split(" ")[0] ?? "";
+  return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 ? [first] : [])])].filter(Boolean);
+}
+
+/**
+ * Takes a person's name out of a prompt for the video or image model. A name with a picture in this request becomes that
+ * picture's own label (`Image 1`, `<<<image_1>>>`); any other name becomes "the first character", "the second character".
+ * Models refuse or redraw names they know (a famous character), and the picture already says who it is.
+ * Nothing changes for text that names no one, and a prompt already cleaned stays as it is.
+ */
+export function hideCastNames(text: string, handles: ReadonlyMap<string, string>, otherNames: readonly string[] = []): string {
+  const target = new Map<string, string>();
+  for (const [name, handle] of handles) for (const word of spellings(name)) target.set(word.toLowerCase(), handle);
+  let n = 0;
+  for (const name of otherNames) {
+    const words = spellings(name);
+    if (!words.length || words.some((word) => target.has(word.toLowerCase()))) continue;
+    const label = `the ${ORDINAL[n++] ?? `${n}th`} character`;
+    for (const word of words) target.set(word.toLowerCase(), label);
+  }
+  if (!target.size) return text;
+  const pattern = [...target.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
+  return text.replace(new RegExp(`(?<![\\w])@?(${pattern})(?![\\w])`, "gi"), (_all, word: string) => target.get(word.toLowerCase()) ?? word);
+}

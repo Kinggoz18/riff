@@ -1,0 +1,180 @@
+import { createElement, type ReactNode } from "react";
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+vi.mock("../dialog", () => ({
+  Dialog: ({ children, label }: { children: ReactNode; label: string }) => <div role="dialog" aria-label={label}>{children}</div>,
+  Sheet: ({ children, title, label, footer }: { children: ReactNode; title: string; label?: string; footer?: ReactNode }) => <div role="dialog" aria-label={label ?? title}><h2>{title}</h2>{children}{footer}</div>,
+  ConfirmDialog: ({ children, title, action, onConfirm, onCancel }: { children: ReactNode; title: string; action: string; onConfirm: () => void; onCancel: () => void }) => <div role="dialog" aria-label={title}>{children}<button onClick={onCancel}>Cancel</button><button onClick={onConfirm}>{action}</button></div>,
+}));
+type MockItem = { label: string; onSelect?: () => void; disabled?: string | false | null } | false | null | undefined;
+const mockItems = (groups: Array<{ items: MockItem[] }>) => groups.flatMap(group => group.items).filter((item): item is Exclude<MockItem, false | null | undefined> => Boolean(item)).map(item => <button key={item.label} disabled={Boolean(item.disabled)} onClick={() => item.onSelect?.()}>{item.label}</button>);
+vi.mock("../kit/menu", () => ({
+  Menu: ({ label, groups, trigger }: { label: string; groups: Array<{ items: MockItem[] }>; trigger: (props: object) => ReactNode }) => <>{trigger({ ref() {}, onClick() {} })}<div role="menu" aria-label={label}>{mockItems(groups)}</div></>,
+  MenuList: ({ label, groups }: { label: string; groups: Array<{ items: MockItem[] }> }) => <div role="menu" aria-label={label}>{mockItems(groups)}</div>,
+}));
+vi.mock("next/link", () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }));
+vi.mock("@/ui/select", () => ({ Select: (props: object) => createElement("div", { "data-testid": "select", ...props }) }));
+vi.mock("@/ui/use-estimate", () => ({ useEstimate: () => null }));
+import { AppFrame } from "../kit";
+import { PlannerStudio } from "./planner-studio";
+
+let view: ReactTestRenderer;
+let data: ReturnType<typeof fixture>;
+let posts: Array<{ path: string; body: Record<string, unknown> }>;
+let conflict: boolean;
+const events = new Map<string, Set<(event: object) => void>>();
+function fixture() {
+  const shots = [1, 2].map(n => ({ id: `shot-${n}`, projectId: "project-a", index: n - 1, title: `Shot ${n}`, prompt: `A boat ${n}`, durationSec: 4, references: [], cut: "hard", startFrom: "image", startImageAssetId: `start-${n}`, latestGenerationId: `generation-${n}`, cameraPresetId: null, stylePresetId: null, framing: "", mood: "", lighting: "", trimInMs: 0, trimOutMs: null }));
+  return { project: { id: "project-a", title: "A boat", aspectRatio: "16:9", world: { logline: "A boat", story: "", format: null as string | null } }, projects: [], shots, recipes: [], caps: { nativeAudio: false }, canPlan: true, canImage: true, canRender: true, canHd: true, canScore: true, budget: { perJobCalls: 8, perProjectCalls: 80, perJobRetries: 3, perProjectRetries: 24 }, lastAssetId: {}, jobs: [...shots.map(shot => ({ id: `video-${shot.id}`, kind: "video", status: "succeeded", payload: { shotId: shot.id, quality: "draft" }, progress: null, result: {}, error: null, qa: { status: "unreadable", identity: null, style: null, motion: null, take: 1, maxReshoots: 2, floor: 70, autoReshoot: false, progress: null } })), { id: "joined", approved: true, kind: "stitch", status: "succeeded", payload: { shotIds: shots.map(shot => shot.id), quality: "draft" }, result: { assetId: "joined-asset" }, progress: null, error: null }] };
+}
+function text(node: ReactTestInstance): string { return node.children.map(child => typeof child === "string" ? child : text(child)).join(""); }
+function buttons(label: string, root = view.root) { return root.findAllByType("button").filter(button => text(button) === label); }
+async function press(button: ReactTestInstance) { expect(button).toBeTruthy(); expect(button.props.disabled).not.toBe(true); await act(async () => { button.props.onClick({}); await vi.advanceTimersByTimeAsync(0); }); }
+async function click(label: string, root = view.root) { await press(buttons(label, root)[0]!); }
+async function named(label: string) { await press(view.root.findAllByType("button").find(button => button.props["aria-label"] === label)!); }
+async function primary() { await press(view.root.findAllByType("button").find(button => String(button.props.className).includes("plan-dock-primary"))!); }
+async function rip() { await primary(); await click("Let it rip"); }
+async function select(id: string, value: string) { await act(async () => { view.root.findAll(node => node.props["data-testid"] === "select" && node.props.id === id)[0]!.props.onChange(value); }); }
+async function planOptions() { await press(view.root.findAllByType("button").find(button => button.props.className === "kit-plan-chip")!); }
+async function generationOption(label: string) { await named("Plan tools"); await click("Plan options"); await click(label); }
+async function selectedShot() { await click("Board"); await press(view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith("Shot 1:"))!); }
+async function mount() { await act(async () => { view = create(<AppFrame tool="planner" defaults={{ inspector: true }} project={<p>Project</p>}><PlannerStudio initialStep="idea" /></AppFrame>); }); }
+async function key(key: string, ctrlKey = false) { await act(async () => { for (const listener of events.get("keydown") ?? []) listener({ key, ctrlKey, preventDefault() {}, target: { tagName: "BODY", closest: () => null } }); await vi.advanceTimersByTimeAsync(0); }); }
+function emptyPlan() { data.shots = []; data.jobs = []; }
+beforeEach(() => {
+  vi.useFakeTimers(); events.clear(); posts = []; conflict = false; data = fixture();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => key === "riff.planner.idea" ? null : "group-review", setItem() {}, removeItem() {} });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem() {} });
+  vi.stubGlobal("document", { querySelector: () => null, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("window", { innerWidth: 1440, location: { href: "http://localhost/planner" }, history: { replaceState: vi.fn() }, addEventListener: (name: string, fn: (event: object) => void) => { const listeners = events.get(name) ?? new Set(); listeners.add(fn); events.set(name, listeners); }, removeEventListener: (name: string, fn: (event: object) => void) => events.get(name)?.delete(fn) });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { const body = JSON.parse(String(init.body)); if (body.action === "set-plan-options") return Response.json({}); posts.push({ path: url, body }); if (conflict && !body.replace) return Response.json({ message: "Replace the shot list?", hint: "Finished shots stay." }, { status: 409 }); return Response.json({ ok: true }); }
+    return Response.json(url.includes("/api/library/audio") ? { items: [] } : data);
+  }));
+});
+afterEach(async () => { if (view) await act(async () => view.unmount()); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it("keeps planning choices free and starts only the reviewed planning output", async () => {
+  emptyPlan(); await mount(); await planOptions(); await select("planning-output", "story"); await click("Short story"); await click("Done");
+  expect(posts).toEqual([]); await primary(); expect(posts).toEqual([]); await click("Let it rip");
+  expect(posts[0]!.body).toMatchObject({ action: "story-help", projectId: "project-a", short: "A boat" });
+  await planOptions(); await select("planning-output", "alternatives"); await click("Done"); await key("Enter", true);
+  expect(posts).toHaveLength(1); await click("Let it rip"); expect(posts[1]!.body).toMatchObject({ action: "variants", projectId: "project-a" });
+});
+
+it("does not generate from view navigation, selecting, HD review, reshoot review or R", async () => {
+  await mount(); await selectedShot(); expect(posts).toEqual([]); expect(view.root.findByProps({ id: "shot-prompt" })).toBeTruthy();
+  await click("Watch"); await key("r"); expect(posts).toEqual([]); expect(text(view.root)).toContain("Generate a new take for shot 1"); await click("Cancel");
+  await generationOption("HD clips"); expect(posts).toEqual([]); await rip(); expect(posts[0]!.body).toMatchObject({ action: "hd", projectId: "project-a" });
+  await selectedShot(); await click("Review"); await click("Reshoot"); expect(posts).toHaveLength(1); await click("Let it rip"); expect(posts[1]!.body).toMatchObject({ action: "reshoot", shotId: "shot-1", projectId: "project-a" });
+});
+
+it("offers per-shot pictures and reviews scoring before its only paid dispatch", async () => {
+  await mount(); await selectedShot(); expect(text(view.root)).not.toContain("Generate storyboard images");
+  expect(view.root.findAllByType("ol").find(node => node.props["aria-label"] === "Shot board")!.findAllByType("article")).toHaveLength(2);
+  await click("Review"); await click("Score again"); expect(posts).toEqual([]); await click("Let it rip");
+  expect(posts[0]).toEqual({ path: "/api/jobs/video-shot-1", body: { action: "score-again" } });
+});
+
+it("uses the current output role and requires confirmation before rerendering finished drafts", async () => {
+  data.canRender = false; await mount(); await generationOption("Draft clips");
+  expect(view.root.findAllByType("button").find(button => String(button.props.className).includes("plan-dock-primary"))!.props.disabled).toBe(true);
+  await key("Enter", true); expect(posts).toEqual([]); await generationOption("HD clips"); data.canRender = true; await rip();
+  expect(posts).toHaveLength(1); expect(posts[0]!.body.action).toBe("hd");
+  await generationOption("Draft clips"); await primary(); expect(posts).toHaveLength(1); expect(text(view.root)).toContain("Finished shots in this scope will get new takes.");
+  await key("Enter", true); expect(posts).toHaveLength(1); await click("Let it rip"); expect(posts[1]!.body).toMatchObject({ action: "render", confirmRerender: true });
+});
+
+it("freezes the exact planning choice and project through replacement confirmation", async () => {
+  conflict = true; emptyPlan(); await mount(); await planOptions(); await select("planning-output", "story"); await click("Done"); await rip();
+  expect(posts).toHaveLength(1); const dialog = view.root.findByProps({ role: "dialog" }); await key("Enter", true); expect(posts).toHaveLength(1);
+  await act(async () => { view.root.findByProps({ id: "short" }).props.onChange({ target: { value: "A changed brief" } }); });
+  await click("Let it rip", dialog); expect(posts[1]!.body).toMatchObject({ action: "story-help", projectId: "project-a", short: "A boat", replace: true, retry: true });
+});
+
+it("after a re-plan is confirmed and starts, the dock stops saying a re-plan is needed, with no reload", async () => {
+  conflict = true; await mount(); await named("Plan tools"); await click("Plan again");
+  expect(text(view.root)).toContain("Re-plan needed");
+  await rip(); expect(posts).toHaveLength(1);
+  // The plan was refused until the person agrees to replace it; the second button is the one that starts it.
+  expect(text(view.root)).toContain("Re-plan needed");
+  const dialog = view.root.findByProps({ role: "dialog" }); await click("Let it rip", dialog);
+  expect(posts[1]!.body).toMatchObject({ action: "plan", replace: true });
+  expect(text(view.root)).not.toContain("Re-plan needed");
+});
+
+it("skip leaves the brief so Script can open it again", async () => {
+  emptyPlan(); await mount();
+  await click("Skip, add shots myself");
+  expect(posts).toEqual([]);
+  expect(text(view.root)).toContain("No shots yet.");
+  await click("Write a brief instead");
+  expect(view.root.findByProps({ id: "short" })).toBeTruthy();
+  expect(buttons("Skip, add shots myself")).toHaveLength(1);
+});
+
+it("a format's starter text is replaced while untouched and never spliced into what the person wrote", async () => {
+  const { planTemplate } = await import("@riff/core");
+  const box = () => view.root.findByProps({ id: "short" });
+  const type = async (value: string) => { await act(async () => { box().props.onChange({ target: { value } }); }); };
+  emptyPlan(); await mount(); await type("");
+  await planOptions(); await click("Influencer"); await click("Done");
+  expect(box().props.value).toBe(planTemplate("influencer")!.idea);
+  expect(box().props["data-starter"]).toBe("");
+  // Focusing an untouched starter selects it all, so what is typed replaces it.
+  const select = vi.fn(); box().props.onFocus({ currentTarget: { select } }); expect(select).toHaveBeenCalledTimes(1);
+  // Another format replaces an untouched starter.
+  await planOptions(); await click("UGC ad"); await click("Done");
+  expect(box().props.value).toBe(planTemplate("ugc-ad")!.idea);
+  // Once the person writes, their text is theirs: a format never changes it, and focusing selects nothing.
+  await type('A "day in my life" vlog of a houseplant influencer');
+  expect(box().props["data-starter"]).toBeUndefined();
+  await planOptions(); await click("Influencer"); await click("Done");
+  expect(box().props.value).toBe('A "day in my life" vlog of a houseplant influencer');
+  const none = vi.fn(); box().props.onFocus({ currentTarget: { select: none } }); expect(none).not.toHaveBeenCalled();
+});
+
+it("does not restore a cleared brief or format during background reads", async () => {
+  const running = data.jobs[0]!; emptyPlan(); data.project.world.format = "short-story"; running.status = "running"; data.jobs = [running]; await mount();
+  await act(async () => { view.root.findByProps({ id: "short" }).props.onChange({ target: { value: "" } }); });
+  await planOptions(); await click("Short story"); await click("Done"); await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(""); await planOptions(); expect(buttons("Short story")[0]!.props["aria-pressed"]).toBe(false); expect(posts).toEqual([]);
+});
+
+it("waits for the reviewed shot edits before a paid sequence action", async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!; let acknowledge!: () => void;
+  vi.mocked(fetch).mockImplementation(async (url, init) => { const body = init?.body ? JSON.parse(String(init.body)) : null; if (body?.action === "patch-shot") { posts.push({ path: String(url), body }); return new Promise<Response>(resolve => { acknowledge = () => resolve(Response.json({ ok: true })); }); } return original(url, init); });
+  await mount(); await selectedShot(); await act(async () => view.root.findByProps({ id: "shot-prompt" }).props.onChange({ target: { value: "Final action" } }));
+  await click("Review"); await click("Reshoot"); await click("Let it rip");
+  expect(posts).toEqual([{ path: "/api/planner", body: expect.objectContaining({ action: "patch-shot", projectId: "project-a", patch: { prompt: "Final action" } }) }]);
+  await act(async () => { acknowledge(); await vi.advanceTimersByTimeAsync(0); }); expect(posts[1]!.body).toMatchObject({ action: "reshoot", projectId: "project-a" });
+});
+
+it("shows the same model-sized room for a long shot that the planner and the clip use", async () => {
+  const { shotPromptRoom } = await import("@riff/core");
+  const ready = (promptMax: number, promptFrom: "model" | "riff") => ({ video: { status: "ready", model: { provider: "replicate", id: "acme/plain-video" }, promptMax, promptFrom, aspect: { kind: "model" }, resolutions: [], defaultResolution: "", duration: null, referenceSettings: null } });
+  const room = shotPromptRoom(2000, "acme/plain-video");
+  (data.caps as Record<string, unknown>).outputs = ready(2000, "model");
+  data.shots[0]!.prompt = "A boat drifts. ".repeat(Math.ceil((room + 40) / 15));
+  await mount(); await selectedShot();
+  expect(text(view.root)).toContain(`Riff shortens this to ${room.toLocaleString()} characters`);
+  await act(async () => view.unmount());
+  // A model that lists no limit is sized by the planner's fallback, not the shorter Create one.
+  (data.caps as Record<string, unknown>).outputs = ready(1000, "riff");
+  data.shots[0]!.prompt = "A boat drifts. ".repeat(Math.ceil((shotPromptRoom(null) + 40) / 15));
+  await mount(); await selectedShot();
+  expect(text(view.root)).toContain(`Riff shortens this to ${shotPromptRoom(null, "acme/plain-video").toLocaleString()} characters`);
+});
+
+it("says when a still end was cut from a shot, and Undo puts the whole clip back", async () => {
+  const line = "Cut 1.9 s at the end where the picture stands still.";
+  (data.shots[0] as Record<string, unknown>).trimOutMs = 2100;
+  ((data.jobs[0] as { qa: Record<string, unknown> }).qa).trim = { inMs: 0, outMs: 2100, line };
+  await mount(); await selectedShot(); await click("Review");
+  expect(text(view.root)).toContain(line);
+  await click("Undo");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(posts.some(post => post.body.action === "patch-shot" && JSON.stringify(post.body.patch) === JSON.stringify({ trimInMs: 0, trimOutMs: null }))).toBe(true);
+});

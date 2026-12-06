@@ -1,0 +1,136 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "alibaba/qwen-image-3/edit",
+    "version": "alibaba/qwen-image-3/edit"
+  },
+  "components": {
+    "schemas": {
+      "Input": {
+        "type": "object",
+        "properties": {
+          "negative_prompt": {
+            "description": "Content to avoid in the generated image. Max 500 characters.",
+            "examples": [
+              "low resolution, error, worst quality, low quality, deformed"
+            ],
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "",
+            "title": "Negative Prompt"
+          },
+          "num_images": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6,
+            "description": "The number of images to generate.",
+            "title": "Num Images",
+            "default": 1
+          },
+          "image_urls": {
+            "type": "array",
+            "description": "Reference images for editing (1-3 images required). Order matters: reference as 'image 1', 'image 2', 'image 3' in prompt. Resolution: 384-2048px each dimension. Max size: 10MB each. Formats: JPEG, JPG, PNG (no alpha), WEBP.",
+            "examples": [
+              [
+                "https://v3b.fal.media/files/b/0a8bf01f/TUehdcnBygWa1-SnEbp3K_image_123.png"
+              ]
+            ],
+            "title": "Image Urls",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sync_mode": {
+            "type": "boolean",
+            "description": "If `True`, the media will be returned as a data URI and the output data won't be available in the request history.",
+            "title": "Sync Mode",
+            "default": false
+          },
+          "output_format": {
+            "type": "string",
+            "description": "The format of the generated image.",
+            "title": "Output Format",
+            "enum": [
+              "jpeg",
+              "png",
+              "webp"
+            ],
+            "default": "png"
+          },
+          "enable_safety_checker": {
+            "type": "boolean",
+            "description": "Enable content moderation for input and output. Disabling it requires account authorization; unauthorized requests are always checked.",
+            "title": "Enable Safety Checker",
+            "default": true
+          },
+          "image_size": {
+            "description": "The size of the generated image. If not provided, the model determines the resolution automatically. Total number of pixels must be between 512x512 and 2048x2048.",
+            "title": "Image Size",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageSize"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "square_hd",
+                  "square",
+                  "portrait_4_3",
+                  "portrait_16_9",
+                  "landscape_4_3",
+                  "landscape_16_9"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seed": {
+            "description": "Random seed for reproducibility (0-2147483647).",
+            "title": "Seed",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "description": "Enable automatic LLM prompt rewriting for better results.",
+            "title": "Enable Prompt Expansion",
+            "default": true
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Text prompt describing the desired edit. Supports Chinese and English. Max 5000 characters.",
+            "maxLength": 5000,
+            "examples": [
+              "Change the wolves into extremely realistic small puppies of different colors."
+            ],
+            "minLength": 1,
+            "title": "Prompt"
+          }
+        },
+        "required": [
+          "prompt",
+          "image_urls"
+        ]
+      },
+      "Output": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  }
+}

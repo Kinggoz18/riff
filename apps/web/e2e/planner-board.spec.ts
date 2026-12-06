@@ -1,0 +1,116 @@
+import { expect, test } from "./test";
+import { addShots, editBrief, plannerSetup, plannerState } from "./planner-fixture";
+import { closeInspector, openInspector, openPlanTools, openShotSection, pickSelect, pickSelectValue, rip, shotDir, snap } from "./shot";
+const dir = shotDir("planner-board");
+test.setTimeout(120_000);
+
+test("Planner has Script, Board and Watch, and old step links redirect", async ({ page }) => {
+  await plannerSetup(page);
+  for (const [old, now] of [["idea", /\/planner$/], ["shots", /view=board$/], ["storyboard", /view=watch/], ["render", /view=board&render=1/]] as const) {
+    await page.goto(`/planner?step=${old}`); await expect(page).toHaveURL(now); await expect(page).not.toHaveURL(/step=/);
+  }
+  await page.goto("/planner"); const views = page.getByRole("tablist", { name: "Planner views", exact: true });
+  await expect(views.getByRole("tab", { name: "Script" })).toHaveAttribute("aria-selected", "true");
+  await views.getByRole("tab", { name: "Board" }).click(); await expect(page.getByRole("tablist", { name: "Board view" })).toHaveCount(0);
+  await views.getByRole("tab", { name: "Watch" }).click(); await expect(page).toHaveURL(/view=watch/);
+});
+test("Planner can skip an empty brief and confirms before clearing authored shots", async ({ page }, info) => {
+  await plannerSetup(page);
+  await page.goto("/planner");
+  await page.getByRole("button", { name: "Skip, add shots myself", exact: true }).click();
+  await expect(page.getByText("No shots yet.", { exact: true })).toBeVisible();
+  expect((await plannerState(page)).shots).toHaveLength(0);
+
+  const added = await page.request.post("/api/planner", { data: { action: "add-shot", patch: { prompt: "A boat crosses the bay." } } });
+  expect(added.ok()).toBe(true);
+  const { project } = await plannerState(page);
+  const memoryUrl = `/api/projects/${project.id}/memory`;
+  const { memory } = await (await page.request.get(memoryUrl)).json();
+  const saved = await page.request.put(memoryUrl, { data: { revision: memory.revision, look: { ...memory.look, notes: "Keep the warm light." } } });
+  expect(saved.ok()).toBe(true);
+  await page.request.post("/api/planner", { data: { action: "set-plan-options", projectId: project.id, format: null, genre: null } });
+  await page.goto("/planner");
+  // Edit brief opens the brief to change; nothing is removed.
+  await page.getByRole("button", { name: "Edit brief", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit brief", exact: true });
+  await expect(editor.getByLabel("Brief or script", { exact: true })).toBeVisible();
+  await snap(page, dir, info, "edit-brief");
+  await editor.getByRole("button", { name: "Done", exact: true }).click();
+  expect((await plannerState(page)).shots).toHaveLength(1);
+  // A different brief on a planned project asks first; a new project carries the cast, look and sound.
+  const short = "[plan] A kite drifts over the harbour.";
+  const asked = await page.request.post("/api/planner", { data: { action: "plan", projectId: project.id, short, groupId: "brief-choice" } });
+  expect(asked.status()).toBe(409);
+  expect((await asked.json()).message).toBe("This project already has a plan.");
+  const forked = await page.request.post("/api/planner", { data: { action: "plan", projectId: project.id, short, groupId: "brief-choice", briefChoice: "new" } });
+  expect(forked.ok(), await forked.text()).toBe(true);
+  const { payload } = await forked.json() as { payload: { projectId: string } };
+  expect(payload.projectId).not.toBe(project.id);
+  expect((await (await page.request.get(`/api/projects/${payload.projectId}/memory`)).json()).memory.look.notes).toBe("Keep the warm light.");
+  expect((await (await page.request.get(memoryUrl)).json()).memory.look.notes).toBe("Keep the warm light.");
+});
+test("cards show only the picture, number, length, a status dot and a join mark; the inspector edits the rest", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2); await closeInspector(page);
+  const board = page.getByRole("list", { name: "Shot board", exact: true }); await expect(board.getByRole("listitem")).toHaveCount(3);
+  await expect(board.locator("input,select,textarea,[role=combobox]")).toHaveCount(0); await expect(board.getByRole("listitem").first()).toContainText("No picture yet"); await expect(board.getByRole("listitem").first()).not.toContainText("Ready"); await expect(board.getByRole("listitem").first()).toContainText(/0:04/);
+  await snap(page, dir, info, "board"); await board.getByRole("button", { name: /^Shot 1:/ }).click(); await openShotSection(page, "Camera");
+  await pickSelectValue(page, /^shot type$/i, "close-up"); await expect.poll(async () => (await plannerState(page)).shots[0]?.framing).toBe("close-up");
+  await page.getByLabel("Lens", { exact: true }).fill("35mm"); await page.getByLabel("Viewpoint", { exact: true }).fill("eye level"); await page.getByLabel("Viewpoint", { exact: true }).blur();
+  await expect.poll(async () => (await plannerState(page)).shots[0]?.spec?.camera?.lens).toBe("35mm");
+});
+test("script scenes and shots link both ways, and a changed scene says so", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner"); const script = "SCENE 1. A paper boat leaves the harbour at dawn. [plan]\nSCENE 2. The boat meets a storm on open water.";
+  await page.getByLabel("Brief or script", { exact: true }).fill(script); await rip(page); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(2);
+  await page.goto("/planner"); const document = page.getByRole("article", { name: "Script document" }); await document.getByRole("button", { name: /^Scene 2\s*:/i }).click();
+  await openInspector(page); await expect(page.locator(".kit-inspector > header")).toContainText("Shot 02"); await closeInspector(page); await expect(page.locator(".plan-script-document [data-selected=true]")).toContainText("Scene 2");
+  await editBrief(page, script.replace("a storm", "a calm")); await expect(page.locator("[data-script-changed]")).toContainText("Scene 2 changed"); await snap(page, dir, info, "script-link");
+  await page.locator("[data-script-changed]").getByRole("button", { name: /review/i }).click(); await expect(page.getByRole("dialog", { name: "Review script changes" })).toContainText("a calm");
+});
+test("several shots can be picked and changed together, and nothing is generated", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 3); await closeInspector(page);
+  const posts: string[] = []; page.on("request", request => { if (request.method() === "POST" && /\/api\/jobs$/.test(request.url())) posts.push(request.url()); });
+  const board = page.getByRole("list", { name: "Shot board", exact: true }); await board.getByRole("button", { name: /^Shot 1:/ }).click(); await closeInspector(page);
+  await board.getByRole("button", { name: /^Shot 2:/ }).click({ modifiers: ["Shift"] }); const batch = page.locator("[data-batch-panel]"); await expect(batch).toContainText("2 shots selected");
+  await pickSelect(page, /^batch shot type$/i, /^close-up$/i); await pickSelect(page, /^batch seconds$/i, /^6 seconds$/i); await snap(page, dir, info, "batch"); await batch.getByRole("button", { name: /apply to 2 shots/i }).click();
+  await expect.poll(async () => (await plannerState(page)).shots.map((s: { framing: string; durationSec: number }) => [s.framing, s.durationSec])).toEqual([["close-up", 6], ["close-up", 6], ["", expect.any(Number)]]); expect(posts).toEqual([]);
+  await batch.getByRole("button", { name: /clear selection/i }).click(); await expect(batch).toHaveCount(0);
+});
+test("Watch plays with shot boundaries and join dots; cast moves to Board", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 3); await closeInspector(page);
+  const cast = page.getByRole("button", { name: "Show cast", exact: true });
+  if (await cast.isVisible()) await cast.click(); else { const menu = await openPlanTools(page); await menu.getByRole("menuitemcheckbox", { name: "Show cast", exact: true }).click(); }
+  await expect(page.locator(".plan-picture-cast")).toHaveCount(3);
+  await page.getByRole("tab", { name: "Watch", exact: true }).click();
+  const clippedTabs = await page.getByRole("tablist", { name: "Planner views" }).evaluate(tabs => {
+    const region = tabs.parentElement!.getBoundingClientRect();
+    return Array.from(tabs.querySelectorAll("button")).flatMap(tab => {
+      const bounds = tab.getBoundingClientRect();
+      return bounds.left < region.left - 1 || bounds.right > region.right + 1 ? [tab.textContent] : [];
+    });
+  });
+  expect(clippedTabs).toEqual([]);
+  const watch = page.locator("[data-watch]"); await expect(watch.getByRole("list", { name: "Shot boundaries" }).getByRole("button")).toHaveCount(2); await expect(watch.getByRole("list", { name: "Cast by shot" })).toHaveCount(0);
+  const time = watch.locator("[data-watch-time]"); await watch.getByRole("button", { name: "Play", exact: true }).click(); await expect(time).not.toContainText("0:00 /", { timeout: 5000 }); await watch.getByRole("button", { name: "Pause", exact: true }).click(); await watch.getByRole("slider", { name: "Playhead" }).fill("5"); await expect(time).toContainText("Shot 02"); await snap(page, dir, info, "watch");
+  await watch.getByRole("list", { name: "Shot boundaries" }).getByRole("button").first().click(); await openInspector(page); await expect(page.locator(".kit-inspector").getByRole("tab", { name: "Review", exact: true })).toHaveAttribute("aria-selected", "true");
+});
+test("Frames offers an end picture, another angle and two models, and each picture asks before it spends", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2); await closeInspector(page); await page.getByRole("button", { name: /^Shot 1:/ }).click(); await openInspector(page); await page.getByLabel("Shot prompt", { exact: true }).fill("A lighthouse at dusk"); await openShotSection(page, "More pictures");
+  const extras = page.locator("[data-frames-extras]"); await expect(extras.getByRole("region", { name: "Ends on" })).toBeVisible(); await expect(extras.getByRole("button", { name: /use shot 2's picture/i })).toBeDisabled(); await expect(extras.getByRole("region", { name: "Another angle" })).toBeVisible(); await snap(page, dir, info, "frames");
+  const count = async () => (await plannerState(page)).jobs.filter((j: { kind: string; payload: { shotPicture?: string } }) => j.kind === "image" && j.payload.shotPicture === "first").length;
+  const before = await count(); await extras.getByRole("button", { name: /^try 2 models$/i }).click(); const dialog = page.getByRole("dialog", { name: /try 2 models/i }); await expect(dialog.locator("[data-price-line]").first()).toBeVisible(); expect(await count()).toBe(before); await dialog.getByRole("button", { name: "Let it rip", exact: true }).click(); await expect.poll(count, { timeout: 30_000 }).toBe(before + 2);
+});
+
+test("with Approve the film on, Watch plays the short free and nothing is made until it is approved", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2); await closeInspector(page);
+  const { project, shots } = await plannerState(page);
+  for (const [i, shot] of (shots as Array<{ id: string }>).entries()) await page.request.post("/api/planner", { data: { action: "patch-shot", shotId: shot.id, patch: { prompt: `A paper boat, beat ${i + 1}` } } });
+  await page.request.post("/api/planner", { data: { action: "set-approve-film", projectId: project.id, on: true } });
+  await page.goto("/planner?view=watch");
+  // No picture yet: each shot plays as a card with its words, at its length.
+  await expect(page.locator("[data-watch-card]")).toContainText("A paper boat, beat 1");
+  await expect(page.locator(".plan-dock-primary")).toHaveAttribute("title", "Watch the film and approve it first.");
+  await snap(page, shotDir("planner-board-2"), info, "approve-film");
+  await page.getByRole("button", { name: "Approve the film", exact: true }).click();
+  await expect(page.locator("[data-film-approval]")).toContainText("Film approved");
+  await expect(page.locator(".plan-dock-primary")).not.toHaveAttribute("title", "Watch the film and approve it first.");
+});

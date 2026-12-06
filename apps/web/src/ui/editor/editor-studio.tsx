@@ -1,0 +1,875 @@
+"use client";
+
+import { Menu, MenuList } from "@/ui/kit/menu";
+import { Sheet } from "@/ui/dialog";
+import { draftMissingLayouts, needsLayout } from "@/ui/blocking/shot-blocking";
+import { watchJobs } from "../job-polling";
+
+import { UploadStatus } from "@/ui/upload-status";
+import { onProjectChange, registerProjectSave, rememberProject, selectedProject, syncProjectQuery } from "../project-context";
+import { OrderedSave } from "../ordered-save";
+import { SaveStatus } from "../save-status";
+import { DeliveryControl } from "./delivery-control";
+import { FinishControl } from "./finish-control";
+import Link from "next/link";
+import { ASPECT_RATIOS, aspectValue, newId, markupNote, positionInSequence, nextPlayableShotId, shotSpanMs, clipStartsMs, timelineDuration, type FinishOptions, type MarkupItem, type SceneSpec } from "@riff/core";
+import { toolShown } from "@riff/core";
+import { deployment } from "@/brand";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { isPlainKey } from "@/ui/hotkeys";
+import { Canvas, CanvasHeader, EmptyState, Inspector, ProjectAssets, TakeSent, useAppFrame, Workspace } from "@/ui/kit";
+import { PriceLine } from "@/ui/price-line";
+import { MediaPreview, MediaPreviewButton } from "@/ui/media-preview";
+import { useEstimate } from "@/ui/use-estimate";
+import { parseTrim, TrimFields, trimDraftOf, type TrimDraft } from "./trim-fields";
+import { getJson, sendJson } from "@/settings/api";
+import { EditorMediaBin } from "./media-bin";
+import { EditorInspector, EditorReview, type InspectorMode } from "./inspector";
+import { EffectsPanel } from "./effects-panel";
+import { TracksPanel } from "./tracks-panel";
+import { SoundPreview } from "./sound-preview";
+import { compositeMarkupFrame } from "./markup";
+import { GenerativeEdits } from "./generative-edits";
+import { EditorPlayer } from "./player";
+import { EditorTimeline } from "./timeline";
+import { EditorShortcuts } from "./shortcuts";
+import { useClipWork, type ClipWork, type WorkResult } from "./clip-work";
+import { CloseIcon } from "@/ui/nav-icons";
+import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
+import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode, type HdMode } from "@/ui/hd-request";
+import type { EditorData, EditorJobView, EditorShotView } from "./types";
+
+const CAN_PLAN = toolShown(deployment, "planner");
+const CAN_BLOCK = toolShown(deployment, "blocking");
+
+const SESSION_KEY = "riff.session";
+
+function sessionId(): string {
+  const existing = sessionStorage.getItem(SESSION_KEY);
+  if (existing) return existing;
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  let rand = "";
+  for (const b of bytes) rand += alphabet[b % 32];
+  const id = `group_${rand}`;
+  sessionStorage.setItem(SESSION_KEY, id);
+  return id;
+}
+
+function writeShotQuery(shotId: string | null) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("clip");
+  if (shotId) url.searchParams.set("shot", shotId);
+  else url.searchParams.delete("shot");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+}
+
+function writeReviewQuery(on: boolean) {
+  const url = new URL(window.location.href);
+  if (on) url.searchParams.set("review", "side");
+  else url.searchParams.delete("review");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+}
+
+function authoredShotId(clip: EditorShotView): string { return clip.sourceShotId ?? clip.id; }
+
+/** Recast with this clip as its source. Add to edit there puts the result right after this clip. */
+function recastHref(clip: EditorShotView): string {
+  const query = new URLSearchParams({ clip: clip.assetId ?? "", name: clip.title || "Clip", dur: String(Math.round(clip.durationMs / 100) / 10), after: clip.id });
+  return `/recast?${query}`;
+}
+
+function videoJobFor(jobs: EditorJobView[], shotId: string, generationId: string | null, clipId: string): EditorJobView | undefined {
+  const selected = jobs.find(job => job.kind === "video" && (job.result as { generationId?: string } | null)?.generationId === generationId && generationId !== null);
+  return jobs.find(job => job.kind === "video" && ["queued", "running"].includes(job.status) && job.payload.sequenceClip?.id === clipId) ?? selected ?? jobs.find((job) => job.kind === "video" && !job.payload.sequenceClip && job.payload.shotId === shotId);
+}
+
+function missingShotNumber(shots: EditorShotView[]): number | null {
+  const i = shots.findIndex((shot) => !shot.assetId || shot.missing || shot.block === "generating" || shot.block === "queued");
+  return i >= 0 ? i + 1 : null;
+}
+
+/** The supported aspect ratio nearest the project's canvas, for a starting scene. */
+function nearestAspect(canvas: { width: number; height: number } | null | undefined): string {
+  if (!canvas?.width || !canvas.height) return "16:9";
+  const want = canvas.width / canvas.height;
+  return [...ASPECT_RATIOS].sort((a, b) => Math.abs((aspectValue(a) ?? 1) - want) - Math.abs((aspectValue(b) ?? 1) - want))[0] ?? "16:9";
+}
+
+export function EditorStudio({ initialProjectId = null, initialShotId, initialJobId = null, review }: { initialProjectId?: string | null; initialShotId: string | null; initialJobId?: string | null; review: "side" | null }) {
+  const frame = useAppFrame();
+  const [data, setData] = useState<EditorData | null>(null);
+  const [error, setError] = useState<{ message: string; hint: string } | null>(null);
+  const [layoutLine, setLayoutLine] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialShotId);
+  const [linkedJobId, setLinkedJobId] = useState(initialJobId);
+  const [trimDraft, setTrimDraft] = useState<TrimDraft | null>(null);
+  const [gesturing, setGesturing] = useState(false);
+  const [seekRevision, setSeekRevision] = useState(0);
+  const [seekMs, setSeekMs] = useState<number | null>(null);
+  const [inspector, setInspector] = useState<InspectorMode>(review ? "review" : "clip");
+  const [importing, setImporting] = useState(false);
+  const [genScope, setGenScope] = useState<"all" | "picture" | "sound" | null>(null);
+  const [menu, setMenu] = useState<"clip" | "save" | "export" | null>(null);
+  const clipAnchor = useRef<HTMLElement | null>(null);
+  const [previewClip, setPreviewClip] = useState(false);
+  // "frame": Reshoot from the frame in view (Use this frame), which goes in as the clip's start picture.
+  const [paid, setPaid] = useState<"reshoot" | "score" | "hd" | "frame" | null>(null);
+  const [hdMode, setHdMode] = useState<HdMode | null>(null);
+  const frameBlob = useRef<Blob | null>(null);
+  const [improve, setImprove] = useState<{ target: ImproveTarget; clipId: string | null } | null>(null);
+  const [binRevision, setBinRevision] = useState(0);
+  const [guides, setGuides] = useState(false);
+  const importRef = useRef<HTMLInputElement>(null);
+  const importAbort = useRef<AbortController | null>(null);
+  const previewTrim = useRef<{ id: string; trimInMs: number; trimOutMs: number | null } | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [playheadMs, setPlayheadMs] = useState(0);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const uploadLock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [finish, setFinishState] = useState<FinishOptions | undefined>(undefined);
+  useEffect(() => {
+    try { const raw = localStorage.getItem("riff.editor.finish"); if (raw) setFinishState(JSON.parse(raw) as FinishOptions); } catch { /* no saved choice */ }
+  }, []);
+  function setFinish(next: FinishOptions | undefined) {
+    setFinishState(next);
+    try { if (next) localStorage.setItem("riff.editor.finish", JSON.stringify(next)); else localStorage.removeItem("riff.editor.finish"); } catch { /* storage unavailable */ }
+  }
+  const [clipName, setClipName] = useState("");
+  const [clipError, setClipError] = useState<string | null>(null);
+  const [marking, setMarking] = useState(false);
+  const [markupTool, setMarkupTool] = useState<"arrow" | "note" | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [comparing, setComparing] = useState(review === "side");
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  // What the saved sequence can undo or redo, as the server last said. Undo may be pressed while an edit is still saving:
+  // the edit lands first, then this is read again, so an undo never goes out with nothing to undo.
+  const history = useRef({ canUndo: false, canRedo: false });
+  const lock = useRef(false);
+  const groupRef = useRef<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const sourcePosition = useRef<{ id: string; assetId: string | null; ms: number } | null>(null);
+  const readVersion = useRef(0);
+  const quiet = useRef<Promise<void>>(Promise.resolve());
+  const quietCount = useRef(0);
+  const projectRef = useRef(initialProjectId);
+  const sequenceRevision = useRef(0);
+  const shotSources = useRef(new Map<string, string | null>());
+  const [edits] = useState(() => new OrderedSave<Record<string, unknown>>(async (key, patch) => {
+    const slash = key.indexOf("/");
+    const projectId = slash >= 0 ? key.slice(0, slash) : key;
+    const clipId = slash >= 0 ? key.slice(slash + 1) : "";
+    if (!projectId || !clipId) throw new Error("The edit could not be saved. Reload the page.");
+    const { trimInMs, trimOutMs, ...authored } = patch;
+    if (trimInMs !== undefined) {
+      const got = await sendJson<{ revision: number; canUndo?: boolean; canRedo?: boolean }>("/api/editor", "POST", { action: "sequence-edit", projectId, expectedRevision: sequenceRevision.current,
+        edit: { action: "trim", clipId, trimInMs, trimOutMs } });
+      if (!got.ok) throw new Error(`${got.message} ${got.hint}`);
+      sequenceRevision.current = got.data.revision ?? sequenceRevision.current + 1;
+      history.current = { canUndo: got.data.canUndo ?? history.current.canUndo, canRedo: got.data.canRedo ?? history.current.canRedo };
+      const revision = sequenceRevision.current;
+      setData(current => current?.project?.id === projectId ? { ...current, sequenceRevision: revision, canUndo: got.data.canUndo ?? current.canUndo, canRedo: got.data.canRedo ?? current.canRedo } : current);
+    }
+    if (Object.keys(authored).length) {
+      const shotId = clipId.startsWith("shot:") ? clipId.slice(5) : shotSources.current.get(clipId) ?? clipId;
+      const got = await sendJson("/api/editor", "POST", { action: "patch-shot", projectId, shotId, patch: authored });
+      if (!got.ok) throw new Error(`${got.message} ${got.hint}`);
+    }
+  }));
+
+  const saveState = useSyncExternalStore(edits.subscribe, edits.snapshot, edits.snapshot);
+
+  const load = useCallback(async () => {
+    const version = ++readVersion.current;
+    const epoch = edits.epoch;
+    const got = await getJson<EditorData>(projectRef.current ? `/api/editor?project=${encodeURIComponent(projectRef.current)}` : "/api/editor", { revision: epoch });
+    if (version !== readVersion.current) return;
+    if (!got.ok) {
+      setError({ message: "The edit could not be loaded.", hint: "Reload the page." });
+      return;
+    }
+    if (epoch !== edits.epoch) return got.data.jobs;
+    if (typeof got.data.sequenceRevision === "number") sequenceRevision.current = got.data.sequenceRevision;
+    history.current = { canUndo: got.data.canUndo === true, canRedo: got.data.canRedo === true };
+    shotSources.current = new Map(got.data.shots.map(shot => [shot.id, shot.sourceShotId ?? shot.id]));
+    projectRef.current ??= got.data.project?.id ?? null;
+    if (got.data.project) rememberProject(got.data.project.id);
+    setError(null);
+    setData({ ...got.data, shots: got.data.shots.map(row => ({ ...row, speed: row.effects?.speed, transitionMs: row.effects?.transitionIn?.durationMs, ...edits.overlay(`${got.data.project?.id}/shot:${authoredShotId(row)}`), ...edits.overlay(`${got.data.project?.id}/${row.id}`), ...(previewTrim.current?.id === row.id ? previewTrim.current : {}) })) });
+    setSelectedId((prev) => prev ?? got.data.shots[0]?.id ?? null);
+    return got.data.jobs;
+  }, [edits]);
+
+  // A project the person switched to is named in the address, so a reload or a shared link opens it.
+  useEffect(() => onProjectChange(change => syncProjectQuery(change.to)), []);
+
+  useEffect(() => {
+    projectRef.current ??= selectedProject();
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const onProject = () => {
+      const id = selectedProject();
+      if (!id || id === projectRef.current) return;
+      projectRef.current = id;
+      syncProjectQuery(id, true);
+      setSelectedId(null);
+      void load();
+    };
+    window.addEventListener("riff:project", onProject);
+    return () => window.removeEventListener("riff:project", onProject);
+  }, [load]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onChange = () => setReducedMotion(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => watchJobs({ initial: data?.jobs ?? [], read: load, visible: () => !document.hidden }), [data?.jobs, load]);
+
+  useEffect(() => {
+    if (!exporting || busy) return;
+    const live = data?.jobs.some(
+      (job) => (job.kind === "stitch" || job.kind === "export") && (job.status === "queued" || job.status === "running"),
+    );
+    const failed = data?.jobs.some((job) => (job.kind === "stitch" || job.kind === "export") && job.status === "failed");
+    if (!live && (data?.stitchAssetId || failed)) setExporting(false);
+  }, [busy, data, exporting]);
+
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) return;
+      void load();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [load]);
+
+  const shots = data?.shots ?? [];
+  const shotsRef = useRef(shots);
+  shotsRef.current = shots;
+  const selected = selectedId === "" ? null : shots.find((row) => row.id === selectedId) ?? shots.find(row => row.sourceShotId === selectedId) ?? shots[0] ?? null;
+  const trim = selected && trimDraft?.id === selected.id ? trimDraft : selected ? trimDraftOf(selected) : null;
+  const rangeInvalid = Boolean(trim && selected && !parseTrim(trim, selected.durationMs));
+  const selectedIndex = selected ? shots.findIndex((row) => row.id === selected.id) : -1;
+  const linkedJob = data?.jobs.find(item => item.id === linkedJobId);
+  const linkedFile = linkedJob && ["stitch", "export", "trim"].includes(linkedJob.kind) ? linkedJob.result?.assetId : null;
+  const job = linkedJob?.kind === "video" ? linkedJob : selected ? videoJobFor(data?.jobs ?? [], selected.sourceShotId ?? selected.id, selected.latestGenerationId, selected.id) : undefined;
+  const { ready: frameReady, show: showFrame } = frame;
+  useEffect(() => {
+    if (linkedJobId && linkedJob && frameReady) showFrame("review");
+  }, [linkedJobId, linkedJob?.id, frameReady, showFrame]);
+  const saving = (data?.jobs ?? []).some((row) => row.kind === "trim" && (row.status === "queued" || row.status === "running"));
+  const blocked = missingShotNumber(shots);
+  const rendering = (data?.jobs ?? []).some(row => row.kind === "video" && (row.status === "queued" || row.status === "running"));
+  const exportDisabled = rangeInvalid || gesturing || importing || rendering || Boolean(uploading) || busy || exporting || shots.length === 0 || blocked !== null;
+  const editLocked = busy || importing || gesturing;
+  const reviewLocked = editLocked || Boolean(uploading) || rendering || exporting || saving;
+  const spec = selected?.spec as { blocking?: string; scene?: SceneSpec } | undefined;
+  const layout = spec?.blocking && spec.scene ? spec.scene : null;
+  // Make it HD finishes the take behind this clip, the same request Create sends for that take.
+  const hdDraft = job && job.kind === "video" && job.status === "succeeded" && job.payload.quality !== "final" && !job.payload.improvedFrom ? job : null;
+  const quote = useEstimate(paid && selected ? paid === "score" ? { kind: "qa", count: 1 } : paid === "hd" ? hdDraft ? {
+    kind: "hd", jobId: hdDraft.id, durationSec: hdDraft.payload.durationSec ?? 4, references: hdDraft.payload.references ?? [], upscale: true,
+    startImageAssetId: hdDraft.payload.startImageAssetId, lastImageAssetId: hdDraft.payload.lastImageAssetId, ...(hdMode ? { hdMode } : {}),
+  } : null : {
+    kind: job ? "reshoot" : "video", jobId: job?.id, projectId: data?.project?.id, prompt: selected.prompt,
+    durationSec: layout?.durationSec ?? selected.authoredDurationSec ?? selected.durationSec,
+    references: selected.references, startImageAssetId: selected.startImageAssetId, stylePresetId: selected.stylePresetId,
+    ...(layout ? { aspectRatio: layout.aspect, layout: { durationSec: layout.durationSec, cuts: layout.cuts } } : {}),
+  } : null);
+
+  useEffect(() => {
+    setTrimDraft(selected ? trimDraftOf(selected) : null);
+  }, [selected?.id, selected?.trimInMs, selected?.trimOutMs, selected?.durationMs]);
+  useEffect(() => registerProjectSave(async () => {
+    if (rangeInvalid || gesturing || importing || lock.current) return false;
+    await quiet.current;
+    return edits.flush();
+  }), [rangeInvalid, gesturing, importing, edits]);
+
+  const [initialPane, setInitialPane] = useState(false);
+  useEffect(() => {
+    if (initialPane || !frame.ready) return;
+    const query = new URL(window.location.href).searchParams;
+    if (query.has("inspector") || query.get("workspace") === "controls") {
+      frame.show(query.get("inspector") === "review" ? "review" : "settings");
+    }
+    setInitialPane(true);
+  }, [frame.ready, frame.update, initialPane, review]);
+
+  useEffect(() => {
+    if (!initialPane || frame.inspector) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("inspector") && url.searchParams.get("workspace") !== "controls") return;
+    url.searchParams.delete("inspector");
+    if (url.searchParams.get("workspace") === "controls") url.searchParams.delete("workspace");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, [frame.inspector, initialPane]);
+
+
+  useEffect(() => {
+    if (!selected) { sourcePosition.current = null; setPlayheadMs(0); return; }
+    const prior = sourcePosition.current;
+    const sameSource = prior?.id === selected.id && prior.assetId === selected.assetId;
+    const point = positionInSequence(shots, selected.id, sameSource ? prior.ms : selected.trimInMs);
+    if (!point) return;
+    sourcePosition.current = { id: selected.id, assetId: selected.assetId, ms: point.sourceMs };
+    setPlayheadMs(point.timelineMs);
+    if (!sameSource || prior.ms !== point.sourceMs) { setSeekMs(point.sourceMs); setSeekRevision(value => value + 1); }
+  }, [shots, selected?.id, selected?.assetId]);
+
+  function mediaTime(sourceMs: number) {
+    if (!selected || sourcePosition.current?.id !== selected.id || sourcePosition.current.assetId !== selected.assetId) return;
+    const point = positionInSequence(shots, selected.id, sourceMs); if (!point) return;
+    sourcePosition.current = { id: selected.id, assetId: selected.assetId, ms: point.sourceMs }; setPlayheadMs(point.timelineMs);
+  }
+
+  function selectShot(id: string, keepPlaying = false, showInspector = false) {
+    setLinkedJobId(null);
+    if (rangeInvalid && id !== selected?.id) return;
+    if (showInspector) frame.show();
+    setSelectedId(id);
+    const clip = shots.find(shot => shot.id === id);
+    sourcePosition.current = clip ? { id: clip.id, assetId: clip.assetId, ms: clip.trimInMs } : null;
+    setSeekMs(clip?.trimInMs ?? null); setSeekRevision(value => value + 1);
+    if (keepPlaying !== true) setPlaying(false);
+    writeShotQuery(id);
+    const idx = shots.findIndex((row) => row.id === id);
+    if (idx < 0) return;
+    const point = positionInSequence(shots, id, clip?.trimInMs ?? 0);
+    if (point) setPlayheadMs(point.timelineMs);
+  }
+
+  function advanceShot(): boolean {
+    if (!selected) return false;
+    const next = nextPlayableShotId(shots, selected.id);
+    if (!next) return false;
+    selectShot(next, true);
+    return true;
+  }
+
+  /** Small edits (text, speed, track clips) show at once and save in order, without locking the screen or waiting on a reload. */
+  function quietEdit(edit: Record<string, unknown>, optimistic: (current: EditorData) => EditorData) {
+    setData(current => current ? optimistic(current) : current);
+    quietCount.current++;
+    edits.invalidateReads();
+    quiet.current = quiet.current.then(async () => {
+      let failed: { message: string; hint: string } | null = null;
+      try {
+        if (!await edits.flush()) { failed = { message: "The edit could not be saved.", hint: "Retry the save." }; return; }
+        const groupId = groupRef.current ?? sessionId();
+        groupRef.current = groupId;
+        const got = await sendJson<{ revision?: number }>("/api/editor", "POST", { projectId: projectRef.current, expectedRevision: sequenceRevision.current, action: "sequence-edit", edit, groupId });
+        if (!got.ok) { failed = { message: got.message, hint: got.hint }; return; }
+        if (typeof got.data?.revision === "number") sequenceRevision.current = got.data.revision;
+        edits.invalidateReads();
+      } catch {
+        failed = { message: "The edit could not be saved.", hint: "Check the edit before trying again." };
+      } finally {
+        if (--quietCount.current === 0) await load();
+        // The next change that saves clears an old error; a new one replaces it.
+        setError(failed);
+      }
+    });
+  }
+
+  /** `ready` is asked once every waiting edit has saved, just before this goes out; false drops it quietly. */
+  async function post(body: Record<string, unknown>, ready?: () => boolean): Promise<boolean> {
+    if (lock.current || rangeInvalid || gesturing || importing) return false;
+    lock.current = true;
+    setBusy(true);
+    try {
+      await quiet.current;
+      if (!await edits.flush()) return false;
+      if (ready && !ready()) return false;
+      const groupId = groupRef.current ?? sessionId();
+      groupRef.current = groupId;
+      const got = await sendJson<{ revision?: number }>("/api/editor", "POST", { projectId: data?.project?.id, expectedRevision: sequenceRevision.current, ...body, groupId });
+      if (!got.ok) {
+        setError({ message: got.message, hint: got.hint });
+        return false;
+      }
+      if (typeof got.data?.revision === "number") sequenceRevision.current = got.data.revision;
+      edits.invalidateReads();
+      setError(null);
+      if (body.action === "select-project" && typeof body.projectId === "string") {
+        projectRef.current = body.projectId;
+        const url = new URL(window.location.href);
+        url.searchParams.set("project", body.projectId); url.searchParams.delete("shot"); url.searchParams.delete("clip");
+        window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+      }
+      await load();
+      return true;
+    } catch {
+      setError({ message: "The action could not be started.", hint: "Check the edit before trying again." });
+      return false;
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
+  async function onExport() {
+    if (exportDisabled) return;
+    setExporting(true);
+    const ok = await post({ action: "export", ...(finish ? { finish } : {}) });
+    if (!ok) setExporting(false);
+  }
+
+  function onTrim(shotId: string, trimInMs: number, trimOutMs: number | null) {
+    previewTrim.current = null;
+    setData((cur) =>
+      cur ? { ...cur, shots: cur.shots.map((row) => (row.id === shotId ? { ...row, trimInMs, trimOutMs } : row)) } : cur,
+    );
+    if (data?.project) edits.enqueue(`${data.project.id}/${shotId}`, { trimInMs, trimOutMs });
+  }
+
+  function onAuthoredPatch(patch: Partial<Pick<EditorShotView, "prompt" | "cameraPresetId" | "spec" | "durationSec">>) {
+    if (!selected || !data?.project) return;
+    const sourceId = authoredShotId(selected);
+    edits.enqueue(`${data.project.id}/shot:${sourceId}`, { ...patch });
+    setData(current => current ? { ...current, shots: current.shots.map(row => authoredShotId(row) === sourceId ? { ...row, ...patch } : row) } : current);
+  }
+
+  async function onSaveClip() {
+    if (!selected?.assetId || selected.missing || busy || exporting || saving) return;
+    const name = clipName.trim();
+    if (!name || name.length > 80) {
+      setClipError("The clip needs a name.");
+      return;
+    }
+    setClipError(null);
+    if (await post({ action: "save-clip", clipId: selected.id, shotId: selected.sourceShotId ?? selected.id, name })) setMenu(null);
+  }
+
+  function addMarkup(item: MarkupItem) {
+    if (!selected) return;
+    setData((cur) =>
+      cur
+        ? { ...cur, shots: cur.shots.map((row) => (row.id === selected.id ? { ...row, markup: [...row.markup, item] } : row)) }
+        : cur,
+    );
+  }
+
+  function onSaveMarkup() {
+    if (!selected) return;
+    void post({ action: "save-markup", clipId: selected.id, shotId: selected.sourceShotId ?? selected.id, markup: selected.markup });
+  }
+
+  /** A picture of the frame in view, uploaded as an asset of its own. Null (with the error shown) when it could not be. */
+  async function uploadFrame(blob: Blob, name: string, line: string, failed: string): Promise<string | null> {
+    uploadLock.current = true; setUploading(line);
+    try {
+      const form = new FormData();
+      form.set("file", new File([blob], name, { type: "image/png" }));
+      const up = await fetch("/api/uploads", { method: "POST", body: form });
+      const upData = (await up.json().catch(() => ({}))) as { assetId?: string };
+      if (up.ok && upData.assetId) return upData.assetId;
+      setError({ message: failed, hint: "Try again." });
+      return null;
+    } catch {
+      setError({ message: failed, hint: "Try again." });
+      return null;
+    } finally { uploadLock.current = false; setUploading(null); }
+  }
+
+  /** `frame`: Reshoot from this frame (Use this frame). Otherwise a clip with mark-up sends its marked frame. */
+  async function onReshoot(frame?: Blob) {
+    if (!selected?.prompt.trim() || !data?.canGenerate || rendering || busy || exporting || saving || uploadLock.current) return;
+    let startImageAssetId: string | undefined;
+    let note: string | undefined;
+    if (frame) {
+      const id = await uploadFrame(frame, "frame.png", "Uploading the frame…", "The frame could not be saved.");
+      if (!id) return;
+      startImageAssetId = id;
+    } else if (selected.markup.length > 0 && videoRef.current) {
+      let blob: Blob;
+      try { blob = await compositeMarkupFrame(videoRef.current, selected.markup); }
+      catch { setError({ message: "The mark-up could not be saved.", hint: "Try again." }); return; }
+      const id = await uploadFrame(blob, "markup.png", "Uploading your marked frame…", "The mark-up could not be saved.");
+      if (!id) return;
+      startImageAssetId = id;
+      note = markupNote(selected.markup) || undefined;
+    }
+    // A shot on Model drafts it with no layout gets one first, in this same action.
+    if (CAN_BLOCK && needsLayout(selected) && data?.canvas) {
+      setLayoutLine("Blocking the shot…");
+      const sourceId = authoredShotId(selected);
+      const done = await draftMissingLayouts([{ ...selected, id: sourceId, durationSec: selected.authoredDurationSec ?? selected.durationSec }], nearestAspect(data.canvas), async (_id, spec) => { onAuthoredPatch({ spec }); return true; });
+      setLayoutLine(null);
+      if (!done.ok) { setError({ message: done.message, hint: "Nothing was reshot." }); return; }
+    }
+    await post({ action: "reshoot", clipId: selected.id, shotId: selected.sourceShotId ?? selected.id, startImageAssetId, note });
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (gesturing) return;
+      if (document.querySelector?.("dialog[open]") || (e.target as HTMLElement | null)?.closest?.("[data-media-actions]")) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (!exportDisabled) setMenu("export");
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const typing = Boolean(target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable));
+      if (isPlainKey(e, " ") && !typing && !target?.closest("button, a, summary, [role=slider], [role=combobox]")) {
+        e.preventDefault();
+        if (selected?.assetId && !selected.missing) setPlaying((p) => !p);
+        return;
+      }
+      if (isPlainKey(e, "?") && !typing) { e.preventDefault(); setShortcuts(true); return; }
+      if (isPlainKey(e, "s") && !typing && selected) { e.preventDefault(); void command("split"); return; }
+      if (isPlainKey(e, "d") && !typing && selected) { e.preventDefault(); void command("duplicate"); return; }
+      if (isPlainKey(e, "g") && !typing && selected) { e.preventDefault(); setGenScope("all"); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && !typing && selected && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); void command("remove"); return; }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); void command(e.shiftKey ? "redo" : "undo"); return; }
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !typing && selected && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        moveClip(selected.id, selectedIndex + (e.key === "ArrowLeft" ? -1 : 1));
+        return;
+      }
+      if (isPlainKey(e, "j") && !typing) {
+        const idx = selected ? shots.findIndex((row) => row.id === selected.id) : -1;
+        const next = shots[idx + 1];
+        if (next) {
+          e.preventDefault();
+          selectShot(next.id);
+        }
+        return;
+      }
+      if (e.key === "Escape" && !typing) {
+        e.preventDefault();
+        if (marking) { setMarking(false); setMarkupTool(null); }
+        else if (comparing) { setComparing(false); writeReviewQuery(false); }
+        else { setSelectedId(""); setPlaying(false); writeShotQuery(null); }
+        return;
+      }
+      if (isPlainKey(e, "r") && !typing && selected && data?.canGenerate) {
+        e.preventDefault();
+        inspect("review");
+        requestAnimationFrame(() => {
+          const action = [...document.querySelectorAll<HTMLButtonElement>(".kit-take-review button")].find(button => button.textContent?.trim() === "Reshoot");
+          action?.focus();
+        });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  useEffect(() => {
+    const readInspector = () => {
+      const url = new URL(window.location.href); const value = url.searchParams.get("inspector");
+      setInspector(value === "clip" || value === "effects" || value === "tracks" || value === "generation" || value === "review" ? value : url.searchParams.get("review") === "side" ? "review" : "clip");
+      setComparing(url.searchParams.get("review") === "side");
+    };
+    readInspector(); window.addEventListener("popstate", readInspector);
+    return () => { window.removeEventListener("popstate", readInspector); importAbort.current?.abort(); };
+  }, []);
+  function inspect(next: typeof inspector) {
+    setInspector(next); frame.update({ inspector: true, tab: next === "review" ? "review" : "settings" }); const url = new URL(window.location.href); url.searchParams.set("inspector", next);
+    window.history.pushState(null, "", `${url.pathname}${url.search}`);
+  }
+  function seek(ms: number) {
+    if (rangeInvalid) return;
+    setPlaying(false); setSeekRevision(value => value + 1);
+    const starts = clipStartsMs(shots);
+    for (const [at, shot] of shots.entries()) {
+      const start = starts[at]!;
+      const end = start + shotSpanMs(shot);
+      if (ms < end || shot === shots.at(-1)) {
+        setSelectedId(shot.id); writeShotQuery(shot.id);
+        const sourceMs = Math.max(shot.trimInMs, Math.min((shot.trimOutMs ?? shot.durationMs) - 1, Math.round(shot.trimInMs + (ms - start) * (shot.speed ?? 1))));
+        sourcePosition.current = { id: shot.id, assetId: shot.assetId, ms: sourceMs }; setSeekMs(sourceMs);
+        const point = positionInSequence(shots, shot.id, sourceMs); if (point) setPlayheadMs(point.timelineMs); return;
+      }
+    }
+  }
+  function splitAtMs(): number {
+    const clip = selected!;
+    return Math.round(clip.trimInMs + (playheadMs - (clipStartsMs(shots)[selectedIndex] ?? 0)) * (clip.speed ?? 1));
+  }
+  function editEffects(patch: Record<string, unknown>, clipId = selected?.id) {
+    if (!clipId) return;
+    quietEdit({ action: "effects", clipId, effects: patch }, current => ({ ...current, shots: current.shots.map(shot => {
+      if (shot.id !== clipId) return shot;
+      const effects: Record<string, unknown> = { ...shot.effects, ...patch };
+      for (const key of Object.keys(patch)) if (patch[key] === null) delete effects[key];
+      const next = effects as NonNullable<EditorShotView["effects"]>;
+      return { ...shot, effects: next, speed: next.speed, transitionMs: next.transitionIn?.durationMs };
+    }) }));
+  }
+  function moveText(clipId: string, textId: string, startMs: number, endMs: number) {
+    const clip = shots.find(shot => shot.id === clipId);
+    if (!clip) return;
+    editEffects({ texts: (clip.effects?.texts ?? []).map(row => row.id === textId ? { ...row, startMs, endMs } : row) }, clipId);
+  }
+  async function addTrackClip(track: "overlay" | "music", media: NonNullable<EditorData["media"]>[number]) {
+    const base = { id: newId("clip"), assetId: media.assetId, title: media.title, sourceDurationMs: media.durationMs, trimInMs: 0, trimOutMs: null, startMs: Math.max(0, Math.round(playheadMs)) };
+    const edit = track === "overlay"
+      ? { action: "overlayAdd", overlay: { ...base, x: 0.8, y: 0.8, scale: 0.3, opacity: 1, volume: 0 } }
+      : { action: "musicAdd", music: { ...base, volume: 1 } };
+    if (await post({ action: "sequence-edit", edit })) inspect("tracks");
+  }
+  function updateTrackClip(track: "overlay" | "music", id: string, patch: Record<string, unknown>) {
+    quietEdit(
+      { action: track === "overlay" ? "overlayUpdate" : "musicUpdate", ...(track === "overlay" ? { overlayId: id } : { musicId: id }), patch },
+      current => track === "overlay"
+        ? { ...current, overlays: (current.overlays ?? []).map(row => row.id === id ? { ...row, ...patch } : row) }
+        : { ...current, music: (current.music ?? []).map(row => row.id === id ? { ...row, ...patch } : row) },
+    );
+  }
+  async function removeTrackClip(track: "overlay" | "music", id: string) {
+    await post({ action: "sequence-edit", edit: track === "overlay" ? { action: "overlayRemove", overlayId: id } : { action: "musicRemove", musicId: id } });
+  }
+  async function startEdit(edit: Record<string, unknown>): Promise<{ id: string } | { error: string }> {
+    try {
+      const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
+      const res = await fetch("/api/editor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "edit-start", edit, groupId, projectId: projectRef.current }) });
+      const body = (await res.json()) as { id?: string; message?: string; hint?: string };
+      return res.ok && body.id ? { id: body.id } : { error: [body.message, body.hint].filter(Boolean).join(" ") || "The edit could not start." };
+    } catch { return { error: "The edit could not start. Check your connection." }; }
+  }
+  /** The finished edit joins the timeline as a new clip or sound. Nothing already there is changed. */
+  async function finishEdit(result: { assetId: string; kind: "video" | "audio"; durationMs: number | null; name: string }) {
+    if (result.kind === "video") {
+      const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
+      const added = await sendJson<{ projectId: string; shotId: string }>("/api/editor", "POST", { action: "add-clip", projectId: projectRef.current, assetId: result.assetId, name: result.name.slice(0, 80), groupId });
+      if (added.ok) { projectRef.current = added.data.projectId; setSelectedId(added.data.shotId); writeShotQuery(added.data.shotId); edits.invalidateReads(); await load(); }
+      else setError({ message: added.message, hint: added.hint });
+      return;
+    }
+    await post({ action: "sequence-edit", edit: { action: "musicAdd", music: { id: newId("clip"), assetId: result.assetId, title: result.name, sourceDurationMs: result.durationMs ?? 1000, trimInMs: 0, trimOutMs: null, startMs: Math.max(0, Math.round(playheadMs)), volume: 1 } } });
+    inspect("tracks");
+  }
+  /** Waits for the action in flight (a save, a reshoot) so a finished job's result is never dropped for being early. */
+  async function whenIdle() {
+    for (let tries = 0; lock.current && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 150));
+  }
+
+  /** Where a finished job's result goes: a new clip or sound, the clip's own new take, or a new picture in the bin. */
+  async function landWork(work: ClipWork, result: WorkResult) {
+    if (work.land === "bin") { setBinRevision(value => value + 1); return; }
+    await whenIdle();
+    if (work.land === "add") {
+      if (result.assetId && (result.kind === "video" || result.kind === "audio")) await finishEdit({ assetId: result.assetId, kind: result.kind, durationMs: result.durationMs ?? null, name: work.name });
+      return;
+    }
+    // The clip shows the new take; Undo brings back the one it had. A take the server already put on the clip changes nothing.
+    await load();
+    const clip = shotsRef.current.find(row => row.id === work.clipId);
+    if (!clip || !result.assetId) return;
+    if (result.generationId) await post({ action: "pick-take", clipId: clip.id, shotId: authoredShotId(clip), generationId: result.generationId });
+    else await post({ action: "sequence-edit", edit: { action: "replace", clipId: clip.id, assetId: result.assetId, generationId: null, sourceDurationMs: Math.max(1, Math.round(result.durationMs ?? clip.durationMs)) } });
+  }
+  const clipWork = useClipWork({ onDone: landWork, onFailed: (_work, message) => setError({ message, hint: "" }) });
+
+  async function startHd(draft: EditorJobView, clip: EditorShotView, reviewKey?: string) {
+    const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
+    const got = await sendJson<{ id?: string; reviewRequired?: unknown }>("/api/jobs", "POST", { ...hdRequest(draft, hdMode ?? undefined, reviewKey), groupId });
+    if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
+    if (got.data.reviewRequired || !got.data.id) { setError({ message: "The price of Make it HD changed.", hint: "Open it again to see the new price." }); return; }
+    clipWork.add({ id: got.data.id, clipId: clip.id, land: "take", name: clip.title || "Clip" });
+  }
+
+  /** Use this frame: a picture of the frame in view, to reshoot from or to make a view of in Create. */
+  async function takeFrame(next: "reshoot" | "view") {
+    const video = videoRef.current;
+    if (!video || !selected || uploadLock.current) return;
+    setPlaying(false);
+    let blob: Blob;
+    try { blob = await compositeMarkupFrame(video, []); }
+    catch { setError({ message: "The frame could not be read.", hint: "Let the clip load, then try again." }); return; }
+    if (next === "reshoot") { frameBlob.current = blob; setPaid("frame"); return; }
+    const id = await uploadFrame(blob, "frame.png", "Uploading the frame…", "The frame could not be saved.");
+    // Edits waiting to save land first, so leaving for Create loses nothing.
+    if (id && await edits.flush()) window.location.assign(`/generate?output=still&section=look&use=edit&refAsset=${encodeURIComponent(id)}`);
+  }
+
+  async function command(action: "undo" | "redo" | "split" | "duplicate" | "remove") {
+    if ((action !== "undo" && action !== "redo") && !selected) return;
+    const edit = action === "undo" || action === "redo" ? { action } : action === "split" ? { action, clipId: selected!.id, newId: newId("clip"), atMs: splitAtMs() } : action === "duplicate" ? { action, clipId: selected!.id, newId: newId("clip") } : { action, clipId: selected!.id };
+    const undo = action === "undo" || action === "redo";
+    const ok = await post({ action: "sequence-edit", edit }, undo ? () => history.current[action === "undo" ? "canUndo" : "canRedo"] : undefined);
+    if (ok && action === "remove") { setSelectedId(null); setPlaying(false); writeShotQuery(null); }
+    if (ok && "newId" in edit && typeof edit.newId === "string") { setSelectedId(edit.newId); writeShotQuery(edit.newId); setPlaying(false); setSeekMs(action === "split" ? splitAtMs() : selected!.trimInMs); }
+  }
+  async function importClips(files: FileList | null) {
+    if (!files?.length || importAbort.current || lock.current) return;
+    if (!await edits.flush()) return;
+    const controller = new AbortController(); importAbort.current = controller; setImporting(true); setError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const form = new FormData(); form.set("file", file);
+        const upload = await fetch("/api/uploads", { method: "POST", body: form, signal: controller.signal });
+        const result = await upload.json() as { assetId?: string; message?: string; hint?: string };
+        if (!upload.ok || !result.assetId) throw new Error(result.message ?? "The clip could not be imported.");
+        if (controller.signal.aborted) break;
+        const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
+        const added = await sendJson<{ projectId: string; shotId: string }>("/api/editor", "POST", { action: "add-clip", projectId: projectRef.current, assetId: result.assetId, name: file.name.slice(0, 80), groupId });
+        if (!added.ok) throw new Error(added.message);
+        projectRef.current = added.data.projectId; setSelectedId(added.data.shotId); writeShotQuery(added.data.shotId); edits.invalidateReads(); await load();
+      }
+    } catch (cause) { if (!controller.signal.aborted) setError({ message: cause instanceof Error ? cause.message : "The clip could not be imported.", hint: "Check the file and try again. Clips already imported are still here." }); }
+    finally { importAbort.current = null; setImporting(false); if (importRef.current) importRef.current.value = ""; }
+  }
+  async function addMedia(assetId: string) {
+    const sound = data?.sounds?.find(item => item.assetId === assetId);
+    if (sound) { await addTrackClip("music", sound); return; }
+    const media = data?.media?.find(item => item.assetId === assetId);
+    if (!media) return;
+    await post({ action: "sequence-edit", edit: { action: "add", clip: { id: newId("clip"), shotId: media.shotId, generationId: media.generationId, assetId, title: media.title, followShot: false, sourceDurationMs: media.durationMs, trimInMs: 0, trimOutMs: null } } });
+  }
+
+  function moveClip(id: string, toIndex: number) {
+    if (toIndex < 0 || toIndex >= shots.length) return;
+    void post({ action: "reorder", clipId: id, shotId: id, toIndex });
+  }
+
+  async function confirmPaid() {
+    if (!paid || !quote || quote.reviewError || reviewLocked) return;
+    setPaid(null);
+    if (paid === "reshoot") { await onReshoot(); return; }
+    if (paid === "frame") { const blob = frameBlob.current; frameBlob.current = null; if (blob) await onReshoot(blob); return; }
+    if (paid === "hd") { if (hdDraft && selected) await startHd(hdDraft, selected, quote.reviewKey); return; }
+    if (job) {
+      const result = await sendJson(`/api/jobs/${encodeURIComponent(job.id)}`, "POST", { action: "score-again" });
+      if (result.ok) await load();
+      else setError({ message: result.message, hint: result.hint });
+    }
+  }
+
+  const closeMenu = () => setMenu(null);
+  const importFile = () => importRef.current?.click();
+  const aspect = data?.canvas ? data.canvas.width / data.canvas.height : aspectValue(data?.project?.aspectRatio ?? "") ?? 16 / 9;
+  const fit = selected?.effects?.fit ?? data?.canvas?.fit ?? "pad";
+  const saveEl = <SaveStatus queue={edits} previewing={gesturing || rangeInvalid} onReload={async () => {
+    lock.current = true;
+    setBusy(true);
+    edits.invalidateReads();
+    try { await load(); } finally { lock.current = false; setBusy(false); }
+  }} />;
+  const playingProps = { playing, onPlaying: setPlaying };
+  const effectsProps = selected ? { shot: selected, index: selectedIndex, disabled: editLocked, playheadInClipMs: Math.max(0, Math.round(playheadMs - (clipStartsMs(shots)[selectedIndex] ?? 0))), onEffects: editEffects } : null;
+  const menuButton = "btn-quiet justify-start text-left";
+  const exportButton = <button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled} onClick={() => setMenu("export")}>{exporting ? "Exporting…" : "Export"}</button>;
+  const splitPosition = selected ? splitAtMs() : 0;
+  const working = new Set(clipWork.work.flatMap(row => row.clipId ? [row.clipId] : []));
+  const selectedWork = selected ? clipWork.work.filter(row => row.clipId === selected.id) : [];
+  const frameReason = !data?.canGenerate ? "Add a draft video key in Settings." : reviewLocked ? "Wait for the current change." : !selected?.prompt.trim() ? "Describe the shot in Fix first." : null;
+  const frameAction = selected?.assetId && !selected.missing && !comparing ? <Menu label="Use this frame" align="start" groups={[{ items: [
+    { label: "Reshoot from this frame", disabled: frameReason, onSelect: () => void takeFrame("reshoot") },
+    { label: "Make a view in Create", disabled: uploading ? "Wait for the upload." : null, onSelect: () => void takeFrame("view") },
+  ] }]} trigger={props => <button {...props} type="button" className="btn-quiet min-h-11" data-use-frame="">Use this frame</button>} /> : null;
+
+  return <Workspace className={`editor-v3${data ? " editor-ready" : ""}`}>
+    <CanvasHeader title="Editor" actions={<>
+      <button type="button" className="kit-icon" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (⌘Z)" disabled={editLocked || saveState === "failed" || !(data?.canUndo || saveState === "dirty" || saveState === "saving")} onClick={() => void command("undo")}><span aria-hidden="true">↶</span></button>
+      <button type="button" className="kit-icon" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Redo (⇧⌘Z)" disabled={editLocked || saveState !== "saved" || !data?.canRedo} onClick={() => void command("redo")}><span aria-hidden="true">↷</span></button>
+    </>} more={<Menu label="Editor menu" groups={[{ items: [{ label: "Safe-area guides", checked: guides, onSelect: () => setGuides(!guides) }, ...(CAN_PLAN ? [{ label: "Open Planner", href: "/planner" }] : []), { label: "Open Create", href: "/generate" }] }, { items: [{ label: "Keyboard shortcuts", shortcut: "?", onSelect: () => setShortcuts(true) }] }]} trigger={props => <button {...props} type="button" className="kit-icon" aria-label="Editor menu" title="Editor menu"><span aria-hidden="true">⋯</span></button>} />} primary={exportButton}>
+      {data ? saveEl : null}
+    </CanvasHeader>
+
+    <Canvas label="Program monitor" className="editor-canvas">
+      <input ref={importRef} type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden aria-label="Import video clips" onChange={event => void importClips(event.target.files)} />
+      {error ? <div role="alert" className="editor-notice editor-notice-dismiss"><span>{error.message} {error.hint}</span><button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}><CloseIcon /></button></div> : null}
+      {layoutLine ? <div role="status" className="editor-notice" data-blocking-progress>{layoutLine}</div> : null}
+      {importing ? <div className="editor-notice"><UploadStatus message="Importing your clips…" /><button type="button" className={menuButton} onClick={() => importAbort.current?.abort()}>Cancel import</button></div> : null}
+      <UploadStatus message={uploading} />
+      {selected?.rangeAdjusted ? <p role="alert" className="editor-notice">Review this clip’s In and Out before exporting. Its saved trim exceeded the source.</p> : null}
+      {!data ? <EmptyState>{error ? "Reload the edit to continue." : <span role="status">Loading edit…</span>}</EmptyState> : !shots.length ? <EmptyState action={<button type="button" className="btn-outline label min-h-11 px-4" onClick={importFile}>Import clips</button>}>No shots yet.</EmptyState> : <div className="editor-monitor" tabIndex={-1} style={{ "--delivery-aspect": aspect } as CSSProperties} data-guides={guides || undefined}>
+        {selected && comparing && selected.takes.length >= 2 ? <div className="editor-compare">
+          {selected.takes.slice(0, 2).map(take => <EditorPlayer key={take.generationId} assetId={take.assetId} missing={false} {...playingProps} trimInMs={selected.trimInMs} trimOutMs={selected.trimOutMs} durationMs={selected.durationMs} prompt={selected.prompt} fit={fit} />)}
+        </div> : selected ? <>
+          <SoundPreview music={data.music ?? []} playheadMs={playheadMs} playing={playing} />
+          <EditorPlayer key={selected.id} assetId={selected.missing ? null : selected.assetId} missing={selected.missing} {...playingProps} onClipEnd={advanceShot}
+            trimInMs={selected.trimInMs} trimOutMs={selected.trimOutMs} durationMs={selected.durationMs} prompt={selected.prompt} fit={fit}
+            downloadHref={!exporting && !linkedFile && data.stitchAssetId ? `/api/media/${data.stitchAssetId}?download=1` : null} effects={selected.effects}
+            markup={selected.markup} markupTool={marking ? markupTool : null} noteText={noteText} onMarkupAdd={addMarkup}
+            videoRef={videoRef} seekMs={seekMs} seekRevision={seekRevision} positionMs={playheadMs} totalMs={timelineDuration(shots)} onTime={mediaTime}
+            area={selectedWork.find(row => row.region)?.region ?? null} frameAction={frameAction} />
+        </> : <EmptyState>Select a clip in the timeline.</EmptyState>}
+      </div>}
+    </Canvas>
+
+    <ProjectAssets><EditorMediaBin media={data?.media ?? []} sounds={data?.sounds ?? []} disabled={editLocked} revision={binRevision} onAdd={id => { void addMedia(id); if (frame.narrow) frame.update({ project: false }); }} onImport={importFile}
+      onEditStill={still => setImprove({ target: { media: "image", assetId: still.assetId, name: still.name }, clipId: null })} /></ProjectAssets>
+    {data && shots.length ? <EditorTimeline working={working}
+      shots={shots} selectedId={selected?.id ?? null} playheadMs={playheadMs} reducedMotion={reducedMotion} overlays={data.overlays} music={data.music}
+      onSelect={id => selectShot(id, false, true)} onOpenTrim={() => inspect("clip")} onOpenTracks={() => inspect("tracks")} onOpenEffects={() => inspect("effects")} onGenerative={() => setGenScope("all")}
+      onClipMenu={(id, anchor) => { if (id !== selected?.id) selectShot(id); clipAnchor.current = anchor; setMenu("clip"); }} onDropMedia={id => void addMedia(id)}
+      onSplit={(shot, atMs) => void post({ action: "sequence-edit", edit: { action: "split", clipId: shot.id, newId: newId("clip"), atMs } })}
+      onLaneMove={(track, id, startMs) => updateTrackClip(track, id, { startMs })} onTextMove={moveText} onTrim={onTrim} onMove={moveClip} onSeek={seek} disabled={editLocked}
+      onGestureChange={active => { setGesturing(active); if (!active) { previewTrim.current = null; edits.invalidateReads(); } }}
+      onTrimPreview={(id, trimInMs, trimOutMs) => { previewTrim.current = { id, trimInMs, trimOutMs }; edits.invalidateReads(); setData(current => current ? { ...current, shots: current.shots.map(shot => shot.id === id ? { ...shot, trimInMs, trimOutMs } : shot) } : current); }} /> : null}
+    <Inspector name={selected ? `Clip · ${selected.title || selectedIndex + 1}` : "Inspector"}
+      settings={selected && data && effectsProps && trim ? <EditorInspector key={selected.id} mode={inspector} shot={selected} aspect={nearestAspect(data.canvas)} disabled={reviewLocked}
+        clip={<><EffectsPanel section="clip" {...effectsProps} /><TrimFields clip={selected} draft={trim} disabled={editLocked} onChange={next => {
+          setTrimDraft(next);
+          const range = parseTrim(next, selected.durationMs);
+          if (range) onTrim(selected.id, range.start, range.end);
+        }} onRemove={() => onTrim(selected.id, 0, null)} /></>}
+        look={<EffectsPanel section="look" finishAvailable={data.finishAvailable?.grade} {...effectsProps} />}
+        sound={<TracksPanel overlays={data.overlays ?? []} music={data.music ?? []} media={data.media ?? []} sounds={data.sounds ?? []} playheadMs={playheadMs} disabled={editLocked} onAdd={(track, media) => void addTrackClip(track, media)} onUpdate={updateTrackClip} onRemove={(track, id) => void removeTrackClip(track, id)} />}
+        onPrompt={prompt => onAuthoredPatch({ prompt })} onPromptCommit={() => { void edits.flush(); }} onCamera={cameraPresetId => onAuthoredPatch({ cameraPresetId })}
+        onBlocking={patch => onAuthoredPatch(patch as never)} onGenerative={setGenScope} /> : undefined}
+      sent={job ? <TakeSent words={job.payload.userText} prompt={job.payload.prompt} model={job.payload.model} references={job.payload.references} compile={job.payload.compile} /> : selected ? <p className="text-muted">This clip has no saved model request.</p> : undefined}
+      review={linkedFile ? <div className="flex flex-col gap-4"><MediaPreviewButton assetId={linkedFile} name="Saved clip" kind="video" /><Link className="btn-quiet" href={`/api/media/${encodeURIComponent(linkedFile)}?download=1`}>Download</Link></div> : selected && data ? <EditorReview shot={selected} job={job} canGenerate={data.canGenerate} disabled={reviewLocked} marking={marking} markupTool={markupTool} noteText={noteText} comparing={comparing}
+        onChange={load} onReshoot={() => setPaid("reshoot")} onScore={() => setPaid("score")}
+        onHd={hdDraft ? () => { setHdMode(suggestedHdMode(hdDraft)); setPaid("hd"); } : undefined}
+        onImprove={job?.status === "succeeded" && job.result?.assetId && !selected.missing ? () => setImprove({ target: { media: "video", assetId: job.result!.assetId!, jobId: job.id, aspectRatio: job.payload.aspectRatio ?? null, durationSec: job.payload.durationSec ?? null, name: selected.title || `Clip ${selectedIndex + 1}` }, clipId: selected.id }) : undefined} onToggleMark={() => { setMarking(on => !on); setMarkupTool(current => current ?? "arrow"); }}
+        onMarkupTool={setMarkupTool} onNoteText={setNoteText} onSaveMarkup={onSaveMarkup}
+        onCompare={() => { setComparing(!comparing); writeReviewQuery(!comparing); if (frame.narrow) frame.update({ inspector: false }); }}
+        onPickTake={generationId => void post({ action: "pick-take", clipId: selected.id, shotId: authoredShotId(selected), generationId })} /> : undefined} />
+
+    {menu === "clip" && selected ? <MenuList label="Clip actions" anchor={clipAnchor.current} onClose={closeMenu} groups={[
+      { items: [
+        selected.assetId && !selected.missing ? { label: "Preview", onSelect: () => { setPlaying(false); setPreviewClip(true); } } : null,
+        { label: "Split at playhead", shortcut: "S", disabled: editLocked ? "Wait for the current change." : splitPosition <= selected.trimInMs || splitPosition >= (selected.trimOutMs ?? selected.durationMs) ? "Move the playhead inside the clip." : null, onSelect: () => void command("split") },
+        { label: "Duplicate clip", shortcut: "D", disabled: editLocked ? "Wait for the current change." : null, onSelect: () => void command("duplicate") },
+        { label: "Move earlier", shortcut: "Alt+ArrowLeft", disabled: editLocked ? "Wait for the current change." : selectedIndex <= 0 ? "This is the first clip." : null, onSelect: () => moveClip(selected.id, selectedIndex - 1) },
+        { label: "Move later", shortcut: "Alt+ArrowRight", disabled: editLocked ? "Wait for the current change." : selectedIndex >= shots.length - 1 ? "This is the last clip." : null, onSelect: () => moveClip(selected.id, selectedIndex + 1) },
+        { label: "Save trimmed clip to Assets", disabled: reviewLocked || !selected.assetId || selected.missing ? "This clip has no media to save." : null, onSelect: () => setMenu("save") },
+        { label: "Recast this clip", disabled: !selected.assetId || selected.missing ? "This clip has no media to recast." : null, href: recastHref(selected) },
+      ] },
+      { items: [{ label: "Remove from timeline", tone: "danger", shortcut: "Delete", disabled: editLocked ? "Wait for the current change." : null, onSelect: () => void command("remove") }] },
+    ]} /> : null}
+    {previewClip && selected?.assetId ? <MediaPreview src={`/api/media/${selected.assetId}`} kind="video" name={selected.title || "Selected clip"} onClose={() => setPreviewClip(false)} /> : null}
+
+    {menu === "save" ? <Sheet title="Save trimmed clip" size="sm" onClose={closeMenu} footer={<><button type="button" className="btn-quiet" onClick={closeMenu}>Cancel</button><button type="button" className="btn-outline cut label min-h-11 px-4" disabled={reviewLocked || !clipName.trim()} onClick={() => void onSaveClip()}>Save</button></>}>
+      <label className="grid gap-2"><span className="label field-label">Clip name</span><input className="field" value={clipName} maxLength={80} onChange={event => { setClipName(event.target.value); setClipError(null); }} /></label>
+      {clipError ? <p role="alert">{clipError}</p> : null}
+    </Sheet> : null}
+
+    {menu === "export" ? <Sheet title="Export edit" size="md" onClose={closeMenu} footer={<><button type="button" className="btn-quiet" onClick={closeMenu}>Cancel</button><button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled} onClick={() => { closeMenu(); void onExport(); }}>Export</button></>}>
+      <DeliveryControl canvas={data?.canvas ?? null} disabled={editLocked || !data?.project} onChange={canvas => { void post({ action: "sequence-edit", edit: { action: "canvas", canvas } }); }} />
+      <FinishControl value={finish} available={data?.finishAvailable} disabled={editLocked || exporting} onChange={setFinish} />
+    </Sheet> : null}
+
+    {paid ? <Sheet title={paid === "score" ? "Score again" : paid === "hd" ? "Make it HD" : paid === "frame" ? "Reshoot from this frame" : "Reshoot"} label="Confirm generation" size="sm" onClose={() => { frameBlob.current = null; setPaid(null); }} footer={<><button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPaid(null)}>Cancel</button><button type="button" className="btn-primary cut label min-h-11 px-4" disabled={reviewLocked || !quote || Boolean(quote.reviewError)} onClick={() => void confirmPaid()}>Let it rip</button></>}>
+      {paid === "hd" ? <><div role="radiogroup" aria-label="How to make it HD">{(["upscale-draft", "rerender"] as const).map(mode => <button type="button" className="btn-quiet min-h-11" key={mode} role="radio" aria-checked={hdMode === mode} onClick={() => setHdMode(mode)}>{HD_MODE_LABELS[mode]}</button>)}</div>
+        <p className="text-muted">{hdModeSays(hdMode)}</p></> : null}
+      {paid === "frame" ? <p className="text-muted">The take starts from the frame you were looking at.</p> : null}
+      <PriceLine estimate={quote} />
+      {quote?.reviewError ? <p role="alert">{quote.reviewError}</p> : null}
+    </Sheet> : null}
+
+    {shortcuts ? <EditorShortcuts onClose={() => setShortcuts(false)} /> : null}
+    <GenerativeEdits open={genScope !== null} scope={genScope ?? "all"} onClose={() => setGenScope(null)} clip={selected}
+      shots={shots} sounds={data?.sounds ?? []} aspectRatios={["16:9", "9:16", "1:1", "4:5", "21:9"]} pictureAspect={aspect}
+      frameMs={selected && sourcePosition.current?.id === selected.id ? sourcePosition.current.ms : selected?.trimInMs ?? 0} running={clipWork.work.length}
+      onStart={startEdit} onStarted={started => clipWork.add({ id: started.id, clipId: started.op === "speech" ? null : selected?.id ?? null, land: "add", name: selected?.title || "Edit", region: started.region })} />
+    {improve ? <ImproveTake target={improve.target} groupId={groupRef.current ?? sessionId()} onClose={() => setImprove(null)}
+      onStarted={id => clipWork.add({ id, clipId: improve.clipId, land: improve.target.media === "image" ? "bin" : "take", name: improve.target.name })} /> : null}
+  </Workspace>;
+}

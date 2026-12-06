@@ -1,0 +1,22 @@
+{
+  "note": "The shape of GET https://api.fal.ai/v1/models/billing-events as Fal documents it (read 5 December 2026), split over two pages. Amounts are made up.",
+  "pages": [
+    {
+      "billing_events": [
+        { "request_id": "req_video", "endpoint_id": "alibaba/wan-3.0/reference-to-video", "timestamp": "2026-12-05T10:00:40Z", "quantity": 5, "output_units": 5, "unit": "second", "unit_price": 0.05, "percent_discount": 10, "cost_subtotal": 0.25, "cost_discount": 0.025, "cost_total": 0.225, "cost_estimate_nano_usd": 225000000 },
+        { "request_id": "req_image", "endpoint_id": "fal-ai/flux/dev", "timestamp": "2026-12-05T10:00:12Z", "quantity": 2, "output_units": 2, "unit": "image", "unit_price": 0.025, "percent_discount": null, "cost_subtotal": 0.05, "cost_discount": 0, "cost_total": 0.05, "cost_estimate_nano_usd": 50000000 },
+        { "request_id": "req_someone_else", "endpoint_id": "fal-ai/flux/dev", "timestamp": "2026-12-05T10:00:10Z", "quantity": 1, "output_units": 1, "unit": "image", "unit_price": 0.025, "percent_discount": null, "cost_subtotal": 0.025, "cost_discount": 0, "cost_total": 0.025, "cost_estimate_nano_usd": 25000000 }
+      ],
+      "next_cursor": "Mg==",
+      "has_more": true
+    },
+    {
+      "billing_events": [
+        { "request_id": "req_video", "endpoint_id": "alibaba/wan-3.0/reference-to-video", "timestamp": "2026-12-05T10:00:41Z", "quantity": 1, "output_units": 1, "unit": "megapixel", "unit_price": 0.0125, "percent_discount": null, "cost_subtotal": 0.0125, "cost_discount": 0, "cost_total": 0.0125, "cost_estimate_nano_usd": 12500000 },
+        { "request_id": "req_broken", "endpoint_id": "fal-ai/flux/dev", "timestamp": "2026-12-05T10:00:05Z", "quantity": null, "output_units": null, "unit": null, "unit_price": null, "percent_discount": null, "cost_subtotal": null, "cost_discount": null, "cost_total": null, "cost_estimate_nano_usd": 0 }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  ]
+}

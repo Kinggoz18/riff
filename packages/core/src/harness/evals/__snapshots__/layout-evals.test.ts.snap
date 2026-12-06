@@ -1,0 +1,76 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`blocked-shot evals on the fake provider > compiles to a stable layout prompt for alibaba/wan-3.0/reference-to-video 1`] = `
+[
+  {
+    "id": "layout-crossing",
+    "negative": "grey stand-in shapes, clay material, proxy geometry",
+    "prompt": "Two people cross paths on a busy street at dusk. Video 1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red figure is Alex; the blue figure is Sam. Alex is walks left to right. Sam is walks right to left.",
+  },
+  {
+    "id": "layout-turntable",
+    "negative": "grey stand-in shapes, clay material, proxy geometry",
+    "prompt": "A pair of white sneakers on a grey pedestal. Video 1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red box is Sneakers. Sneakers is stands still.",
+  },
+  {
+    "id": "layout-chase",
+    "negative": "grey stand-in shapes, clay material, proxy geometry",
+    "prompt": "A red car races past a parked van on a coastal road. Video 1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red clay sedan is Car; the blue clay van is Van. Car is drives fast. Van is is parked.",
+  },
+  {
+    "id": "layout-pushin",
+    "negative": "grey stand-in shapes, clay material, proxy geometry",
+    "prompt": "A violinist plays alone on a stage. Video 1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red figure is Violinist. Violinist is plays.",
+  },
+]
+`;
+
+exports[`blocked-shot evals on the fake provider > compiles to a stable layout prompt for bytedance/seedance-2.5/reference-to-video 1`] = `
+[
+  {
+    "id": "layout-crossing",
+    "negative": null,
+    "prompt": "Two people cross paths on a busy street at dusk. @Video1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red figure is Alex; the blue figure is Sam. Alex is walks left to right. Sam is walks right to left.",
+  },
+  {
+    "id": "layout-turntable",
+    "negative": null,
+    "prompt": "A pair of white sneakers on a grey pedestal. @Video1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red box is Sneakers. Sneakers is stands still.",
+  },
+  {
+    "id": "layout-chase",
+    "negative": null,
+    "prompt": "A red car races past a parked van on a coastal road. @Video1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red clay sedan is Car; the blue clay van is Van. Car is drives fast. Van is is parked.",
+  },
+  {
+    "id": "layout-pushin",
+    "negative": null,
+    "prompt": "A violinist plays alone on a stage. @Video1 supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red figure is Violinist. Violinist is plays.",
+  },
+]
+`;
+
+exports[`blocked-shot evals on the fake provider > compiles to a stable layout prompt for minimax/h3-max/3d-to-video 1`] = `
+[
+  {
+    "id": "layout-crossing",
+    "negative": null,
+    "prompt": "Two people cross paths on a busy street at dusk. The layout video supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red figure is Alex; the blue figure is Sam. Alex is walks left to right. Sam is walks right to left.",
+  },
+  {
+    "id": "layout-turntable",
+    "negative": null,
+    "prompt": "A pair of white sneakers on a grey pedestal. The layout video supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red box is Sneakers. Sneakers is stands still.",
+  },
+  {
+    "id": "layout-chase",
+    "negative": null,
+    "prompt": "A red car races past a parked van on a coastal road. The layout video supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red clay sedan is Car; the blue clay van is Van. Car is drives fast. Van is is parked.",
+  },
+  {
+    "id": "layout-pushin",
+    "negative": null,
+    "prompt": "A violinist plays alone on a stage. The layout video supplies only the camera, blocking, relative positions, timing and occlusion. Each stand-in appears as its real subject, with real materials and natural light, as one continuous take unless the layout cuts. Stand-ins: the red figure is Violinist. Violinist is plays.",
+  },
+]
+`;

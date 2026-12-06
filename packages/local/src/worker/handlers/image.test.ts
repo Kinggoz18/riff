@@ -1,0 +1,604 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyStyle, picksForTier, resolveRole } from "@riff/core";
+import { fakeStillBytes, createFakeProvider } from "@riff/core/testing";
+import { nodeSha256 } from "../../hash.js";
+import { openLocal } from "../../runtime.js";
+import { createImageHandler } from "./image.js";
+import { resetWorkerForTests } from "../loop.js";
+import { clearHandlers } from "../registry.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  resetWorkerForTests();
+  clearHandlers();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tmp(): string {
+  const dir = mkdtempSync(join(tmpdir(), "riff-image-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, "files"), { recursive: true });
+  mkdirSync(join(dir, "tmp"), { recursive: true });
+  writeFileSync(join(dir, "secret.key"), randomBytes(32));
+  return dir;
+}
+
+function payloadBase(model: string, over: Record<string, unknown> = {}) {
+  return {
+    prompt: "a paper boat",
+    model,
+    useAs: "keyframe",
+    aspectRatio: "16:9",
+    resolution: "1K",
+    n: 1,
+    references: [],
+    projectId: null,
+    shotId: null,
+    reshoot: null,
+    ...over,
+  };
+}
+
+describe("image handler", () => {
+  it("improving a picture sends that picture alone, named as the one to change, with no other reference", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "imageEdit");
+    await s.getStorage().put("assets/local/ast_take/original.png", (async function* () { yield fakeStillBytes(); })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id: "ast_take", ownerId: "local", kind: "image", source: "generated", storageKey: "assets/local/ast_take/original.png", contentType: "image/png", bytes: 3, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+    const base = createFakeProvider({ kind: pick.provider === "fal" ? "fal" : "replicate" });
+    const captured: { input: Record<string, unknown> } = { input: {} };
+    const client = { ...base, submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => { captured.input = body.input ?? {}; return base.submit(body, signal); } };
+    const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { useAs: "edit", prompt: "Change this: make her smile. Keep everything else exactly as it is.", editSource: { assetId: "ast_take", sourceJobId: "job_take" } }) });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    await handler(claimed!, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) }, new AbortController().signal);
+    const images = Object.values(captured.input).flat().filter((value): value is string => typeof value === "string" && value.includes("/assets/"));
+    expect(images).toEqual(["https://files.example/fake/assets/ast_take"]);
+    expect(String(captured.input.prompt)).toContain("make her smile");
+    expect(String(captured.input.prompt)).toContain("Image 1: the picture to change.");
+  });
+
+  it("a picture edit the model refuses is made again on the next model that takes it", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "imageEdit");
+    await s.getStorage().put("assets/local/ast_take/original.png", (async function* () { yield fakeStillBytes(); })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id: "ast_take", ownerId: "local", kind: "image", source: "generated", storageKey: "assets/local/ast_take/original.png", contentType: "image/png", bytes: 3, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+    const base = createFakeProvider({ kind: pick.provider === "fal" ? "fal" : "replicate" });
+    const submitted: string[] = [];
+    // Only the first model refuses: the fake refuses any prompt with the marker, so the marker is dropped for the others.
+    const client = { ...base, submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => {
+      submitted.push(body.model ?? "");
+      const input = { ...(body.input ?? {}) } as Record<string, unknown>;
+      if (body.model !== pick.id && typeof input.prompt === "string") input.prompt = input.prompt.replace("[e005]", "");
+      return base.submit({ ...body, input }, signal);
+    } };
+    const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { useAs: "edit", prompt: "Change this: [e005] a red coat. Keep everything else exactly as it is.", editSource: { assetId: "ast_take", sourceJobId: "job_take" } }) });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    const out = await handler(claimed!, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) }, new AbortController().signal);
+    expect(submitted.length).toBe(2);
+    expect(submitted[0]).toBe(pick.id);
+    expect(submitted[1]).not.toBe(pick.id);
+    expect((out as { assetIds?: string[] }).assetIds?.length).toBe(1);
+  });
+
+  it("an improved shot picture replaces the picture it came from while the shot still uses it", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "imageEdit");
+    const NOW = new Date().toISOString();
+    await s.getStorage().put("assets/local/ast_old/original.png", (async function* () { yield fakeStillBytes(); })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id: "ast_old", ownerId: "local", kind: "image", source: "generated", storageKey: "assets/local/ast_old/original.png", contentType: "image/png", bytes: 3, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+    await s.repository.saveProject({ id: "prj_v", ownerId: "local", title: "Ad", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: null, shots: [] }, createdAt: NOW, updatedAt: NOW } as never);
+    await s.repository.insertShot({ id: "sht_v", projectId: "prj_v", index: 0, title: "Shot 1", prompt: "A boat", durationSec: 4, cameraPresetId: null, stylePresetId: null, startFrom: "image", startImageAssetId: "ast_old", mood: "", lighting: "", framing: "", cut: "hard", references: [], latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: NOW, updatedAt: NOW } as never);
+    const client = createFakeProvider({ kind: pick.provider === "fal" ? "fal" : "replicate" });
+    const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+    const improve = async () => {
+      await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { useAs: "edit", prompt: "Change this: yellow boat.", projectId: "prj_v", shotId: "sht_v", shotPicture: "first", editSource: { assetId: "ast_old", sourceJobId: "" } }) });
+      const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+      return (await handler(claimed!, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) }, new AbortController().signal)) as { assetIds: string[] };
+    };
+    const made = await improve();
+    expect((await s.repository.getShot("sht_v"))!.startImageAssetId).toBe(made.assetIds[0]);
+    // Another improvement of the old picture, after the shot moved on, does not take its place.
+    const later = await improve();
+    expect((await s.repository.getShot("sht_v"))!.startImageAssetId).toBe(made.assetIds[0]);
+    expect(later.assetIds[0]).not.toBe(made.assetIds[0]);
+  });
+
+  it.each(["image", "avatars"])("%s routes supplied faces through the visual path", async (tool) => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    await s.getStorage().put("assets/local/ast_face/original.png", (async function* () { yield new Uint8Array([1, 2, 3]); })(), {
+      contentType: "image/png",
+    });
+    await s.repository.saveAsset({
+      id: "ast_face",
+      ownerId: "local",
+      kind: "image",
+      source: "upload",
+      storageKey: "assets/local/ast_face/original.png",
+      contentType: "image/png",
+      bytes: 3,
+      width: null,
+      height: null,
+      durationSec: null,
+      posterKey: null,
+      createdAt: new Date().toISOString(),
+    });
+    const base = createFakeProvider({ kind: "replicate" });
+    const captured: { input: Record<string, unknown> } = { input: {} };
+    const client = {
+      ...base,
+      submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => {
+        captured.input = body.input ?? {};
+        return base.submit(body, signal);
+      },
+    };
+    const handler = createImageHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      storage: s.getStorage(),
+      artifacts: s.getArtifacts(),
+      repository: s.repository,
+      usage: s.usage,
+      ledger: s.ledger,
+      log: s.log,
+      dataDir,
+      clock: { now: () => Date.now() },
+      hash: nodeSha256,
+      clientFor: () => ({ client, pick }),
+    }));
+    await s.jobQueue.enqueue({
+      ownerId: "local",
+      kind: "image",
+      payload: payloadBase(pick.id, {
+        avatarId: tool === "avatars" ? "avt_test" : null,
+        references: [{ source: { type: "asset", id: "ast_face" }, role: "identity", strength: 1 }],
+      }),
+    });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    expect(claimed).toBeTruthy();
+    const ctx = {
+      queue: s.jobQueue,
+      heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+        s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+    };
+    const result = await handler(claimed!, ctx, new AbortController().signal);
+    expect((result as { providerJobId: string }).providerJobId).toContain("fake:visual:");
+    expect(captured.input.image_input).toEqual(["https://files.example/fake/assets/ast_face"]);
+    const assetIds = (result as { assetIds: string[] }).assetIds;
+    expect(assetIds).toHaveLength(1);
+    const asset = await s.repository.getAsset(assetIds[0]!);
+    expect(asset?.kind).toBe("image");
+    expect(asset?.contentType).toMatch(/png/);
+    const usage = await s.usage.list("local", { jobId: claimed!.id });
+    expect(usage.items.length).toBe(1);
+    s.db.close();
+  }, 45_000);
+
+  it("an avatar sheet bake scores likeness against the source photo", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    const now = new Date().toISOString();
+    await s.getStorage().put("assets/local/ast_face/original.png", (async function* () { yield new Uint8Array([1, 2, 3]); })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id: "ast_face", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/ast_face/original.png", contentType: "image/png", bytes: 3, width: null, height: null, durationSec: null, posterKey: null, createdAt: now });
+    for (const [id, pack] of [["avt_photo", "realistic"], ["avt_cel", "cel"]] as const) {
+      await s.repository.saveAvatar({ id, ownerId: "local", name: id, look: "a calm face", stylePackId: pack, traits: {}, sourceAssetId: "ast_face", locked: false, views: [], createdAt: now, updatedAt: now });
+    }
+    const client = createFakeProvider({ kind: "replicate" });
+    const calls: string[] = [];
+    const submit = client.submit;
+    client.submit = async (body, signal) => { calls.push(body.model ?? ""); return submit(body, signal); };
+    const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: ({ role }) => ({ client, pick: resolveRole(roles, role) }) }));
+    const likenessOf = async (avatarId: string) => {
+      await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { avatarId, viewLabels: ["Sheet"], aspectRatio: "4:3", references: [{ source: { type: "asset", id: "ast_face" }, role: "identity", strength: 1 }] }) });
+      const claimed = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+      const ctx = { queue: s.jobQueue, heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) };
+      return (await handler(claimed, ctx, new AbortController().signal)) as { likeness?: number | null };
+    };
+    expect((await likenessOf("avt_photo")).likeness).toBe(88);
+    const submitsAfterPhoto = calls.length;
+    expect(submitsAfterPhoto).toBe(2);
+    // A cartoon pack skips the check: one submit, no score.
+    expect((await likenessOf("avt_cel")).likeness).toBeUndefined();
+    expect(calls.length - submitsAfterPhoto).toBe(1);
+    s.db.close();
+  }, 90_000);
+
+  it("pick best makes two stills, asks once which is better, and puts that one first", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    const client = createFakeProvider({ kind: "replicate" });
+    const calls: string[] = [];
+    const submit = client.submit;
+    client.submit = async (body, signal) => { calls.push(body.model ?? ""); return submit(body, signal); };
+    const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: ({ role }) => ({ client, pick: resolveRole(roles, role) }) }));
+    const run = async (prompt: string) => {
+      await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { prompt, n: 2, pickBest: true }) });
+      const claimed = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+      const ctx = { queue: s.jobQueue, heartbeat: (u?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, u) };
+      return (await handler(claimed, ctx, new AbortController().signal)) as { assetIds: string[]; pick?: { index: number | null; reason: string } };
+    };
+    const first = await run("a boat");
+    expect(first.assetIds).toHaveLength(2);
+    expect(first.pick).toEqual({ index: 1, reason: "Closer to the prompt." });
+    expect(calls).toHaveLength(2); // one image run, one check
+    const second = await run("a boat [pick-2]");
+    expect(second.pick?.index).toBe(2);
+    const third = await run("a boat [pick-bad]");
+    expect(third.pick?.index).toBeNull();
+    expect(third.assetIds).toHaveLength(2);
+    s.db.close();
+  }, 90_000);
+
+  it("image restart after predictionId does not submit again", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    const base = createFakeProvider({ kind: "replicate" });
+    let submits = 0;
+    const client = {
+      ...base,
+      submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => {
+        submits += 1;
+        return base.submit(body, signal);
+      },
+    };
+    const pred = await base.submit({ version: pick.id, model: pick.id, input: { prompt: "walk [restart]" } });
+    const handler = createImageHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      storage: s.getStorage(),
+      artifacts: s.getArtifacts(),
+      repository: s.repository,
+      usage: s.usage,
+      ledger: s.ledger,
+      log: s.log,
+      dataDir,
+      clock: { now: () => Date.now() },
+      hash: nodeSha256,
+      clientFor: () => ({ client, pick }),
+    }));
+    const job = await s.jobQueue.enqueue({
+      ownerId: "local",
+      kind: "image",
+      payload: payloadBase(pick.id, { prompt: "walk [restart]" }),
+    });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    expect(claimed).toBeTruthy();
+    await s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, {
+      checkpoint: { predictionId: pred.id, callId: null },
+    });
+    const ctx = {
+      queue: s.jobQueue,
+      heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+        s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+    };
+    const result = await handler(claimed!, ctx, new AbortController().signal);
+    expect(submits).toBe(0);
+    expect((result as { providerJobId: string }).providerJobId).toBe(pred.id);
+    expect((result as { assetIds: string[] }).assetIds).toHaveLength(1);
+    const usage = await s.usage.list("local", { jobId: job.id });
+    expect(usage.items.length).toBe(1);
+    s.db.close();
+  }, 45_000);
+
+  it("style pack images follow user refs on the live-schema field", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    const base = createFakeProvider({ kind: "replicate" });
+    const captured: { input: Record<string, unknown> } = { input: {} };
+    const client = {
+      ...base,
+      submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => {
+        captured.input = body.input ?? {};
+        return base.submit(body, signal);
+      },
+    };
+    const handler = createImageHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      storage: s.getStorage(),
+      artifacts: s.getArtifacts(),
+      repository: s.repository,
+      usage: s.usage,
+      ledger: s.ledger,
+      log: s.log,
+      dataDir,
+      clock: { now: () => Date.now() },
+      hash: nodeSha256,
+      clientFor: () => ({ client, pick }),
+    }));
+    const now = new Date().toISOString();
+    const userIds = Array.from({ length: 12 }, (_, i) => `ast_u${i}`);
+    const packIds = ["ast_s0", "ast_s1", "ast_s2", "ast_s3"];
+    for (const id of [...userIds, ...packIds]) {
+      await s.getStorage().put(`assets/local/${id}/original.png`, (async function* () {
+        yield new Uint8Array([1, 2, 3]);
+      })(), { contentType: "image/png" });
+      await s.repository.saveAsset({
+        id,
+        ownerId: "local",
+        kind: "image",
+        source: "upload",
+        storageKey: `assets/local/${id}/original.png`,
+        contentType: "image/png",
+        bytes: 3,
+        width: null,
+        height: null,
+        durationSec: null,
+        posterKey: null,
+        createdAt: now,
+      });
+    }
+    await s.repository.saveReference({
+      id: "ref_01USER00000000000000000000",
+      ownerId: "local",
+      kind: "character",
+      name: "Hero",
+      notes: "",
+      assetIds: userIds,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await s.repository.saveReference({
+      id: "ref_01CEL000000000000000000000",
+      ownerId: "local",
+      kind: "style",
+      name: "Cel",
+      notes: "clean ink lines, flat color, cel look",
+      assetIds: packIds,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await s.jobQueue.enqueue({
+      ownerId: "local",
+      kind: "image",
+      payload: payloadBase(pick.id, {
+        stylePresetId: "cel",
+        references: [{ source: { type: "reference", id: "ref_01USER00000000000000000000" }, role: "identity", strength: 0.8 }],
+      }),
+    });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    expect(claimed).toBeTruthy();
+    const ctx = {
+      queue: s.jobQueue,
+      heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+        s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+    };
+    await handler(claimed!, ctx, new AbortController().signal);
+    expect(captured.input.image_input).toEqual(userIds.map((id) => `https://files.example/fake/assets/${id}`));
+    expect(captured.input.style_reference_images).toEqual(
+      packIds.slice(0, 2).map((id) => `https://files.example/fake/assets/${id}`),
+    );
+    expect(captured.input.image_weights).toEqual(Array.from({ length: 12 }, () => 0.8));
+    expect(captured.input).not.toHaveProperty("input_references");
+    s.db.close();
+  }, 45_000);
+
+  it("style phrase is on stills and video", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    const base = createFakeProvider({ kind: "replicate" });
+    const captured: { input: Record<string, unknown> } = { input: {} };
+    const client = {
+      ...base,
+      submit: async (body: Parameters<typeof base.submit>[0], signal?: AbortSignal) => {
+        captured.input = body.input ?? {};
+        return base.submit(body, signal);
+      },
+    };
+    const handler = createImageHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      storage: s.getStorage(),
+      artifacts: s.getArtifacts(),
+      repository: s.repository,
+      usage: s.usage,
+      ledger: s.ledger,
+      log: s.log,
+      dataDir,
+      clock: { now: () => Date.now() },
+      hash: nodeSha256,
+      clientFor: () => ({ client, pick }),
+    }));
+    const user = "a paper boat on rainwater";
+    await s.jobQueue.enqueue({
+      ownerId: "local",
+      kind: "image",
+      payload: payloadBase(pick.id, { prompt: user, stylePresetId: "cel" }),
+    });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    expect(claimed).toBeTruthy();
+    const ctx = {
+      queue: s.jobQueue,
+      heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+        s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+    };
+    await handler(claimed!, ctx, new AbortController().signal);
+    const expected = applyStyle(user, "clean ink lines, flat color, cel look");
+    expect(captured.input.prompt).toBe(`${expected}\n\nStyle Image 1: style only, use its look, not its content.`);
+    expect(captured.input).not.toHaveProperty("input_references");
+    s.db.close();
+  }, 45_000);
+
+  it("sheet cuts panels onto shots", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "image");
+    const client = createFakeProvider({ kind: "replicate" });
+    const handler = createImageHandler(() => ({
+      sleep: async () => undefined,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      storage: s.getStorage(),
+      artifacts: s.getArtifacts(),
+      repository: s.repository,
+      usage: s.usage,
+      ledger: s.ledger,
+      log: s.log,
+      dataDir,
+      clock: { now: () => Date.now() },
+      hash: nodeSha256,
+      clientFor: () => ({ client, pick }),
+    }));
+    const now = "2026-01-01T00:00:00.000Z";
+    await s.repository.saveProject({
+      id: "prj_sheet",
+      ownerId: "local",
+      title: "Short",
+      aspectRatio: "16:9",
+      world: { logline: "", story: "", scene: null, format: null, shots: [] },
+      createdAt: now,
+      updatedAt: now,
+    });
+    await s.repository.insertShot({
+      id: "sht_a",
+      projectId: "prj_sheet",
+      index: 0,
+      title: "Shot 1",
+      prompt: "boat",
+      durationSec: 4,
+      cameraPresetId: null,
+      stylePresetId: null,
+      startFrom: "blank",
+      startImageAssetId: null,
+      mood: "",
+      lighting: "",
+      framing: "",
+      cut: "hard",
+      references: [],
+      latestGenerationId: null,
+      trimInMs: 0,
+      trimOutMs: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await s.repository.insertShot({
+      id: "sht_b",
+      projectId: "prj_sheet",
+      index: 1,
+      title: "Shot 2",
+      prompt: "bridge",
+      durationSec: 4,
+      cameraPresetId: null,
+      stylePresetId: null,
+      startFrom: "blank",
+      startImageAssetId: null,
+      mood: "",
+      lighting: "",
+      framing: "",
+      cut: "continue",
+      references: [],
+      latestGenerationId: null,
+      trimInMs: 0,
+      trimOutMs: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await s.jobQueue.enqueue({
+      ownerId: "local",
+      kind: "image",
+      payload: payloadBase(pick.id, {
+        prompt: "One storyboard sheet, numbered panels",
+        useAs: "sheet",
+        projectId: "prj_sheet",
+        panelShotIds: ["sht_a", "sht_b"],
+      }),
+    });
+    const claimed = await s.jobQueue.claim({ kinds: ["image"] });
+    expect(claimed).toBeTruthy();
+    const ctx = {
+      queue: s.jobQueue,
+      heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+        s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+    };
+    await handler(claimed!, ctx, new AbortController().signal);
+    const a = await s.repository.getShot("sht_a");
+    const b = await s.repository.getShot("sht_b");
+    expect(a?.startImageAssetId).toBeTruthy();
+    expect(b?.startImageAssetId).toBeTruthy();
+    expect(a?.startFrom).toBe("image");
+    s.db.close();
+  }, 45_000);
+});
+
+it("tags all four sheet outputs with one batched, idempotent job", async () => {
+  const dataDir = tmp();
+  const s = openLocal({ dataDir, start: false });
+  try {
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    s.settings.set("modelRoles", picksForTier("medium"));
+    const pick = resolveRole(s.settings.getModelRoles(), "image");
+    const client = createFakeProvider({ kind: "replicate" });
+    const captured: Record<string, unknown>[] = [];
+    const submit = client.submit;
+    client.submit = async (body, signal) => { captured.push(body.input ?? {}); return submit(body, signal); };
+    const handler = createImageHandler(() => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }), sleep: async () => undefined }));
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { n: 4 }) });
+    const job = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+    const result = await handler(job, { queue: s.jobQueue, heartbeat: update => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal) as { assetIds: string[]; generationId: string };
+    expect(result.assetIds).toHaveLength(4);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toHaveProperty("n", 4);
+    const tags = (await s.jobQueue.list({ ownerId: "local", kind: ["tag"] })).items;
+    expect(tags).toHaveLength(1);
+    const payload = tags[0]!.payload as { assetId: string; assetIds: string[]; generationId: string };
+    expect([...payload.assetIds].sort()).toEqual([...result.assetIds].sort());
+    expect(payload.generationId).toBe(result.generationId);
+    const { enqueueTagJob } = await import("../../jobs/tag-api.js");
+    await enqueueTagJob({ ownerId: "local", queue: s.jobQueue, assetId: result.assetIds[0]!, assetIds: [...result.assetIds].reverse(), generationId: result.generationId, mediaKind: "image" });
+    expect((await s.jobQueue.list({ ownerId: "local", kind: ["tag"] })).items).toHaveLength(1);
+  } finally { s.db.close(); }
+});

@@ -1,0 +1,275 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "fal-ai/nano-banana-pro/edit",
+    "version": "fal-ai/nano-banana-pro/edit"
+  },
+  "components": {
+    "schemas": {
+      "Input": {
+        "type": "object",
+        "properties": {
+          "thinking_level": {
+            "description": "Thinking effort. Pro Image supports only high; omit to retain its provider default. An explicit level requests summaries unless include_thoughts overrides it. Thinking cannot be disabled.",
+            "title": "Thinking Level",
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "high"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolution": {
+            "description": "The resolution of the image to generate.",
+            "type": "string",
+            "title": "Resolution",
+            "enum": [
+              "1K",
+              "2K",
+              "4K"
+            ],
+            "default": "1K"
+          },
+          "aspect_ratio": {
+            "description": "The aspect ratio of the generated image, including 1:4, 4:1, 1:8 and 8:1.",
+            "title": "Aspect Ratio",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "21:9",
+                  "16:9",
+                  "3:2",
+                  "4:3",
+                  "5:4",
+                  "1:1",
+                  "4:5",
+                  "3:4",
+                  "2:3",
+                  "9:16",
+                  "4:1",
+                  "1:4",
+                  "8:1",
+                  "1:8"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "auto"
+          },
+          "include_thoughts": {
+            "description": "Whether to include thought summaries. Omit to preserve the existing behavior: an explicit thinking_level requests summaries. Set limit_generations=false to return summary text in description. This does not disable thinking or return intermediate thought images.",
+            "title": "Include Thoughts",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "system_prompt": {
+            "type": "string",
+            "description": "Optional system instruction that steers the model's persona and output style across the request. Leave blank to omit; when provided, it is sent as the system instruction to Gemini (or as a system message on OpenAI-compatible providers).",
+            "maxLength": 50000,
+            "title": "System Prompt",
+            "default": ""
+          },
+          "return_history": {
+            "description": "Return reusable native conversations with original image parts and provider thought signatures. Uses a native provider. Each generated conversation is independent; send its messages as history for the next turn.",
+            "type": "boolean",
+            "title": "Return History",
+            "default": false
+          },
+          "sync_mode": {
+            "type": "boolean",
+            "description": "If `True`, the media will be returned as a data URI and the output data won't be available in the request history.",
+            "title": "Sync Mode",
+            "default": false
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The prompt for image editing.",
+            "maxLength": 50000,
+            "title": "Prompt",
+            "minLength": 3,
+            "examples": [
+              "make a photo of the man driving the car down the california coastline"
+            ]
+          },
+          "history": {
+            "description": "Previous native user/model turns. Replay a returned conversation's messages unchanged, including thought signatures; the current prompt is appended as a new user turn.",
+            "type": "array",
+            "title": "History",
+            "items": {
+              "$ref": "#/components/schemas/GeminiMessage"
+            }
+          },
+          "output_format": {
+            "type": "string",
+            "description": "The format of the generated image.",
+            "title": "Output Format",
+            "enum": [
+              "jpeg",
+              "png",
+              "webp"
+            ],
+            "default": "png"
+          },
+          "num_images": {
+            "type": "integer",
+            "description": "The number of images to generate.",
+            "maximum": 4,
+            "minimum": 1,
+            "title": "Number of Images",
+            "default": 1
+          },
+          "temperature": {
+            "description": "Sampling temperature. Omit to use the provider default of 1. Explicit values use a direct Google or Vertex API.",
+            "title": "Temperature",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context": {
+            "description": "Ordered text, original images, PDF or UTF-8 text documents appended to the current prompt. Uses a native provider. Images count toward the total 14-reference limit.",
+            "type": "array",
+            "title": "Context",
+            "items": {
+              "discriminator": {
+                "propertyName": "type",
+                "mapping": {
+                  "signature": "#/components/schemas/GeminiSignaturePart",
+                  "image": "#/components/schemas/GeminiImagePart",
+                  "text": "#/components/schemas/GeminiTextPart",
+                  "document": "#/components/schemas/GeminiDocumentPart"
+                }
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/GeminiTextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/GeminiImagePart"
+                },
+                {
+                  "$ref": "#/components/schemas/GeminiDocumentPart"
+                },
+                {
+                  "$ref": "#/components/schemas/GeminiSignaturePart"
+                }
+              ]
+            }
+          },
+          "image_passthrough": {
+            "description": "Send reference images and return provider images without resizing or re-encoding, preserving transparency and metadata. Uses direct Google or Vertex APIs; the returned image format may differ from output_format.",
+            "type": "boolean",
+            "title": "Image Passthrough",
+            "default": false
+          },
+          "top_p": {
+            "description": "Nucleus sampling probability. Omit to use the provider default of 0.95. Explicit values use a direct Google or Vertex API.",
+            "title": "Top P",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_urls": {
+            "type": "array",
+            "description": "The URLs of the images to use for image-to-image generation or image editing.",
+            "title": "Image URLs",
+            "examples": [
+              [
+                "https://storage.googleapis.com/falserverless/example_inputs/nano-banana-edit-input.png",
+                "https://storage.googleapis.com/falserverless/example_inputs/nano-banana-edit-input-2.png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "seed": {
+            "description": "The seed for the random number generator.",
+            "title": "Seed",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit_generations": {
+            "type": "boolean",
+            "description": "Experimental parameter to limit the number of generations from each round of prompting to 1. Set to `True` to to disregard any instructions in the prompt regarding the number of images to generate.",
+            "title": "Limit Generations",
+            "default": true
+          },
+          "safety_tolerance": {
+            "description": "The safety tolerance level for content moderation. 1 is the most strict (blocks most content), 6 is the least strict.",
+            "type": "string",
+            "title": "Safety Tolerance",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6"
+            ],
+            "default": "4"
+          },
+          "max_output_tokens": {
+            "description": "Maximum output tokens for the generation. Omit to retain the provider default. Explicit values use a direct Google or Vertex API.",
+            "title": "Max Output Tokens",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32768
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enable_web_search": {
+            "type": "boolean",
+            "description": "Enable web search for the image generation task. This will allow the model to use the latest information from the web to generate the image.",
+            "title": "Enable Web Search",
+            "default": false
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "Output": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  }
+}

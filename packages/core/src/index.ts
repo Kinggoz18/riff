@@ -1,0 +1,657 @@
+export type * from "./types.js";
+export type { Repository, ShotPatch } from "./repository.js";
+export type { JobQueue, EnqueueInput, ClaimOptions, HeartbeatUpdate, JobFilter } from "./job-queue.js";
+export { JOB_CONCURRENCY, JOB_DEFAULTS, assertClaimOptions, assertEnqueue, assertHeartbeat, assertResult } from "./job-queue.js";
+export type { Storage, ByteStream, ObjectInfo, ObjectBody, StorageTestResult } from "./storage.js";
+export { assertContentType, assertStorageKey, isStorageKey, readAll, DEFAULT_PRESIGN_TTL_SEC } from "./storage.js";
+export type { Identity } from "./identity.js";
+export type { UsageMeter, NewUsageEntry } from "./usage-meter.js";
+export { assertUsage } from "./usage-meter.js";
+export { SETTLE_CHECKS_MS, SETTLE_EVERY_MS, SETTLE_FOR_MS, assertSettle, billedCost, billedLine, nextSettleCheck, settledAmount, type SettleOutcome } from "./usage/settle.js";
+export type { Capabilities, Brand } from "./capabilities.js";
+export type { Clock } from "./clock.js";
+export { ManualClock, iso, systemClock } from "./clock.js";
+export { RiffError, conflict, invalidInput, isRiffError, leaseLost, notFound, storageLocalOnly, toRiffError } from "./errors.js";
+export { MAX_JSON_CHARS, assertJson, type Json } from "./json.js";
+export { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, compareKeys, decodeCursor, encodeCursor, pageLimit, pageSorted } from "./page.js";
+export { ID_PREFIXES, isId, newId, type IdKind } from "./ids.js";
+export { MICRO, formatUsd, formatCost, usdToMicros } from "./money.js";
+export { formatBytes } from "./bytes.js";
+export {
+  assertLibraryImages,
+  assertReferenceCombination,
+  parseReferenceUse,
+  parseReferenceUses,
+  validateAsset,
+  validateAvatar,
+  validateGeneration,
+  validateProject,
+  validateReference,
+  validateReferenceUses,
+  validateShot,
+  validateUser,
+} from "./validate.js";
+export {
+  defaultRoleForKind,
+  providerImages,
+  providerImageSlots,
+  referenceCap,
+  REFERENCE_KIND_LABELS,
+  REFERENCE_ROLE_LABELS,
+  VIDEO_REFERENCE_FALLBACK_CAP,
+} from "./references/expand.js";
+export type { Lookup, ImageSlot, ReferenceSnapshot } from "./references/expand.js";
+export { createProviderClient, clearProviderCache, attachSchema } from "./provider/client.js";
+export { liveProviderAllowed, paidWorkNeedsBucket, refuseLiveFetch, isProviderHost } from "./provider/live-mode.js";
+export { FRAME_SAMPLE_FPS, FRAME_SAMPLE_MAX, frameSampleCount, shouldSampleVideoFrames } from "./provider/frames.js";
+export type { ProviderClient } from "./provider/client.js";
+export type { ProviderKind } from "./provider/models.js";
+export { BUNDLED_PROVIDERS, isBundledModule, registerBundledProvider, unregisterBundledProvider, type BundledProvider } from "./provider/bundled.js";
+export { LOCAL_MODULE, LOCAL_NO_KEY, LOCAL_VERSION, LOCAL_MODEL_KINDS, createLocalAdapter, listLocalServerModels, localAddress, localHost, localPresets, localRoles, localSchema, parseLocalConfig, sizeForShape, type LocalConfig, type LocalModel, type LocalModelKind } from "./provider/local/adapter.js";
+export { providerDescriptor, providerDescriptors, registerProvider, unregisterProvider, type ProviderClientContext, type ProviderDescriptor } from "./provider/registry.js";
+export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef } from "./provider/models.js";
+export { estimateVideo, estimateForModel } from "./provider/rates.js";
+export { REPLICATE_LISTED_RATES, replicateListedRates, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates } from "./provider/listed-prices.js";
+export { FAL_PRICES } from "./provider/fal/adapter.js";
+export type { FalPrice } from "./provider/listed-prices.js";
+export { parseModelPage, readModelPage, ratesFromTiers, parseUsd, MODEL_PAGE_BASE } from "./provider/replicate/page.js";
+export type { PageModel, PageTier } from "./provider/replicate/page.js";
+export { REPLICATE_PAGE_RATES } from "./provider/replicate/page-rates.js";
+export type { VideoEstimateInput } from "./provider/rates.js";
+export {
+  estimate,
+  priceCallPlan,
+  listedRateFromRaw,
+  lineCost,
+  DEFAULT_ESTIMATE_SETTINGS,
+} from "./usage/estimate.js";
+export type {
+  Estimate,
+  EstimateJob,
+  CallPlanItem,
+  EstimateLine,
+  EstimateSettings,
+  ListedRate,
+  RateTable,
+  RateUnit,
+} from "./usage/estimate.js";
+export {
+  mapHttpStatus,
+  modelNetworkError,
+  sanitizeProviderText,
+  isLikenessReject,
+  likenessRejectedError,
+  PROVIDER_BASE,
+} from "./provider/http.js";
+export {
+  realFacesOf,
+  realFacesTable,
+  planFaceRoute,
+  assertFaceRoute,
+  hasPhotorealFace,
+  faceSwapMessage,
+  noFaceModelCopy,
+  shortModelName,
+  isSeedanceId,
+  isKlingO3Id,
+  isKlingMotionControlId,
+  modelIdKey,
+} from "./provider/real-faces.js";
+export type { RealFaces, RealFacesRow, FaceRoute } from "./provider/real-faces.js";
+export {
+  providerPresets,
+  registerProviderPresets,
+  unregisterProviderPresets,
+  uniquePresetPins,
+  presetCoverageErrors,
+  presetFor,
+  presetByPick,
+  presetDisplayName,
+  listedPresetId,
+  defaultProviderFor,
+  missingKeyRoles,
+  picksForTier,
+  pinTier,
+  PLANNER_TIER,
+  qualityFromRoles,
+  QUALITY_TIERS,
+  QUALITY_LABELS,
+  type PresetRow,
+  type QualityTier,
+  type QualityPreset,
+} from "./provider/presets.js";
+export { MODEL_ROLES, ROLE_LABELS, ROLE_SEARCH, TEXT_ROLES, isModelRole, isTextRole, type ModelRole } from "./provider/roles.js";
+export {
+  FACE_ROLES,
+  assignAudio,
+  assignGuideVideo,
+  assignIdentityImages,
+  orderReferenceSlots,
+  fitReferenceSlots,
+  legacyLegend,
+  SETTING_USE,
+  STILL_IDENTITY_USE,
+  STILL_OBJECT_USE,
+  referenceLegend,
+  referenceHandles,
+  withReferenceLegend,
+  bindReferencePrompt,
+  assignLastImage,
+  assignSourceVideo,
+  assignStartImage,
+  assertReferenceSemantics,
+  capsTakeFaces,
+  emptyVisualNeed,
+  ensureFaceCapable,
+  ensureWeightCapable,
+  schemaHasImageWeights,
+  hasVisualNeed,
+  missingFaceRole,
+  roleTakesFaces,
+  schemaTakesVisuals,
+  visualRoute,
+} from "./provider/face.js";
+export type { FaceRole, ReferenceSemantics, VisualNeed } from "./provider/face.js";
+export {
+  capabilitiesFromSchema,
+  declaredMaxLength,
+  nestedMaxItems,
+  declaredMaxItems,
+  assertInputFits,
+  imageCountField,
+  inputProps,
+  inputSchema,
+  nativeAudioKey,
+  nativeAudioSupported,
+  normalizeOpenApi,
+  requiredInputFields,
+  roleMatches,
+  rolesFor,
+  schemaNumberInput,
+  schemaScalar,
+  assignSchemaScalar,
+} from "./provider/schema.js";
+export type { ModelCapabilities, OpenApiSchema, JsonSchema } from "./provider/schema.js";
+export type { CatalogModel, RoleOption, Prediction, PredictionStatus, PredictionUrls } from "./provider/models.js";
+export { outputUrls, parseCatalogModel, parseModelId, parseReplicateModelId, predictionText } from "./provider/models.js";
+export { nextPollDelay, POLL_FIRST_MS, POLL_THEN_MS } from "./provider/poll.js";
+export { streamUrl } from "./provider/stream.js";
+export { runPaid, readPredictionUrls, readPaidCheckpoint } from "./paid/run.js";
+export type { PaidCtx, PaidCheckpoint, PaidArtifact, PaidResult, PaidLog } from "./paid/run.js";
+export { DEFAULT_BUDGET, wouldExceed, budgetError, assertBudgetCaps } from "./paid/budget.js";
+export type { BudgetCaps, CapKind } from "./paid/budget.js";
+export { ArtifactStore } from "./artifacts/store.js";
+export type { Artifact, ArtifactKind, ArtifactPut, ArtifactQuality, ArtifactRef, ArtifactRows } from "./artifacts/store.js";
+export { canonicalJson, hashJson } from "./hash.js";
+export type { HashFactory, IncrementalHash } from "./hash.js";
+export { runPipeline, upstreamChanged } from "./stages/run.js";
+export type { PipelineCheckpoint, StageCheck, StageDef, StageRunnerCtx, StageSnapshot, StageState } from "./stages/run.js";
+export { hdGateValid, hdNote, openTweak, pickResolutions } from "./draft/pick.js";
+export type { DraftPicks, NewDraft } from "./draft/pick.js";
+export { capableModel, modelGone, resolveRole, loadRoleModel, videoRoleForQuality, draftPlan, hdPlan, shotPlan, usageFromPaid, missingProviderMessage } from "./router/role.js";
+export type { RolePick } from "./router/role.js";
+export {
+  assertVideoPayload,
+  buildVideoInput,
+  buildUpscaleInput,
+  emptyVideoPayload,
+  videoContentKey,
+  videoIdempotencyKey,
+  isStartFrameType,
+  GENERATE_PROMPT_MAX,
+  VIDEO_PROMPT_MAX,
+  PROMPT_CEILING,
+  START_FRAME_MAX_BYTES,
+  START_FRAME_TYPES,
+  DRAFT_TAKES_MAX,
+} from "./jobs/video.js";
+export type { TakeSet, ShotGroup, SequenceContext, HdRun, VideoPayload, VideoResult, VideoCheckpoint, VideoMode, VideoQuality, MotionGuide } from "./jobs/video.js";
+export {
+  assertRecastPayload,
+  assertRecastVideoRequest,
+  buildRecastVideoInput,
+  recastRequestWords,
+  recastPromptLimit,
+  recastAspectFromSize,
+  recastPrepareLongSide,
+  emptyRecastPayload,
+  recastGuidePrompt,
+  recastModeLine,
+  recastUnboundRule,
+  recastUnboundMapText,
+  recastSlicePlace,
+  recastSegmentPrompt,
+  recastCastLock,
+  recastHasOtherForm,
+  recastGuideKind,
+  buildRecastPrompt,
+  RECAST_DESCRIBE_PROMPT,
+  RECAST_ALWAYS_LINES,
+  RECAST_CONFLICT_RULES,
+  RECAST_OTHER_FORM_LINE,
+  recastGuideFingerprint,
+  recastHoldPlan,
+  recastIdempotencyKey,
+  recastFixAction,
+  isRecastSourceType,
+  RECAST_FIX_LABEL,
+  RECAST_PROMPT_MAX,
+  RECAST_JOB_TIMEOUT_MS,
+  RECAST_SOURCE_MAX_BYTES,
+  RECAST_SOURCE_TYPES,
+  RECAST_PREPARE_FPS,
+  RECAST_PREPARE_LONG_SIDE,
+  RECAST_PREPARE_CRF,
+  RECAST_PITCH_SEMITONES,
+  RECAST_HOLD_MIN_SEC,
+  RECAST_HOLD_MAX_SEC,
+  RECAST_GUIDE_AUDIO_BITRATE,
+  RECAST_BANNED_VIDEO_TOKENS,
+} from "./jobs/recast.js";
+export type {
+  RecastPayload,
+  RecastResult,
+  RecastQualityHold,
+  RecastCheckpoint,
+  RecastMode,
+  RecastMotionGuide,
+  RecastQuality,
+  RecastReplaceRole,
+  RecastAudioExport,
+  RecastFailFrame,
+  RecastMaskFix,
+  RecastFixId,
+  RecastFixPlan,
+} from "./jobs/recast.js";
+export {
+  RECAST_PREPARE_STAGES,
+  RECAST_MASK_STAGES,
+  RECAST_PROMPT_STAGES,
+  RECAST_RENDER_STAGES,
+} from "./recast/stages.js";
+export type { RecastStageName } from "./recast/stages.js";
+export { suggestMotionGuide, MOTION_GUIDE_HINTS } from "./recast/suggest.js";
+export type { MotionSuggestion } from "./recast/suggest.js";
+export {
+  assertImagePayload,
+  buildImageInput,
+  emptyImagePayload,
+  imageCountMax,
+  imageIdempotencyKey,
+  imageReferenceCap,
+  IMAGE_REFERENCE_FALLBACK_CAP,
+  imageResolution,
+  schemaTakesImageIn,
+  sheetCount,
+  IMAGE_JOB_TIMEOUT_MS,
+  IMAGE_MAX_BYTES,
+  IMAGE_PAID_TIMEOUT_MS,
+  IMAGE_POSTER_FALLBACK_BYTES,
+  IMAGE_PROMPT_MAX,
+} from "./jobs/image.js";
+export type { ImagePayload, ImageResult, ImageCheckpoint, ImageUseAs } from "./jobs/image.js";
+export { buildVisionInput, visionSlotLabel, visionTakesVideo, withVisionLabels } from "./jobs/vision.js";
+export type { VisionStill } from "./jobs/vision.js";
+export {
+  avatarBakePrompt,
+  avatarLookText,
+  avatarPrompt,
+  avatarSheetPrompt,
+  castBakePrompt,
+  NO_TEXT_LINE,
+  expandAvatar,
+  isBakedAvatarView,
+  isBuiltinLayoutId,
+  prefixLook,
+  prefixLooks,
+  packViewJobs,
+  AVATAR_SHEET_LABEL,
+  AVATAR_SHEET_LAYOUT,
+  GENERATED_VIEW_LABELS,
+} from "./avatars/prompt.js";
+export type { ImageRefPlan } from "./avatars/prompt.js";
+export {
+  AVATAR_TRAIT_DEFAULTS,
+  TRAIT_CATEGORIES,
+  avatarCreateIssue,
+  formatTraitPhrases,
+  parseTraits,
+  sanitizeTraits,
+  setTrait,
+  traitCategory,
+  traitOption,
+  visibleTraitCategories,
+  visibleTraitOptions,
+} from "./avatars/traits.js";
+export type { TraitCategory, TraitCategoryId, TraitOption, TraitSlide } from "./avatars/traits.js";
+export { CAMERA_PRESETS, cameraPhrase, applyCamera, cameraCap } from "./cameras/presets.js";
+export {
+  CATALOG,
+  FEATURES,
+  FLOW_OWNERS,
+  TOOLS,
+  TOOL_STATUSES,
+  EXPLORE_ROWS,
+  EXPLORE_ROW_LABELS,
+  CATALOG_KINDS,
+  CATALOG_PARTS,
+  catalogById,
+  catalogPageHref,
+  catalogShown,
+  catalogState,
+  deepLinkFor,
+  featureById,
+  featurePageHref,
+  featuresForTool,
+  featuresGroupedByTool,
+  isFeature,
+  isTool,
+  launcherLabel,
+  oneLinerOk,
+  parseCatalogPart,
+  parseExploreRow,
+  writeExploreQuery,
+  writeToolQuery,
+  toolById,
+  toolsInRow,
+  toolThumbSrc,
+  toolExampleSrc,
+  usedInLabel,
+} from "./tools/catalog.js";
+export type { CatalogEntry, CatalogKind, CatalogPart, ExploreRowId, FeatureEntry, ToolEntry, ToolStatus } from "./tools/catalog.js";
+export { parseScore, parseSceneScore, overallScore, parseTags, parseBatchTags, parseLikeness, parsePick, overall } from "./qa/parse.js";
+export { qaPictureSplit, qaFrameTimes, qaFrameLabel, QA_FRAME_FALLBACK_FPS, QA_CUT_FRAME_GAP_SEC, type QaPictureSplit } from "./qa/frames.js";
+export { screenPoint, expectedHeads, framingFinding, measureFix, pendingFixes, FRAMING_TOLERANCE } from "./qa/fixes.js";
+export { clipMeasures, deadTrim, deadTrimLine, TRIM_BREATH_SEC, TRIM_MIN_KEEP_SEC, type DeadTrim, measureFindings, measureLine, motionWord, parseBlank, parseSceneScores, parseStill, CUT_SCENE_SCORE, STILL_MIN_SEC, type ClipMeasures, type MeasureFinding, type Span as MeasureSpan } from "./qa/measures.js";
+export { applyReshootHint, reshootClause, reshootSeed, weakestAxis, type QaAxis } from "./qa/reshoot-hint.js";
+export { qaWhyLine, qaReshootLine } from "./qa/why.js";
+export * from "./qa/sound.js";
+export { outcomeOf, outcomeLabel, jobNeedsYou, formatEta, workLine, progressCopy, OUTCOME_LABELS } from "./jobs/progress.js";
+export type { OutcomeStatus } from "./jobs/progress.js";
+export {
+  assertQaPayload,
+  emptyQaPayload,
+  qaIdempotencyKey,
+  QA_FLOOR,
+  QA_JOB_TIMEOUT_MS,
+  QA_MAX_ATTEMPTS,
+  QA_MAX_RESHOOTS,
+  QA_PAID_TIMEOUT_MS,
+  QA_SCORE_SYSTEM,
+  QA_RECAST_SCORE_SYSTEM,
+  QA_TAG_SYSTEM,
+  QA_LIKENESS_SYSTEM,
+  QA_PICK_SYSTEM,
+  QA_TAG_BATCH_SYSTEM,
+} from "./jobs/qa.js";
+export type { QaPayload, QaResult, QaCheckpoint } from "./jobs/qa.js";
+export {
+  assertTagPayload,
+  emptyTagPayload,
+  tagIdempotencyKey,
+  TAG_JOB_TIMEOUT_MS,
+  TAG_MAX_ATTEMPTS,
+  TAG_BATCH_MAX,
+  TAG_PAID_TIMEOUT_MS,
+} from "./jobs/tag.js";
+export type { TagPayload, TagResult, TagCheckpoint, TagMediaKind } from "./jobs/tag.js";
+export { VIEW_ANGLES, viewAngle, applyView } from "./views/angles.js";
+export type { ViewAngle } from "./views/angles.js";
+export {
+  STYLE_PACKS,
+  applyLook,
+  applyStyle,
+  isStylePackId,
+  packPhraseFromNotes,
+  stylePack,
+  stylePhrase,
+} from "./styles/packs.js";
+export type { PlanLimits } from "./planner/parse.js";
+export { COMPILE_LEGEND_RESERVE } from "./jobs/limits.js";
+export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, scriptFieldRoom, SHOT_ROOM_FLOOR, PLAN_FIELD_FLOORS, type PlanFieldRoom } from "./planner/room.js";
+export { clipText } from "./planner/clip.js";
+export { clipDroppable, directionLine } from "./jobs/clip-fit.js";
+export { learnPictureLimit, learnedEndFrameRoom, forgetLearnedLimits, END_FRAME_PICTURES_HINT } from "./provider/learned-limits.js";
+export { openingCast, sharedSpots, withSpotsApart, withoutFigures, withEmptyOpening, openingCastLine, NOBODY_YET_LINE } from "./planner/open.js";
+export { CAST_LINE } from "./planner/names.js";
+export { parsePlan, plannerSystem, plannerCameraIds, PLANNER_MAX_SHOTS, PLANNER_LENSES } from "./planner/parse.js";
+export type { PlannedShot, PlannedCharacter } from "./planner/parse.js";
+export { readScript } from "./planner/script.js";
+export { IDEA_PASSES, SCRIPT_PASSES, treatmentPrompt, parseTreatment, beatsPrompt, parseBeats, shotsContext, planLints, reviewPrompt, parseReview, parseReviewScene, parseReviewCharacters, parseReviewLayout, applyPlanEdits, withTreatmentWorld, type ReviewOpts, type TreatmentWorld, type PlanPass, type Treatment, type Beat as PlanBeat, type PlanLint, type PlanEdit } from "./planner/passes.js";
+export { FIRST_MOMENT, stillWords } from "./planner/still.js";
+export { namesOwnPlace } from "./harness/place.js";
+export { inPicture, renamed, backOnlyLine, headCount, headCountLine, pictureRuleLines, takeRuleLines, ONE_FRAME, FRAME_LINE, placeOnly, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, LOOK_LOCK_LINE, PEOPLE_APART_LINE, type InPicture, type PictureFacts } from "./planner/picture-rules.js";
+export { CLIP_PICTURE_RULES, pictureQuestions, pictureCheckPrompt, parsePictureCheck, remakeLine, pictureFaultNote, keepRemake, PICTURE_FAULT_LABEL, PICTURE_CHECK_SKIPPED, JSON_ONLY_LINE, refusedForNow, type PictureFault, type PictureFaultId, type PictureCheckKind, type PictureCheckAsk } from "./planner/picture-check.js";
+export { varietyLine, seededRandom, drawPerson } from "./planner/variety.js";
+export { SHOT_INVARIANTS, shotIncoherence, coherentShots, cameraPresetForWords, castByWords, presence, fillsFrame, planPeople, type Incoherence, type InvariantId, type CoherenceContext } from "./planner/coherence.js";
+export { spatialPlans, spatialLine, spatialFaults, parseLayout, type PlannedLayout, type SpatialPlan, type Side } from "./planner/spatial.js";
+export { briefGenre, directionLints, directShots, directionRules, sceneFromShots, withoutShownWords, FILMABLE_FIELDS, type DirectionLint, type DirectionKind, type DirectionContext } from "./planner/direct.js";
+export { GENRES, genreLine, genreOf, isGenreId, type Genre } from "./planner/genres.js";
+export type { PlanStyle } from "./planner/parse.js";
+export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
+export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";
+export type { ScriptScene, ScriptRead } from "./planner/script.js";
+export { fitDuration, mergeScriptPlan, scriptPlanPrompt, textPlanPrompt, mergeTextPlan, clockLabel } from "./planner/script-plan.js";
+export type { DurationLimits } from "./planner/script-plan.js";
+export {
+  MOOD_OPTIONS,
+  LIGHTING_OPTIONS,
+  isMoodOption,
+  isLightingOption,
+  FRAMING_OPTIONS,
+  isFramingOption,
+  framingPhrase,
+} from "./planner/mood-lighting.js";
+export { planWithRepair, firstPlanPrompt, repairPlanPrompt } from "./planner/repair.js";
+export type { PlanCall, PlanResult } from "./planner/repair.js";
+export { resolveAtNames, mergeReferences, keepValidLinks, castEntries, castLine, castForShot, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, ARRIVE_LOOK, LATER_LOOK, arrivingOf, usesAvatar } from "./planner/names.js";
+export type { NameLookup, CastEntry } from "./planner/names.js";
+export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, withoutPicturedLooks, PICTURED_LOOK_RULE } from "./planner/people.js";
+export type { People, PlanPerson, Person } from "./planner/people.js";
+export { lintCuts, plannedRuntimeSec, fitPromptLength } from "./planner/lint.js";
+export { fitPrompt, fitDurationToModel } from "./planner/fit.js";
+export { photorealWithStyle, styleProfile, styleCamera, type Medium, type StyleProfile } from "./styles/profile.js";
+export { COPY_SAYS, emptyWorld, parseWorld, worldToJson, AD_FORMATS, adFormat, parseSound, soundBeds, effectiveTalking, DEFAULT_SOUND, plannerProjectOf, type TalkingChoice } from "./planner/world.js";
+export type { ProjectSound } from "./planner/world.js";
+export { nextPayload, chainIdempotencyKey, isChainKeyFor, continuityLine } from "./chain/next.js";
+export type { ChainStart } from "./chain/next.js";
+export { stitchPlan } from "./stitch/plan.js";
+export type { StitchClip, StitchPlan } from "./stitch/plan.js";
+export { clampTrim, clipStartsMs, formatTrimTc, positionInSequence, nextPlayableShotId, shotSpanMs, timelineDuration } from "./editor/timeline.js";
+export type { PlayableShot, TimelineShot } from "./editor/timeline.js";
+export { emptyMarkup, markupAsJson, markupNote, parseMarkup } from "./editor/markup.js";
+export type { MarkupArrow, MarkupItem, MarkupNote } from "./editor/markup.js";
+export { assertStitchPayload, emptyStitchPayload, stitchIdempotencyKey, markContinueJoins, JOIN_JUMP_LIMIT } from "./jobs/stitch.js";
+export type { StitchMix, StitchPayload, StitchResult, StitchCheckpoint, StitchQuality, StitchTrim, StitchFrozenClip, StitchFrozenMusic, StitchFrozenOverlay } from "./jobs/stitch.js";
+export { assertTrimPayload, emptyTrimPayload, trimIdempotencyKey } from "./jobs/trim.js";
+export type { TrimPayload, TrimResult } from "./jobs/trim.js";
+export type { ProjectScript, ProjectWorld as PlannerWorld, ShotCut as PlannerCut, AdFormatId } from "./planner/world.js";
+export {
+  assertPlanPayload,
+  buildPlanInput,
+  emptyPlanPayload,
+  planIdempotencyKey,
+  PLAN_JOB_TIMEOUT_MS,
+  SCENE_JOB_TIMEOUT_MS,
+  PLAN_PAID_TIMEOUT_MS,
+  PLAN_MAX_ATTEMPTS,
+} from "./jobs/plan.js";
+export { buildDepthInput, buildSegmentInput, buildStemInput } from "./jobs/stage-input.js";
+export type { PlanPayload, PlanResult as PlanJobResult, PlanCheckpoint, ImproveJobResult, SceneJobResult, TailorJobResult } from "./jobs/plan.js";
+export { fixtureAssetUrl } from "./provider/fixture-provider.js";
+
+export { videoSettingsForModel, constrainVideoInput, hasVeoReferenceImages, VEO_REFERENCE_NOTE } from "./provider/video-settings.js";
+
+export { videoLimitsFromSchema, resolutionPixels } from "./provider/schema.js";
+export type { VideoLimits, SourceClipLimits, VideoOutputLimits } from "./provider/schema.js";
+export { resolveVideoModel, assertVideoModel, videoModelProblem, videoReferenceRoom, referencesWithEndFrame, stepInputProblem } from "./provider/video-route.js";
+export type { VideoNeed, VideoSource, VideoRouteError } from "./provider/video-route.js";
+export { cosine, bankMatch, linkPersonFrame, collapsePersonTracks, syntheticSubject, PERSON_MATCH_FLOOR, IDENTITY_MARGIN } from "./persons/tracks.js";
+export type { Box, PersonObservation, PersonTrack, PersonAnalysis, PresenceMark, ObservationKind } from "./persons/tracks.js";
+
+export {
+  PERSON_TRACKING_REVISION,
+  RECAST_CHECK_VERSION,
+  recastBoundCast,
+  subjectPresenceAt,
+  windowPresence,
+  coVisiblePlaces,
+  piecePresence,
+  occupancyHint,
+  identitySampleQuality,
+  isFullFrameBox,
+  isWeakFaceObservation,
+  boxTruncated,
+  independentTimes,
+  evidenceCoverage,
+  persistentContradiction,
+  EVIDENCE_MIN_HITS,
+  EVIDENCE_MIN_GAP_SEC,
+} from "./persons/presence.js";
+export type {
+  PresenceState,
+  PresenceKind,
+  RecastBoundSubject,
+  RecastIdentityDecision,
+  RecastIdentitySample,
+  WindowPresence,
+} from "./persons/presence.js";
+export { associateOccupancy, mergeOccupancy, trackInstanceBoxes, occupancyExitEvidence } from "./persons/occupancy.js";
+export type { OccupancyManifest, OccupancySample, OccupancyFrame } from "./persons/occupancy.js";
+
+export { recastSent, recastPairing, recastPairingPicks, RECAST_PAIRING_RULE, type RecastSent, type RecastPieceSent, type RecastShotCheck, type RecastPairingPick } from "./jobs/recast-sent.js";
+export { bindPersonMap, castGroups, characterKey, compactIdentityMap, hasFaceBank } from "./persons/map.js";
+export type { IdentityMap, CharacterBank } from "./persons/map.js";
+
+export { planVideoPieces, personTransitions } from "./persons/pieces.js";
+export type { VideoPiece, VideoPieces, CutHints } from "./persons/pieces.js";
+
+export { imageReferenceLabel, START_FRAME_KEYS, END_FRAME_KEYS } from "./provider/face.js";
+
+export { checkPieceIdentities, checkRecastPieceIdentities, recastIdentityHold } from "./persons/check.js";
+export type { IdentityCheck, IdentityTail } from "./persons/check.js";
+
+export { videoInputSecondsBilled } from "./provider/schema.js";
+export { estimateVideoCall } from "./provider/rates.js";
+
+export { inputVideoRateListed, inputPictureRateListed, requestExtras } from "./provider/rates.js";
+
+export { combineEstimates } from "./usage/estimate.js";
+export { recastReplacementReview, RECAST_REPLACEMENT_STOP_FLOOR, RECAST_REPLACEMENT_PROMPT } from "./jobs/recast-quality.js";
+export type { RecastReplacementReview } from "./jobs/recast-quality.js";
+export { recastReplacementPrompt, recastCheckMap, worstShotReview } from "./jobs/recast-quality.js";
+export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRoomIssue, fitRecastWords, recastAddedLines, RECAST_NOT_FOUND_RULE, type RecastAddedLine } from "./jobs/recast-prompt.js";
+export { scoreObject } from "./qa/parse.js";
+
+export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
+export { ONLINE, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
+export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
+export { recastTimingLine } from "./jobs/recast-prompt.js";
+
+export { applySequenceEdit, sequenceView, validateSequenceClips, validateTrackLinks, validateSequenceLinks, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip } from "./editor/sequence.js";
+export type { Sequence, SequenceClip, SequenceEdit, SequenceHistory } from "./editor/sequence.js";
+
+export { ASPECT_RATIOS, isAspectRatio } from "./types.js";
+export { outputCapabilities, outputIssue, requireNativeOutput, defaultNativeOutput, FALLBACK_MAX_SEC } from "./provider/output-settings.js";
+export type { DurationOptions, OutputCapabilities, StudioOutputCapabilities, NativeOutput, OutputIssue } from "./provider/output-settings.js";
+
+export { parseDeliveryCanvas, normalizeSequenceHistory } from "./editor/sequence.js";
+export type { DeliveryCanvas, SequenceSnapshot } from "./editor/sequence.js";
+
+export { MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX, SPEED_MIN, TEXT_MAX_CHARS, TRANSITION_KINDS, TRANSITION_MAX_MS, TRANSITION_MIN_MS, VOLUME_MAX, mergeClipEffects, outputMs, parseClipEffects, parseCrop, parseSpeed, parseTexts, parseTransition, parseVolume, validateMusic, validateOverlay } from "./editor/effects.js";
+export type { ClipCrop, ClipEffects, ClipText, ClipTransition, MusicClip, OverlayClip, TransitionKind } from "./editor/effects.js";
+export { CUTOUT_MODELS, MATTE_MODELS, buildMatteInput, matteVideoField, assertCutoutPayload, buildCutoutInput, cutoutIdempotencyKey, cutoutImageField, cutoutModelFor, emptyCutoutPayload } from "./jobs/cutout.js";
+export type { CutoutMedia, CutoutPayload, CutoutResult } from "./jobs/cutout.js";
+
+export { effectiveOverride, overrideRoleValue, parseModelOverride, withModelOverride, type ModelOverride } from "./router/override.js";
+export {
+  codeFaces,
+  defaultPolicy,
+  defaultPolicyWarnings,
+  mergePolicy,
+  policyKey,
+  type PolicyFaces,
+  type PolicyLoad,
+  type RouterChains,
+  type RouterModel,
+  type RouterPolicy,
+  type RouterPreference,
+  type RouterTier,
+} from "./router/policy.js";
+export { complexityOf, HARD_CAMERA_IDS, subjectCount, type Complexity, type ComplexityInput } from "./router/complexity.js";
+export { decideRoute, type RoutedPin, type RouterDecision, type RouterHelpers, type RouterInput } from "./router/decide.js";
+export { FINISH_STEP_KEYS, FINISH_STEP_LABELS, finishIsOn, parseFinish, resolveFinish, type FinishMode, type FinishOptions, type FinishSteps } from "./editor/finish.js";
+export { isLookPresetId, LOOK_PRESETS, lookPhrase } from "./looks/presets.js";
+export { defaultCanvasFor } from "./editor/sequence.js";
+export { buildRegistry, builtInExtensions, extensionCallUsd, parseExtensionCost, parseMcpToolExtension } from "./extensions/registry.js";
+export type { Extension, ExtensionCost, ExtensionInput, ExtensionInputType, McpToolExtension, ProviderExtension } from "./extensions/types.js";
+export { assertExtensionPayload, extensionIdempotencyKey, EXTENSION_JOB_TIMEOUT_MS, type ExtensionPayload, type ExtensionResult } from "./jobs/extension.js";
+
+export { BUILT_IN_THEMES, DEFAULT_THEME_ID, RIFF_DARK, RIFF_LIGHT, THEME_TOKENS, contrastRatio, failingContrast, parseTheme, themeCss, type Theme, type ThemeScheme, type ThemeToken } from "./themes/themes.js";
+export * from "./harness/spec.js";
+export * from "./harness/memory.js";
+export * from "./harness/compile.js";
+export * from "./harness/profiles/index.js";
+export * from "./harness/improve.js";
+export * from "./harness/tailor.js";
+export * from "./harness/diff.js";
+export * from "./harness/critique.js";
+export * from "./harness/animatic.js";
+export * from "./planner/templates.js";
+export * from "./planner/script-link.js";
+export * from "./harness/dialogue.js";
+export * from "./blocking/spec.js";
+export * from "./blocking/sample.js";
+export * from "./blocking/camera-paths.js";
+export * from "./blocking/layout.js";
+export * from "./blocking/describe.js";
+export { bodyPlanOf, castBodyLine, notAPerson, withCastBodies, type BodyBuild, type BodyPlan, type BodySource } from "./blocking/body-plan.js";
+export * from "./blocking/continuity.js";
+export * from "./blocking/quality.js";
+export * from "./blocking/scene-builder.js";
+export * from "./blocking/request.js";
+export * from "./blocking/draft.js";
+export * from "./blocking/lint.js";
+export { framingFaults, frameEveryone, STAND_IN_COVER_MAX, type FramingFault } from "./blocking/framing.js";
+export * from "./blocking/library.js";
+export * from "./blocking/rig.js";
+export * from "./blocking/clips.js";
+export * from "./blocking/pose.js";
+export { groupRuns, joinScenes, cutTrims, type GroupableShot, type GroupLimits } from "./blocking/multi-shot.js";
+export { RECIPES, PRESET_RECIPE, recipeById, recipeScene, recipeMenu, startingSceneForShot, type ShotRecipe, type RecipeSlots, type RecipeFamily, type RoomSize } from "./blocking/recipes/index.js";
+export * from "./blocking/revise.js";
+export * from "./blocking/packs.js";
+export * from "./blocking/measure.js";
+export * from "./blocking/moments.js";
+export * from "./blocking/moves.js";
+export { PACK_CATALOGUE } from "./blocking/packs-catalogue.js";
+/** Quaternion helpers for layout intake, under one name so they never collide with other exports. */
+export * as layoutQuat from "./blocking/quat.js";
+export * from "./views/camera-angle.js";
+export * from "./jobs/edit.js";
+export * from "./jobs/speech.js";
+export * from "./jobs/music.js";
+export { GOLDEN_BRIEFS, type GoldenBrief } from "./harness/bench/golden.js";
+export { benchOffline, type BenchModel, type BenchSend, type BenchPlannerAsk } from "./harness/bench/run.js";
+export { SCOREBOARD_VERSION, SHEET_AXES, emptySheet, parseScoreboard, scoreboardSummary, type Scoreboard, type ScoreboardRow, type Sheet, type SheetAxis, type BenchMeasures } from "./harness/bench/scoreboard.js";
+export { liveBenchGate, parseLiveApproval, type LiveApproval, type LiveBenchAsk } from "./harness/bench/live.js";
+export { isBlockedShot, hasSetPicture, sentStartPicture, blockedNeedsPicture, layoutPeople, layoutCastLooks, SET_PICTURE_LINE, SET_EDIT_LINE } from "./planner/blocked-pictures.js";
+export { withoutFilmingDevice, lookWithoutDevice, namesFilmingDevice, LOOK_DEVICE_RULE } from "./planner/filmed-by.js";
+export { voiceWordsFor, withVoiceWords, pickVoiceWords, VOICE_TIMBRES, VOICE_PACES, VOICE_ACCENT_FALLBACK } from "./harness/voice-words.js";
+export { stillShare, frozenTake, asksForPerformance, FROZEN_SHARE, PERFORMANCE_LINE } from "./qa/measures.js";
+export { endCardStart, placeEndCard, firstSpeechMs, END_CARD_MS, END_CARD_MIN_MS, END_CARD_ID } from "./qa/sound.js";
+export { voiceKey, parseSavedVoice, VOICE_SAMPLE_ENOUGH_MS, VOICE_SAMPLE_MAX_MS, VOICE_SAMPLE_PAD_MS, VOICE_SAMPLE_GAP_MS, type SavedVoice } from "./voice/saved-voice.js";
+export { voiceTakeOf, voiceMakerOf, madeVoiceId, applyVoices, describedSeconds, voiceWordsMark, type VoiceTake, type SpeakerVoice, type ReadyVoice } from "./voice/send.js";
+export { elementSources } from "./provider/face.js";
+export { filmLength, formatLength, statedLength, lengthLine, lengthProblem, fitToLength, fitSeconds, lineBudget, shorterLinesPrompt, withShorterLines, filmLengthLine, DEFAULT_FILM_LENGTH, FORMAT_SHOT_ROOM, type FilmLength } from "./planner/film-length.js";
+export { statedSex, sexInShots, withStatedSex, agreePronouns, agreeBeatPronouns, pronounsDisagree, settlePeople, SEX_RULE, type Sex } from "./planner/person-sex.js";
+export { outfitNeed, namesOwnOutfit, ownOutfitLine, withOwnOutfit, castOutfitApplies, OUTFIT_RULE, type OutfitNeed } from "./planner/outfit.js";
+export { briefSubject, showsSubject, subjectShots, subjectProblem, withSubjectSeen, SUBJECT_RULE, SUBJECT_SHARE } from "./planner/subject.js";
+export { safeDelivery, singlesOutWord, DELIVERY_RULE } from "./harness/delivery.js";
+
+export { inputProblems, type InputProblem } from "./provider/input-check.js";
+export { FAL_SCHEMA_SNAPSHOT } from "./provider/fal/snapshot.js";
+export { REPLICATE_SCHEMA_SNAPSHOT } from "./provider/replicate/snapshot.js";
+export { shotPlaces, settingWithPlace } from "./planner/shot-place.js";
+export { requiredSettingFrom, withRequiredSettings, settingLearned, resetRequiredSettingsForTests, type RequiredSetting } from "./provider/required-settings.js";
+export { BEAT_SEC, beatSeconds, orderedMotion, crowdedNote } from "./planner/beats.js";

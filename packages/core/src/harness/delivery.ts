@@ -1,0 +1,45 @@
+/**
+ * How a line is said, in a form that is safe to send to a model that makes the speech. A delivery note that
+ * singles out a word ("emphasizing 'critical' with complete conviction") puts a quoted word outside the spoken line and
+ * asks for stress on it; the model then says that word oddly, and words near it. The manner of the whole line is kept
+ * (mood, pace, energy); what is said about one word is taken out. The spoken line itself is never touched.
+ */
+
+const QUOTED = /'[^']{1,60}'|"[^"]{1,60}"|‘[^’]{1,60}’|“[^”]{1,60}”/g;
+/** Verbs that point at a word: with the quoted word gone they go too. */
+const POINTS = /\b(?:(?:slightly|heavily|gently|firmly|clearly)\s+)?(?:emphasi[sz](?:e|es|ing)|stress(?:es|ing)?|punch(?:es|ing)?|hit(?:s|ting)?|lean(?:s|ing)? (?:in)?on|land(?:s|ing)? on|draw(?:s|ing)? out|stretch(?:es|ing)?|elongat(?:es|ing)|accent(?:s|ing)?|underlin(?:es|ing)|linger(?:s|ing)? on|pause(?:s|ing)? (?:before|after|on))\s*$/i;
+/** What is left of a clause that was only about the word. */
+const ABOUT_THE_WORD = /^(?:(?:is |are )?(?:delivered|said|spoken|read|given|treated|thrown away|tossed off)\b|as\b|like\b|to\b|for\b|and\b|or\b)/i;
+
+/** One clause of a delivery note with anything said about a single word taken out; empty when nothing else was said. */
+function withoutWordNotes(clause: string): string {
+  if (!QUOTED.test(clause)) { QUOTED.lastIndex = 0; return clause.trim(); }
+  QUOTED.lastIndex = 0;
+  const parts = clause.split(QUOTED).map((part) => part.trim());
+  // Before the first quoted word: the manner, less the verb that pointed at the word.
+  const lead = parts[0]!.replace(POINTS, "").replace(/\b(?:the (?:word|words|phrase)|on)\s*$/i, "").trim();
+  // After the last: kept when it is about the line ("with complete conviction"), dropped when it is about the word.
+  const tail = parts[parts.length - 1]!.replace(/^[,;\s]+/, "");
+  const rest = tail && !ABOUT_THE_WORD.test(tail) ? tail : "";
+  return [lead, rest].filter(Boolean).join(" ").replace(/\s{2,}/g, " ").replace(/^(?:and|or|but|with a|on)\s*$/i, "").trim();
+}
+
+/**
+ * A delivery note with no word singled out: no quoted word from the line, no capitals or asterisks for stress. Returns
+ * the note as written when it has none of those.
+ */
+export function safeDelivery(delivery: string | null | undefined): string {
+  const note = (delivery ?? "").trim().replace(/[.\s]+$/, "");
+  if (!note) return "";
+  const calm = note.replace(/\*+([^*]+)\*+/g, "$1").replace(/\b[A-Z]{3,}\b/g, (word) => word.toLowerCase());
+  return calm.split(/\s*[,;]\s*/).map(withoutWordNotes).filter(Boolean).join(", ");
+}
+
+/** Whether a delivery note singles out a word. */
+export function singlesOutWord(delivery: string | null | undefined): boolean {
+  const note = (delivery ?? "").trim();
+  return safeDelivery(note) !== note.replace(/[.\s]+$/, "");
+}
+
+/** What the planner is told. */
+export const DELIVERY_RULE = "A delivery note says how the whole line is said (mood, pace, energy). Never single out a word in it: no quoted word, no capitals, no \"emphasise\".";

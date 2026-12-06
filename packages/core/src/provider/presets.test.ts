@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { schemaForPin } from "./fake/catalog.js";
+import { encodeRolePick, parseRolePick } from "./models.js";
+import {
+  defaultProviderFor,
+  listedPresetId,
+  missingKeyRoles,
+  picksForTier,
+  presetCoverageErrors,
+  presetByPick,
+  presetFor,
+  providerPresets,
+  qualityFromRoles,
+  uniquePresetPins,
+} from "./presets.js";
+import { MODEL_ROLES } from "./roles.js";
+import { capabilitiesFromSchema } from "./schema.js";
+
+describe("presets", () => {
+  it("pins low, medium and high per role per provider and a default provider per role", () => {
+    expect(presetCoverageErrors()).toEqual([]);
+    for (const role of MODEL_ROLES) {
+      expect(presetFor(role, "replicate", "low"), role).toBeTruthy();
+      expect(presetFor(role, "replicate", "medium"), role).toBeTruthy();
+      expect(presetFor(role, "replicate", "high"), role).toBeTruthy();
+      expect(defaultProviderFor(role)).toBe(presetFor(role)?.provider);
+      // The default set is Medium for every role, with the planner one tier up.
+      expect(presetFor(role)?.tier).toBe(role === "planner" ? "high" : "medium");
+    }
+    expect(presetFor("planner", "fal")?.id).toBe("fal-ai/any-llm");
+    expect(presetFor("planner", "fal")?.version).toBe("anthropic/claude-sonnet-4.5");
+    expect(presetFor("planner", "fal", "medium")?.version).toBe("deepseek/deepseek-v3.1-terminus");
+    expect(presetFor("qaVision", "fal")?.version).toBe("google/gemini-2.5-flash");
+    expect(presetFor("describe", "fal", "low")?.version).toBe("qwen/qwen3-vl-30b-a3b-instruct");
+    expect(defaultProviderFor("planner")).toBe("replicate");
+    expect(defaultProviderFor("videoPreview")).toBe("fal");
+    expect(defaultProviderFor("depth")).toBe("fal");
+    expect(providerPresets().some((p) => p.provider === "fal" && p.role === "planner")).toBe(true);
+    expect(presetFor("planner")?.provider).toBe("replicate");
+    expect(providerPresets().some((p) => p.id.toLowerCase().startsWith("openrouter/"))).toBe(false);
+    expect(presetFor("segment", "fal")?.id).toBe("fal-ai/sam-3/video");
+    expect(presetFor("depth", "replicate")?.id).toBe("lucataco/depth-anything-video");
+    expect(presetFor("depth", "replicate")?.version).toBe("9143691405afc64c7952499a1e81e3f779535a8916c8da7154a9995f145d5e6d");
+    expect(uniquePresetPins().length).toBeGreaterThan(0);
+    for (const pin of providerPresets()) {
+      if (pin.role !== "image" && pin.role !== "imageEdit" && pin.role !== "videoPreview" && pin.role !== "videoFinal") continue;
+      const caps = capabilitiesFromSchema(schemaForPin(pin));
+      expect(caps.imagesIn || caps.imageIn, `${pin.provider}:${pin.id}`).toBe(true);
+    }
+  });
+
+  it("encodes and parses a role pick", () => {
+    expect(encodeRolePick("fal", "fal-ai/sam-3/video")).toBe("fal:fal-ai/sam-3/video");
+    expect(parseRolePick("fal:fal-ai/sam-3/video")).toEqual({ provider: "fal", id: "fal-ai/sam-3/video" });
+    expect(parseRolePick("anthropic/claude-4.5-sonnet")).toEqual({
+      provider: "replicate",
+      id: "anthropic/claude-4.5-sonnet",
+    });
+    const pinned = "cjwbw/depth-anything:e5b0454205013708df48492a13a8ee4b3c412173362fc56c6b5558eb54e527e5";
+    expect(parseRolePick(pinned)).toEqual({ provider: "replicate", id: pinned });
+    expect(parseRolePick(`replicate:${pinned}`)).toEqual({ provider: "replicate", id: pinned });
+  });
+
+  it("flags a role whose chosen provider has no key", () => {
+    const empty = Object.fromEntries(MODEL_ROLES.map((r) => [r, ""])) as Record<(typeof MODEL_ROLES)[number], string>;
+    const missing = missingKeyRoles(empty, new Set(["replicate"]));
+    expect(missing.some((m) => m.role === "planner")).toBe(false);
+    expect(missing.some((m) => m.role === "videoPreview" && m.provider === "fal")).toBe(true);
+    const filled = { ...empty, videoPreview: "replicate:alibaba/wan-3" };
+    expect(missingKeyRoles(filled, new Set(["replicate"])).some((m) => m.role === "videoPreview")).toBe(false);
+  });
+
+  it("maps a quality tier onto every role and detects a custom mix", () => {
+    const medium = picksForTier("medium");
+    expect(qualityFromRoles(medium)).toBe("medium");
+    expect(qualityFromRoles(picksForTier("low"))).toBe("low");
+    expect(qualityFromRoles(picksForTier("high"))).toBe("high");
+    expect(qualityFromRoles({ ...medium, image: picksForTier("high").image })).toBe("custom");
+    // Medium plans with the High planner; settings saved with the old Medium planner still read as Medium.
+    expect(medium.planner).toBe("replicate:anthropic/claude-opus-4.6");
+    expect(qualityFromRoles({ ...medium, planner: "replicate:deepseek-ai/deepseek-v3.1" })).toBe("medium");
+    expect(qualityFromRoles({ ...picksForTier("low"), planner: "replicate:deepseek-ai/deepseek-v3.1" })).toBe("custom");
+    expect(medium.videoPreview).toBe("fal:alibaba/wan-3.0/reference-to-video");
+    expect(medium.qaVision).toBe("replicate:google/gemini-3-flash");
+    expect(medium.image).toBe("replicate:bytedance/seedream-4.5");
+    expect(picksForTier("low").planner).toBe("replicate:qwen/qwen3-235b-a22b-instruct-2507");
+    expect(picksForTier("low").qaVision).toBe("replicate:lucataco/qwen3-vl-8b-instruct");
+    expect(picksForTier("low").image).toBe("replicate:alibaba/qwen-image-3");
+    expect(picksForTier("high").planner).toBe("replicate:anthropic/claude-opus-4.6");
+    const falPlanner = presetFor("planner", "fal", "high");
+    expect(falPlanner && listedPresetId(falPlanner)).toBe("fal-ai/any-llm:anthropic/claude-sonnet-4.5");
+    expect(falPlanner && presetByPick("planner", "fal", listedPresetId(falPlanner))?.name).toBe("Claude Sonnet 4.5");
+  });
+});

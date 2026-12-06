@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "endpoint_id": "alibaba/wan-3.0/text-to-video",
+      "metadata": { "display_name": "Wan 3", "description": "preview", "status": "active" }
+    },
+    {
+      "endpoint_id": "fal-ai/sam-3/video",
+      "metadata": { "display_name": "SAM 3 Video", "description": "segment", "status": "active" }
+    },
+    {
+      "endpoint_id": "openrouter/router",
+      "metadata": { "display_name": "Router", "description": "blocked", "status": "active" }
+    }
+  ],
+  "next_cursor": null,
+  "has_more": false
+}

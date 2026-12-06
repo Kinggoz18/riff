@@ -1,0 +1,389 @@
+import type { PlannedShot } from "./parse.js";
+
+/**
+ * Spatial continuity: who stands where, which way they face, and which side of the line the camera keeps, the same in every
+ * shot of a place. Each shot is made alone, so nothing but its words tells a model where anyone is; when the words of two
+ * shots disagree, people swap sides across a cut or face away from the person they are talking to.
+ *
+ * One spatial plan is made per place, once per plan, from (in order) the planner's own layout, the review's, and a free
+ * reading of the shots: a prop the layout gives a side to places the person who belongs to it ("steps down from the red
+ * truck"), else the place's first wide shot, else the first shot that places them. Fixing everyone's side fixes the camera's
+ * side of the line. The plan is then walked shot by shot: a shot that shows someone cross (walks past, swaps places) moves
+ * them, and the new sides hold from there. Everything else that reads a side (eyelines, the listener over a shoulder) reads
+ * it from here.
+ */
+
+export type Side = "left" | "right";
+/** A place's layout as the planner or the review writes it. `by` is the prop a person belongs to. */
+export type PlannedLayout = { place: string; people: Array<{ name: string; side: Side | null; by?: string }>; props: Array<{ name: string; side: Side }> };
+export type SpatialSource = "planner" | "prop" | "wide" | "first";
+export type SpatialPlan = { place: string; sides: Map<string, Side>; from: Map<string, SpatialSource>; props: Array<{ name: string; side: Side }> };
+
+export type SpatialContext = {
+  /** The plan's people. Only these are ever read as people. */
+  names: readonly string[];
+  /** The layout the planner or the review wrote, when there is one. */
+  layout?: readonly PlannedLayout[] | null;
+  /** The shared scene's words (its props line carries the fixed layout), for a short set in one place. */
+  scene?: { setting?: string; props?: string } | null;
+};
+
+export type SpatialFault = { shot: number; kind: "side" | "facing" | "shoulder"; problem: string };
+
+const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const unquoted = (text: string) => text.replace(/["“][^"”\n]*["”]/g, (all) => " ".repeat(all.length));
+const other = (side: Side): Side => (side === "left" ? "right" : "left");
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const placeOfShot = (shot: PlannedShot) => (shot.location ?? shot.scene ?? shot.place ?? "").trim().toLowerCase();
+
+const SPATIAL_FIELDS = ["prompt", "motion", "blocking", "endState"] as const;
+type SpatialField = (typeof SPATIAL_FIELDS)[number];
+const WIDE_TYPES = new Set(["wide", "extreme-wide"]);
+const isWide = (shot: PlannedShot) => (shot.shotType ? WIDE_TYPES.has(shot.shotType) : shot.framing === "establishing" || shot.framing === "wide");
+
+// ---------------------------------------------------------------- reading a layout
+
+/** A layout as the planner or the review may write it; anything unreadable is dropped. */
+export function parseLayout(raw: unknown): PlannedLayout[] {
+  const rows = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const side = (v: unknown): Side | null => { const s = text(v, 20).toLowerCase(); return /\bleft\b/.test(s) ? "left" : /\bright\b/.test(s) ? "right" : null; };
+  const out: PlannedLayout[] = [];
+  for (const row of rows.slice(0, 8)) {
+    const rec = row && typeof row === "object" && !Array.isArray(row) ? (row as Record<string, unknown>) : null;
+    if (!rec) continue;
+    const people = (Array.isArray(rec.people) ? rec.people : []).flatMap((p) => { const r = p as Record<string, unknown> | null; const name = text(r?.name, 60); const by = text(r?.by, 80); return name ? [{ name, side: side(r?.side), ...(by ? { by } : {}) }] : []; }).slice(0, 12);
+    const props = (Array.isArray(rec.props) ? rec.props : []).flatMap((p) => { const r = p as Record<string, unknown> | null; const name = text(r?.name, 80); const at = side(r?.side); return name && at ? [{ name, side: at }] : []; }).slice(0, 12);
+    if (people.length || props.length) out.push({ place: text(rec.place, 40), people, props });
+  }
+  return out;
+}
+
+/** The fixed props a scene's words give a side to: "Red taco truck frame-left, yellow taco truck frame-right". */
+export function propsInWords(text: string): Array<{ name: string; side: Side }> {
+  const out: Array<{ name: string; side: Side }> = [];
+  for (const part of unquoted(text).split(/[,;.]|\s+and\s+/)) {
+    const m = /^\s*(?:an? |the |one |two )?(.+?)\s+(?:(?:stands?|parked|sits?|is|are|standing|sitting)\s+)?(?:(?:at|on|in|to)\s+)?(?:the\s+)?frame[- ](left|right)\b/i.exec(part);
+    const name = m?.[1]?.replace(/\s+/g, " ").trim().toLowerCase().replace(/\s+(?:visible|parked|standing|sitting|seen|looming|waiting|still)$/, "") ?? "";
+    // One prop, one entry: "red truck" is the "red taco truck" already listed.
+    if (m && name && name.split(" ").length <= 5 && !out.some((row) => row.name === name || propPattern(row.name).test(name) || propPattern(name).test(row.name))) out.push({ name, side: m[2]!.toLowerCase() as Side });
+  }
+  return out;
+}
+
+/** A prop named in a text: its first and last words, in order, close together ("red truck" finds "red taco truck"). */
+function propPattern(name: string): RegExp {
+  const words = name.toLowerCase().split(/\s+/).filter((word) => !/^(?:the|an?)$/.test(word)).map(escapeName);
+  if (words.length <= 1) return new RegExp(`\\b${words[0] ?? "\\b\\B"}\\b`, "i");
+  return new RegExp(`\\b${words[0]}\\b(?:\\s+[\\w-]+){0,3}?\\s+${words[words.length - 1]}\\b`, "i");
+}
+
+const BELONGS = /\b(?:steps?|stepping|climbs?|climbing|jumps?|bursts?|emerges?|comes?|walks?)(?: \w+)? (?:down |out )?(?:from|of|out of)|\b(?:exits?|exiting|leaves|leaving)\b|\b(?:leans?|leaning)(?: \w+)? (?:out of|from|on|against|out from)|\b(?:stands?|standing|waits?|waiting|sits?|sitting|works?|working)(?: \w+)? (?:beside|by|next to|at|in front of|inside|in|behind)|\b(?:beside|next to|inside)\b|\bin the (?:\w+ )?(?:window|door|doorway|hatch|cab) of|\bat the (?:\w+ )?(?:window|door|counter|hatch|wheel) of|\bframed (?:\w+ ){0,4}?in\b/i;
+
+/** The prop a shot's words tie a person to ("steps down from the red taco truck"), or null. */
+function belongsTo(text: string, name: string, props: readonly { name: string; side: Side }[]): { name: string; side: Side } | null {
+  for (const clause of unquoted(text).split(/[.;]/)) {
+    const at = new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "u").exec(clause);
+    if (!at) continue;
+    const after = clause.slice(at.index + name.length);
+    // The prop named first after the person: "Ada climbs out of the green van and Ben leans on the blue van" gives Ada the green one.
+    const nearest = props.map((prop) => ({ prop, found: propPattern(prop.name).exec(after) })).filter((row) => row.found).sort((a, b) => a.found!.index - b.found!.index)[0];
+    if (!nearest) continue;
+    const owned = new RegExp(`^'s\\s+(?:[\\w-]+\\s+){0,2}?${propPattern(nearest.prop.name).source}`, "i").test(after);
+    // Up to the prop, with no comma between: the words that say how the person relates to it.
+    const between = after.slice(0, nearest.found!.index);
+    if (owned || (!between.includes(",") && between.length <= 60 && BELONGS.test(between))) return nearest.prop;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- what a shot says
+
+const FRAME_SIDE = /\bframe[- ](left|right)\b/gi;
+const AIMED = /\b(?:at|toward|towards|to face|facing|faces|pointing|points|looks?|looking|gaz\w+|star\w+|aim\w*|past)\b/i;
+
+type Placed = { name: string; side: Side; field: SpatialField; at: number; length: number };
+
+/** Where a shot's words put each of the plan's people and props: "Marco frame-left", "the red truck frame-right". */
+function placements(shot: PlannedShot, names: readonly string[], props: readonly { name: string; side: Side }[], fields: readonly SpatialField[] = SPATIAL_FIELDS): { people: Placed[]; props: Placed[] } {
+  const people: Placed[] = [];
+  const things: Placed[] = [];
+  for (const field of fields) {
+    const text = unquoted(shot[field] ?? "");
+    if (!text.trim()) continue;
+    let last = 0;
+    for (const m of text.matchAll(FRAME_SIDE)) {
+      // The words before the side, back to the last comma, stop or side: whoever is named nearest in them stands there.
+      const start = Math.max(last, text.lastIndexOf(",", m.index!) + 1, text.lastIndexOf(";", m.index!) + 1, text.lastIndexOf(".", m.index!) + 1, text.lastIndexOf(":", m.index!) + 1);
+      last = m.index! + m[0].length;
+      const lead = text.slice(start, m.index!);
+      let near: { name: string; at: number } | null = null;
+      for (const name of names) {
+        const found = [...lead.matchAll(new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "gu"))].pop();
+        if (found && (!near || found.index! > near.at)) near = { name, at: found.index! };
+      }
+      // The prop named nearest the side, when several are named.
+      const prop = props.map((row) => ({ row, at: [...lead.matchAll(new RegExp(propPattern(row.name).source, "gi"))].pop()?.index ?? -1 })).filter((found) => found.at >= 0).sort((a, b) => b.at - a.at)[0]?.row;
+      const side = m[1]!.toLowerCase() as Side;
+      const here = { side, field, at: m.index!, length: m[0].length };
+      if (near) {
+        const between = lead.slice(near.at + near.name.length);
+        const propAfter = prop ? propPattern(prop.name).exec(between) : null;
+        // "Marco points at the truck frame-right" places the truck; "Marco steps down from the truck frame-left" places both.
+        if (!AIMED.test(propAfter ? between.slice(0, propAfter.index) : between) && between.length <= 70 && !/'s\s*$/.test(between) && !/^'s\s+(?:shoulder|back)/.test(between)) people.push({ name: near.name, ...here });
+        if (propAfter) things.push({ name: prop!.name, ...here });
+      } else if (prop) things.push({ name: prop.name, ...here });
+    }
+  }
+  return { people, props: things };
+}
+
+const MOVES = "(?:walks?|walking|steps?|stepping|strides?|striding|runs?|running|moves?|moving|circles?|circling|crosses|crossing|slips?|slipping|darts?|darting|squeezes?|pushes)";
+const SWAP = /\b(?:swap|swaps|swapping|switch|switches|switching|change|changes|changing|trade|trades|trading) (?:places|sides|positions)\b|\bcross(?:es|ing)? (?:to|over to) (?:the )?(?:other|opposite|far) side\b|\b(?:walks?|steps?|moves?|crosses|circles?) (?:\w+ ){0,3}?to the (?:other|opposite|far) side of\b/i;
+
+/**
+ * Whether a shot's words show someone change side: a walk past or round another of the plan's people, or a swap of places.
+ * "Behind him" and "in front of her" are everywhere in a shot's words (a shadow, clasped hands), so only a named person, or
+ * "past her", counts.
+ */
+export function showsCross(shot: PlannedShot, names: readonly string[]): boolean {
+  const words = unquoted([shot.prompt, shot.motion ?? "", shot.blocking ?? ""].join(" . "));
+  if (SWAP.test(words)) return true;
+  if (new RegExp(`\\b${MOVES}\\b[^.,;]{0,40}?\\bpast (?:her|him|them|each other|one another)\\b`, "i").test(words)) return true;
+  return names.some((name) => new RegExp(`\\b${MOVES}\\b[^.,;]{0,40}?\\b(?:past|around|round|behind|in front of) ${escapeName(name)}(?![\\p{L}])`, "iu").test(words));
+}
+
+// ---------------------------------------------------------------- the plan
+
+/** One spatial plan per place, in the order the short reaches them. */
+export function spatialPlans(shots: readonly PlannedShot[], ctx: SpatialContext): Map<string, SpatialPlan> {
+  const plans = new Map<string, SpatialPlan>();
+  const places = [...new Set(shots.map(placeOfShot))];
+  for (const place of places) {
+    const here = shots.filter((shot) => placeOfShot(shot) === place);
+    const written = (ctx.layout ?? []).find((row) => same(row.place, place)) ?? (places.length === 1 ? (ctx.layout ?? [])[0] : undefined);
+    const props: Array<{ name: string; side: Side }> = [];
+    const addProp = (row: { name: string; side: Side }) => { if (!props.some((p) => same(p.name, row.name) || propPattern(p.name).test(row.name.toLowerCase()) || propPattern(row.name).test(p.name))) props.push({ name: row.name.toLowerCase(), side: row.side }); };
+    for (const row of written?.props ?? []) addProp(row);
+    // The shared scene is this place's when the short has one place.
+    if (places.length === 1 && ctx.scene) for (const row of propsInWords(`${ctx.scene.props ?? ""}. ${ctx.scene.setting ?? ""}`)) addProp(row);
+    const lead = here.find(isWide) ?? here[0];
+    if (lead) for (const row of propsInWords(lead.prompt)) if (!ctx.names.some((name) => new RegExp(`\\b${escapeName(name)}\\b`, "i").test(row.name))) addProp(row);
+
+    const sides = new Map<string, Side>();
+    const from = new Map<string, SpatialSource>();
+    const set = (name: string, side: Side, source: SpatialSource) => { if (!sides.has(name)) { sides.set(name, side); from.set(name, source); } };
+    for (const person of written?.people ?? []) {
+      const name = ctx.names.find((row) => same(row, person.name));
+      const by = person.by ? props.find((prop) => propPattern(prop.name).test(person.by!.toLowerCase()) || propPattern(person.by!).test(prop.name)) : undefined;
+      if (name && (person.side ?? by?.side)) set(name, (person.side ?? by!.side)!, "planner");
+    }
+    for (const name of ctx.names) {
+      for (const shot of here) {
+        const prop = belongsTo([shot.prompt, shot.blocking ?? "", shot.motion ?? ""].join(" . "), name, props);
+        if (prop) { set(name, prop.side, "prop"); break; }
+      }
+    }
+    if (lead && isWide(lead) && !showsCross(lead, ctx.names)) for (const row of placements(lead, ctx.names, props, ["prompt", "blocking"]).people) set(row.name, row.side, "wide");
+    for (const shot of here) { if (showsCross(shot, ctx.names)) break; for (const row of placements(shot, ctx.names, props, ["prompt", "blocking"]).people) set(row.name, row.side, "first"); }
+    plans.set(place, { place, sides, from, props });
+  }
+  return plans;
+}
+
+/**
+ * The sides in force at each shot. They start from the place's plan; a shot that shows a cross moves whoever its words then
+ * place (or, with nothing said, swaps the people it names), and the new sides hold from the next shot on. A person the plan
+ * could not place takes the side of the first shot that places them.
+ */
+export function sidesByShot(shots: readonly PlannedShot[], ctx: SpatialContext): Array<{ sides: Map<string, Side>; props: readonly { name: string; side: Side }[]; cross: boolean; anchors: number }> {
+  const plans = spatialPlans(shots, ctx);
+  const live = new Map<string, Map<string, Side>>();
+  return shots.map((shot) => {
+    const place = placeOfShot(shot);
+    const plan = plans.get(place)!;
+    if (!live.has(place)) live.set(place, new Map(plan.sides));
+    const now = live.get(place)!;
+    const before = new Map(now);
+    const cross = showsCross(shot, ctx.names);
+    if (cross) {
+      const ends = placements(shot, ctx.names, plan.props, ["endState"]).people;
+      const said = ends.length ? ends : placements(shot, ctx.names, plan.props, ["prompt", "blocking"]).people.filter((row) => before.get(row.name) && before.get(row.name) !== row.side);
+      if (said.length) for (const row of said) now.set(row.name, row.side);
+      else {
+        const words = unquoted([shot.prompt, shot.motion ?? "", shot.blocking ?? ""].join(" . "));
+        for (const name of ctx.names) if (before.has(name) && new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "u").test(words)) now.set(name, other(before.get(name)!));
+      }
+    } else {
+      for (const row of placements(shot, ctx.names, plan.props, ["prompt", "blocking"]).people) if (!now.has(row.name)) { now.set(row.name, row.side); before.set(row.name, row.side); }
+    }
+    // A line needs two things to hold it: with one person and no fixed prop there is no side to keep.
+    return { sides: before, props: plan.props, cross, anchors: new Set([...before.keys(), ...plan.props.map((row) => `prop:${row.name}`)]).size };
+  });
+}
+
+/** A place's spatial plan in a sentence, for the review and the report. */
+export function spatialLine(plan: SpatialPlan): string {
+  const people = [...plan.sides].map(([name, side]) => `${name} stands frame-${side} and faces camera-${other(side)}`);
+  const props = plan.props.map((row) => `${row.name} frame-${row.side}`);
+  return [...people, ...props].join("; ");
+}
+
+// ---------------------------------------------------------------- facing
+
+const TOWARD = /\b(?:fac(?:e|es|ing)|looks?|looking|gaz\w+|star\w+|glanc\w+|turn(?:s|ing|ed)?|eyes?|points?|pointing|aim\w*|leans?|leaning|steps?|stepping|walks?|walking|strides?|striding|advanc\w+|extends?|extending|reach\w*|gestur\w+|toward|towards)\b/i;
+const AWAY = /\b(?:away|backs? to|back to (?:the )?camera|from behind|turns? (?:his|her|their) backs?|back(?:ward|wards)?|retreats?|recoils?|staggers?|stumbles?)\b/i;
+const TARGET = /\b(?:at|toward|towards|to|facing|faces|face)\s+(?:the\s+|his\s+|her\s+|their\s+)?$/i;
+const DIRECTION = /\b(camera|screen)[- ](left|right)\b|\b(?:fac(?:es|ing|e)|looks?|looking|gaz(?:es|ing)|star(?:es|ing)|turns?|turning)\s+(?:toward\s+|towards\s+)?(frame)[- ](left|right)\b/gi;
+
+type Look = { field: SpatialField; at: number; length: number; said: Side; want: Side; who: string; toward: string };
+
+/**
+ * Every direction a shot's words give a person a look, a turn or a step in, with the way it should go: toward whoever or
+ * whatever the words aim it at, else toward the one other person of the place. A turn away, a step back or a view from
+ * behind is the shot's own choice and is left alone.
+ */
+function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<string, Side>, props: readonly { name: string; side: Side }[]): Look[] {
+  const out: Look[] = [];
+  const placed = names.filter((name) => sides.has(name));
+  const cast = shot.cast ?? [];
+  for (const field of SPATIAL_FIELDS) {
+    const text = unquoted(shot[field] ?? "");
+    if (!text.trim()) continue;
+    // A shot of one person starts on that person; otherwise whoever is named first.
+    let subject: string | null = cast.length === 1 ? placed.find((name) => same(name, cast[0]!)) ?? null : null;
+    let from = 0;
+    for (const sentence of text.split(/(?<=[.;])/)) {
+      const base = from;
+      from += sentence.length;
+      const away = AWAY.exec(sentence);
+      let offset = 0;
+      for (const clause of sentence.split(/(?<=,)/)) {
+        const start = base + offset;
+        offset += clause.length;
+        // People in the clause, in order, each marked as someone acting or someone aimed at.
+        const named = placed.flatMap((name) => [...clause.matchAll(new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "gu"))].map((m) => ({ name, at: m.index!, aimed: TARGET.test(clause.slice(0, m.index!)) }))).sort((a, b) => a.at - b.at);
+        for (const m of clause.matchAll(DIRECTION)) {
+          const at = m.index! + (m[3] ? m[0].length - `${m[3]}-${m[4]}`.length : 0);
+          const said = (m[2] ?? m[4])!.toLowerCase() as Side;
+          const lead = clause.slice(0, m.index!);
+          const actor = named.filter((row) => row.at < m.index! && !row.aimed).pop()?.name ?? subject;
+          if (!actor || !sides.has(actor)) continue;
+          const tail = clause.slice(m.index! + m[0].length);
+          // A direction counts when a look, a turn or a step governs it, or when it is aimed: "camera-right toward Ben".
+          if (!m[3] && !TOWARD.test(lead.slice(named.filter((row) => row.at < m.index! && same(row.name, actor)).pop()?.at ?? 0)) && !/^\s*(?:toward|towards|at)\b/i.test(tail)) continue;
+          if (away && base + away.index <= start + m.index!) continue;
+          // Who or what it is aimed at: a person or a prop named after "toward" or "at" in the clause, else the one other person.
+          const aimedPerson = named.find((row) => row.aimed && !same(row.name, actor));
+          const aimedProp = props.find((prop) => { const found = propPattern(prop.name).exec(tail) ?? propPattern(prop.name).exec(lead); return found !== null && TARGET.test((propPattern(prop.name).exec(tail) ? tail : lead).slice(0, found.index)); });
+          const others = placed.filter((name) => !same(name, actor) && sides.get(name) !== sides.get(actor));
+          const want = aimedPerson ? sides.get(aimedPerson.name)! : aimedProp ? aimedProp.side : placed.length === 2 && others.length === 1 ? sides.get(others[0]!)! : null;
+          if (!want || (aimedPerson && sides.get(aimedPerson.name) === sides.get(actor))) continue;
+          out.push({ field, at: start + at, length: `${m[1] ?? m[3]}-${said}`.length, said, want, who: actor, toward: aimedPerson?.name ?? aimedProp?.name ?? others[0] ?? "" });
+        }
+        const last = named.filter((row) => !row.aimed).pop();
+        if (last) subject = last.name;
+      }
+    }
+  }
+  return out;
+}
+
+const SHOULDER = /\bover (\p{Lu}[\p{L}'-]*?)'s (?:(left|right) )?shoulder\b[^.;]*?\bframe[- ](left|right)\b/gu;
+
+/** A shoulder (or back) named by pronoun: "... with his shoulder visible in the frame-right foreground". */
+const OWN_SHOULDER = /\b(?:his|her|their)\b[^.;,]{0,40}?\b(?:shoulders?|back)\b[^.;,]{0,40}?\bframe[- ](left|right)\b/giu;
+
+/**
+ * Shoulders named by pronoun, each with the person it belongs to: the person named last before it in the same
+ * sentence. `at` and `length` are where the side word sits, so a repair can change only that.
+ */
+function ownShoulders(text: string, names: readonly string[]): Array<{ who: string; side: string; at: number; length: number }> {
+  const out: Array<{ who: string; side: string; at: number; length: number }> = [];
+  const plain = unquoted(text);
+  for (const m of plain.matchAll(OWN_SHOULDER)) {
+    const sentence = plain.slice(Math.max(plain.lastIndexOf(".", m.index!) + 1, plain.lastIndexOf(";", m.index!) + 1), m.index!);
+    let who: string | null = null, last = -1;
+    for (const name of names) { const hit = new RegExp(`(?<![\\p{L}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "giu"); for (const n of sentence.matchAll(hit)) if (n.index! > last) { last = n.index!; who = name; } }
+    if (who) out.push({ who, side: m[1]!.toLowerCase(), at: m.index! + m[0].length - m[1]!.length, length: m[1]!.length });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the check and the repair
+
+/** Every side, facing and shoulder a plan gets wrong against its spatial plan, in shot order. */
+export function spatialFaults(shots: readonly PlannedShot[], ctx: SpatialContext): SpatialFault[] {
+  const out: SpatialFault[] = [];
+  const walk = sidesByShot(shots, ctx);
+  shots.forEach((shot, i) => {
+    const { sides, props, cross, anchors } = walk[i]!;
+    if (cross || anchors < 2) return;
+    const said = placements(shot, ctx.names, props);
+    for (const row of said.people) if (sides.get(row.name) && sides.get(row.name) !== row.side) out.push({ shot: i + 1, kind: "side", problem: `${row.name} is frame-${row.side} here but stands frame-${sides.get(row.name)} in this place, and no shot shows them cross.` });
+    for (const row of said.props) { const fixed = props.find((prop) => prop.name === row.name)!; if (fixed.side !== row.side) out.push({ shot: i + 1, kind: "side", problem: `The ${row.name} is frame-${row.side} here but frame-${fixed.side} in this place.` }); }
+    for (const m of unquoted(shot.blocking ?? "").matchAll(SHOULDER)) {
+      const who = ctx.names.find((name) => same(name, m[1]!));
+      if (who && sides.get(who) && sides.get(who) !== m[3]!.toLowerCase()) out.push({ shot: i + 1, kind: "shoulder", problem: `${who}'s shoulder is at frame-${m[3]!.toLowerCase()} but ${who} stands frame-${sides.get(who)}.` });
+    }
+    for (const field of SPATIAL_FIELDS) for (const row of ownShoulders(shot[field] ?? "", ctx.names)) if (sides.get(row.who) && sides.get(row.who) !== row.side) out.push({ shot: i + 1, kind: "shoulder", problem: `${row.who}'s shoulder is at frame-${row.side} but ${row.who} stands frame-${sides.get(row.who)}.` });
+    // Facing is judged on the sides the shot should have, so a shot that is one mirror image wrong is reported once, as sides.
+    if (said.people.some((row) => sides.get(row.name) && sides.get(row.name) !== row.side)) return;
+    for (const look of looks(shot, ctx.names, sides, props)) if (look.said !== look.want) out.push({ shot: i + 1, kind: "facing", problem: `${look.who} is frame-${sides.get(look.who)} and turns camera-${look.said}, away from ${look.toward || "the other person"} frame-${look.want}.` });
+  });
+  return dedupe(out);
+}
+
+const dedupe = (rows: SpatialFault[]) => rows.filter((row, i) => rows.findIndex((r) => r.shot === row.shot && r.problem === row.problem) === i);
+
+/** A text with every screen direction turned round: left for right, clockwise for counterclockwise. */
+export function mirrored(text: string): string {
+  return text
+    .replace(/\b(frame|camera|screen)([- ])(left|right)\b/gi, (_all, lead: string, join: string, side: string) => `${lead}${join}${swapWord(side)}`)
+    .replace(/\b(over (?:his|her|their|\p{Lu}[\p{L}'-]*?'s) )(left|right)( shoulder)\b/gu, (_all, lead: string, side: string, tail: string) => `${lead}${swapWord(side)}${tail}`)
+    .replace(/\b(counter-?clockwise|anti-?clockwise|clockwise)\b/gi, (word) => (/^clock/i.test(word) ? "counterclockwise" : "clockwise"));
+}
+const swapWord = (side: string) => { const flipped = side.toLowerCase() === "left" ? "right" : "left"; return side[0] === side[0]!.toUpperCase() ? flipped[0]!.toUpperCase() + flipped.slice(1) : flipped; };
+const setSide = (text: string, at: number, length: number, side: Side) => `${text.slice(0, at)}${text.slice(at, at + length).replace(/left|right/i, side)}${text.slice(at + length)}`;
+
+/**
+ * The plan with every side and facing brought back to its spatial plan. A shot that is a mirror image of the plan (everyone
+ * it places is on the wrong side) has all its screen directions turned round, so it still reads as one frame; a shot with
+ * one person misplaced has that one side rewritten; a look or a step the wrong way is turned toward whoever it is aimed at.
+ * A shot that shows a cross is left as written.
+ */
+export function spatialRepair<T extends PlannedShot>(shots: readonly T[], ctx: SpatialContext): { shots: T[]; repairs: SpatialFault[] } {
+  const repairs: SpatialFault[] = [];
+  const next = shots.map((shot) => ({ ...shot }));
+  const walk = sidesByShot(shots, ctx);
+  next.forEach((shot, i) => {
+    const { sides, props, cross, anchors } = walk[i]!;
+    if (cross || anchors < 2) return;
+    const said = placements(shot, ctx.names, props);
+    const all = [...said.people.map((row) => ({ ...row, want: sides.get(row.name) })), ...said.props.map((row) => ({ ...row, want: props.find((prop) => prop.name === row.name)!.side }))].filter((row) => row.want);
+    const wrong = all.filter((row) => row.want !== row.side);
+    if (wrong.length && wrong.length === all.length) {
+      for (const field of SPATIAL_FIELDS) if (shot[field]) shot[field] = mirrored(shot[field]!);
+      repairs.push({ shot: i + 1, kind: "side", problem: `Turned the shot round: ${[...new Set(wrong.map((row) => row.name))].join(" and ")} ${wrong.length > 1 ? "were" : "was"} on the wrong side of the frame.` });
+    } else if (wrong.length) {
+      // Right to left within a field, so an earlier rewrite never moves a later one.
+      for (const row of [...wrong].sort((a, b) => b.at - a.at)) shot[row.field] = setSide(shot[row.field]!, row.at, row.length, row.want!);
+      repairs.push({ shot: i + 1, kind: "side", problem: `Put ${[...new Set(wrong.map((row) => row.name))].join(" and ")} back on ${wrong.length > 1 ? "their sides" : "their side"} of the frame.` });
+    }
+    const turned = looks(shot, ctx.names, sides, props).filter((look) => look.said !== look.want);
+    for (const look of [...turned].sort((a, b) => b.at - a.at)) shot[look.field] = setSide(shot[look.field]!, look.at, look.length, look.want);
+    if (turned.length) repairs.push({ shot: i + 1, kind: "facing", problem: `Turned ${[...new Set(turned.map((look) => look.who))].join(" and ")} to face camera-${turned[0]!.want}${turned[0]!.toward ? `, toward ${turned[0]!.toward}` : ""}.` });
+    if (shot.blocking) {
+      const fixed = shot.blocking.replace(SHOULDER, (line, name: string, _near: string | undefined, side: string) => { const who = ctx.names.find((row) => same(row, name)); const want = who ? sides.get(who) : undefined; return want && want !== side.toLowerCase() ? `${line.slice(0, line.length - side.length)}${want}` : line; });
+      if (fixed !== shot.blocking) { shot.blocking = fixed; repairs.push({ shot: i + 1, kind: "shoulder", problem: "Put the near shoulder on that person's own side." }); }
+    }
+    // A shoulder named by pronoun belongs to the person named just before it, and sits on their side too.
+    for (const field of SPATIAL_FIELDS) {
+      const off = ownShoulders(shot[field] ?? "", ctx.names).filter((row) => sides.get(row.who) && sides.get(row.who) !== row.side);
+      if (!off.length || unquoted(shot[field]!).length !== shot[field]!.length) continue;
+      for (const row of [...off].sort((a, b) => b.at - a.at)) shot[field] = `${shot[field]!.slice(0, row.at)}${sides.get(row.who)}${shot[field]!.slice(row.at + row.length)}`;
+      repairs.push({ shot: i + 1, kind: "shoulder", problem: "Put the near shoulder on that person's own side." });
+    }
+  });
+  return { shots: next, repairs };
+}

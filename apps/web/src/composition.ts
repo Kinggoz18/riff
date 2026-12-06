@@ -1,0 +1,2114 @@
+import type { Asset, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, StorageTestResult } from "@riff/core";
+import { DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, settledAmount } from "@riff/core";
+import { LocalIdentity } from "@riff/local";
+import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
+import { brand, capabilities } from "@/brand";
+import { sceneDraftOf, takeDestination, takePayload, type HistoryRange } from "@/history-target";
+
+export { brand, capabilities };
+
+/** The only place the app picks implementations. UI code imports from here, never from @riff/local. */
+export const identity: Identity = new LocalIdentity();
+
+type LocalRuntime = typeof import("@riff/local/runtime");
+
+async function runtime(): Promise<LocalRuntime> {
+  return import("@riff/local/runtime");
+}
+
+function withListedPiecePlan<T extends { payload: unknown; checkpoint?: unknown }>(job: T): T {
+  const payload = job.payload;
+  if (!payload || typeof payload !== "object") return job;
+  const row = job.checkpoint && typeof job.checkpoint === "object" ? job.checkpoint as { piecePlan?: unknown; videoPieces?: { plan?: unknown } } : {};
+  const piecePlan = (payload as { piecePlan?: unknown }).piecePlan ?? row.piecePlan ?? row.videoPieces?.plan;
+  return piecePlan ? { ...job, payload: { ...payload, piecePlan } } : job;
+}
+
+export async function getServices() {
+  return (await runtime()).openLocal();
+}
+
+export function startAppWorker(): void {
+  void getServices();
+}
+
+export async function getJobQueue(): Promise<JobQueue> {
+  return (await getServices()).jobQueue;
+}
+
+export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {}) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.buildSnapshot({
+    settings: s.settings,
+    secrets: s.secrets,
+    storage: s.getStorage(),
+    queue: s.jobQueue,
+    extraVideoProvider: capabilities.extraVideoProvider,
+    includeDisk: opts.includeDisk,
+  });
+}
+
+export async function saveSettingsPatch(patch: import("@riff/local/runtime").SettingsPatch) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  rt.applySettingsPatch(s.settings, s.secrets, patch);
+  return rt.buildSnapshot({
+    settings: s.settings,
+    secrets: s.secrets,
+    storage: s.getStorage(),
+    queue: s.jobQueue,
+    extraVideoProvider: capabilities.extraVideoProvider,
+  });
+}
+
+export async function runKeyTest(key: string, kind: ProviderKind = "replicate") {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const trimmed = key.trim();
+  const use = trimmed || s.secrets.getText(kind) || "";
+  const result = await rt.testProviderKey(use, fetch, kind);
+  if (!result.ok) return result;
+  if (trimmed) s.secrets.set(kind, Buffer.from(trimmed, "utf8"));
+  return rt.loadConnectedLists({
+    getKey: (k) => s.secrets.getText(k),
+    getRoles: () => s.settings.getModelRoles(),
+    setRoles: (roles) => s.settings.set("modelRoles", roles),
+    fetchFn: fetch,
+    cached: result,
+  });
+}
+
+export async function loadRoleLists() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.loadConnectedLists({
+    getKey: (k) => s.secrets.getText(k),
+    getRoles: () => s.settings.getModelRoles(),
+    setRoles: (roles) => s.settings.set("modelRoles", roles),
+    fetchFn: fetch,
+  });
+}
+
+export function parseProviderKind(raw: unknown): ProviderKind {
+  return typeof raw === "string" && isProviderKind(raw) ? raw : "replicate";
+}
+
+export async function runStorageTest(input: {
+  kind: "local" | "s3";
+  localDir?: string;
+  bucket?: string;
+  region?: string;
+  endpoint?: string;
+  pathStyle?: boolean;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+}): Promise<StorageTestResult> {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  let accessKeyId = input.accessKeyId?.trim() ?? "";
+  let secretAccessKey = input.secretAccessKey ?? "";
+  if (input.kind === "s3" && (!accessKeyId || !secretAccessKey.trim())) {
+    const raw = s.secrets.getText("s3");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { accessKeyId?: string; secretAccessKey?: string };
+        accessKeyId = accessKeyId || parsed.accessKeyId || "";
+        secretAccessKey = secretAccessKey.trim() ? secretAccessKey : parsed.secretAccessKey || "";
+      } catch {
+        // Probe with whatever the form sent.
+      }
+    }
+  }
+  return rt.probeStorageInput({
+    kind: input.kind,
+    dataDir: s.dataDir,
+    localDir: input.localDir,
+    bucket: input.bucket,
+    region: input.region,
+    endpoint: input.endpoint,
+    pathStyle: input.pathStyle,
+    accessKeyId,
+    secretAccessKey,
+  });
+}
+
+export async function enqueueStorageMigrate() {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return s.jobQueue.enqueue({
+    ownerId: user.id,
+    kind: "storage-migrate",
+    payload: { from: "local", to: "s3" },
+    idempotencyKey: `storage-migrate:${user.id}`,
+    timeoutMs: 6 * 60 * 60 * 1000,
+    maxAttempts: 1,
+  });
+}
+
+export function httpError(e: unknown): { message: string; hint: string; status: number } {
+  if (isRiffError(e)) {
+    // `unsupported` is a request this build will not do (a hidden tool, a model without that option), not a server fault.
+    const status =
+      e.code === "invalid_input" || e.code === "storage_local_only" || e.code === "unsupported"
+        ? 400
+        : e.code === "not_found"
+          ? 404
+          : e.code === "budget" || e.code === "conflict"
+            ? 409
+            : 500;
+    return { message: e.message, hint: e.hint, status };
+  }
+  console.error("[riff] unexpected request error", e);
+  return { message: "Settings could not be loaded.", hint: "Reload the page.", status: 500 };
+}
+
+export { paidWorkNeedsBucket };
+
+export async function enqueueStylePackPreviews(body: { stylePackId?: string; groupId?: string }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const packId = typeof body.stylePackId === "string" ? body.stylePackId : "";
+  const groupId = typeof body.groupId === "string" ? body.groupId : "";
+  return rt.withToolWork(s.jobQueue, user.id, "generate", () => rt.enqueueStylePreviews({
+    ownerId: user.id,
+    packId,
+    groupId,
+    queue: s.jobQueue,
+    settings: s.settings,
+    secrets: s.secrets,
+    repository: s.repository,
+    hash: rt.nodeSha256,
+  }));
+}
+
+export async function enqueueGenerate(
+  body: import("@riff/local/runtime").EnqueueVideoBody &
+    import("@riff/local/runtime").EnqueueImageBody & { output?: string },
+) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  let replacement: import("@riff/core").Estimate | null = null;
+  const changed = new Error("Output review changed");
+  try {
+  const job = await rt.withToolWork(s.jobQueue, user.id, "generate", async () =>
+    body.output === "still"
+      ? await rt.enqueueImageJob({
+          ownerId: user.id,
+          body,
+          queue: s.jobQueue,
+          settings: s.settings,
+          secrets: s.secrets,
+          repository: s.repository,
+          hash: rt.nodeSha256,
+        })
+      : await rt.enqueueVideoJob({
+          storage: s.getStorage(), dataDir: s.dataDir,
+          ownerId: user.id,
+          body,
+          queue: s.jobQueue,
+          settings: s.settings,
+          secrets: s.secrets,
+          repository: s.repository,
+          gates: s.gates,
+          ledger: s.ledger,
+          log: s.log,
+          hash: rt.nodeSha256,
+          beforeEnqueue: body.reviewKey ? async (payload, review) => {
+            const estimate = await readJobEstimate({ kind: payload.quality === "final" ? "hd" : body.reshoot ? "reshoot" : "video",
+              jobId: payload.quality === "final" ? body.draftJobId : body.reshoot, durationSec: payload.durationSec, aspectRatio: payload.aspectRatio,
+              resolution: payload.resolution, references: payload.references, startImageAssetId: payload.startImageAssetId, lastImageAssetId: payload.lastImageAssetId,
+              motionGuideAssetId: payload.motionGuide?.clipAssetId, stylePresetId: payload.stylePresetId, rejectedFaceModels: payload.rejectedFaceModels,
+              layout: payload.layout ? { durationSec: payload.layout.sceneSpec.durationSec, cuts: payload.layout.sceneSpec.cuts } : undefined,
+              shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: payload.quality === "final", hdMode: payload.hdMode, missing: false, hasAudio: payload.generateAudio }, review);
+            if (estimate.reviewKey !== body.reviewKey) { replacement = estimate; throw changed; }
+          } : undefined,
+        }));
+  rt.notifySpent();
+  if (typeof body.reshoot === "string" && body.reshoot && !body.retry) {
+    const gen = await s.repository.getGeneration(body.reshoot);
+    if (gen?.jobId) await noteVerdict(gen.jobId, "reshot");
+  }
+  return job;
+  } catch (error) {
+    if (error === changed && replacement) return { reviewRequired: replacement };
+    if (error instanceof rt.SameInputsError) return { sameInputs: error.job };
+    throw error;
+  }
+}
+
+const CREATE_TAKE_KINDS: Job["kind"][] = ["video", "image", "edit"];
+const projectOfJob = (job: Job) => (job.payload as { projectId?: unknown } | null)?.projectId ?? null;
+const isShotJob = (job: Job) => Boolean((job.payload as { shotId?: unknown } | null)?.shotId);
+
+/**
+ * Create's takes. With a project, the strip shows that project's takes (Planner shot renders stay on the Board), plus this tab's
+ * takes that were sent before any project was known. Without one, it lists the tab's session group as before.
+ */
+export async function listGenerateJobs(scope: { groupId: string; projectId?: string }, limit = 20, takeId?: string) {
+  const rt = await runtime();
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const { groupId, projectId } = scope;
+  const listedPage = projectId
+    ? await (async () => {
+      const wide = Math.min(200, limit * 3);
+      const [inProject, inTab] = await Promise.all([
+        s.jobQueue.list({ ownerId: user.id, kind: CREATE_TAKE_KINDS, projectId }, { limit: wide }),
+        groupId ? s.jobQueue.list({ ownerId: user.id, kind: CREATE_TAKE_KINDS, groupId }, { limit: wide }) : Promise.resolve({ items: [] as Job[], nextCursor: null }),
+      ]);
+      const seen = new Set<string>();
+      const items = [...inProject.items, ...inTab.items.filter(job => projectOfJob(job) === null)]
+        .filter(job => !isShotJob(job) && !seen.has(job.id) && Boolean(seen.add(job.id)))
+        .sort((a, b) => (a.createdAt === b.createdAt ? b.id.localeCompare(a.id) : b.createdAt.localeCompare(a.createdAt)))
+        .slice(0, limit);
+      return { items, nextCursor: null };
+    })()
+    : await s.jobQueue.list({ ownerId: user.id, kind: CREATE_TAKE_KINDS, groupId }, { limit });
+  // An improved clip is a take of its own; other edits are not takes.
+  const page = { ...listedPage, items: await rt.withImprovedTakes(listedPage.items, id => s.jobQueue.get(id)) };
+  const requested = takeId && !page.items.some(job => job.id === takeId) ? await s.jobQueue.get(takeId) : null;
+  const belongs = (job: Job) => projectId ? projectOfJob(job) === projectId || (!projectOfJob(job) && (!job.groupId || job.groupId === groupId)) : !job.groupId || job.groupId === groupId;
+  const jobs = requested?.ownerId === user.id && belongs(requested) && (requested.kind === "video" || requested.kind === "image") ? [...page.items, requested] : page.items;
+  const groups = [...new Set(jobs.map(job => job.groupId).filter((id): id is string => Boolean(id)))];
+  const qaPages = await Promise.all(groups.map(id => s.jobQueue.list({ ownerId: user.id, kind: ["qa"], groupId: id }, { limit: 50 })));
+  const items = rt.attachQa({
+    jobs,
+    qaJobs: qaPages.flatMap(row => row.items),
+    store: s.qa,
+    maxReshoots: s.settings.getQa().maxReshoots,
+    floor: s.settings.getQa().floor,
+    autoReshoot: s.settings.getQa().autoReshoot,
+  });
+  // What the takes listed here have cost, their checks included, so Create can say it beside the price of the next one.
+  const spent = await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: [...jobs, ...qaPages.flatMap(row => row.items)].map(job => job.id) });
+  return { ...page, spent, items: (await rt.attachMediaNames(items, s.repository)).map(job => {
+    const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256;
+    return { ...withListedPiecePlan(job), approved: Boolean(sha && s.qa.takeApproved(job.id, sha)) };
+  }) };
+}
+
+export async function readGenerateCaps(videoPick?: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, videoPick });
+}
+
+/** The prompt, picture and clip limits read from every model the app can send media to, from each live schema. */
+export async function readModelLimits() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.modelLimitsReport({ settings: s.settings, secrets: s.secrets, dataDir: s.dataDir });
+}
+
+/** Output limits for one job's own picks. Each pick is a role value like `fal:owner/name`; a provider without a saved key is refused. */
+export async function readGenerateCapsFor(picks: { video?: string | null; image?: string | null; imageEdit?: string | null }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const checked = (raw: string | null | undefined): string | undefined => {
+    if (!raw) return undefined;
+    const pick = parseRolePick(raw);
+    if (!pick || !s.secrets.getText(pick.provider)) throw invalidInput("That model needs a saved key.", "Add the key in Settings.");
+    return raw;
+  };
+  return rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, videoPick: checked(picks.video), imagePick: checked(picks.image), imageEditPick: checked(picks.imageEdit) });
+}
+
+export async function listUsageRows(from?: string, to?: string, page?: { limit?: number; cursor?: string }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.listUsage({
+    ownerId: user.id,
+    usage: s.usage,
+    since: typeof from === "string" && from ? from : undefined,
+    until: typeof to === "string" && to ? to : undefined,
+    page,
+  });
+}
+
+export async function readUsageTotal() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const rates = await rt.loadRates(s.dataDir);
+  return rt.usageHeaderTotal({
+    ownerId: user.id,
+    usage: s.usage,
+    queue: s.jobQueue,
+    rates,
+    settings: rt.estimateSettingsFrom(s.settings),
+    roles: s.settings.getModelRoles(),
+  });
+}
+
+export async function readJobEstimate(query: import("@riff/local/runtime").VideoInputReview & {
+  kind: string;
+  projectId?: string;
+  prompt?: string;
+  castIds?: string[];
+  /** Create: the take is tied to the project (its place pictures and pinned cast go too). */
+  useProject?: boolean;
+  photoreal?: boolean;
+  /** This job's own model pick; the quote follows it. */
+  modelOverride?: unknown;
+  imageTask?: string;
+  jobId?: string | null;
+  shotIds?: string[];
+  durationSec: number;
+  shots: number;
+  durationsSec?: number[];
+  count: number;
+  packs: number;
+  motionGuide: string;
+  upscale: boolean;
+  missing: boolean;
+  hasReferences?: boolean;
+  hasGuide?: boolean;
+  hasAudio?: boolean;
+  describe?: boolean;
+  hdMode?: "rerender" | "upscale-draft";
+  pickBest?: boolean;
+  reviseScene?: boolean;
+  planReview?: boolean;
+  pictureCheck?: boolean;
+  likeness?: boolean;
+  op?: string;
+  /** A blocked shot: priced on the model the layout route picks, per shot at that model's minimum plus its request fee. */
+  layout?: { durationSec: number; cuts: number[] };
+  /** Planner drafts: the lengths of the shots that get extra takes. */
+  takeShotsSec?: number[];
+}, verified?: Awaited<ReturnType<LocalRuntime["reviewVideoInputs"]>>) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const settingsRoles = s.settings.getModelRoles();
+  const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
+  const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";
+  let ownPick = query.kind === "recast" || query.kind === "recast-hd" ? null : parseModelOverride(query.modelOverride);
+  const user = await identity.currentUser();
+  if (query.projectId && !query.jobId && !query.shotIds?.length && ["video", "image"].includes(query.kind)) {
+    const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? query.kind === "video" ? { videoPick: encodeRolePick(ownPick.provider, ownPick.id) } : query.imageTask === "edit" ? { imageEditPick: encodeRolePick(ownPick.provider, ownPick.id) } : { imagePick: encodeRolePick(ownPick.provider, ownPick.id) } : {}) });
+    const references = await rt.projectReviewInputs({ repository: s.repository, ownerId: user.id, projectId: query.projectId, text: query.prompt ?? "", references: query.references ?? [], scope: query.useProject ? "tied" : "own", cap: query.kind === "video" ? caps.videoReferenceMax : query.imageTask === "edit" ? caps.imageEditReferenceMax : caps.imageReferenceMax, selectedIds: query.castIds });
+    query = { ...query, references, hasReferences: references.length > 0 };
+  }
+  // In auto mode a new draft is priced on the model the router would pick, so the quote matches what runs.
+  if (!ownPick && (query.kind === "video" || query.kind === "reshoot") && !query.jobId && !query.shotIds?.length && s.settings.getRoutingMode() === "auto") {
+    const planned = await rt.planAutoRoute({ body: { references: query.references, durationSec: query.durationSec, startImageAssetId: query.startImageAssetId, generateAudio: query.hasAudio === true, photoreal: query.photoreal }, roles: settingsRoles, secrets: s.secrets, dataDir: s.dataDir });
+    if (planned && "decision" in planned) ownPick = planned.override;
+  }
+  // A blocked shot is always priced on the model its own route picks, whatever the routing mode.
+  let layoutNote: string | null = null;
+  if (!ownPick && query.layout && (query.kind === "video" || query.kind === "reshoot") && !query.jobId && !query.shotIds?.length) {
+    const planned = await rt.planAutoRoute({ body: { references: query.references, durationSec: query.layout.durationSec, generateAudio: query.hasAudio === true, photoreal: query.photoreal, layoutClip: query.layout }, roles: settingsRoles, secrets: s.secrets, dataDir: s.dataDir });
+    if (!planned || !("decision" in planned)) return { oneTake: null, upTo: null, lines: [], reviewError: "No available model takes a layout clip for this shot. Add a key for a model that takes a guide video, or turn blocking off." };
+    ownPick = planned.override; layoutNote = planned.note;
+  }
+  const imageRole = query.imageTask === "edit" ? "imageEdit" : "image";
+  const roles = withModelOverride(settingsRoles, video ? role : imageRole, ownPick);
+  if (!video || !roles[role]) {
+    if (query.kind === "image") {
+      const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? (imageRole === "imageEdit" ? { imageEditPick: roles.imageEdit } : { imagePick: roles.image }) : {}) });
+      const output = query.imageTask === "edit" ? caps.outputs.imageEdit : caps.outputs.image;
+      const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
+      return { ...estimate, review: { output, model: output.model.id, aspectRatio: query.aspectRatio ?? "16:9", resolution: query.resolution ?? (output.status === "ready" ? output.defaultResolution : "model default"), durationSec: 0, faceNote: null, settingsNote: null } };
+    }
+    return rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query });
+  }
+  if (query.shotIds?.length) {
+    const quotes: import("@riff/core").Estimate[] = [];
+    // A Planner draft is priced on the model each shot is really routed to, at the length that model makes. A shot no model
+    // can make is named, with its fix, and left out of the sum; it no longer takes the whole price with it.
+    const drafts = query.kind === "video";
+    const firstShot = drafts ? await s.repository.getShot(query.shotIds[0]!) : null;
+    const routing = firstShot ? await rt.refreshShotRoutes({ settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, projectId: firstShot.projectId, only: query.shotIds, runs: await rt.routedRuns(s.repository, firstShot.projectId, s.dataDir) }) : null;
+    const refused = routing ? rt.routeRefusal(routing, query.shotIds) : null;
+    const unmakeable = new Set(routing?.problems.map(row => row.shotId) ?? []);
+    for (const id of query.shotIds) {
+      const shot = await s.repository.getShot(id);
+      const project = shot ? await s.repository.getProject(shot.projectId) : null;
+      if (!shot || project?.ownerId !== user.id) throw invalidInput("That shot was not found.", "Reload the page.");
+      // A shot made inside an earlier shot's clip (several blocked shots as one) is paid for there, at the run's length.
+      if (unmakeable.has(id) || (drafts && shot.spec?.route?.joined)) continue;
+      const generation = shot.latestGenerationId ? await s.repository.getGeneration(shot.latestGenerationId) : null;
+      const route = drafts && !ownPick ? shot.spec?.route : undefined;
+      const routed = route?.model ? parseRolePick(route.model) : null;
+      quotes.push(await readJobEstimate({ ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec: route?.madeSec || shot.durationSec, references: shot.references,
+        ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
+        startImageAssetId: shot.startImageAssetId, jobId: query.kind === "hd" ? generation?.jobId : undefined }));
+    }
+    const lines = routing ? rt.routeLines(routing) : [];
+    return { ...combineEstimates(quotes), ...(lines.length ? { routeLines: lines } : {}), ...(refused ? { reviewError: `${refused.message} ${refused.fix}` } : {}) };
+  }
+  const owned = query.jobId ? await s.jobQueue.get(query.jobId) : null;
+  if (query.jobId && (!owned || owned.ownerId !== user.id)) throw invalidInput("That clip was not found.", "Reload the page.");
+  const frozen = owned?.payload as import("@riff/core").VideoPayload | import("@riff/core").RecastPayload | undefined;
+  const planned = frozen ? rt.plannedPiecesFrom(frozen, owned?.checkpoint) : { piecePlan: undefined, identityMap: undefined, seed: null };
+  const redo = owned?.status === "failed" && Boolean(planned.piecePlan) && query.kind !== "hd" && query.kind !== "recast-hd";
+  const sourceId = query.sourceAssetId ?? query.motionGuideAssetId ?? (frozen && "sourceAssetId" in frozen ? frozen.sourceAssetId : undefined)
+    ?? (frozen && "motionGuide" in frozen && frozen.motionGuide && typeof frozen.motionGuide === "object" ? frozen.motionGuide.clipAssetId : undefined);
+  const source = sourceId ? await s.repository.getAsset(sourceId) : null;
+  const recastEstimate = query.kind === "recast" || query.kind === "recast-hd";
+  // Recast keeps its own 30 s rule. Other video follows each model's documented lengths, checked where the job is made.
+  if (recastEstimate && source && source.ownerId === user.id && (source.durationSec ?? 0) > 30) throw invalidInput("Video references are limited to 30 seconds.", "Trim the reference clip.");
+  const durationSec = (recastEstimate && source && source.ownerId === user.id && source.durationSec) || frozen?.durationSec || query.durationSec;
+  if (recastEstimate && durationSec > 30) throw invalidInput("Videos are limited to 30 seconds.", "Choose a shorter output.");
+  if (!recastEstimate && !redo) {
+    const input = { ...query, ...(frozen ?? {}), quality: role === "videoFinal" ? "final" : "draft", model: undefined,
+      faceModel: undefined, durationSec, aspectRatio: frozen && "aspectRatio" in frozen ? frozen.aspectRatio : query.aspectRatio,
+      resolution: role === "videoFinal" ? undefined : frozen?.resolution ?? query.resolution,
+      rejectedFaceModels: query.rejectedFaceModels ?? frozen?.rejectedFaceModels };
+    // A take made on its own pick, or by the router, is finished and re-shot on that same pick.
+    const frozenVideo = frozen as { modelOverride?: unknown; routed?: { final?: unknown } } | undefined;
+    const frozenPick = parseModelOverride(query.kind === "hd" && frozenVideo?.routed?.final ? frozenVideo.routed.final : frozenVideo?.modelOverride);
+    const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
+    const review = verified ?? await rt.reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, getKey: kind => s.secrets.getText(kind) });
+    const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings,
+      roles: { ...roles, [role]: encodeRolePick(review.provider, review.version ? `${review.model}:${review.version}` : review.model) },
+      query: { ...query, durationSec: query.layout?.durationSec ?? review.durationSec, resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
+        hasReferences: Boolean(input.references?.length) || query.hasReferences, hasGuide: Boolean(sourceId) || query.hasGuide, hasFrames: Boolean(input.startImageAssetId || input.lastImageAssetId),
+        hasAudio: frozen && "generateAudio" in frozen ? frozen.generateAudio : query.hasAudio } });
+    const hash = rt.nodeSha256();
+    hash.update(new TextEncoder().encode(JSON.stringify([review.provider, review.model, review.version, review.durationSec, review.aspectRatio, review.resolution, estimate.oneTake, estimate.upTo, estimate.lines, estimate.unknownReasons])));
+    return { ...estimate, reviewKey: hash.digestHex(), review: { output: review.output, model: review.model, durationSec: review.durationSec, aspectRatio: review.aspectRatio, resolution: review.resolution, faceNote: review.faceNote ?? layoutNote, settingsNote: review.settingsNote } };
+  }
+  const resolution = frozen?.resolution && frozen.resolution !== "model default" ? frozen.resolution : role === "videoFinal" ? "1080p" : "480p";
+  const checkpoint = (owned?.checkpoint as { videoPieces?: { pieces: Record<string, { checked?: boolean; paid?: { charged?: boolean }; retryMode?: string }> } } | null)?.videoPieces;
+  let pieceCalls: import("@riff/core").EstimateJob["pieceCalls"];
+  if (redo && planned.piecePlan) {
+    pieceCalls = planned.piecePlan.pieces.filter(piece => !checkpoint?.pieces[String(piece.index)]?.checked).filter(piece => !checkpoint?.pieces[String(piece.index)]?.paid?.charged || checkpoint.pieces[String(piece.index)]?.retryMode === "redo").map(piece => ({ durationSec: piece.callSec, inputDurationSec: source && source.ownerId === user.id ? piece.durationSec : 0, billsInput: Boolean(source && source.ownerId === user.id) }));
+  }
+  const estimate = await rt.estimateFromQuery({
+    dataDir: s.dataDir,
+    settings: s.settings,
+    // A Recast take already started is priced on its own model, not the one Settings name now.
+    recastStarted: (frozen as { faceModel?: { provider: string; id: string } } | undefined)?.faceModel ?? null,
+    query: {
+      ...query,
+      durationSec,
+      resolution,
+      chunked: Boolean(redo && planned.piecePlan),
+      pieceCalls,
+      hasReferences: query.hasReferences || Boolean(query.references?.length),
+      // A start or end picture is a picture, not a clip: only a source clip can be billed by the second as input.
+      hasGuide: query.hasGuide || Boolean(query.sourceAssetId || sourceId),
+      hasFrames: Boolean(query.startImageAssetId || query.lastImageAssetId),
+      ...(redo && frozen?.quality === "final" ? { kind: owned?.kind === "recast" ? "recast-hd" : "hd", upscale: true } : {}),
+    },
+  });
+  const pick = parseRolePick(roles[role]);
+  return {
+    ...estimate,
+    review: {
+      model: frozen?.faceModel?.id ?? pick?.id ?? "",
+      durationSec,
+      aspectRatio: frozen && "aspectRatio" in frozen ? frozen.aspectRatio : "16:9",
+      resolution,
+      faceNote: frozen?.faceNote ?? null,
+      settingsNote: null,
+    },
+  };
+}
+
+export async function subscribeUsageEvents(fn: () => void): Promise<() => void> {
+  const rt = await runtime();
+  rt.openLocal();
+  return rt.subscribeSpent(fn);
+}
+
+export async function listLibraryReferences(q?: string, page?: { limit?: number; cursor?: string }) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).listLibraryReferences({ ownerId: user.id, repository: s.repository, tags: s.tags, q, page });
+}
+
+export async function listLibraryGenerated(q?: string, page?: { limit?: number; cursor?: string }, kind?: "still" | "clip") {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).listLibraryGenerated({ ownerId: user.id, repository: s.repository, tags: s.tags, q, page, kind });
+}
+
+async function readCollectionPages<T>(get: (page: { limit: number; cursor?: string }) => Promise<{ items: T[]; nextCursor: string | null }>) {
+  const rows: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await get({ limit: 200, cursor });
+    rows.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return rows;
+}
+
+export async function readAssetCollection(filter: "all" | "video" | "stills" | "references", q?: string, page?: { limit?: number; cursor?: string }) {
+  const rt = await runtime();
+  const { repository, tags } = rt.openLocal();
+  const { id: ownerId } = await identity.currentUser();
+  const scope = { ownerId, repository, tags };
+  if (filter === "references") return rt.listLibraryReferences({ ...scope, q, page });
+  if (filter !== "all") return rt.listLibraryGenerated({ ...scope, q, page, kind: filter === "video" ? "clip" : "still", includeUploads: true });
+  const [refs, media, audio, cast] = await Promise.all([
+    readCollectionPages(page => rt.listLibraryReferences({ ...scope, q, page })),
+    readCollectionPages(page => rt.listLibraryGenerated({ ...scope, q, page, includeUploads: true })),
+    readCollectionPages(page => rt.listLibraryAudio({ ...scope, q, page })),
+    readCollectionPages(page => rt.listLibraryAvatars({ ...scope, page })),
+  ]);
+  const avatarRows = cast.filter(row => !q || row.name.toLowerCase().includes(q.trim().toLowerCase())).map(row => ({ id: row.id, name: row.name, kind: "avatar" as const, createdAt: row.createdAt, assetIds: row.views.length ? row.views.map(view => view.assetId) : row.sourceAssetId ? [row.sourceAssetId] : [] }));
+  const audioRows = audio.map(row => ({ ...row, kind: "audio" as const, assetIds: [] }));
+  const known = new Set([...refs, ...avatarRows].flatMap(row => row.assetIds));
+  const rows = [...refs, ...media.filter(row => !known.has(row.id)), ...audioRows, ...avatarRows];
+  const newest = (a: Array<string | number>, b: Array<string | number>) => compareKeys(b, a);
+  const key = (row: typeof rows[number]) => [row.createdAt, row.id];
+  return pageSorted(rows.sort((a, b) => newest(key(a), key(b))), page, key, newest);
+}
+
+export async function readAssetUses(ids: string[]) {
+  const rt = await runtime();
+  const { repository } = rt.openLocal();
+  const { id: ownerId } = await identity.currentUser();
+  const wanted = new Set(ids);
+  const projects = await rt.listPlannerProjects(repository, ownerId);
+  return (await Promise.all(projects.map(async project => {
+    const [shots, sequence] = await Promise.all([allShots(repository, project.id), repository.getSequence(ownerId, project.id)]);
+    const memory = project.world.memory;
+    const inMemory = [...(memory?.cast.flatMap(item => item.references) ?? []), ...(memory?.sceneReferences ?? [])].some(use => wanted.has(use.source.id));
+    const links = await Promise.all(shots.map(async shot => {
+      const authoringUses = wanted.has(shot.startImageAssetId ?? "") || wanted.has(shot.endImageAssetId ?? "") || shot.references.some(use => wanted.has(use.source.id));
+      if (authoringUses) return shot;
+      const take = shot.latestGenerationId ? await repository.getGeneration(shot.latestGenerationId) : null;
+      return take?.ownerId === ownerId && (wanted.has(take.outputAssetId ?? "") || take.references.some(use => wanted.has(use.source.id))) ? shot : null;
+    }));
+    const usedShots = links.filter(shot => shot !== null);
+    const inSequence = [...(sequence?.clips ?? []), ...(sequence?.overlays ?? []), ...(sequence?.music ?? [])].some(clip => wanted.has(clip.assetId ?? ""));
+    if (!inMemory && !inSequence && !usedShots.length) return null;
+    return { id: project.id, title: project.title, shots: usedShots.map(shot => ({ id: shot.id, title: shot.title })), inMemory, inSequence };
+  }))).filter(row => row !== null);
+}
+
+export async function readMediaDetails(id: string) {
+  const s = await getServices(); const user = await identity.currentUser();
+  const asset = await s.repository.getAsset(id);
+  if (!asset || asset.ownerId !== user.id) return null;
+  return { named: Boolean(asset.name), source: asset.source, id: asset.id, name: asset.name ?? (asset.kind === "video" ? "Clip" : asset.kind === "audio" ? "Sound" : "Still"), kind: asset.kind, durationSec: asset.durationSec, width: asset.width, height: asset.height, bytes: asset.bytes, contentType: asset.contentType, createdAt: asset.createdAt, hasPoster: asset.kind === "image" || Boolean(asset.posterKey), tags: s.tags.listForAssets([id]).get(id) ?? [] };
+}
+
+export async function renameMedia(id: string, raw: unknown) {
+  const s = await getServices(); const user = await identity.currentUser();
+  const asset = await s.repository.getAsset(id);
+  if (!asset || asset.ownerId !== user.id) throw new RiffError("not_found", "The media was not found.", "Reload the page.");
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!name || name.length > 80) throw new RiffError("invalid_input", "Use a name of 1 to 80 characters.", "");
+  await s.repository.saveAsset({ ...asset, name });
+  return { id, name };
+}
+
+export async function listLibraryClips() {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).listMotionClips({ ownerId: user.id, repository: s.repository });
+}
+
+export async function getLibraryReference(id: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).getLibraryReference({ ownerId: user.id, id, repository: s.repository, tags: s.tags });
+}
+
+export async function saveLibraryReference(body: { name?: unknown; kind?: unknown; notes?: unknown; assetIds?: unknown }, id?: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.saveLibraryReference({ ownerId: user.id, id, body, repository: s.repository });
+}
+
+export async function deleteLibraryReference(id: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).deleteLibraryReference({ ownerId: user.id, id, repository: s.repository });
+}
+
+export async function listLibraryAudio(q?: string, page?: { limit?: number; cursor?: string }) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).listLibraryAudio({ ownerId: user.id, repository: s.repository, q, page });
+}
+
+export async function deleteLibraryAudio(id: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).deleteLibraryAudio({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage() });
+}
+
+export async function deleteLibraryGenerated(id: string, includeUploads = false) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).deleteLibraryGenerated({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage(), includeUploads });
+}
+
+export async function makeCutout(body: { assetId?: string; strength?: unknown; refine?: unknown; preview?: boolean; name?: string; mode?: string; again?: boolean; media?: string }) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const rt = await runtime();
+  const assetId = typeof body.assetId === "string" ? body.assetId : "";
+  const name = typeof body.name === "string" ? body.name : undefined;
+  if (body.mode === "model") {
+    const job = await rt.enqueueCutoutJob({ ownerId: user.id, assetId, name, groupId: "cutout", again: body.again === true, media: body.media === "video" ? "video" : "image", queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: rt.nodeSha256 });
+    return { jobId: job.id };
+  }
+  return rt.cutoutAsset({ ownerId: user.id, assetId, strength: rt.parseCutoutStrength(body.strength), refine: rt.parseCutoutRefine(body.refine), preview: body.preview === true, name, repository: s.repository, storage: s.getStorage() });
+}
+
+export async function listLibraryAvatars(page?: { limit?: number; cursor?: string }, query?: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const rt = await runtime();
+  const scope = { ownerId: user.id, repository: s.repository };
+  const q = query?.trim().toLowerCase();
+  if (!q) return rt.listLibraryAvatars({ ...scope, page });
+  const rows = await readCollectionPages(page => rt.listLibraryAvatars({ ...scope, page }));
+  return pageSorted(rows.filter(row => row.name.toLowerCase().includes(q)), page, row => [row.createdAt, row.id], (a, b) => compareKeys(b, a));
+}
+
+export async function getLibraryAvatar(id: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).getLibraryAvatar({ ownerId: user.id, id, repository: s.repository });
+}
+
+export async function saveLibraryAvatar(body: { name?: unknown; look?: unknown; assetIds?: unknown; photoAssetId?: unknown; stylePackId?: unknown; traits?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.saveLibraryAvatar({
+    ownerId: user.id,
+    body,
+    repository: s.repository,
+    queue: s.jobQueue,
+    settings: s.settings,
+    secrets: s.secrets,
+    hash: rt.nodeSha256,
+  }));
+}
+
+export async function patchLibraryAvatar(id: string, body: { name?: unknown; look?: unknown; locked?: unknown }) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).patchLibraryAvatar({ ownerId: user.id, id, body, repository: s.repository });
+}
+
+export async function deleteLibraryAvatar(id: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).deleteLibraryAvatar({ ownerId: user.id, id, repository: s.repository });
+}
+
+export async function fillMissingAvatarViews(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.fillMissingAvatarViews({
+    ownerId: user.id,
+    id,
+    repository: s.repository,
+    queue: s.jobQueue,
+    settings: s.settings,
+    secrets: s.secrets,
+    hash: rt.nodeSha256,
+  }));
+}
+
+export async function reshootAvatarView(id: string, label: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.reshootAvatarView({
+    ownerId: user.id,
+    id,
+    label,
+    repository: s.repository,
+    queue: s.jobQueue,
+    settings: s.settings,
+    secrets: s.secrets,
+    hash: rt.nodeSha256,
+  }));
+}
+
+export async function replaceAvatarView(id: string, label: string, assetId: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).replaceAvatarView({ ownerId: user.id, id, label, assetId, repository: s.repository });
+}
+
+export async function getGenerateJob(id: string): Promise<(Job & { displayName?: string }) | null> {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const job = await s.jobQueue.get(id);
+  if (!job || job.ownerId !== user.id) return null;
+  return (await (await runtime()).attachMediaNames([job], s.repository))[0] ?? null;
+}
+
+export async function cancelGenerateJob(id: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const job = await s.jobQueue.get(id);
+  if (!job || job.ownerId !== user.id) return null;
+  return s.jobQueue.cancel(id);
+}
+
+export async function keepGenerateTake(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const out = await rt.keepTake({ ownerId: user.id, jobId: id, queue: s.jobQueue, qa: s.qa, log: s.log });
+  await noteVerdict(id, "kept");
+  await keepVoiceOfTake(id);
+  return out;
+}
+
+/** What the person did with a take, kept locally for learning. A failure here never changes the take's own result. */
+async function noteVerdict(jobId: string, verdict: "kept" | "used" | "reshot" | "rejected", note = "") {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  await rt.recordTakeVerdict({
+    repository: s.repository, queue: s.jobQueue, qa: s.qa, ownerId: user.id, jobId, verdict, note,
+    promptHash: (text) => { const sha = rt.nodeSha256(); sha.update(new TextEncoder().encode(text)); return sha.digestHex(); },
+  });
+}
+
+export async function useGenerateTake(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const out = await rt.useTake({ ownerId: user.id, jobId: id, queue: s.jobQueue, qa: s.qa, log: s.log });
+  await noteVerdict(id, "used");
+  await keepVoiceOfTake(id);
+  return out;
+}
+
+export async function retryGenerateQa(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.retryQaJob({ ownerId: user.id, jobId: id, queue: s.jobQueue });
+}
+
+export async function saveGenerateStartFrame(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.saveStartFrame({
+    ownerId: user.id,
+    file,
+    repository: s.repository,
+    storage: s.getStorage(),
+  });
+}
+
+export async function saveGenerateUpload(file: { name?: string; type: string; size: number; stream: () => AsyncIterable<Uint8Array> }, asReference = false) {
+  if (isRecastSourceType(file.type)) return saveRecastSource(file);
+  const audioRt = await runtime();
+  if (audioRt.isAudioUploadType(file.type)) {
+    const s = audioRt.openLocal();
+    return audioRt.saveAudioAsset({ ownerId: (await identity.currentUser()).id, file, repository: s.repository, storage: s.getStorage() });
+  }
+  const uploaded = await saveGenerateStartFrame(file);
+  if (asReference) {
+    const rt = await runtime(); const s = rt.openLocal(); const user = await identity.currentUser();
+    // Only a detected face makes an upload a character (an identity input). Anything else is an object until the person picks a kind in Assets.
+    const { mkdtemp, rm } = await import("node:fs/promises"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+    const tmp = await mkdtemp(join(tmpdir(), "riff-upload-kind-"));
+    const hasFace = await rt.framesHaveFaces({ assetIds: [uploaded.assetId], repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, tmp }).catch(() => false);
+    await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+    await rt.saveLibraryReference({ ownerId: user.id, repository: s.repository, body: { name: (file.name ?? "Upload").replace(/\.[^.]+$/, "").slice(0, 80) || "Upload", kind: hasFace ? "character" : "object", notes: "", assetIds: [uploaded.assetId] } });
+  }
+  return uploaded;
+}
+
+export async function readGenerateAsset(assetId: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const asset = await s.repository.getAsset(assetId);
+  if (!asset || asset.ownerId !== user.id) return null;
+  return { asset, storage: s.getStorage() };
+}
+
+async function allShots(repository: import("@riff/core").Repository, projectId: string) {
+  const items: import("@riff/core").Shot[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await repository.listShots(projectId, cursor ? { cursor, limit: 200 } : { limit: 200 });
+    items.push(...page.items);
+    if (!page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  return items;
+}
+
+export async function readPlanner(_groupId?: string, projectId?: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  let project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: projectId ?? s.settings.get<string>("activeProjectId") ?? undefined });
+  const projects = await rt.listPlannerProjects(s.repository, user.id);
+  if (!s.settings.get<string>("activeProjectId")) s.settings.set("activeProjectId", project.id);
+  let shots = await allShots(s.repository, project.id);
+  // Every read of the plan routes its shots again, so a change of Settings model, keys, blocking, a length or a picture shows
+  // on the shot (and in what the next run will be asked to confirm) before anything is sent.
+  let routing: { routes: Array<{ model: string; name: string; shots: number[]; reason: string | null }>; problems: Array<{ shotId: string; shot: number; message: string; fix: string }>; lines: string[] } = { routes: [], problems: [], lines: [] };
+  try {
+    // Length follows the voice: a talking shot with its voice and no clip yet shows the length it will be made at.
+    shots = await rt.fitShotsToVoices({ ownerId: user.id, project, shots, queue: s.jobQueue, repository: s.repository });
+    const routed = await rt.refreshShotRoutes({ settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, projectId: project.id, runs: await rt.routedRuns(s.repository, project.id, s.dataDir) });
+    if (routed.shots.length === shots.length) shots = routed.shots;
+    routing = { routes: routed.routes, problems: routed.problems, lines: rt.routeLines(routed) };
+  } catch { /* the plan still opens; the send routes each shot again */ }
+  // One speech route for the whole film, from its video model; kept once a clip exists. Decided here so the voices, the
+  // lip sync and the cut all read the same answer.
+  try { project = await rt.decideFilmSpeech({ project, shots, settings: s.settings, repository: s.repository }); } catch { /* the route is decided at the first render */ }
+  const recipes = s.recipes.list(user.id);
+  const filter: { ownerId: string; kind: Array<"plan" | "image" | "video" | "stitch" | "qa" | "edit">; groupId?: string } = {
+    ownerId: user.id,
+    kind: ["plan", "image", "video", "stitch", "qa", "edit"],
+  };
+  const all = []; let cursor: string | undefined;
+  do { const page = await s.jobQueue.list(filter, { limit: 200, cursor }); all.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
+  const root = project.world.variantOf ?? project.id;
+  const family = new Set(projects.filter(row => row.id === root || row.world.variantOf === root).map(row => row.id));
+  const ids = new Set(all.filter(job => { const id = plannerProjectOf(job.payload); return id === project.id || (job.kind === "plan" && id && family.has(id)); }).map(job => job.id));
+  // Voice lines and lip syncs are edits the Planner tracks as they are; only clip improvements are shown as takes.
+  const listed = { items: await rt.withImprovedTakes(all.filter(job => ids.has(job.id) || (job.kind === "qa" && ids.has((job.payload as { sourceJobId: string }).sourceJobId))), id => s.jobQueue.get(id), { keepOtherEdits: true }) };
+  const qaJobs = listed.items.filter((job) => job.kind === "qa");
+  const jobs = {
+    ...listed,
+    items: rt.attachQa({
+      jobs: listed.items.filter((job) => job.kind !== "qa"),
+      qaJobs,
+      store: s.qa,
+      maxReshoots: s.settings.getQa().maxReshoots,
+      floor: s.settings.getQa().floor,
+      autoReshoot: s.settings.getQa().autoReshoot,
+    }),
+  };
+  const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets });
+  const snap = await rt.buildSnapshot({
+    settings: s.settings,
+    secrets: s.secrets,
+    storage: s.getStorage(),
+    queue: s.jobQueue,
+    extraVideoProvider: capabilities.extraVideoProvider,
+  });
+  const canPlan = Boolean(snap.secrets.replicate.last4);
+  const roleConnected = (role: "image" | "videoPreview" | "videoFinal" | "qaVision" | "speech" | "lipSync" | "sfx" | "music") => {
+    const provider = parseRolePick(snap.modelRoles[role])?.provider ?? defaultProviderFor(role);
+    return Boolean((snap.secrets as Record<string, { last4: string | null } | undefined>)[provider]?.last4);
+  };
+  const lastAssetId: Record<string, string> = {};
+  for (const shot of shots) {
+    if (!shot.latestGenerationId) continue;
+    const gen = await s.repository.getGeneration(shot.latestGenerationId);
+    const id = (gen?.params as { lastAssetId?: unknown } | undefined)?.lastAssetId;
+    if (typeof id === "string" && id) lastAssetId[shot.id] = id;
+  }
+  const seq = await s.repository.getSequence(user.id, project.id);
+  const sequenceMs: { byShot: Record<string, number>; totalMs: number } | null = seq ? { byShot: {}, totalMs: 0 } : null;
+  for (const clip of seq?.clips ?? []) {
+    const kept = Math.max(0, (clip.trimOutMs ?? clip.sourceDurationMs) - clip.trimInMs);
+    sequenceMs!.totalMs += kept;
+    if (clip.shotId) sequenceMs!.byShot[clip.shotId] = (sequenceMs!.byShot[clip.shotId] ?? 0) + kept;
+  }
+  // Following the model: speech is settled from the routed model's live schema (saved on the shot), else its playbook.
+  const routed = shots.find(shot => shot.spec?.route?.model)?.spec?.route;
+  const speechNow = modelSpeech(routed, parseRolePick(routed?.model ?? s.settings.getModelRoles().videoPreview ?? "")?.id);
+  const sound = { ...rt.projectSound(project.world), talking: effectiveTalking(project.world.sound ?? DEFAULT_SOUND, speechNow) };
+  const voice = await rt.voiceStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
+  const effects = await rt.effectsStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
+  const musicBed = await rt.musicStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
+  const lipSync = await rt.lipSyncStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
+  const planSound = { ...sound, inputs: rt.formatInputs(project.world), voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceWords: voice.words, voiceDefaults: voice.defaults, makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"), voices: await rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced, effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures: project.world.endPictures !== false, endPicturesDue: project.world.endPictures !== false && await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets }) ? rt.endPicturesDue(shots).map((shot) => shot.id) : [] };
+  return { project, projects, shots, routing, recipes, sound: planSound, jobs: jobs.items.map(job => { const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256; return { ...job, approved: !!sha && s.qa.takeApproved(job.id, sha) }; }), modelRoles: snap.modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"), budget: { ...snap.budget, projectCallsUsed: s.ledger.openCount({ projectId: project.id, kind: "call" }) }, spent: await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: listed.items.map(job => job.id) }), lastAssetId, film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) } };
+}
+
+const PLANNER_STARTS = new Set(["plan", "story-help", "variants", "render", "reshoot", "resume", "stitch", "hd", "make-picture", "make-angle", "make-picture-models", "make-preview", "missing-pictures", "delete-project", "clear-script", "cast-pictures", "voices", "lip-sync", "music"]);
+
+type PlannerBody = Parameters<typeof runPlannerStep>[0];
+
+/** Anything that spends starts only when nothing in this short is queued or running, so a double click or a second tab cannot start a second set. */
+export async function runPlannerAction(body: PlannerBody) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  // Every tool's projects come through here, so a deployment without the Planner still serves those and refuses the rest.
+  const refusal = plannerActionRefusal(s.deployment, body.action);
+  if (refusal) throw refusal;
+  if (typeof body.action !== "string" || !PLANNER_STARTS.has(body.action)) return runPlannerStep(body);
+  const user = await identity.currentUser();
+  const projectId = body.projectId ?? s.settings.get<string>("activeProjectId") ?? undefined;
+  if (!projectId) return runPlannerStep(body);
+  return rt.withToolWork(s.jobQueue, user.id, "planner", () => runPlannerStep({ ...body, projectId }), projectId);
+}
+
+async function runPlannerStep(body: {
+  action?: string;
+  /** Render only: which shots to cover. Without it, render starts the whole short as before. */
+  scope?: unknown;
+  confirmRerender?: boolean;
+  joinAfter?: boolean;
+  shotIds?: unknown;
+  projectId?: string;
+  short?: string;
+  replanIndices?: number[];
+  /** A different brief on a project that has a plan: replace that plan here, or start a new project carrying the world. */
+  briefChoice?: "replace" | "new";
+  storyHelp?: boolean;
+  references?: import("@riff/core").ReferenceUse[];
+  format?: string | null;
+  genre?: string | null;
+  /** use-clip: the take to use. */
+  jobId?: string;
+  aspectRatio?: unknown;
+  replace?: boolean;
+  retry?: boolean;
+  generateAudio?: boolean;
+  groupId?: string;
+  name?: string;
+  recipeId?: string;
+  shotId?: string;
+  patch?: {
+    spec?: Partial<import("@riff/core").ShotSpec>;
+    prompt?: string;
+    durationSec?: number;
+    cameraPresetId?: string | null;
+    mood?: string;
+    lighting?: string;
+    framing?: string;
+    cut?: "continue" | "hard";
+    title?: string;
+    stylePresetId?: string | null;
+    startFrom?: "blank" | "previous" | "image";
+    startImageAssetId?: string | null;
+    references?: import("@riff/core").ReferenceUse[];
+  };
+  atIndex?: number;
+  toIndex?: number;
+  assetId?: string | null;
+  confirmHardCut?: boolean;
+  defaults?: { references?: unknown; stylePresetId?: string | null; apply?: boolean };
+}) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const groupId = typeof body.groupId === "string" ? body.groupId : "";
+  const action = body.action;
+  if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, settings: s.settings });
+  const projectId = body.projectId ?? s.settings.get<string>("activeProjectId") ?? undefined;
+  if (action === "plan" || action === "story-help") {
+    const current = await rt.findPlannerProject(s.repository, user.id, projectId);
+    // A different brief never silently forks or overwrites: with shots on the project, the person picks once.
+    const differs = !body.replanIndices?.length && Boolean(current && (current.world.logline ?? "") !== (body.short?.trim() ?? ""));
+    const hasPlan = differs && current ? (await s.repository.listShots(current.id, { limit: 1 })).items.length > 0 : false;
+    if (hasPlan && body.briefChoice !== "replace" && body.briefChoice !== "new") throw new RiffError("conflict", "This project already has a plan.", "Replace it, or start a new project with the same cast and look.");
+    // Replace keeps the project's cast, look, sound, scenes and aspect, and drops the shots and the old brief.
+    if (hasPlan && body.briefChoice === "replace") await rt.resetPlannerShots({ ownerId: user.id, projectId: current!.id, repository: s.repository, scriptOnly: true });
+    const job = await rt.enqueuePlanJob({
+      ownerId: user.id,
+      projectId,
+      body: {
+        projectId,
+        newProject: hasPlan && body.briefChoice === "new",
+        replanIndices: body.replanIndices,
+        short: body.short,
+        references: body.references,
+        storyHelp: action === "story-help" || body.storyHelp === true,
+        format: body.format,
+        genre: body.genre,
+        aspectRatio: body.aspectRatio,
+        replace: body.replace,
+        retry: body.retry,
+        groupId,
+      },
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      hash: rt.nodeSha256,
+    });
+    s.settings.set("activeProjectId", job.payload.projectId);
+    return job;
+  }
+  if (action === "variants") {
+    return rt.enqueueVariantSet({
+      ownerId: user.id,
+      projectId,
+      short: typeof body.short === "string" ? body.short : "",
+      references: body.references,
+      format: typeof body.format === "string" ? body.format : "",
+      aspectRatio: body.aspectRatio,
+      groupId,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "render" && body.scope !== undefined) {
+    const scope = rt.parseRenderScope(body.scope);
+    if (!scope) throw invalidInput("Choose what to render.", "Pick a shot, a shot and what follows, or the whole short.");
+    return rt.enqueueRenderScope({ storage: s.getStorage(), dataDir: s.dataDir, log: s.log, ledger: s.ledger,
+      ownerId: user.id,
+      projectId,
+      groupId,
+      scope,
+      confirmRerender: body.confirmRerender === true,
+      generateAudio: body.generateAudio,
+      joinAfter: body.joinAfter,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      gates: s.gates, voices: s.voices,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "render") {
+    return rt.enqueueShotOne({ storage: s.getStorage(), dataDir: s.dataDir, log: s.log, ledger: s.ledger,
+      ownerId: user.id,
+      projectId,
+      groupId,
+      generateAudio: body.generateAudio,
+      joinAfter: body.joinAfter,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      gates: s.gates, voices: s.voices,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "reshoot") {
+    return rt.enqueueReshootShot({ storage: s.getStorage(), dataDir: s.dataDir, log: s.log,
+      onVerdict: (v) => noteVerdict(v.jobId, v.verdict, v.note),
+      ownerId: user.id,
+      projectId,
+      groupId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      generateAudio: body.generateAudio,
+      joinAfter: body.joinAfter,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      gates: s.gates,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "resume") {
+    return rt.enqueueResumeShot({ storage: s.getStorage(), dataDir: s.dataDir,
+      ownerId: user.id,
+      projectId,
+      groupId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      gates: s.gates,
+      hash: rt.nodeSha256,
+      log: s.log,
+    });
+  }
+  if (action === "stitch") {
+    // Joining the cut accepts its takes: each one-speaker shot in it gives that person their voice, if they have none.
+    await keepVoicesOf(projectId, Array.isArray(body.shotIds) ? (body.shotIds as unknown[]).filter((id): id is string => typeof id === "string") : undefined);
+    return rt.enqueueStitchJob({
+      ownerId: user.id,
+      projectId,
+      groupId,
+      replace: body.replace === true,
+      ...(Array.isArray(body.shotIds) ? { shotIds: (body.shotIds as unknown[]).filter((id): id is string => typeof id === "string") } : {}),
+      queue: s.jobQueue,
+      repository: s.repository,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "hd") {
+    return rt.enqueuePlannerHd({ storage: s.getStorage(), dataDir: s.dataDir,
+      ownerId: user.id,
+      projectId,
+      groupId,
+      generateAudio: body.generateAudio,
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      gates: s.gates,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "save-recipe") {
+    return rt.saveRecipe({
+      ownerId: user.id,
+      projectId,
+      name: typeof body.name === "string" ? body.name : "",
+      repository: s.repository,
+      recipes: s.recipes,
+    });
+  }
+  if (action === "load-recipe") {
+    return rt.loadRecipe({
+      ownerId: user.id,
+      projectId,
+      recipeId: typeof body.recipeId === "string" ? body.recipeId : "",
+      replace: body.replace === true,
+      repository: s.repository,
+      recipes: s.recipes,
+    });
+  }
+  if (action === "delete-recipe") {
+    const row = s.recipes.get(typeof body.recipeId === "string" ? body.recipeId : "");
+    if (!row || row.ownerId !== user.id) return { ok: true };
+    s.recipes.delete(row.id);
+    return { ok: true };
+  }
+  if (action === "set-aspect") {
+    return rt.setProjectAspect({ ownerId: user.id, projectId, aspectRatio: (body as { aspectRatio?: unknown }).aspectRatio, repository: s.repository });
+  }
+  if (action === "patch-shot") {
+    return rt.patchPlannerShot({
+      ownerId: user.id,
+      projectId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      patch: rt.checkShotPatch((body.patch ?? {}) as Record<string, unknown>),
+      repository: s.repository,
+    });
+  }
+  const shotId = typeof body.shotId === "string" ? body.shotId : "";
+  if (action === "add-shot") return rt.addPlannerShot({ ownerId: user.id, projectId, atIndex: body.atIndex, prompt: body.patch?.prompt, repository: s.repository });
+  if (action === "create-project") {
+    const project = await rt.createEmptyPlannerProject({ ownerId: user.id, repository: s.repository, reuseEmpty: (body as { reuseEmpty?: unknown }).reuseEmpty === true,
+      hasWork: async (id) => (await s.jobQueue.list({ ownerId: user.id }, { limit: 200 })).items.some((job) => { const p = job.payload as { projectId?: unknown; take?: { projectId?: unknown } } | null; return p?.projectId === id || p?.take?.projectId === id; }) });
+    s.settings.set("activeProjectId", project.id);
+    return project;
+  }
+  if (action === "rename-project" && projectId) return rt.renamePlannerProject({ ownerId: user.id, projectId, title: (body as { title?: unknown }).title, repository: s.repository });
+  if (action === "duplicate-project" && projectId) {
+    const project = await rt.duplicatePlannerProject({ ownerId: user.id, projectId, repository: s.repository });
+    s.settings.set("activeProjectId", project.id); return project;
+  }
+  if (action === "duplicate-shot") return rt.duplicatePlannerShot({ ownerId: user.id, shotId, repository: s.repository });
+  if (action === "remove-shot") { await rt.removePlannerShot({ ownerId: user.id, shotId, repository: s.repository }); return { ok: true }; }
+  if (action === "move-shot") return { items: await rt.movePlannerShot({ ownerId: user.id, shotId, toIndex: Number(body.toIndex), repository: s.repository }) };
+  const pictureOpts = { ownerId: user.id, groupId, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256 };
+  if (action === "make-picture") return rt.enqueueShotPicture({ ...pictureOpts, shotId });
+  if (action === "make-angle") return rt.enqueueShotAngle({ ...pictureOpts, shotId, angle: (body as { angle?: unknown }).angle });
+  if (action === "make-picture-models") return { items: await rt.enqueueShotPictureModels({ ...pictureOpts, shotId }) };
+  if (action === "make-preview") return rt.enqueueShotPreview({ ...pictureOpts, shotId });
+  if (action === "missing-pictures") return { items: await rt.enqueueMissingPictures({ ...pictureOpts, projectId, endsTakeLastFrame: await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: projectId ? (await allShots(s.repository, projectId)).find(shot => shot.spec?.route?.model)?.spec?.route?.model : null }) }) };
+  if (action === "end-picture") return rt.enqueueEndPicture({ ...pictureOpts, shotId });
+  if (action === "set-end-pictures") return rt.setEndPictures({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
+  if (action === "cast-pictures") return { items: await rt.enqueueCastSheets({ ...pictureOpts, projectId, castIds: Array.isArray((body as { castIds?: unknown }).castIds) ? ((body as { castIds: unknown[] }).castIds).filter((id): id is string => typeof id === "string") : undefined }) };
+  if (action === "approve-film") return rt.approvePlannerFilm({ ownerId: user.id, projectId, repository: s.repository });
+  if (action === "set-approve-film") return rt.setApproveFilm({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
+  if (action === "set-multi-shot") return rt.setMultiShotClips({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
+  if (action === "set-effects") return rt.setPlannerEffects({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
+  if (action === "set-sound") return rt.setPlannerSound({ ownerId: user.id, projectId, sound: (body as { sound?: unknown }).sound, repository: s.repository });
+  if (action === "set-plan-options") return rt.setPlanOptions({ ownerId: user.id, projectId, format: (body as { format?: unknown }).format ?? null, genre: (body as { genre?: unknown }).genre ?? null, repository: s.repository });
+  if (action === "music") {
+    const project = await rt.findPlannerProject(s.repository, user.id, projectId);
+    if (!project) throw invalidInput("Plan the shots first.", "");
+    return { items: [await rt.enqueuePlannerMusic({ ownerId: user.id, project, groupId, consent: true, queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: rt.nodeSha256 })] };
+  }
+  if (action === "effects") {
+    const project = await rt.findPlannerProject(s.repository, user.id, projectId);
+    if (!project) throw invalidInput("Plan the shots first.", "");
+    return { items: await rt.enqueuePlannerEffects({ ownerId: user.id, project, groupId, consent: true, queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: rt.nodeSha256 }) };
+  }
+  if (action === "voices" || action === "lip-sync") {
+    const project = await rt.findPlannerProject(s.repository, user.id, projectId);
+    if (!project) throw invalidInput("Plan the shots first.", "");
+    const soundOpts = { ownerId: user.id, project, groupId, consent: (body as { consent?: unknown }).consent === true, queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: rt.nodeSha256, voices: s.voices };
+    return { items: action === "voices" ? await rt.enqueuePlannerVoices(soundOpts) : await rt.enqueuePlannerLipSync(soundOpts) };
+  }
+  if (action === "keep-join") return rt.keepPlannerJoin({ ownerId: user.id, shotId, repository: s.repository });
+  if (action === "use-clip") return rt.useShotClip({ ownerId: user.id, shotId: shotId ?? "", jobId: typeof body.jobId === "string" ? body.jobId : "", queue: s.jobQueue, repository: s.repository });
+  if (action === "use-picture") return rt.useShotPicture({ ownerId: user.id, shotId, assetId: typeof body.assetId === "string" ? body.assetId : null, confirmHardCut: body.confirmHardCut === true, repository: s.repository });
+  if (action === "set-defaults") return rt.setPlannerDefaults({ ownerId: user.id, projectId, references: body.defaults?.references ?? [], stylePresetId: body.defaults?.stylePresetId ?? null, apply: body.defaults?.apply === true, repository: s.repository });
+  if (action === "stop-all") {
+    // Everything queued or running in this short. Only the queued ones are cancelled; a running job finishes (the queue leaves it alone).
+    const project = await rt.findPlannerProject(s.repository, user.id, projectId);
+    if (!project) return { stopped: 0 };
+    const all: Job[] = [];
+    let cursor: string | undefined;
+    do { const page = await s.jobQueue.list({ ownerId: user.id }, { limit: 200, cursor }); all.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
+    const mine = new Set(all.filter(job => plannerProjectOf(job.payload) === project.id).map(job => job.id));
+    const active = all.filter(job => (job.status === "queued" || job.status === "running") && (mine.has(job.id) || mine.has((job.payload as { sourceJobId?: string }).sourceJobId ?? "")));
+    const queued = active.filter(job => job.status === "queued");
+    for (const job of queued) await s.jobQueue.cancel(job.id);
+    return { stopped: queued.length };
+  }
+  if (action === "delete-project") {
+    // Removes the plan, its shots and its edit history. Pictures and clips stay in Library.
+    // There is always a project afterwards: the latest one left, or a new empty one when this was the last.
+    const project = await rt.findPlannerProject(s.repository, user.id, projectId);
+    if (project) {
+      await s.repository.deleteProject(project.id);
+      s.ledger.clearProject(project.id);
+    }
+    const next = (await rt.listPlannerProjects(s.repository, user.id))[0] ?? await rt.createEmptyPlannerProject({ ownerId: user.id, repository: s.repository });
+    const active = s.settings.get<string>("activeProjectId");
+    if (!active || active === project?.id || active === projectId) s.settings.set("activeProjectId", next.id);
+    return { ok: true, nextId: next.id };
+  }
+  if (action === "reset" || action === "clear-script") {
+    await rt.resetPlannerShots({ ownerId: user.id, projectId, repository: s.repository, ledger: s.ledger, scriptOnly: action === "clear-script" });
+    return { ok: true };
+  }
+  throw invalidInput("That action is not valid.", "Reload the page.");
+}
+
+export async function readEditorView(projectId?: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const view = await rt.readEditor({
+    ownerId: user.id,
+    projectId: projectId ?? s.settings.get<string>("activeProjectId") ?? undefined,
+    repository: s.repository,
+    queue: s.jobQueue,
+    settings: s.settings,
+    secrets: s.secrets,
+    qa: s.qa,
+  });
+  return { ...view, projects: await rt.listPlannerProjects(s.repository, user.id) };
+}
+
+export async function runEditorAction(body: {
+  action?: string;
+  clipId?: string;
+  /** add-clip only: the clip the new one goes right after. */
+  afterClipId?: string;
+  expectedRevision?: number;
+  /** Export only: finishing steps, `{ mode, steps? }`. */
+  finish?: unknown;
+  edit?: import("@riff/core").SequenceEdit;
+  projectId?: string;
+  groupId?: string;
+  shotId?: string;
+  toIndex?: number;
+  name?: string;
+  generateAudio?: boolean;
+  replace?: boolean;
+  patch?: Record<string, unknown>;
+  markup?: unknown;
+  startImageAssetId?: string | null;
+  note?: string;
+  generationId?: string;
+  jobId?: string;
+  assetId?: string;
+}) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const groupId = typeof body.groupId === "string" ? body.groupId : "";
+  const action = body.action;
+  const projectId = body.projectId ?? s.settings.get<string>("activeProjectId") ?? undefined;
+  if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, settings: s.settings });
+  if (action === "sequence-edit") {
+    return rt.editEditorSequence({ ownerId: user.id, projectId: projectId ?? "", expectedRevision: body.expectedRevision ?? -1, edit: body.edit!, repository: s.repository });
+  }
+  if (action === "reorder") {
+    const sequence = await rt.ensureEditorSequence({ ownerId: user.id, projectId: projectId ?? "", repository: s.repository });
+    const clip = sequence.clips.find(clip => clip.id === (body.clipId ?? body.shotId) || clip.shotId === body.shotId);
+    return rt.editEditorSequence({ ownerId: user.id, projectId: projectId ?? "", expectedRevision: body.expectedRevision ?? sequence.revision, edit: { action: "move", clipId: clip?.id ?? "", toIndex: body.toIndex ?? -1 }, repository: s.repository });
+  }
+  if (action === "patch-shot") {
+    return rt.patchEditorShot({
+      ownerId: user.id,
+      projectId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      patch: (body.patch ?? {}) as Parameters<typeof rt.patchEditorShot>[0]["patch"],
+      repository: s.repository,
+    });
+  }
+  if (action === "reshoot") {
+    return rt.enqueueEditorReshoot({
+      ownerId: user.id,
+      projectId,
+      groupId,
+      clipId: body.clipId,
+      expectedRevision: body.expectedRevision,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      generateAudio: body.generateAudio,
+      startImageAssetId: typeof body.startImageAssetId === "string" ? body.startImageAssetId : null,
+      note: typeof body.note === "string" ? body.note : undefined,
+      onVerdict: (v) => noteVerdict(v.jobId, v.verdict, v.note),
+      queue: s.jobQueue,
+      settings: s.settings,
+      secrets: s.secrets,
+      repository: s.repository,
+      gates: s.gates,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "export") {
+    return rt.enqueueEditorExport({
+      ownerId: user.id,
+      projectId,
+      groupId,
+      replace: body.replace === true,
+      expectedRevision: body.expectedRevision,
+      finish: body.finish,
+      queue: s.jobQueue,
+      repository: s.repository,
+      hash: rt.nodeSha256,
+    });
+  }
+  if (action === "save-clip") {
+    return rt.enqueueEditorSaveClip({
+      ownerId: user.id,
+      projectId,
+      groupId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      name: typeof body.name === "string" ? body.name : "",
+      clipId: body.clipId,
+      expectedRevision: body.expectedRevision,
+      queue: s.jobQueue,
+      repository: s.repository,
+    });
+  }
+  if (action === "save-markup") {
+    return rt.saveEditorMarkup({
+      ownerId: user.id,
+      projectId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      markup: body.markup,
+      clipId: body.clipId,
+      expectedRevision: body.expectedRevision,
+      repository: s.repository,
+    });
+  }
+  if (action === "pick-take" && body.clipId) {
+    const take = await rt.ownedSequenceTake(s.repository, user.id, body.generationId ?? "");
+    return rt.editEditorSequence({ ownerId: user.id, projectId: projectId ?? "", expectedRevision: body.expectedRevision ?? -1,
+      edit: { action: "replace", clipId: body.clipId, generationId: take.generation.id, assetId: take.asset.id, sourceDurationMs: Math.round(take.asset.durationSec! * 1000) }, repository: s.repository });
+  }
+  if (action === "pick-take") {
+    return rt.pickEditorTake({
+      ownerId: user.id,
+      projectId,
+      shotId: typeof body.shotId === "string" ? body.shotId : "",
+      generationId: typeof body.generationId === "string" ? body.generationId : "",
+      repository: s.repository,
+    });
+  }
+  if (action === "edit-start") {
+    const job = await rt.enqueueEditJob({ ownerId: user.id, body: (body.edit ?? {}) as Record<string, unknown>, groupId: typeof body.groupId === "string" ? body.groupId : "editor-edit", queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: rt.nodeSha256 });
+    return { id: job.id, status: job.status };
+  }
+  if (action === "add-clip") {
+    return rt.addEditorClip({
+      ownerId: user.id,
+      projectId,
+      jobId: typeof body.jobId === "string" ? body.jobId : undefined,
+      name: typeof body.name === "string" ? body.name : undefined,
+      assetId: typeof body.assetId === "string" ? body.assetId : undefined,
+      afterClipId: typeof body.afterClipId === "string" ? body.afterClipId : undefined,
+      repository: s.repository,
+      queue: s.jobQueue,
+    });
+  }
+  throw invalidInput("That action is not valid.", "Reload the page.");
+}
+
+export async function enqueueRecast(body: import("@riff/local/runtime").EnqueueRecastBody) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const job = await rt.withToolWork(s.jobQueue, user.id, "recast", () => rt.enqueueRecastJob({
+    settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir,
+    ownerId: user.id,
+    body,
+    queue: s.jobQueue,
+    hash: rt.nodeSha256,
+    gates: s.gates,
+    qa: s.qa,
+  }));
+  rt.notifySpent();
+  return job;
+}
+
+/** Who becomes whom for a Recast that has not started: nothing is queued and nothing is paid for. */
+export async function previewRecastPairing(body: { sourceAssetId?: unknown; references?: unknown; mode?: unknown; replaceRole?: unknown; motionGuide?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  if (typeof body.sourceAssetId !== "string" || !body.sourceAssetId || !Array.isArray(body.references)) throw invalidInput("Add a source clip and your cast first.", "");
+  const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+  return rt.previewRecastPairing({
+    ownerId: user.id, sourceAssetId: body.sourceAssetId, references: body.references as import("@riff/core").ReferenceUse[], repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir,
+    take: { roles: s.settings.getModelRoles(), getKey: kind => s.secrets.getText(kind), recastModel: s.settings.getRecast().videoModel, mode: text(body.mode) as import("@riff/core").RecastMode | undefined, replaceRole: (text(body.replaceRole) ?? null) as import("@riff/core").RecastReplaceRole, motionGuide: text(body.motionGuide) as import("@riff/core").RecastMotionGuide | undefined },
+  });
+}
+
+/** Tailor a Recast direction that is longer than its room: one paid text call; nothing changes until the person accepts it. */
+export async function enqueueRecastTailor(body: { prompt?: unknown; sourceAssetId?: unknown; references?: unknown; mode?: unknown; replaceRole?: unknown; motionGuide?: unknown; groupId?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  if (typeof body.sourceAssetId !== "string" || !body.sourceAssetId || !Array.isArray(body.references)) throw invalidInput("Add a source clip and your cast first.", "");
+  const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: s.settings.get<string>("activeProjectId") ?? undefined });
+  return rt.enqueueRecastTailor({
+    ownerId: user.id, projectId: project.id, groupId: text(body.groupId) ?? "group_tailor", prompt: typeof body.prompt === "string" ? body.prompt : "",
+    sourceAssetId: body.sourceAssetId, references: body.references as import("@riff/core").ReferenceUse[],
+    take: { roles: s.settings.getModelRoles(), getKey: kind => s.secrets.getText(kind), recastModel: s.settings.getRecast().videoModel, mode: text(body.mode) as import("@riff/core").RecastMode | undefined, replaceRole: (text(body.replaceRole) ?? null) as import("@riff/core").RecastReplaceRole, motionGuide: text(body.motionGuide) as import("@riff/core").RecastMotionGuide | undefined },
+    queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, hash: rt.nodeSha256,
+  });
+}
+
+export async function listRecastJobs(groupId: string, limit = 20) {
+  const rt = await runtime();
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const page = await s.jobQueue.list({ ownerId: user.id, kind: ["recast"], groupId }, { limit });
+  const qaPage = await s.jobQueue.list({ ownerId: user.id, kind: ["qa"], groupId }, { limit: 50 });
+  const items = rt.attachQa({
+    jobs: page.items,
+    qaJobs: qaPage.items,
+    store: s.qa,
+    maxReshoots: s.settings.getQa().maxReshoots,
+    floor: s.settings.getQa().floor,
+    autoReshoot: s.settings.getQa().autoReshoot,
+  });
+  // What this Recast session has cost, scoring included, so the studio can say it beside the price of the next run.
+  const spent = await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: [...page.items, ...qaPage.items].map(job => job.id) });
+  return { ...page, spent, items: (await rt.attachMediaNames(items, s.repository)).map(job => withListedPiecePlan(job)) };
+}
+
+export async function saveRecastSource(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const saved = await rt.saveSourceClip({
+    ownerId: user.id,
+    file,
+    repository: s.repository,
+    storage: s.getStorage(),
+  });
+  const suggestion = suggestMotionGuide({ faceCount: null, durationSec: saved.durationSec });
+  return { ...saved, ...suggestion };
+}
+
+
+/** Cut a Recast source to the chosen range as a new clip; the job's result names the new asset. */
+export async function enqueueSourceTrim(body: { assetId?: unknown; name?: unknown; trimInMs?: unknown; trimOutMs?: unknown; groupId?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.enqueueAssetTrim({
+    ownerId: user.id,
+    groupId: typeof body.groupId === "string" && body.groupId ? body.groupId : `trim_${Date.now()}`,
+    assetId: typeof body.assetId === "string" ? body.assetId : "",
+    name: typeof body.name === "string" ? body.name : "",
+    trimInMs: typeof body.trimInMs === "number" ? body.trimInMs : Number.NaN,
+    trimOutMs: typeof body.trimOutMs === "number" ? body.trimOutMs : Number.NaN,
+    queue: s.jobQueue,
+    repository: s.repository,
+  });
+}
+
+export async function readFaceRecovery(job: import("@riff/core").Job) {
+  const rt = await runtime();
+  const s = await getServices();
+  const checkpoint = job.checkpoint as { faceModel?: string; faceProvider?: string; faceNote?: string } | null;
+  const recovery = await rt.faceRecoveryForJob({ job, roles: s.settings.getModelRoles(), getKey: kind => s.secrets.getText(kind), repository: s.repository, storage: s.getStorage() });
+  return { recovery, routedModel: checkpoint?.faceModel, faceNote: checkpoint?.faceNote };
+}
+
+/** A Recast take's words, pictures and checks for each piece, and who became whom. Null for any other job. */
+export async function readRecastSent(job: import("@riff/core").Job) {
+  if (job.kind !== "recast") return { sent: null };
+  return { sent: recastSent(job.checkpoint) };
+}
+
+export async function listExtensions() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const { items, warnings } = rt.loadExtensions(s.dataDir);
+  return { items: items.map(({ server: _server, ...row }) => row), warnings };
+}
+
+export async function runExtension(body: { extensionId?: unknown; input?: unknown; durationSec?: unknown; maxUsd?: unknown; confirmUnpriced?: unknown; idempotencyKey?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.enqueueExtensionJob({
+    ownerId: user.id,
+    dataDir: s.dataDir,
+    repository: s.repository,
+    extensionId: typeof body.extensionId === "string" ? body.extensionId : "",
+    input: body.input && typeof body.input === "object" && !Array.isArray(body.input) ? (body.input as Record<string, unknown>) : {},
+    ...(typeof body.durationSec === "number" ? { durationSec: body.durationSec } : {}),
+    ...(typeof body.maxUsd === "number" ? { maxUsd: body.maxUsd } : {}),
+    ...(body.confirmUnpriced === true ? { confirmUnpriced: true } : {}),
+    ...(typeof body.idempotencyKey === "string" ? { idempotencyKey: body.idempotencyKey } : {}),
+    queue: s.jobQueue,
+    hash: rt.nodeSha256,
+  });
+}
+
+/** The question a running extension is waiting on, or null. Only the job's owner can see it. */
+export async function readExtensionQuestion(jobId: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const job = await s.jobQueue.get(jobId);
+  if (!job || job.ownerId !== user.id || job.kind !== "extension") return null;
+  return rt.pendingQuestion(jobId);
+}
+
+export async function answerExtensionQuestion(jobId: string, body: { action?: unknown; content?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const job = await s.jobQueue.get(jobId);
+  if (!job || job.ownerId !== user.id || job.kind !== "extension") throw invalidInput("That job was not found.", "Reload the page.");
+  const action = body.action === "accept" || body.action === "cancel" ? body.action : "decline";
+  const content = body.content && typeof body.content === "object" && !Array.isArray(body.content) ? (body.content as Record<string, unknown>) : undefined;
+  return rt.answerQuestion(jobId, { action, ...(content ? { content } : {}) });
+}
+
+/** What the browser needs to show a provider an extension added: its id, label and the models it offers per role. */
+export async function readProviderCatalog() {
+  const rt = await runtime();
+  rt.openLocal();
+  return { providers: rt.providerDescriptors().map((row) => ({ id: row.id, label: row.label, builtIn: row.builtIn, presets: row.builtIn ? [] : rt.providerPresets().filter((p) => p.provider === row.id) })) };
+}
+
+/**
+ * The extensions that ship with Riff are put in the extensions folder at start. This runs the same step again before the
+ * lists are read, so a server that was already running when the app was updated (a dev server reloading its code) shows them too.
+ * It never overwrites a folder; missing defaults are restored.
+ */
+async function ensureBundledExtensions() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const written = rt.installBundledExtensions(s.dataDir);
+  if (written.length) rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: s.settings.getEnabledProviderExtensions(), store: s.extensionStore });
+  return { rt, s };
+}
+
+/** Provider extensions installed in the data folder (Replicate and Fal among them), with what each asks for and whether it is on. */
+export async function listProviderExtensions() {
+  const { rt, s } = await ensureBundledExtensions();
+  const enabled = s.settings.getEnabledProviderExtensions();
+  const { items, warnings } = rt.discoverProviderExtensions(s.dataDir);
+  return {
+    items: items.map(({ manifest, bundled }) => ({ id: manifest.id, name: manifest.name, version: manifest.version, net: manifest.permissions.net, models: bundled ? rt.providerPresets().filter((p) => p.provider === manifest.id).length : manifest.contributes.local ? manifest.contributes.local.models.length : manifest.contributes.presets.length, enabled: enabled === null ? bundled : enabled.includes(manifest.id), bundled, storedBytes: s.extensionStore.usage(manifest.id).bytes, local: manifest.contributes.local ?? null })),
+    warnings,
+    removedBundled: s.settings.getRemovedBundledExtensions(),
+  };
+}
+
+export async function setProviderExtension(id: string, on: boolean) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const { items } = rt.discoverProviderExtensions(s.dataDir);
+  if (!items.some((row) => row.manifest.id === id)) throw invalidInput("That provider extension was not found.", "Install it under extensions in your data folder.");
+  const next = new Set(s.settings.getEnabledProviderExtensions() ?? items.filter((row) => row.bundled).map((row) => row.manifest.id));
+  if (on) next.add(id); else next.delete(id);
+  s.settings.set("enabledProviderExtensions", [...next]);
+  const { warnings } = rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: [...next], store: s.extensionStore });
+  return { warnings };
+}
+
+/** The models a person's own model server lists, so they can pick from them instead of typing names. The saved key is used when none is typed. */
+export async function findLocalModels(body: { address?: unknown; key?: unknown; id?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const typed = typeof body.key === "string" ? body.key.trim() : "";
+  const saved = typeof body.id === "string" && body.id ? s.secrets.getText(body.id) : null;
+  return { models: await listLocalServerModels(typeof body.address === "string" ? body.address : "", typed || saved) };
+}
+
+/**
+ * Add or change a local-models provider: write its extension, save its key (or a stand-in when the server needs none, so it
+ * counts as connected), and turn it on. Nothing else is needed for its models to show in Settings, Models.
+ */
+export async function saveLocalModelsExtension(body: { id?: unknown; name?: unknown; address?: unknown; models?: unknown; key?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const { id, created, manifest } = rt.saveLocalModels(s.dataDir, body);
+  const { items } = rt.discoverProviderExtensions(s.dataDir);
+  const enabled = new Set(s.settings.getEnabledProviderExtensions() ?? items.filter((row) => row.bundled).map((row) => row.manifest.id));
+  enabled.add(id);
+  s.settings.set("enabledProviderExtensions", [...enabled]);
+  const { warnings } = rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: [...enabled], store: s.extensionStore });
+  // The key is saved after the provider is registered: an extension's key has a slot of its own, found by its provider id.
+  const typed = typeof body.key === "string" ? body.key.trim() : "";
+  if (typed) s.secrets.set(id, Buffer.from(typed, "utf8"));
+  else if (!s.secrets.getText(id)) s.secrets.set(id, Buffer.from(LOCAL_NO_KEY, "utf8"));
+  return { id, created, name: manifest.name, models: manifest.contributes.local?.models.length ?? 0, warnings };
+}
+
+/** Start the server a person pasted, read the tools it offers, and stop it. No tool is run. */
+export async function findToolsOnServer(body: { entry?: unknown }) {
+  const rt = await runtime();
+  rt.openLocal();
+  const servers = rt.parseServerEntry(typeof body.entry === "string" ? body.entry : "");
+  const out = [];
+  for (const { name, server } of servers.slice(0, 3)) out.push({ name, server, tools: await rt.probeServerTools(server) });
+  return { servers: out };
+}
+
+/** Add the tools a person ticked to extensions.json. */
+export async function addTools(body: { server?: unknown; tools?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const server = body.server as { command?: unknown; args?: unknown; env?: unknown } | null;
+  if (!server || typeof server.command !== "string") throw invalidInput("The server has no command.", "Find its tools again.");
+  const env: Record<string, string> = {};
+  if (server.env && typeof server.env === "object") for (const [k, v] of Object.entries(server.env as Record<string, unknown>)) if (typeof v === "string") env[k] = v;
+  return rt.addToolExtensions(s.dataDir, { command: server.command, args: Array.isArray(server.args) ? server.args.filter((a): a is string => typeof a === "string") : [], ...(Object.keys(env).length ? { env } : {}) }, Array.isArray(body.tools) ? (body.tools as Array<Record<string, unknown>>) : []);
+}
+
+export async function removeTool(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  if (!rt.removeToolExtension(s.dataDir, id)) throw invalidInput("That tool was not found.", "Reload the page.");
+  return { ok: true };
+}
+
+/**
+ * The entry another app needs to launch Riff's MCP server, with this install's own paths filled in. Null when the launcher
+ * is not beside the app (a packaged build does not carry it).
+ */
+export async function mcpLaunchConfig() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const { existsSync } = await import("node:fs");
+  const { dirname, join, resolve } = await import("node:path");
+  let dir = process.cwd();
+  for (let i = 0; i < 8; i++) {
+    const launcher = join(dir, "scripts", "mcp.mjs");
+    if (existsSync(launcher) && existsSync(join(dir, "packages", "local", "src", "mcp", "main.ts"))) {
+      return { config: { mcpServers: { riff: { command: "node", args: [launcher], env: { RIFF_DATA_DIR: resolve(s.dataDir) } } } }, paidJobs: s.settings.getMcpSpend() };
+    }
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return { config: null, paidJobs: s.settings.getMcpSpend() };
+}
+
+/** Remove an added extension. Bundled providers and themes stay installed. */
+export async function removeInstalledExtension(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  if (rt.bundledExtensionIds().includes(id)) throw invalidInput("Default providers and themes cannot be removed.", "Choose another theme or turn the provider off instead.");
+  if (!rt.removeExtensionFolder(s.dataDir, id)) throw invalidInput("That extension was not found.", "Reload the page.");
+  s.extensionStore.purge(id);
+  const enabled = s.settings.getEnabledProviderExtensions();
+  if (enabled) s.settings.set("enabledProviderExtensions", enabled.filter((row) => row !== id));
+  rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: s.settings.getEnabledProviderExtensions(), store: s.extensionStore });
+  themeMemo = null;
+  return { ok: true };
+}
+
+export async function restoreBundledExtensions() {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  s.settings.set("removedBundledExtensions", []);
+  const written = rt.installBundledExtensions(s.dataDir);
+  const enabled = s.settings.getEnabledProviderExtensions();
+  if (enabled) s.settings.set("enabledProviderExtensions", [...new Set([...enabled, ...written])]);
+  rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: s.settings.getEnabledProviderExtensions(), store: s.extensionStore });
+  themeMemo = null;
+  return { restored: written };
+}
+
+let themeMemo: { id: string; css: string; scheme: string } | null = null;
+
+/** The active theme's CSS for the page head. Cached until the theme changes; never throws (a missing data folder is the default). */
+export async function readActiveTheme(): Promise<{ id: string; css: string; scheme: "dark" | "light" }> {
+  try {
+    const rt = await runtime();
+    const s = rt.openLocal();
+    const wanted = s.settings.getTheme();
+    if (themeMemo?.id === wanted) return themeMemo as { id: string; css: string; scheme: "dark" | "light" };
+    const theme = rt.resolveTheme(s.dataDir, wanted);
+    themeMemo = { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
+    return themeMemo as { id: string; css: string; scheme: "dark" | "light" };
+  } catch {
+    return { id: "riff-dark", css: "", scheme: "dark" };
+  }
+}
+
+export async function listThemes() {
+  const { rt, s } = await ensureBundledExtensions();
+  const { themes, warnings } = rt.discoverThemes(s.dataDir);
+  const active = rt.resolveTheme(s.dataDir, s.settings.getTheme()).id;
+  // Five colours to show on the theme's card. A theme that leaves one out takes it from the bundled theme of its scheme, as the app does.
+  const swatch = (row: (typeof themes)[number]) => {
+    const base = BUILT_IN_THEMES.find((theme) => theme.scheme === row.scheme)?.tokens ?? {};
+    return ["--bg", "--surface-2", "--text", "--hot", "--volt"].map((name) => (row.tokens as Record<string, string>)[name] ?? (base as Record<string, string>)[name] ?? "transparent");
+  };
+  return { active, items: themes.map((row) => ({ id: row.id, label: row.label, scheme: row.scheme, source: row.source, bundled: row.bundled, swatch: swatch(row) })), warnings };
+}
+
+export async function setTheme(id: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const { themes } = rt.discoverThemes(s.dataDir);
+  const theme = themes.find((row) => row.id === id);
+  if (!theme) throw invalidInput("That theme was not found.", "Pick one from the list.");
+  s.settings.set("theme", theme.id);
+  themeMemo = null;
+  return { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
+}
+
+/** Project memory with items whose assets were deleted flagged as missing. Frozen takes are not touched. */
+export async function readProjectMemory(projectId: string) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const project = await s.repository.getProject(projectId);
+  if (!project || project.ownerId !== user.id) return null;
+  const memory = parseWorld(project.world).memory!;
+  for (const item of memory.cast) {
+    if (!/^Character [A-Z]+$/.test(item.name)) continue;
+    const source = item.references[0]?.source;
+    const row = source?.type === "avatar" ? await s.repository.getAvatar(source.id) : source?.type === "reference" ? await s.repository.getReference(source.id) : null;
+    if (row?.name) item.name = row.name;
+  }
+  const ids = [...new Set(memory.cast.flatMap((c) => [c.sheetAssetId, ...c.viewAssetIds]).filter((x): x is string => !!x))];
+  const present = new Set<string>();
+  for (const id of ids) {
+    const a = await s.repository.getAsset(id);
+    if (a && a.ownerId === user.id) present.add(id);
+  }
+  return markMissing(memory, present);
+}
+
+export async function writeProjectMemory(projectId: string, expectedRevision: number, patch: MemoryPatch) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return s.repository.updateProjectMemory(user.id, projectId, expectedRevision, patch);
+}
+
+/** Settings > Advanced > Forget what Riff learned. */
+export async function forgetVerdicts() {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return s.repository.resetVerdicts(user.id);
+}
+
+const HISTORY_KINDS: Job["kind"][] = ["video", "image", "plan", "stitch", "export", "trim", "recast", "cutout", "edit", "extension"];
+const TAKE_KINDS: Job["kind"][] = ["video", "image", "recast"];
+type HistoryCharge = import("@riff/local/runtime").PublicUsageRow;
+type HistoryServices = Awaited<ReturnType<typeof getServices>>;
+
+function takeAssetId(job: Job) {
+  const result = job.result as { assetId?: string; assetIds?: string[]; draftAssetId?: string } | null;
+  return result?.assetId ?? result?.assetIds?.[0] ?? result?.draftAssetId ?? null;
+}
+
+/** A take's charge, by the one rule every total uses (`settledAmount`): the actual cost once reported, else the estimate. */
+function chargeTotal(rows: HistoryCharge[]) {
+  const settled = rows.map(settledAmount);
+  return {
+    microUsd: settled.reduce((total, row) => total + row.microUsd, 0),
+    estimated: settled.some(row => row.estimated),
+    unreported: rows.some((row, i) => row.costSource !== "reported" && !settled[i]!.estimated),
+  };
+}
+
+async function takeReviewData(job: Job, s: HistoryServices, rt: LocalRuntime) {
+  if (job.status !== "succeeded" || (job.kind !== "video" && job.kind !== "recast")) return null;
+  const qa = s.settings.getQa();
+  const qaJobs = await s.jobQueue.list({ ownerId: job.ownerId, kind: ["qa"], ...(job.groupId ? { groupId: job.groupId } : {}) }, { limit: 50 });
+  return rt.qaForJob({ job, qaJobs: qaJobs.items, store: s.qa, maxReshoots: qa.maxReshoots, floor: qa.floor, autoReshoot: qa.autoReshoot });
+}
+
+function takeOutcome(job: Job, qa: Awaited<ReturnType<typeof takeReviewData>>) {
+  // A layout draft the model answered but Riff could not read is a failed draft, not a ready one.
+  const draft = sceneDraftOf(job);
+  if (job.status === "succeeded" && draft && !draft.spec) return outcomeOf("failed");
+  return outcomeOf(job.status, jobNeedsYou(job) || Boolean(qa && ["fail", "held", "unreadable", "capped"].includes(qa.status)));
+}
+
+async function historyItem(job: Job, rows: HistoryCharge[], s: HistoryServices, rt: LocalRuntime) {
+  const assetId = takeAssetId(job);
+  const payload = takePayload(job);
+  const projectId = payload.projectId || payload.memoryProjectId;
+  const [asset, project, qa] = await Promise.all([
+    assetId ? s.repository.getAsset(assetId) : null,
+    projectId && !TAKE_KINDS.includes(job.kind) ? s.repository.getProject(projectId) : null,
+    takeReviewData(job, s, rt),
+  ]);
+  const preview = asset?.ownerId === job.ownerId && asset.kind !== "audio" ? { id: asset.id, video: asset.kind === "video", hasPoster: asset.kind === "image" || Boolean(asset.posterKey) } : null;
+  const title = (asset?.ownerId === job.ownerId ? asset.name : null) || (project?.ownerId === job.ownerId ? project.title : null) || payload.userText || payload.short || payload.prompt || workLine(job.kind, payload.quality);
+  const model = rows[0]?.model ?? payload.model ?? null;
+  return { id: job.id, jobId: job.id, at: job.createdAt, title, model, preview, outcome: takeOutcome(job, qa), cost: chargeTotal(rows), qa };
+}
+
+export async function readHistory(range: HistoryRange, cursor?: string) {
+  const rt = await runtime();
+  const s = await getServices();
+  const { id: ownerId } = await identity.currentUser();
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - (range === "30" ? 29 : 6));
+  const since = range === "all" ? undefined : date.toISOString();
+  const usageScope = { ownerId, usage: s.usage, since };
+  const [ledger, jobs] = await Promise.all([
+    rt.listUsage({ ...usageScope, page: { limit: 200 } }),
+    readCollectionPages(page => s.jobQueue.list({ ownerId }, page)),
+  ]);
+  const charges = [...ledger.rows];
+  let next = ledger.nextCursor;
+  while (next) {
+    const page = await rt.listUsage({ ...usageScope, page: { limit: 200, cursor: next } });
+    charges.push(...page.rows);
+    next = page.nextCursor;
+  }
+  const byJob = new Map<string, HistoryCharge[]>();
+  for (const row of charges) if (row.jobId) {
+    const list = byJob.get(row.jobId) ?? [];
+    list.push(row);
+    byJob.set(row.jobId, list);
+  }
+  const listed = jobs.filter(job => byJob.has(job.id) || (job.status !== "cancelled" && HISTORY_KINDS.includes(job.kind) && (!since || job.createdAt >= since)));
+  const matched = new Set(listed.map(job => job.id));
+  const rows = [
+    ...listed.map(job => ({ id: job.id, at: job.createdAt, job, charge: null })),
+    ...charges.filter(row => !row.jobId || !matched.has(row.jobId)).map(charge => ({ id: charge.id, at: charge.at, job: null, charge })),
+  ];
+  const newest = (a: Array<string | number>, b: Array<string | number>) => compareKeys(b, a);
+  const key = (row: typeof rows[number]) => [row.at, row.id];
+  const page = pageSorted(rows.sort((a, b) => newest(key(a), key(b))), { limit: 50, cursor }, key, newest);
+  const items = await Promise.all(page.items.map(async row => {
+    if (row.job) return historyItem(row.job, byJob.get(row.job.id) ?? [], s, rt);
+    const charge = row.charge!;
+    return { id: row.id, jobId: null, at: row.at, title: workLine(charge.kind), model: charge.model, preview: null, outcome: "ready" as const, cost: chargeTotal([charge]), qa: null };
+  }));
+  const failed = listed.filter(job => job.status === "failed");
+  return { items, nextCursor: page.nextCursor, daily: ledger.daily, accuracy: ledger.accuracy, summary: {
+    microUsd: ledger.totalMicroUsd, estimated: ledger.estimated, takes: listed.filter(job => TAKE_KINDS.includes(job.kind)).length,
+    failed: failed.length, noCharge: failed.every(job => {
+      const cost = chargeTotal(byJob.get(job.id) ?? []);
+      return cost.microUsd === 0 && !cost.unreported;
+    }),
+  } };
+}
+
+export async function readHistoryTake(id: string) {
+  const rt = await runtime();
+  const s = await getServices();
+  const { id: ownerId } = await identity.currentUser();
+  const job = await s.jobQueue.get(id);
+  if (!job || job.ownerId !== ownerId) return null;
+  const charges = await readCollectionPages(page => s.usage.list(ownerId, { jobId: id }, page));
+  const take = await historyItem(job, charges, s, rt);
+  const payload = takePayload(job);
+  return { ...take, status: job.status, error: job.error, sent: { words: payload.userText, prompt: payload.prompt ?? payload.short, model: payload.model, compile: payload.compile, references: payload.references }, destination: takeDestination(job), charges };
+}
+
+/** One short list for the Activity tray: work in progress first, then what finished lately. Read only when the tray opens. */
+export async function readActivity() {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const kinds = ["video", "image", "plan", "stitch", "export", "trim", "recast"] as Array<"video" | "image" | "plan" | "stitch" | "export" | "trim" | "recast">;
+  const live = await s.jobQueue.list({ ownerId: user.id, kind: kinds, status: ["queued", "running"] }, { limit: 20 });
+  const done = await s.jobQueue.list({ ownerId: user.id, kind: kinds, status: ["succeeded", "failed"] }, { limit: 8 });
+  const rt = await runtime();
+  const rows = await Promise.all([...live.items, ...done.items].map(async job => {
+    const outcome = takeOutcome(job, await takeReviewData(job, s, rt));
+    const href = job.kind === "recast" ? null : takeDestination(job)?.href;
+    return { id: job.id, kind: job.kind, outcome, label: OUTCOME_LABELS[outcome], work: workLine(job.kind, takePayload(job).quality), createdAt: job.createdAt, href: href ?? `/usage?job=${encodeURIComponent(job.id)}` };
+  }));
+  const attention = rows.filter((r) => r.outcome === "needs_you" || r.outcome === "failed").length;
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const weekAgo = new Date(startOfDay.getTime() - 6 * 86_400_000);
+  const [todayMicroUsd, weekMicroUsd] = await Promise.all([s.usage.total(user.id, { since: startOfDay.toISOString() }), s.usage.total(user.id, { since: weekAgo.toISOString() })]);
+  return { spent: { todayMicroUsd, weekMicroUsd }, items: rows, working: live.items.filter((j) => j.status === "running").length + live.items.filter((j) => j.status === "queued").length, attention };
+}
+
+export async function listProjectsLight() {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const runtimeRef = await runtime();
+  const projects = await runtimeRef.listPlannerProjects(s.repository, user.id);
+  return projects.map((p: { id: string; title: string; updatedAt: string }) => ({ id: p.id, title: p.title, updatedAt: p.updatedAt }));
+}
+
+export async function readRecentProjects() {
+  const { repository, jobQueue } = await getServices();
+  const { id: ownerId } = await identity.currentUser();
+  const { items } = await repository.listProjects(ownerId, { limit: 3 });
+  return Promise.all(items.map(async ({ id, title }) => {
+    const filter = { ownerId, projectId: id, kind: ["image", "video", "stitch", "export"] } satisfies Parameters<JobQueue["list"]>[0];
+    const [jobs, shots, sequence] = await Promise.all([
+      jobQueue.list(filter, { limit: 12 }), allShots(repository, id), repository.getSequence(ownerId, id),
+    ]);
+    const ids = new Set<string>();
+    for (const shot of shots) {
+      if (shot.startImageAssetId) ids.add(shot.startImageAssetId);
+      if (shot.endImageAssetId) ids.add(shot.endImageAssetId);
+      if (shot.latestGenerationId) {
+        const generation = await repository.getGeneration(shot.latestGenerationId);
+        if (generation?.ownerId === ownerId && generation.outputAssetId) ids.add(generation.outputAssetId);
+      }
+    }
+    for (const clip of sequence?.clips ?? []) if (clip.assetId) ids.add(clip.assetId);
+    for (const job of jobs.items) {
+      const result = job.result as { assetId?: string; assetIds?: string[] } | null;
+      if (result?.assetId) ids.add(result.assetId);
+      for (const assetId of result?.assetIds ?? []) ids.add(assetId);
+    }
+    const assets = await Promise.all([...ids].map(assetId => repository.getAsset(assetId)));
+    const cover = assets.filter((asset): asset is Asset => Boolean(asset?.ownerId === ownerId && (asset.kind === "image" || asset.kind === "video")))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))[0];
+    const latest = jobs.items.find(job => job.status !== "cancelled");
+    const outcome: OutcomeStatus = latest ? outcomeOf(latest.status, jobNeedsYou(latest)) : "ready";
+    return { id, title, cover: cover ? { id: cover.id, hasPoster: cover.kind === "image" || Boolean(cover.posterKey) } : null, outcome };
+  }));
+}
+
+/** Improve one prompt. A paid text call on the planner job, so it goes through Let it rip with its estimate in the UI. */
+export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown; imageToVideo?: unknown; castNames?: unknown; groupId?: unknown; projectId?: unknown; shotId?: unknown; media?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  // A Planner shot improves within its own project; Create uses the project its cast comes from.
+  const shot = typeof body.shotId === "string" ? await s.repository.getShot(body.shotId) : null;
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : s.settings.get<string>("activeProjectId") ?? undefined) });
+  return rt.enqueuePromptImprove({
+    ownerId: user.id, projectId: project.id, groupId: typeof body.groupId === "string" ? body.groupId : "group_improve",
+    prompt: typeof body.prompt === "string" ? body.prompt : "", modelId: typeof body.modelId === "string" ? body.modelId : null,
+    media: body.media === "image" ? "image" : "video", ...(shot && shot.projectId === project.id ? { shotId: shot.id } : {}),
+    imageToVideo: body.imageToVideo === true, castNames: Array.isArray(body.castNames) ? body.castNames.filter((n): n is string => typeof n === "string") : [],
+    queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256,
+  });
+}
+
+/** Improve a finished take: a change in words, an optional marked area and, for a clip, an optional span of seconds. */
+export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  return rt.enqueueImproveTake({
+    kind: body.kind,
+    ownerId: user.id, groupId: typeof body.groupId === "string" && body.groupId ? body.groupId : "group_improve", jobId: typeof body.jobId === "string" ? body.jobId : "",
+    change: body.change, region: body.region, startSec: body.startSec, endSec: body.endSec, assetId: body.assetId, shotId: body.shotId,
+    queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256,
+  });
+}
+
+/** Draft a 3D layout scene for a blocked shot. A paid text call on the planner job; the scene is reviewed in the blocking view before anything is drawn. */
+export async function enqueueScene(body: { prompt?: unknown; aspect?: unknown; durationSec?: unknown; castNames?: unknown; presetId?: unknown; shotType?: unknown; groupId?: unknown; projectId?: unknown; revise?: unknown; shotId?: unknown }) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  // A saved shot's draft belongs to the shot's own project, whatever project is active.
+  const shot = typeof body.shotId === "string" ? await s.repository.getShot(body.shotId) : null;
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : s.settings.get<string>("activeProjectId") ?? undefined) });
+  const { sceneRequestText, castBodyLine, parseWorld } = await import("@riff/core");
+  const sceneCastNames = Array.isArray(body.castNames) ? body.castNames.filter((n): n is string => typeof n === "string") : [];
+  const sceneCast = (parseWorld(project.world).memory?.cast ?? []).filter((item) => sceneCastNames.some((name) => name.trim().toLowerCase() === item.name.trim().toLowerCase()));
+  return rt.enqueueSceneJob({
+    ownerId: user.id, projectId: project.id, groupId: typeof body.groupId === "string" ? body.groupId : "group_scene", revise: body.revise === true, ...(shot ? { shotId: shot.id } : {}),
+    request: sceneRequestText({
+      prompt: typeof body.prompt === "string" ? body.prompt : "", aspect: typeof body.aspect === "string" ? body.aspect : "16:9",
+      durationSec: typeof body.durationSec === "number" && body.durationSec > 0 ? body.durationSec : 4,
+      castNames: sceneCastNames, bodies: castBodyLine(sceneCast),
+      presetId: typeof body.presetId === "string" ? body.presetId : null, shotType: typeof body.shotType === "string" ? body.shotType : null,
+    }),
+    queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256,
+  });
+}
+
+export async function readProjectContext(projectId: string) {
+  const s = await getServices();
+  const memory = await readProjectMemory(projectId);
+  if (!memory) return null;
+  const project = await s.repository.getProject(projectId);
+  return project ? { ...project, world: { ...project.world, memory, scene: memory.scene } } : null;
+}
+
+/** Extend lengths and Reframe shapes the Video edit model lists; nulls when it lists none. */
+export async function readEditChoiceList(): Promise<{ seconds: number[] | null; aspects: string[] | null }> {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.readEditChoices({ settings: s.settings, secrets: s.secrets });
+}
+
+/** What the Improve sheet may offer for the Video edit model: a real mask or only words, and the words and clip length it takes. */
+export async function readImproveOptionList(): Promise<{ mask: boolean; promptMax: number | null; clipMinSec: number | null; clipMaxSec: number | null }> {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.readImproveOptions({ settings: s.settings, secrets: s.secrets });
+}
+
+export async function readSpeechVoiceList(): Promise<string[]> {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  return rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets });
+}
+
+/** The voices on offer and whether a name outside them may be typed, for the cast's voice picker. */
+/** Each person's saved voice in a project, for the cast panel. */
+export async function readCastVoices(projectId: string) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const project = projectId ? await s.repository.getProject(projectId) : null;
+  if (!project || project.ownerId !== user.id) return { items: [] };
+  return { items: rt.castVoices(s.voices, user.id, project) };
+}
+
+/** The person replaces a cast member's voice with a sound or clip from Assets, changes its words, or removes the sample. */
+export async function writeCastVoice(body: unknown) {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const user = await identity.currentUser();
+  const input = (body ?? {}) as { projectId?: unknown; castId?: unknown; assetId?: unknown; words?: unknown };
+  const project = typeof input.projectId === "string" ? await s.repository.getProject(input.projectId) : null;
+  if (!project || project.ownerId !== user.id || typeof input.castId !== "string") throw new RiffError("not_found", "The cast member was not found.", "Reload the page.");
+  await rt.setCastVoice({ ownerId: user.id, repository: s.repository, storage: s.getStorage(), voices: s.voices, project, castId: input.castId,
+    ...(input.assetId === null || typeof input.assetId === "string" ? { assetId: input.assetId } : {}), ...(typeof input.words === "string" ? { words: input.words } : {}) });
+  return readCastVoices(project.id);
+}
+
+/**
+ * A line the person approved gives its speaker their voice: the shots named, or every shot of the project. Never
+ * fails the action it follows.
+ */
+async function keepVoicesOf(projectId: string | null | undefined, shotIds?: readonly string[]) {
+  try {
+    const rt = await runtime();
+    const s = rt.openLocal();
+    const user = await identity.currentUser();
+    const project = projectId ? await s.repository.getProject(projectId) : null;
+    if (!project || project.ownerId !== user.id) return;
+    const shots = (await allShots(s.repository, project.id)).filter(shot => !shotIds || shotIds.includes(shot.id));
+    await rt.keepApprovedVoices({ ownerId: user.id, repository: s.repository, storage: s.getStorage(), voices: s.voices, project, shots, queue: s.jobQueue });
+  } catch { /* the take stays approved; the voice can be saved from the cast panel */ }
+}
+
+/** The shot and project a take belongs to, for saving its speaker's voice. */
+async function keepVoiceOfTake(jobId: string) {
+  try {
+    const rt = await runtime();
+    const s = rt.openLocal();
+    const job = await s.jobQueue.get(jobId);
+    const payload = job?.payload as { shotId?: string | null; projectId?: string | null } | undefined;
+    if (payload?.shotId && payload.projectId) await keepVoicesOf(payload.projectId, [payload.shotId]);
+  } catch { /* as above */ }
+}
+
+export async function readSpeechVoiceChoices(): Promise<{ items: string[]; typed: boolean }> {
+  const rt = await runtime();
+  const s = rt.openLocal();
+  const choices = await rt.readSpeechChoices({ settings: s.settings, secrets: s.secrets });
+  return { items: choices.voices.map(voice => voice.id).slice(0, 60), typed: choices.typed };
+}

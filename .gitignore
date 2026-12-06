@@ -1,0 +1,35 @@
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+/data/
+/data-e2e/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+.artifacts/
+*.agent.log
+.DS_Store
+next-env.d.ts
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.key
+/docs/screens/
+/riff-*.tgz
+
+# Written by `next dev`. The agent guide for this repo is the root AGENTS.md.
+apps/web/AGENTS.md
+apps/web/CLAUDE.md
+
+# Private notes, agent prompts and editor state stay on your computer.
+/.internal/
+/.cursor/
+/.claude/
+/refs/
+*.mdc
+.cursorrules
+PROMPT.md

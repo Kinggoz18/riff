@@ -1,0 +1,89 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "bytedance/seedream-5-pro",
+    "version": "91daad99b90f0bcf3d59f1600b3850a7b60f882ea103d31936b24e3d957b2c79"
+  },
+  "components": {
+    "schemas": {
+      "Input": {
+        "type": "object",
+        "properties": {
+          "aspect_ratio": {
+            "default": "match_input_image",
+            "description": "Image aspect ratio (ignored in layer decomposition mode). Use 'match_input_image' to automatically match the input image's aspect ratio.",
+            "enum": [
+              "match_input_image",
+              "1:1",
+              "4:3",
+              "3:4",
+              "16:9",
+              "9:16",
+              "3:2",
+              "2:3",
+              "21:9"
+            ],
+            "title": "aspect_ratio",
+            "type": "string",
+            "x-order": 4
+          },
+          "image_input": {
+            "default": [],
+            "description": "Input image(s). In standard mode, 1-10 reference images for image-to-image generation. In layer decomposition mode, exactly one image to decompose.",
+            "items": {
+              "format": "uri",
+              "type": "string"
+            },
+            "title": "Image Input",
+            "type": "array",
+            "x-order": 1
+          },
+          "layer_decomposition": {
+            "default": false,
+            "description": "Split a single input image into a base image plus separate element layers (up to 16). Requires exactly one input image. Each returned layer includes its stacking order, bounding box, name, and description.",
+            "title": "Layer Decomposition",
+            "type": "boolean",
+            "x-order": 2
+          },
+          "output_format": {
+            "default": "png",
+            "description": "Output image format. In layer decomposition mode this only controls the base image; layers are always returned as PNG.",
+            "enum": [
+              "png",
+              "jpeg"
+            ],
+            "title": "output_format",
+            "type": "string",
+            "x-order": 5
+          },
+          "prompt": {
+            "default": "",
+            "description": "Text prompt. In standard mode, describes the image to generate. In layer decomposition mode it is optional: describe which elements to split out, or leave blank to auto-detect all major elements. Maximum 4000 characters.",
+            "maxLength": 4000,
+            "title": "Prompt",
+            "type": "string",
+            "x-order": 0
+          },
+          "size": {
+            "default": "2K",
+            "description": "Image resolution. Standard mode supports 1K and 2K. Layer decomposition mode supports 1K, 1.5K, 2K, and auto; auto sizes the base image and layers from the input image.",
+            "enum": [
+              "1K",
+              "1.5K",
+              "2K",
+              "auto"
+            ],
+            "title": "size",
+            "type": "string",
+            "x-order": 3
+          }
+        },
+        "required": []
+      },
+      "Output": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  }
+}

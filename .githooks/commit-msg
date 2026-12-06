@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node scripts/hygiene/run.mjs --msg "$1"

@@ -1,0 +1,200 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "google/nano-banana-2.1/edit",
+    "version": "google/nano-banana-2.1/edit"
+  },
+  "components": {
+    "schemas": {
+      "Input": {
+        "type": "object",
+        "properties": {
+          "output_format": {
+            "title": "Output Format",
+            "enum": [
+              "jpeg",
+              "png",
+              "webp"
+            ],
+            "default": "png",
+            "description": "The format of the generated image.",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "The resolution of the image to generate.",
+            "title": "Resolution",
+            "enum": [
+              "1K",
+              "2K",
+              "4K"
+            ],
+            "default": "1K",
+            "type": "string"
+          },
+          "pdf_url": {
+            "title": "PDF URL",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional PDF document to use as input context. Accepts an http(s)/data URL (downloaded and sent inline, max 15MB)."
+          },
+          "thinking_level": {
+            "title": "Thinking Level",
+            "anyOf": [
+              {
+                "enum": [
+                  "minimal",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "medium",
+            "description": "How much the model reasons before generating. Higher levels can improve complex compositions and use more thinking tokens."
+          },
+          "enable_web_search": {
+            "title": "Enable Web Search",
+            "default": false,
+            "description": "Enable web search for the image generation task. This will allow the model to use the latest information from the web to generate the image.",
+            "type": "boolean"
+          },
+          "image_urls": {
+            "title": "Image URLs",
+            "examples": [
+              [
+                "https://storage.googleapis.com/falserverless/example_inputs/nano-banana-edit-input.png",
+                "https://storage.googleapis.com/falserverless/example_inputs/nano-banana-edit-input-2.png"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The URLs of the images to use for image-to-image generation or image editing. Optional when `video_url` or `pdf_url` is provided.",
+            "type": "array"
+          },
+          "seed": {
+            "title": "Seed",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The seed for the random number generator."
+          },
+          "safety_tolerance": {
+            "description": "The safety tolerance level for content moderation. 1 is the most strict (blocks most content), 6 is the least strict.",
+            "title": "Safety Tolerance",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6"
+            ],
+            "default": "4",
+            "type": "string"
+          },
+          "video_url": {
+            "title": "Video URL",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional video to use as input context. Accepts an http(s)/data URL to a video file (downloaded and sent inline, max 15MB) or a YouTube URL (passed through to the model without downloading)."
+          },
+          "aspect_ratio": {
+            "title": "Aspect Ratio",
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "21:9",
+                  "16:9",
+                  "3:2",
+                  "4:3",
+                  "5:4",
+                  "1:1",
+                  "4:5",
+                  "3:4",
+                  "2:3",
+                  "9:16",
+                  "4:1",
+                  "1:4",
+                  "8:1",
+                  "1:8"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "auto",
+            "description": "The aspect ratio of the generated image. Supports extreme ratios: 4:1, 1:4, 8:1, 1:8."
+          },
+          "prompt": {
+            "maxLength": 50000,
+            "title": "Prompt",
+            "examples": [
+              "make a photo of the man driving the car down the california coastline"
+            ],
+            "description": "The prompt for image editing.",
+            "minLength": 3,
+            "type": "string"
+          },
+          "system_prompt": {
+            "maxLength": 50000,
+            "title": "System Prompt",
+            "default": "",
+            "description": "Optional system instruction that steers the model's persona and output style across the request. Leave blank to omit; when provided, it is sent as the system instruction to Gemini (or as a system message on OpenAI-compatible providers).",
+            "type": "string"
+          },
+          "sync_mode": {
+            "title": "Sync Mode",
+            "default": false,
+            "description": "If `True`, the media will be returned as a data URI and the output data won't be available in the request history.",
+            "type": "boolean"
+          },
+          "limit_generations": {
+            "description": "Experimental parameter to limit the number of generations from each round of prompting to 1. Set to `True` to to disregard any instructions in the prompt regarding the number of images to generate and ignore any intermediate images generated by the model. This may affect generation quality.",
+            "title": "Limit Generations",
+            "default": true,
+            "type": "boolean"
+          },
+          "num_images": {
+            "maximum": 4,
+            "title": "Number of Images",
+            "minimum": 1,
+            "default": 1,
+            "description": "The number of images to generate.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "Output": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  }
+}

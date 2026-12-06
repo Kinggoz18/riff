@@ -1,0 +1,8 @@
+{
+  "name": "Riff art",
+  "assets": [
+    {"id": "logo", "file": "logo-riff.webp", "retina": "logo-riff@2x.webp", "width": 420, "height": 143, "use": "Chrome RIFF wordmark: app shell rail and 404"},
+    {"id": "favicon", "file": "../favicon.ico", "sizes": ["favicon-32.png", "favicon-180.png", "favicon-512.png"], "use": "Browser and home-screen icon (R mark)"},
+    {"id": "tools", "dir": "tools", "prompts": "tools/prompts.json", "use": "Explore tiles and tool-page examples"}
+  ]
+}

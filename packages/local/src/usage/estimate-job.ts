@@ -1,0 +1,232 @@
+import {
+  inputPictureRateListed,
+  EDIT_OPS,
+  IDEA_PASSES,
+  EDIT_ROLE,
+  recastPick,
+  encodeRolePick,
+  createProviderClient,
+  cutoutModelFor,
+  estimate,
+  listedRateFromRaw,
+  liveProviderAllowed,
+  parseRolePick,
+  pickResolutions,
+  layoutBilledSeconds,
+  type Estimate,
+  type EstimateJob,
+  type EstimateSettings,
+  type ProviderClient,
+  type RateTable,
+} from "@riff/core";
+import type { SettingsStore } from "../settings/settings-store.js";
+import { loadRates } from "./rates-cache.js";
+import { loadRoutingPolicy } from "../settings/routing-policy.js";
+
+export type EstimateQuery = {
+  kind: string;
+  chunked?: boolean;
+  pieceCalls?: import("@riff/core").EstimateJob["pieceCalls"];
+  modelRates?: { id: string; rates: Record<string, string> };
+  resolution?: string;
+  durationSec: number;
+  shots: number;
+  durationsSec?: number[];
+  count: number;
+  packs: number;
+  motionGuide: string;
+  upscale: boolean;
+  missing: boolean;
+  hasReferences?: boolean;
+  hasGuide?: boolean;
+  /** A start or end picture goes with the request. */
+  hasFrames?: boolean;
+  hasAudio?: boolean;
+  describe?: boolean;
+  /** Stills: two are made and one vision check picks the better. */
+  pickBest?: boolean;
+  /** Blocked shot draft with the look-and-revise pass: up to two vision calls after the plan call. */
+  reviseScene?: boolean;
+  /** A Planner plan, which is reviewed after planning unless the review is switched off. */
+  planReview?: boolean;
+  /** Planner pictures, each looked at once after it is made unless the check is switched off. */
+  pictureCheck?: boolean;
+  /** Avatar sheet: one cheap check compares the sheet with the source photo. */
+  likeness?: boolean;
+  /** HD only: "upscale-draft" bills the upscale alone. */
+  hdMode?: "rerender" | "upscale-draft";
+  /** Generative edit: which one. */
+  op?: string;
+  /** A blocked shot: the layout clip's length and cuts. Billed per shot at the model's minimum, plus its request fee. */
+  layout?: { durationSec: number; cuts: number[] };
+  /** Planner drafts: the lengths of the shots that get extra takes. */
+  takeShotsSec?: number[];
+};
+
+function roleId(roles: Record<string, string>, key: string): string {
+  return parseRolePick(roles[key] ?? "")?.id ?? "";
+}
+
+async function quotedUpscaleModel(
+  opts: { clients?: ProviderClient[] },
+  roles: Record<string, string>,
+  query: EstimateQuery,
+): Promise<string | null> {
+  if (!query.upscale && query.hdMode !== "upscale-draft") return null;
+  const id = roleId(roles, "upscale") || null;
+  if (query.hdMode === "upscale-draft") return id;
+  const pick = parseRolePick(roles.videoFinal ?? "");
+  if (!pick || !id) return id;
+  if (liveProviderAllowed() && !opts.clients?.length) return id;
+  try {
+    const client = opts.clients?.[0] ?? createProviderClient({ key: "fake", kind: pick.provider });
+    const model = await client.getModel(pick.id);
+    return pickResolutions(model.caps).needsUpscale ? id : null;
+  } catch {
+    return id;
+  }
+}
+
+export function estimateSettingsFrom(settings: SettingsStore): EstimateSettings {
+  const qa = settings.getQa();
+  const recast = settings.getRecast();
+  const budget = settings.getBudget();
+  return {
+    autoReshoot: qa.autoReshoot,
+    maxReshoots: qa.maxReshoots,
+    autoRetry: recast.autoRetry,
+    maxRetries: budget.perJobRetries,
+    perJobCalls: budget.perJobCalls,
+  };
+}
+
+export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>): EstimateJob {
+  const preview = roleId(roles, "videoPreview");
+  const final = roleId(roles, "videoFinal");
+  const image = roleId(roles, "image");
+  const planner = roleId(roles, "planner");
+  const qa = roleId(roles, "qaVision");
+  const upscale = query.upscale || query.hdMode === "upscale-draft" ? roleId(roles, "upscale") : null;
+  const motionGuide =
+    query.motionGuide === "advanced" || query.motionGuide === "advanced-face" ? query.motionGuide : "fast";
+  const durationSec = Number.isFinite(query.durationSec) ? Math.max(0, query.durationSec) : 4;
+  switch (query.kind) {
+    case "edit": {
+      const op = EDIT_OPS.find((o) => o === query.op) ?? "fix";
+      return { kind: "edit", model: roleId(roles, EDIT_ROLE[op]), durationSec, perRun: op === "speech", count: Math.max(1, query.count) };
+    }
+    case "matte":
+      return { kind: "matte", durationSec, model: cutoutModelFor(parseRolePick(roles.image ?? "")?.provider ?? "replicate", "video").id };
+    case "cutout":
+      return { kind: "image", count: 1, model: cutoutModelFor(parseRolePick(roles.image ?? "")?.provider ?? "replicate").id };
+    case "image":
+    case "still":
+      return { kind: "image", count: Math.max(1, query.count), model: image };
+    // Improving a picture runs on the picture edit model, so it is priced on that model.
+    case "image-edit":
+      return { kind: "image", count: 1, model: roleId(roles, "imageEdit") };
+    case "style-previews":
+      return { kind: "style-previews", packs: Math.max(1, query.packs), model: image };
+    case "plan":
+      return { kind: "plan", model: planner, count: Math.max(1, query.count), repair: true };
+    case "qa":
+      return { kind: "qa", model: qa };
+    case "reshoot":
+      return { kind: "reshoot", durationSec, previewModel: preview };
+    case "hd":
+      return { kind: "hd", durationSec, shots: Math.max(1, query.shots), durationsSec: query.durationsSec, finalModel: final, upscaleModel: upscale, skipRender: query.hdMode === "upscale-draft" };
+    case "recast":
+    case "recast-hd":
+      return {
+        kind: "recast",
+        quality: query.kind === "recast-hd" ? "final" : "draft",
+        durationSec,
+        previewModel: preview,
+        finalModel: final,
+        motionGuide,
+        depthModel: roleId(roles, "depth"),
+        segmentModel: roleId(roles, "segment"),
+        stemModel: roleId(roles, "stemSplit"),
+        describeModel: roleId(roles, "describe"),
+        upscaleModel: upscale,
+      };
+    default:
+      return {
+        kind: "video",
+        durationSec,
+        shots: Math.max(1, query.shots), durationsSec: query.durationsSec,
+        previewModel: preview,
+        finalModel: final,
+        upscaleModel: upscale,
+      };
+  }
+}
+
+export async function estimateFromQuery(opts: {
+  dataDir: string;
+  settings: SettingsStore;
+  clients?: ProviderClient[];
+  query: EstimateQuery;
+  roles?: Record<string, string>;
+  /** Recast: the model a take already runs on. Absent prices the model Settings name for a new take. */
+  recastStarted?: { provider: string; id: string } | null;
+}): Promise<Estimate> {
+  const rates: RateTable = { ...(await loadRates(opts.dataDir, opts.clients ?? [])) };
+  if (opts.query.missing) {
+    for (const key of Object.keys(rates)) delete rates[key];
+  }
+  if (opts.query.modelRates && !opts.query.missing) rates[opts.query.modelRates.id] = { ...listedRateFromRaw(opts.query.modelRates.id, opts.query.modelRates.rates), tariffs: opts.query.modelRates.rates };
+  const selected = opts.roles ?? opts.settings.getModelRoles();
+  // Recast prices the model the take runs on (or the one Settings name), its draft and its HD.
+  const recastAt = (quality: "draft" | "final") => { const pick = recastPick({ setting: opts.settings.getRecast().videoModel, started: opts.recastStarted as never, quality }); return encodeRolePick(pick.provider, pick.id); };
+  const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") } : selected;
+  const job = jobFromQuery(opts.query, roles);
+  // A layout clip is billed per shot at the model's minimum length plus a flat request fee, both read from the routing policy.
+  if (opts.query.layout && (job.kind === "video" || job.kind === "reshoot" || job.kind === "hd")) {
+    const model = job.kind === "hd" ? job.finalModel : job.previewModel;
+    const pick = parseRolePick(job.kind === "hd" ? roles.videoFinal ?? "" : roles.videoPreview ?? "");
+    const row = pick ? loadRoutingPolicy(opts.dataDir).policy.models[`${pick.provider}:${model}`] : undefined;
+    if (row?.minShotSec) job.durationSec = layoutBilledSeconds(opts.query.layout, row.minShotSec);
+    if (row?.requestUsd) job.fixedUsd = [{ label: "Request fee", usd: row.requestUsd }];
+    // A model with no listed per-shot terms may bill the layout clip's seconds as input too; say so instead of guessing.
+    if (!row?.minShotSec) job.unknownTerms = [...(job.unknownTerms ?? []), "The layout clip's seconds may be billed as input on this model"];
+    if (row?.generatedReferenceUsd && !opts.query.hasReferences) job.fixedUsd = [...(job.fixedUsd ?? []), { label: "Reference picture made for you", usd: row.generatedReferenceUsd }];
+  }
+  if ("upscaleModel" in job) job.upscaleModel = await quotedUpscaleModel(opts, roles, opts.query);
+  job.pieceCalls = opts.query.pieceCalls;
+  job.chunked = opts.query.chunked;
+  job.resolution = opts.query.resolution;
+  if (job.kind === "video" || job.kind === "hd" || job.kind === "reshoot") job.generateAudio = opts.query.hasAudio === true;
+  // Several drafts of a shot at once: every extra take is priced, and checked.
+  if (job.kind === "video" && opts.query.takeShotsSec?.length) { job.takes = opts.settings.getQa().draftTakes; job.takeShotsSec = opts.query.takeShotsSec; }
+  // Every draft is checked when the setting is on, so its price is shown with or without pictures. Recast keeps its own rule.
+  const checked = opts.query.hasReferences || (job.kind !== "recast" && opts.settings.getQa().checkEveryDraft);
+  if (checked && ["video", "reshoot", "recast"].includes(job.kind)) job.qaModel = job.kind === "recast" && job.quality === "final" ? undefined : roleId(roles, "qaVision");
+  if (opts.settings.getAutoTagNewItems() && ["video", "image", "hd", "reshoot"].includes(job.kind)) job.tagModel = roleId(roles, "describe");
+  // Planning in steps makes one call per step (Settings, Quality); a set of alternatives keeps one call each.
+  if (job.kind === "plan" && (job.count ?? 1) === 1 && opts.query.reviseScene !== true && opts.settings.getQa().planInPasses) job.count = IDEA_PASSES.length;
+  // Without steps a Planner plan is still reviewed: the shots, then the review.
+  else if (job.kind === "plan" && (job.count ?? 1) === 1 && opts.query.planReview === true && opts.settings.getQa().planReview) job.count = 2;
+  if (job.kind === "plan" && opts.query.reviseScene === true) job.prepare = [...job.prepare ?? [], { label: "Checking the scene", model: roleId(roles, "qaVision"), calls: 2 }];
+  if (job.kind === "image" && opts.query.pickBest === true && opts.query.count >= 2) job.prepare = [...job.prepare ?? [], { label: "Choosing", model: roleId(roles, "qaVision"), calls: 1 }];
+  // One checking call per Planner picture (Settings, Quality). A remake after a fault is not known ahead and is not priced.
+  if (job.kind === "image" && opts.query.pictureCheck === true && opts.settings.getQa().pictureCheck) job.prepare = [...job.prepare ?? [], { label: "Checking the pictures", model: roleId(roles, "qaVision"), calls: Math.max(1, opts.query.count) }];
+  if (job.kind === "image" && opts.query.likeness === true) job.prepare = [...job.prepare ?? [], { label: "Likeness", model: roleId(roles, "qaVision"), calls: 1 }];
+  // What is sent decides what is unknown. A source clip or a guide clip may be billed by the second as input, and that
+  // is not worked out here. Pictures sent with a request are unknown only when the model's own rates charge for them:
+  // a take with cast pictures on a model that lists a price a second is priced like any other take.
+  const videoModel = job.kind === "video" || job.kind === "reshoot" ? job.previewModel : job.kind === "hd" ? job.finalModel : null;
+  const picturesBilled = Boolean((opts.query.hasReferences || opts.query.hasFrames) && videoModel && inputPictureRateListed(rates[videoModel]?.tariffs ?? {}));
+  if (!job.pieceCalls && (job.kind === "recast" || opts.query.hasGuide || picturesBilled)) {
+    job.unknownTerms = [job.kind === "recast" || opts.query.hasGuide ? "The clip sent with this may be billed by the second as input; that part is not worked out" : "This model charges for each picture sent; that part is not worked out"];
+  }
+  if (job.kind === "recast" && job.quality === "draft" && opts.query.hasReferences) {
+    if (job.pieceCalls) job.prepare = [...job.prepare ?? [], { label: "Replacement checks", model: roleId(roles, "qaVision"), calls: job.pieceCalls.length }];
+    else job.unknownTerms = [...job.unknownTerms ?? [], "Replacement-check calls depend on the model's piece length"];
+  }
+  if (job.kind === "recast") {
+    if (!opts.query.hasAudio) job.stemModel = null;
+
+  }
+  return estimate(job, rates, estimateSettingsFrom(opts.settings));
+}

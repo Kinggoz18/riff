@@ -1,0 +1,317 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { picksForTier, type ReferenceUse, type VideoPayload } from "@riff/core";
+import { fakeStillBytes } from "@riff/core/testing";
+import { openLocal } from "../runtime.js";
+import { nodeSha256 } from "../hash.js";
+import { resetWorkerForTests } from "../worker/loop.js";
+import { clearHandlers } from "../worker/registry.js";
+import { addPlannerShot } from "./shot-authoring.js";
+import { enqueueRenderScope, enqueueShotOne, patchPlannerShot } from "./plan-api.js";
+import { forgetRoutes, refreshShotRoutes, routeLines, routeRefusal, routeShot, type RouteEnv } from "./shot-route.js";
+
+const dirs: string[] = [];
+beforeEach(() => forgetRoutes());
+afterEach(() => { resetWorkerForTests(); clearHandlers(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+/**
+ * The fake catalog holds models that differ the way real ones do, and the tests pick them by what they take:
+ * - NO_START: takes pictures as references only, no start frame, lists no lengths (today's default draft model).
+ * - START_LIST: takes a start frame, lengths are a fixed list from 3 s, four pictures.
+ * - START_FROM_4: takes a start frame, lengths from 4 s, seven pictures.
+ * - RANGE: takes a start frame, lengths are a range from 3 to 30 s.
+ * - FEW: takes a start frame, three lengths only (4, 6, 8 s).
+ */
+const NO_START = "fal:alibaba/wan-3.0/reference-to-video";
+const START_LIST = "fal:fal-ai/kling-video/o3/standard/reference-to-video";
+const START_FROM_4 = "fal:bytedance/seedance-2.0/fast/reference-to-video";
+const RANGE = "replicate:kwaivgi/kling-v4.0";
+const FEW = "replicate:google/veo-3.1";
+
+function setup(videoPreview = NO_START) {
+  const dataDir = mkdtempSync(join(tmpdir(), "riff-shot-route-")); dirs.push(dataDir);
+  mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
+  const s = openLocal({ dataDir, start: false });
+  s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
+  s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview }); s.settings.set("autoTagNewItems", false);
+  const env: RouteEnv = { settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir, ownerId: "local" };
+  const send = { ownerId: "local", groupId: "route", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256, storage: s.getStorage(), dataDir };
+  async function picture(id: string) {
+    const bytes = fakeStillBytes(); const key = `assets/local/${id}/original.png`;
+    await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id, ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+    return id;
+  }
+  const refs = async (count: number): Promise<ReferenceUse[]> => { const out: ReferenceUse[] = []; for (let i = 0; i < count; i++) out.push({ source: { type: "asset", id: await picture(`ast_ref${i}`) }, role: "scene", strength: 0.7 }); return out; };
+  async function shot(prompt: string, durationSec: number, projectId?: string) {
+    const made = await addPlannerShot({ ownerId: "local", repository: s.repository, prompt, ...(projectId ? { projectId } : {}) });
+    await patchPlannerShot({ ownerId: "local", shotId: made.id, patch: { durationSec, cut: "hard" }, repository: s.repository });
+    await s.repository.updateShot(made.id, { startFrom: "image", startImageAssetId: await picture(`ast_start_${made.id.slice(-6).toLowerCase()}`) });
+    return (await s.repository.getShot(made.id))!;
+  }
+  const useModel = (videoPreview: string) => { s.settings.set("modelRoles", { ...s.settings.getModelRoles(), videoPreview }); forgetRoutes(); };
+  return { s, env, send, picture, refs, shot, useModel };
+}
+
+describe("the model a shot is really made on", () => {
+  it("a pictured shot on a draft model with no start frame goes to one that takes it, and says why", async () => {
+    const t = setup();
+    const route = await routeShot(t.env, { startFrame: true, references: [], durationSec: 2 });
+    expect(route.requested).toBe(NO_START);
+    expect(route.model).toBe(START_LIST);
+    expect(route.reason).toMatch(/does not accept a start frame$/);
+    // The length is fitted to the model the shot goes to: its shortest clip is 3 s.
+    expect(route.durationSec).toBe(3);
+    expect(route.limits).toMatchObject({ min: 3, max: 15 });
+    expect(route.problem).toBeNull();
+    t.s.db.close();
+  }, 30_000);
+
+  it("a shot with no start frame stays on the Settings model at its own length", async () => {
+    const t = setup();
+    const route = await routeShot(t.env, { startFrame: false, references: [], durationSec: 2 });
+    expect(route).toMatchObject({ model: NO_START, reason: null, durationSec: 2, problem: null, via: "settings" });
+    t.s.db.close();
+  }, 30_000);
+
+  it("fits a range and a fixed list of lengths, each from the model's own schema", async () => {
+    const range = setup(RANGE);
+    expect(await routeShot(range.env, { startFrame: true, references: [], durationSec: 2 })).toMatchObject({ model: RANGE, durationSec: 3, reason: null });
+    expect(await routeShot(range.env, { startFrame: true, references: [], durationSec: 22 })).toMatchObject({ model: RANGE, durationSec: 22 });
+    range.s.db.close();
+    const few = setup(FEW);
+    expect(await routeShot(few.env, { startFrame: true, references: [], durationSec: 5 })).toMatchObject({ model: FEW, durationSec: 6 });
+    expect(await routeShot(few.env, { startFrame: true, references: [], durationSec: 2 })).toMatchObject({ model: FEW, durationSec: 4 });
+    few.s.db.close();
+  }, 30_000);
+
+  it("follows each model's own picture room: more pictures than the first fallback takes moves on to one with room", async () => {
+    const t = setup();
+    const four = await routeShot(t.env, { startFrame: true, references: await t.refs(4), durationSec: 5 });
+    expect(four.model).toBe(START_LIST);
+    const six = await routeShot(t.env, { startFrame: true, references: await t.refs(6), durationSec: 5 });
+    expect(six.model).toBe(START_FROM_4);
+    // A fallback that changes the shortest clip changes the length the shot is made at.
+    expect((await routeShot(t.env, { startFrame: true, references: await t.refs(6), durationSec: 2 })).durationSec).toBe(4);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a shot longer than the routed model's longest clip is a problem with its fix, never a silent cut", async () => {
+    const t = setup(FEW);
+    const route = await routeShot(t.env, { startFrame: true, references: [], durationSec: 12 });
+    expect(route.problem).toEqual({ message: expect.stringMatching(/makes clips up to 8 s; this shot is 12 s\.$/), fix: "Make it 8 s, or split it into two shots." });
+    t.s.db.close();
+  }, 30_000);
+
+  it("a blocked shot goes to the layout route, whatever the Settings model", async () => {
+    const t = setup(START_LIST);
+    const route = await routeShot(t.env, { layout: { durationSec: 5, cuts: [] }, startFrame: false, references: [], durationSec: 5 });
+    expect(route.via).toBe("layout");
+    expect(route.problem).toBeNull();
+    expect(route.durationSec).toBe(5);
+    // With no key for a model that takes a guide clip, it is refused with what to do.
+    t.s.secrets.delete("fal"); t.s.secrets.delete("replicate"); forgetRoutes();
+    const none = await routeShot(t.env, { layout: { durationSec: 5, cuts: [] }, startFrame: false, references: [], durationSec: 5 });
+    expect(none.problem?.message).toBe("No available model takes a layout clip for this shot.");
+    t.s.db.close();
+  }, 30_000);
+});
+
+describe("the route is saved on each shot and made again on change", () => {
+  it("saves where each shot goes, with why and the length it is made at", async () => {
+    const t = setup();
+    const a = await t.shot("A boat leaves the harbour", 2);
+    await t.shot("The boat meets a storm", 5, a.projectId);
+    const summary = await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    expect(summary.problems).toEqual([]);
+    expect(summary.routes).toEqual([{ model: START_LIST, name: expect.any(String), shots: [1, 2], reason: expect.stringMatching(/does not accept a start frame$/), via: "settings" }]);
+    expect(routeLines(summary)).toEqual([expect.stringMatching(/^2 shots go to .+: .+ does not accept a start frame\.$/)]);
+    const saved = (await t.s.repository.getShot(a.id))!.spec!.route!;
+    expect(saved).toMatchObject({ model: START_LIST, madeSec: 3 });
+    expect(saved.note).toMatch(/^Goes to .+: .+ does not accept a start frame\. Made at 3 s and trimmed to 2 s: .+ starts at 3 s\.$/);
+    // Nothing changed: nothing is written again.
+    const before = (await t.s.repository.getShot(a.id))!.updatedAt;
+    await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    expect((await t.s.repository.getShot(a.id))!.updatedAt).toBe(before);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a change of Settings model re-checks every shot and says so on the shot", async () => {
+    const t = setup();
+    const a = await t.shot("A boat leaves the harbour", 3);
+    await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    t.useModel(START_FROM_4);
+    const summary = await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    expect(summary.routes[0]).toMatchObject({ model: START_FROM_4, reason: null });
+    const saved = (await t.s.repository.getShot(a.id))!.spec!.route!;
+    expect(saved).toMatchObject({ model: START_FROM_4, madeSec: 4 });
+    expect(saved.note).toMatch(/^Now goes to .+ \(was .+\)\. Made at 4 s and trimmed to 3 s/);
+    // One model for every shot, and it is the one asked for: nothing to say in the confirmation.
+    expect(routeLines(summary)).toEqual([]);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a change of length re-checks the shot, and a shot no model can make is refused by name with its fix", async () => {
+    const t = setup(FEW);
+    const a = await t.shot("A boat leaves the harbour", 6);
+    expect(routeRefusal(await refreshShotRoutes({ ...t.env, projectId: a.projectId }))).toBeNull();
+    await patchPlannerShot({ ownerId: "local", shotId: a.id, patch: { durationSec: 12 }, repository: t.s.repository });
+    const summary = await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    expect(routeRefusal(summary)).toEqual({ message: expect.stringMatching(/^Shot 1 cannot be made: .+ makes clips up to 8 s; this shot is 12 s\.$/), fix: "Make it 8 s, or split it into two shots." });
+    expect((await t.s.repository.getShot(a.id))!.spec!.route).toMatchObject({ problem: true, note: expect.stringContaining("Make it 8 s") });
+    t.s.db.close();
+  }, 30_000);
+});
+
+describe("what was not named: mid-project changes and other capabilities", () => {
+  it("a key removed mid-project shows on the shot as a problem with what to do, and stops the run before it queues", async () => {
+    const t = setup(START_LIST);
+    const a = await t.shot("A boat leaves the harbour", 5);
+    expect((await refreshShotRoutes({ ...t.env, projectId: a.projectId })).problems).toEqual([]);
+    t.s.secrets.delete("fal"); forgetRoutes();
+    const summary = await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    expect(summary.problems).toHaveLength(1);
+    expect((await t.s.repository.getShot(a.id))!.spec!.route).toMatchObject({ problem: true, model: "" });
+    await expect(enqueueRenderScope({ ...t.send, projectId: a.projectId, scope: { kind: "all" }, joinAfter: false })).rejects.toThrow(/^Shot 1 cannot be made: /);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a project planned before routes were saved gets them on its next read, without claiming anything moved", async () => {
+    const t = setup();
+    const a = await t.shot("A boat leaves the harbour", 4);
+    expect((await t.s.repository.getShot(a.id))!.spec?.route).toBeUndefined();
+    await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    const note = (await t.s.repository.getShot(a.id))!.spec!.route!.note!;
+    expect(note).toMatch(/^Goes to /);
+    expect(note).not.toMatch(/Now goes to/);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a picture shape the person chose that the routed model cannot make is a problem before the send, not a failed job", async () => {
+    const t = setup(START_LIST);
+    const a = await t.shot("A boat leaves the harbour", 5);
+    const shapes = ["1:1", "4:3", "3:4", "21:9", "9:16", "16:9"] as const;
+    const refused: string[] = [];
+    for (const aspectRatio of shapes) {
+      forgetRoutes();
+      const route = await routeShot(t.env, { startFrame: true, references: [], durationSec: 5, aspectRatio, strictOutput: true });
+      if (route.problem) refused.push(aspectRatio);
+      // The same shape, when it is only a default, never refuses: the model's nearest is used, as the send does.
+      forgetRoutes();
+      expect((await routeShot(t.env, { startFrame: true, references: [], durationSec: 5, aspectRatio, strictOutput: false })).problem).toBeNull();
+    }
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused).not.toContain("16:9");
+    expect(a.id).toBeTruthy();
+    t.s.db.close();
+  }, 30_000);
+});
+
+describe("faces, HD and the steps after the clip", () => {
+  it("a real face in the start picture keeps the shot off a model that takes no real faces, before the send", async () => {
+    // START_FROM_4 takes a start frame but no real faces.
+    const t = setup(START_FROM_4);
+    expect(await routeShot(t.env, { startFrame: true, references: [], durationSec: 5 })).toMatchObject({ model: START_FROM_4, reason: null });
+    const faced = await routeShot(t.env, { startFrame: true, references: [], durationSec: 5, faces: true });
+    expect(faced.model).not.toBe(START_FROM_4);
+    expect(faced.reason).toMatch(/can't take real faces$/);
+    // On a shot: the picture is looked at once, the answer is kept with the picture's id, and the route follows it.
+    const a = await t.shot("A woman waves at the camera", 5);
+    await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    const looked = (await t.s.repository.getShot(a.id))!;
+    expect(looked.spec!.pictureFaces).toEqual({ assetId: looked.startImageAssetId, faces: false });
+    expect(looked.spec!.route!.model).toBe(START_FROM_4);
+    await t.s.repository.updateShot(a.id, { spec: { ...looked.spec, pictureFaces: { assetId: looked.startImageAssetId!, faces: true } } as never });
+    forgetRoutes();
+    const summary = await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    expect(summary.routes[0]!.reason).toMatch(/can't take real faces$/);
+    expect((await t.s.repository.getShot(a.id))!.spec!.route!.note).toMatch(/^Now goes to .+ \(was .+\): .+ can't take real faces\./);
+    t.s.db.close();
+  }, 30_000);
+
+  it("the HD model is on the shot, and a length it makes differently is said before HD", async () => {
+    const t = setup(RANGE);
+    t.s.settings.set("modelRoles", { ...t.s.settings.getModelRoles(), videoFinal: FEW }); forgetRoutes();
+    const five = await routeShot(t.env, { startFrame: true, references: [], durationSec: 5 });
+    expect(five.final).toMatchObject({ model: FEW, note: expect.stringMatching(/^HD on .+ is made at 6 s \(the draft at 5 s\)\.$/) });
+    const twelve = await routeShot(t.env, { startFrame: true, references: [], durationSec: 12 });
+    expect(twelve.problem).toBeNull();
+    expect(twelve.final!.note).toMatch(/^HD on .+ makes clips up to 8 s; this shot is 12 s\.$/);
+    // The same model for drafts and HD has nothing to add.
+    expect((await routeShot(t.env, { startFrame: true, references: [], durationSec: 6 })).final).toMatchObject({ model: FEW, note: null });
+    const a = await t.shot("A boat leaves the harbour", 5);
+    await refreshShotRoutes({ ...t.env, projectId: a.projectId });
+    const saved = (await t.s.repository.getShot(a.id))!.spec!.route!;
+    expect(saved.final).toEqual({ model: FEW, name: expect.any(String) });
+    expect(saved.note).toMatch(/HD on .+ is made at 6 s/);
+    t.s.db.close();
+  }, 30_000);
+});
+
+describe("the send follows the route", () => {
+  it("a 2 s pictured shot is sent to the model that takes its picture, at a length that model makes, with the reason saved", async () => {
+    const t = setup();
+    const a = await t.shot("A boat leaves the harbour", 2);
+    const job = await enqueueRenderScope({ ...t.send, projectId: a.projectId, scope: { kind: "all" }, joinAfter: false });
+    const payload = job.payload as VideoPayload;
+    // Fitted to the first model and then moved, this was 2 s on a model that starts at 3 s: no model, and a failure at run time.
+    expect(payload.routingError).toBeUndefined();
+    expect(payload.model).toBe(START_LIST.slice(4));
+    expect(payload.durationSec).toBe(3);
+    expect(payload.routeReason).toMatch(/does not accept a start frame$/);
+    expect(payload.faceNote).toMatch(/does not accept a start frame; using /);
+    // The shot keeps the length it was planned at; the Editor trims the clip to it.
+    expect((await t.s.repository.getShot(a.id))!.durationSec).toBe(2);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a shot no model can make is refused before anything is queued", async () => {
+    const t = setup(FEW);
+    const a = await t.shot("A boat leaves the harbour", 12);
+    await expect(enqueueRenderScope({ ...t.send, projectId: a.projectId, scope: { kind: "all" }, joinAfter: false })).rejects.toThrow(/Shot 1 cannot be made: .+ makes clips up to 8 s; this shot is 12 s\./);
+    expect((await t.s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 10 })).items).toHaveLength(0);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a shot's own model stands: it is the route and the send, and nothing is routed in its place", async () => {
+    const t = setup(NO_START);
+    const picked = { provider: "replicate" as const, id: "kwaivgi/kling-v4.0" };
+    const route = await routeShot(t.env, { startFrame: true, references: [], durationSec: 4, model: picked });
+    expect(route).toMatchObject({ model: RANGE, via: "shot", problem: null });
+    const made = await t.shot("A kettle on a hob", 4);
+    await patchPlannerShot({ ownerId: "local", shotId: made.id, patch: { spec: { ...made.spec, model: picked } }, repository: t.s.repository });
+    forgetRoutes();
+    const routed = await refreshShotRoutes({ ...t.env, projectId: made.projectId });
+    expect(routed.shots[0]!.spec!.route!.model).toBe(RANGE);
+    const job = await enqueueShotOne({ ...t.send, projectId: made.projectId });
+    expect((job.payload as { model: string }).model).toBe("kwaivgi/kling-v4.0");
+    // Taken off the shot, it follows Settings again.
+    const { model: _gone, ...rest } = (await t.s.repository.getShot(made.id))!.spec as Record<string, unknown>;
+    void _gone;
+    await patchPlannerShot({ ownerId: "local", shotId: made.id, patch: { spec: rest }, repository: t.s.repository });
+    forgetRoutes();
+    expect((await refreshShotRoutes({ ...t.env, projectId: made.projectId })).shots[0]!.spec!.route!.model).not.toBe(RANGE);
+    t.s.db.close();
+  }, 60_000);
+
+  it("a model picked on a shot that cannot make it is a problem on the shot, not a silent move to another model", async () => {
+    const t = setup(START_LIST);
+    // FEW makes 4, 6 or 8 s only; a 30 s shot is past its longest clip.
+    const route = await routeShot(t.env, { startFrame: true, references: [], durationSec: 30, model: { provider: "replicate", id: "google/veo-3.1" } });
+    expect(route.model).toBe(FEW);
+    expect(route.problem?.fix).toMatch(/Make it 8 s/);
+    t.s.db.close();
+  }, 60_000);
+
+  it("a blocked shot stays on the layout route and says why it is not on the Settings model", async () => {
+    const t = setup(NO_START);
+    const route = await routeShot(t.env, { layout: { durationSec: 5, cuts: [] }, startFrame: false, references: [], durationSec: 5 });
+    expect(route.via).toBe("layout");
+    expect(route.model).not.toBe(NO_START);
+    expect(route.reason).toMatch(/a blocked shot is made on a layout model; pick another on the shot/);
+    t.s.db.close();
+  }, 60_000);
+});

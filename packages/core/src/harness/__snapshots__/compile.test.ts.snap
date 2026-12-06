@@ -1,0 +1,155 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`compile > snapshot for alibaba/wan-3.0/reference-to-video, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "wan",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 2,
+}
+`;
+
+exports[`compile > snapshot for alibaba/wan-3.0/reference-to-video, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;
+
+exports[`compile > snapshot for bytedance/seedance-2.0, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "seedance",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 2,
+}
+`;
+
+exports[`compile > snapshot for bytedance/seedance-2.0, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;
+
+exports[`compile > snapshot for google/veo-3.1, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "veo",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 1,
+}
+`;
+
+exports[`compile > snapshot for google/veo-3.1, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;
+
+exports[`compile > snapshot for kwaivgi/kling-v4.0, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "kling",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 2,
+}
+`;
+
+exports[`compile > snapshot for kwaivgi/kling-v4.0, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;
+
+exports[`compile > snapshot for lightricks/ltx-2, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "ltx",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 1,
+}
+`;
+
+exports[`compile > snapshot for lightricks/ltx-2, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;
+
+exports[`compile > snapshot for minimax/hailuo-02, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "minimax",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 1,
+}
+`;
+
+exports[`compile > snapshot for minimax/hailuo-02, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;
+
+exports[`compile > snapshot for someone/new-model, text-to-video and image-to-video 1`] = `
+{
+  "notes": [
+    "Shot type from your shot settings.",
+    "Camera motion from your shot settings.",
+  ],
+  "profile": "generic",
+  "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
+  "version": 1,
+}
+`;
+
+exports[`compile > snapshot for someone/new-model, text-to-video and image-to-video 2`] = `
+{
+  "notes": [
+    "Camera motion from your shot settings.",
+    "Starts from your picture, so the prompt describes motion and change, not what the picture already shows.",
+  ],
+  "text": "The fox runs forward. Camera: slow dolly back.",
+}
+`;

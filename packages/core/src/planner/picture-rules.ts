@@ -1,0 +1,167 @@
+import { presence } from "./coherence.js";
+import { CAST_LINE } from "./names.js";
+import type { PlannedShot } from "./parse.js";
+
+/**
+ * What a Planner still must hold to, so it makes physical sense. A picture model given several pictures blends them unless
+ * each has one job, and it draws every person it is handed, in full, whatever the words say. So a picture is sent only the
+ * people who are in the frame, each reference is told its one role, and the words state what cannot be seen from words alone:
+ * how many people, that every object is its own thing with its parts in their real places, and what a surface may show.
+ */
+
+/** How a shot's words put one cast member in the picture. */
+export type InPicture = "full" | "back" | "out";
+
+const escapeName = (name: string) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Words that show a named person only from behind: over their shoulder, their back or shoulder at the frame edge. */
+function backOnly(words: string, name: string): boolean {
+  const n = escapeName(name);
+  if (!n) return false;
+  return [
+    new RegExp(`\\bover ${n}'s (?:left |right )?shoulder\\b`, "iu"),
+    new RegExp(`(?<![\\p{L}])${n}'s [^.,;]{0,40}?\\b(?:shoulders?|back|back of (?:his|her|their|the) head)\\b[^.;]{0,60}?\\b(?:foreground|frame[- ]?(?:left |right )?edge|edge of (?:the )?frame)\\b`, "iu"),
+    new RegExp(`(?<![\\p{L}])${n}\\b[^.,;]{0,30}?\\b(?:in (?:the )?(?:\\w+ )?foreground,? (?:out of focus|blurred|soft)|back to (?:the )?camera|(?:seen |shown )?from behind)\\b`, "iu"),
+  ].some((re) => re.test(words));
+}
+
+/**
+ * Whether a cast member is in a shot's picture. "back": only their back or shoulder, at the frame edge. "out": the words
+ * call them off screen, or name them only as what someone else looks at, and the shot does not list them. Anyone else the
+ * words show or the shot lists is in it in full.
+ */
+export function inPicture(words: string, name: string, listed: boolean): InPicture | null {
+  if (backOnly(words, name)) return "back";
+  const where = presence({ prompt: words } as PlannedShot, name.trim());
+  if (where === "off") return "out";
+  if (where === "target") return listed ? "full" : "out";
+  if (where === "seen") return "full";
+  return listed ? "full" : null;
+}
+
+/** The words for someone seen only from behind. They are named by this, never by a picture of their face. */
+export const BACK_PERSON = "the person in the foreground";
+/** The words for someone a shot's people look at who is not in the picture. */
+export const OUT_PERSON = "someone out of frame";
+
+/** A name taken out of a picture's words: a person who is not in it in full is never called by a name with a face. */
+export function renamed(words: string, name: string, to: string): string {
+  const n = escapeName(name);
+  if (!n) return words;
+  return words.replace(new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, "giu"), to);
+}
+
+/** Said for each person seen over a shoulder: what of them shows, and that it is all of them that shows. */
+export function backOnlyLine(look: string): string {
+  const line = look.trim().replace(/[.\s]+$/, "");
+  return `${BACK_PERSON[0]!.toUpperCase()}${BACK_PERSON.slice(1)} is seen only from behind: the back of the head and one shoulder at the edge of the frame, out of focus, face hidden, and nowhere else in the picture.${line ? ` From behind they match: ${line}.` : ""}`;
+}
+
+/** Words that put people in a shot beyond its named cast, so an exact head count would be wrong. */
+const UNCOUNTED = /\b(?:crowds?|people|customers|passers-?by|onlookers|audience|guests|others|groups?|teams?|family|families|friends|couples?|pedestrians|strangers|shoppers|diners|fans|children|kids|staff|workers|dancers|band|everyone|commuters|soldiers|players)\b|\b(?:a|an|another|one|two|three|four|several|some|second|third)\s+(?:[\p{L}-]+\s+){0,2}(?:man|woman|person|boy|girl|child|baby|waiter|waitress|driver|customer|stranger|figure|guy|lady|passer-?by|worker|officer|vendor|cashier|friend|neighbou?r|teacher|doctor|nurse|guard|clerk|barista|chef|player|dancer|singer)\b/iu;
+
+/**
+ * How many people the picture holds, when the words let it be counted: the listed cast in frame plus anyone seen from behind.
+ * Null when the words bring in people the cast does not list (a crowd, a waiter), or when nobody is listed.
+ */
+export function headCount(words: string, full: number, backs: number): number | null {
+  // Riff's own cast line ("People in frame are limited to ... (at most three people)") is not the shot bringing in a crowd:
+  // read as one, it left every picture with attached cast uncounted, so the count was never said and never checked.
+  const own = words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n");
+  if (UNCOUNTED.test(own)) return null;
+  const total = full + backs;
+  return total > 0 ? total : null;
+}
+
+/** Said on every Planner still with people: how many, and each once. */
+export function headCountLine(count: number | null, backs = 0): string {
+  const once = "no second copy of anyone, no twin, and no picture or screen showing them again";
+  if (count === null) return `Every person appears once only: ${once}.`;
+  if (count === 1) return `Exactly one person is in this picture${backs > 0 ? ", seen only from behind" : ""}, drawn once: no one else, ${once}.`;
+  return `Exactly ${count} people are in this picture${backs > 0 ? `, ${backs === 1 ? "one" : backs} of them seen only from behind` : ""}, each drawn once: no one else, ${once}.`;
+}
+
+/**
+ * The rules about things are general on purpose: they name no kind of object, so they hold for anything a brief can name
+ * (a device, a container, a vehicle, a tool, a garment). A rule about one kind of thing fixes one picture and no other.
+ */
+
+/** Said on every Planner still: an object's parts stay on it, where they really are. */
+export const OBJECT_STRUCTURE_LINE = "Every object keeps its real structure, as its own reference picture or the words show it: its parts stay on it, in their real places, and never move onto another object or onto another face of the same object. One object, one consistent view.";
+
+/** Said when an object's own picture is attached: it is drawn once, as its own thing. */
+export const OBJECT_APART_LINE = "No object is merged with another: each attached object is drawn once, whole, as its own thing, and touches another only where the words say it is attached or held. Anything else in the picture is a separate object.";
+
+/** Said on every Planner still: what any surface that can show content may show. */
+export const DISPLAY_LINE = "Any display surface (a screen, a sign, packaging, a label, a poster) shows no readable content and never a person from this scene, unless the words ask for specific content.";
+
+/** Said on every Planner still, with the no-text line: brands too, apart from what the person's own reference picture carries. */
+export const NO_BRAND_LINE = "No lettering, brands or logos anywhere, unless an attached reference picture itself carries them; then copy only those, where they are.";
+
+/**
+ * Said on a still with two or more people. A picture model handed several people's pictures blends them when it is unsure
+ * who stands where: one body with another's head, a tail or a weapon moved onto the person beside them.
+ */
+export const PEOPLE_APART_LINE = "Each person is their own whole figure with space between them and the next: nobody shares a body, a head, a tail, clothes or a weapon with anyone else, and nothing that belongs to one person is drawn on another.";
+
+/** Said when a person's own picture is attached: the same look in every shot. */
+export const LOOK_LOCK_LINE = "Every person looks exactly as in their attached picture and description, the same in every shot: the same face, hair and hairstyle, skin tone, build and clothes.";
+
+/**
+ * Said on every still made with other pictures attached. A cast picture is a two-panel sheet on white, and a model given one
+ * (or a picture of the place) may copy its layout or its backdrop: two panels side by side, or a face on white.
+ */
+/** Said on every still: the picture is the camera's view, whatever the words say about how it is filmed. */
+export const FRAME_LINE = "One single full-frame picture of one moment, the camera's own view filling the whole frame: never a collage, a split screen, side-by-side panels or a character sheet, never shown on a screen or inside a device, and whatever films it is not in it.";
+export const ONE_FRAME = `${FRAME_LINE} The attached pictures of people show only who they are: do not copy their layout or their plain background.`;
+
+/**
+ * The rule lines for a take made in Create, from the same rules a Planner still gets. A still gets all of them; a clip gets
+ * the rules about things and the look, not the head count or the one-frame line (people may come and go in a clip).
+ */
+export function takeRuleLines(facts: PictureFacts & { still: boolean; attached: boolean }): string[] {
+  const lines = pictureRuleLines(facts);
+  if (facts.still) return [...(facts.attached ? [ONE_FRAME] : []), ...lines];
+  return lines.filter((line) => [OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, LOOK_LOCK_LINE, DISPLAY_LINE, NO_BRAND_LINE].includes(line));
+}
+
+export type PictureFacts = {
+  /** The shot's words for the picture, and anything else that says what is in it (the product's description). */
+  words: string;
+  /** People in frame in full, counted from the shot's cast. */
+  full: number;
+  /** The look line of each person seen only from behind. */
+  backs: readonly string[];
+  /** An object's own picture is attached (a product, a prop). */
+  object: boolean;
+  /** A person's own picture is attached. */
+  identity: boolean;
+};
+
+/**
+ * The rule lines for one Planner still, most important first: who is in it and how often, then the rules every object
+ * and surface holds to. They go in while the model's own prompt limit has room (`withRules`).
+ */
+export function pictureRuleLines(facts: PictureFacts): string[] {
+  const lines: string[] = [];
+  for (const look of facts.backs) lines.push(backOnlyLine(look));
+  if (facts.full + facts.backs.length > 0) lines.push(headCountLine(headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
+  if (facts.full >= 2) lines.push(PEOPLE_APART_LINE);
+  if (facts.object) lines.push(OBJECT_APART_LINE);
+  lines.push(OBJECT_STRUCTURE_LINE);
+  if (facts.identity) lines.push(LOOK_LOCK_LINE);
+  lines.push(DISPLAY_LINE, NO_BRAND_LINE);
+  return lines;
+}
+
+/**
+ * A scene line for a shot picture says the place only. A clause that names one of the cast ("Marcus by the red truck") asks
+ * for that person in every picture of the place, in frame or not, so it is left out; the shot's own words say who is there.
+ */
+export function placeOnly(text: string, names: readonly string[]): string {
+  const people = names.map(escapeName).filter(Boolean);
+  if (!people.length || !text.trim()) return text;
+  const named = new RegExp(`(?<![\\p{L}\\p{N}])(?:${people.join("|")})(?![\\p{L}\\p{N}])`, "iu");
+  const kept = text.split(/(?<=[,;.])\s+/).filter((clause) => !named.test(clause));
+  return kept.join(" ").replace(/[,;]\s*$/, "").trim();
+}

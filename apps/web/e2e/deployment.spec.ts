@@ -1,0 +1,106 @@
+import { CATALOG } from "../../../packages/core/src/tools/catalog.js";
+import { DEPLOYMENT_NAME, expect, test, type Page } from "./test";
+import { shotDir, snap } from "./shot";
+
+// One spec for both deployments: it reads the deployment the app was built as and checks what that deployment shows. Run it once
+// with RIFF_DEPLOYMENT unset (the free app) and once with RIFF_DEPLOYMENT=online.
+const dir = shotDir(`deployment-${DEPLOYMENT_NAME}`);
+const ONLINE = DEPLOYMENT_NAME === "online";
+// What `deployment.ts` says, from the outside: The online service leaves out every tool a deployment may leave out, and the free app shows
+// them all, unmarked. Unit tests hold the record itself.
+const stateOf = (tool: string | undefined) => (tool && ONLINE ? "hidden" : "on");
+
+async function onboard(page: Page) {
+  await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14 } });
+}
+
+test.beforeEach(async ({ page }) => {
+  await onboard(page);
+});
+
+test("the rail, the command search and Settings show only this deployment's tools", async ({ page }, info) => {
+  await page.goto("/");
+  const rail = page.getByRole("navigation", { name: "App" }).first();
+  await expect(rail.getByRole("link", { name: /^Create/ })).toBeVisible();
+  if (ONLINE) {
+    await expect(rail.getByRole("link", { name: /Planner/ })).toHaveCount(0);
+  } else {
+    await expect(rail.getByRole("link", { name: /Planner/ })).toBeVisible();
+  }
+  await snap(page, dir, info, "home");
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await expect(palette).toBeVisible();
+  await expect(palette.getByText("Planner", { exact: true })).toHaveCount(ONLINE ? 0 : 1);
+  await expect(palette.getByText("Extensions and MCP", { exact: true })).toHaveCount(ONLINE ? 0 : 1);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/settings/keys");
+  const sections = page.getByRole("navigation", { name: "Settings" });
+  if (await sections.isVisible()) await expect(sections.getByRole("link", { name: "Extensions" })).toHaveCount(ONLINE ? 0 : 1);
+});
+
+test("a hidden tool's pages and API answer 404, and the shared project actions still work", async ({ page }) => {
+  for (const path of ["/planner", "/planner?view=board", "/settings/extensions"]) {
+    const response = await page.goto(path);
+    if (ONLINE) {
+      expect(response?.status(), path).toBe(404);
+      await expect(page.getByRole("heading", { name: "That page is not here", exact: true })).toBeVisible();
+    } else {
+      expect(response?.status(), path).toBe(200);
+    }
+  }
+  const blocking = await page.request.post("/api/blocking/scene", { data: {} });
+  const extensions = await page.request.get("/api/extensions");
+  if (ONLINE) {
+    expect(blocking.status()).toBe(404);
+    expect(extensions.status()).toBe(404);
+  } else {
+    expect(blocking.status()).not.toBe(404);
+    expect(extensions.status()).toBe(200);
+  }
+  // Projects are shared by every tool and live on the Planner's route, so they work in every deployment.
+  const made = await page.request.post("/api/planner", { data: { action: "create-project" } });
+  expect(made.ok()).toBe(true);
+  const plan = await page.request.post("/api/planner", { data: { action: "render" } });
+  if (ONLINE) {
+    expect(plan.status()).toBe(400);
+    expect((await plan.json()).message).toBe("Planner is not part of this version of Riff.");
+  }
+});
+
+test("Explore lists only this deployment's entries, with no mark on any", async ({ page }, info) => {
+  await page.goto("/explore?row=features");
+  const grid = page.locator(".explore-grid");
+  const shown = CATALOG.filter((row) => row.kind === "feature" && stateOf(row.deploymentTool) !== "hidden");
+  await expect(grid.locator(".kit-card")).toHaveCount(shown.length);
+  await expect(grid.getByText("Work in progress")).toHaveCount(0);
+  await snap(page, dir, info, "explore-features");
+  const planner = await page.goto("/features/planner");
+  expect(planner?.status()).toBe(ONLINE ? 404 : 200);
+});
+
+test("Recast offers only this deployment's models and modes", async ({ page }, info) => {
+  await page.goto("/settings/models");
+  const field = page.locator("[data-recast-model]");
+  if (ONLINE) {
+    await expect(field.locator("[data-recast-model-only]")).toHaveText("One-step recast (new, untested)");
+    await page.goto("/recast");
+    await expect(page.getByRole("tablist", { name: "Mode" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Motion guide/ })).toHaveCount(0);
+  } else {
+    await expect(field.getByRole("combobox", { name: "Recast video model" })).toBeVisible();
+    await page.goto("/recast");
+    await expect(page.getByRole("tablist", { name: "Mode" })).toBeVisible();
+  }
+  await snap(page, dir, info, "recast");
+});
+
+test("Settings shows the online service's fixed limits and refuses a change", async ({ page }) => {
+  test.skip(!ONLINE, "The free app's limits are set in Settings.");
+  await page.goto("/settings/budget");
+  await expect(page.locator("[data-budget-fixed]")).toBeVisible();
+  const refused = await page.request.put("/api/settings", { data: { budget: { perJobCalls: 99, perProjectCalls: 99, perJobRetries: 9, perProjectRetries: 99 } } });
+  expect(refused.status()).toBe(400);
+});

@@ -1,0 +1,83 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "alibaba/qwen-image-3",
+    "version": "8235a8d30fc32fd33a4e0e91d9cffaae6f2250fc56ff8e5736ca4a9c5b9f9fbc"
+  },
+  "components": {
+    "schemas": {
+      "Input": {
+        "type": "object",
+        "properties": {
+          "aspect_ratio": {
+            "default": "1:1",
+            "description": "Aspect ratio of the generated image",
+            "enum": [
+              "1:1",
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "3:2",
+              "2:3",
+              "2:1",
+              "1:2"
+            ],
+            "title": "aspect_ratio",
+            "type": "string",
+            "x-order": 3
+          },
+          "enable_prompt_expansion": {
+            "default": true,
+            "description": "Automatically expand and optimize the prompt for better results",
+            "title": "Enable Prompt Expansion",
+            "type": "boolean",
+            "x-order": 4
+          },
+          "image": {
+            "description": "Optional reference image for image editing, style transfer, or image-to-image generation",
+            "format": "uri",
+            "nullable": true,
+            "title": "Image",
+            "type": "string",
+            "x-order": 1
+          },
+          "match_input_image": {
+            "default": false,
+            "description": "When true and an image is provided, use the input image's aspect ratio and resolution instead of the aspect_ratio parameter",
+            "title": "Match Input Image",
+            "type": "boolean",
+            "x-order": 2
+          },
+          "negative_prompt": {
+            "default": "",
+            "description": "Negative prompt to specify elements to avoid in the generated image",
+            "title": "Negative Prompt",
+            "type": "string",
+            "x-order": 5
+          },
+          "prompt": {
+            "description": "Text prompt for image generation or editing",
+            "title": "Prompt",
+            "type": "string",
+            "x-order": 0
+          },
+          "seed": {
+            "description": "Random seed for reproducible generation. Range: 0-2147483647",
+            "nullable": true,
+            "title": "Seed",
+            "type": "integer",
+            "x-order": 6
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "Output": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  }
+}

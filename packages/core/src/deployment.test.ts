@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
+import { isRiffError } from "./errors.js";
+import { RECAST_MODELS } from "./jobs/recast-models.js";
+
+describe("deploymentFor", () => {
+  it("is the free app when unset or blank", () => {
+    expect(deploymentFor(undefined)).toBe(LOCAL);
+    expect(deploymentFor("")).toBe(LOCAL);
+    expect(deploymentFor("  ")).toBe(LOCAL);
+  });
+  it("reads online", () => {
+    expect(deploymentFor("online")).toBe(ONLINE);
+    expect(deploymentFor(" online ")).toBe(ONLINE);
+  });
+  it("stops on any other value rather than guessing", () => {
+    expect(() => deploymentFor("Online")).toThrow(/not a deployment/);
+    expect(() => deploymentFor("oss")).toThrow(/not a deployment/);
+  });
+});
+
+describe("tools left out on purpose", () => {
+  it("are all in the free app, as they were, and all hidden online", () => {
+    for (const tool of DEPLOYMENT_TOOLS) expect(ONLINE.tools[tool]).toBe("hidden");
+    expect(LOCAL.tools).toEqual({ planner: "on", "recast-guided": "on", blocking: "on", extensions: "on" });
+    for (const tool of DEPLOYMENT_TOOLS) expect(toolShown(LOCAL, tool)).toBe(true);
+  });
+});
+
+describe("jobLoader", () => {
+  it("keeps the free app's plain progress and gives the online service the playful loader", () => {
+    expect(LOCAL.jobLoader).toBe("plain");
+    expect(ONLINE.jobLoader).toBe("playful");
+  });
+});
+
+describe("hiddenRouteTool", () => {
+  it("answers for a hidden tool's pages and API routes, and their sub-routes", () => {
+    expect(hiddenRouteTool(ONLINE, "/planner")).toBe("planner");
+    // Projects and voices are shared, so the Planner's API is gated action by action instead.
+    expect(hiddenRouteTool(ONLINE, "/api/planner")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/api/planner/voices")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/api/blocking/scene")).toBe("blocking");
+    expect(hiddenRouteTool(ONLINE, "/settings/extensions")).toBe("extensions");
+    expect(hiddenRouteTool(ONLINE, "/api/extensions/tools")).toBe("extensions");
+  });
+  it("does not catch routes that only share a prefix, or shared tools", () => {
+    expect(hiddenRouteTool(ONLINE, "/plannerx")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/api/plannerx")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/editor")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/recast")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/api/editor")).toBeNull();
+  });
+  it("serves every route in the free app", () => {
+    for (const path of ["/planner", "/api/blocking/scene", "/settings/extensions", "/api/extensions"]) {
+      expect(hiddenRouteTool(LOCAL, path)).toBeNull();
+    }
+  });
+});
+
+describe("deploymentRefusal", () => {
+  it("refuses Planner and extension jobs online with a plain message", () => {
+    const plan = deploymentRefusal(ONLINE, "plan", {});
+    expect(isRiffError(plan, "unsupported")).toBe(true);
+    expect(plan?.message).toBe("Planner is not part of this version of Riff.");
+    expect(isRiffError(deploymentRefusal(ONLINE, "extension", {}), "unsupported")).toBe(true);
+  });
+  it("refuses a blocked video take online, but not a plain one", () => {
+    expect(deploymentRefusal(ONLINE, "video", { layout: { sceneId: "x" } })?.message).toBe("Scene blocking is not part of this version of Riff.");
+    expect(deploymentRefusal(ONLINE, "video", { prompt: "a dog" })).toBeNull();
+    expect(deploymentRefusal(ONLINE, "video", { layout: null })).toBeNull();
+  });
+  it("takes a Recast take online only on a one-step model", () => {
+    const h3 = { provider: "fal", id: "minimax/h3-max/recast", version: null };
+    const omni = { provider: "replicate", id: RECAST_MODELS[0]!.draft, version: null };
+    expect(deploymentRefusal(ONLINE, "recast", { quality: "draft", faceModel: h3 })).toBeNull();
+    expect(deploymentRefusal(ONLINE, "recast", { quality: "final", faceModel: omni })?.message).toBe("This Recast route is not part of this version of Riff.");
+    expect(deploymentRefusal(ONLINE, "recast", { quality: "draft" })?.code).toBe("unsupported");
+    expect(deploymentRefusal(ONLINE, "recast", { quality: "draft", routingError: { message: "No model.", hint: "" } })).toBeNull();
+    expect(deploymentRefusal(ONLINE, "recast", { quality: "export" })).toBeNull();
+    expect(deploymentRefusal(LOCAL, "recast", { quality: "draft", faceModel: omni })).toBeNull();
+  });
+  it("lets the shared kinds run online", () => {
+    for (const kind of ["image", "video", "edit", "stitch", "export", "trim", "cutout", "qa", "tag"] as const) {
+      expect(deploymentRefusal(ONLINE, kind, {})).toBeNull();
+    }
+  });
+  it("refuses nothing in the free app", () => {
+    for (const kind of ["plan", "extension", "video"] as const) expect(deploymentRefusal(LOCAL, kind, { layout: { sceneId: "x" } })).toBeNull();
+  });
+});
+
+describe("links", () => {
+  it("names a route's tool in any deployment", () => {
+    expect(routeTool("/planner")).toBe("planner");
+    expect(routeTool("/settings/extensions")).toBe("extensions");
+    expect(routeTool("/editor")).toBeNull();
+  });
+  it("reads a link's state from its path, ignoring the query", () => {
+    expect(linkState(ONLINE, "/planner?view=board&shot=1")).toBe("hidden");
+    expect(linkState(LOCAL, "/planner?view=board")).toBe("on");
+    expect(linkState(LOCAL, "/settings/extensions#tools")).toBe("on");
+    expect(linkState(ONLINE, "/generate?step=look")).toBe("on");
+  });
+});
+
+describe("plannerActionRefusal", () => {
+  it("keeps the shared project actions online", () => {
+    for (const action of PROJECT_ACTIONS) expect(plannerActionRefusal(ONLINE, action)).toBeNull();
+  });
+  it("refuses the Planner's own actions online, and a missing action", () => {
+    for (const action of ["plan", "render", "reshoot", "add-shot", "music", "stitch", undefined, 3]) {
+      expect(plannerActionRefusal(ONLINE, action)?.code).toBe("unsupported");
+    }
+  });
+  it("refuses nothing in the free app", () => {
+    for (const action of ["plan", "render", "create-project", undefined]) expect(plannerActionRefusal(LOCAL, action)).toBeNull();
+  });
+});
+
+describe("Recast models per deployment", () => {
+  it("offers every model in the free app, in the order Settings lists them", () => {
+    expect(recastModelsFor(LOCAL)).toEqual(RECAST_MODELS.map((row) => row.key));
+  });
+  it("offers only the one-step models online", () => {
+    const online = recastModelsFor(ONLINE);
+    expect(online).toEqual(["fal-one-step"]);
+    for (const key of online) expect(RECAST_MODELS.find((row) => row.key === key)?.direct).toBe(true);
+  });
+  it("keeps an allowed saved choice and replaces one the deployment does not offer", () => {
+    expect(recastModelIn(LOCAL, "fal-o3-edit")).toBe("fal-o3-edit");
+    expect(recastModelIn(LOCAL, null)).toBe(RECAST_MODELS[0]!.key);
+    expect(recastModelIn(ONLINE, "replicate-omni")).toBe("fal-one-step");
+    expect(recastModelIn(ONLINE, null)).toBe("fal-one-step");
+  });
+});

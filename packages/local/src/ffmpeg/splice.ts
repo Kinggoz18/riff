@@ -1,0 +1,78 @@
+import { spawn } from "node:child_process";
+import { resolveFfmpeg } from "./bin.js";
+
+function run(args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn(resolveFfmpeg(), args, { stdio: ["ignore", "ignore", "ignore"] });
+    child.on("error", () => resolve(false));
+    child.on("close", (code) => resolve(code === 0));
+  });
+}
+
+const secs = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
+
+/** One span of a clip as its own picture-only clip, re-encoded so it starts exactly on its first frame. Local ffmpeg only. */
+export function cutSpan(input: string, out: string, startSec: number, endSec: number): Promise<boolean> {
+  return run(["-y", "-ss", secs(startSec), "-i", input, "-t", secs(endSec - startSec), "-map", "0:v:0", "-an", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", out]);
+}
+
+/**
+ * Puts an edited span back into its clip: the part before, the edit, the part after. The edit is fitted to the clip's size and
+ * frame rate and held or cut to the span's exact length, so nothing after it moves, and the clip's own sound plays under all
+ * of it. A model that returns a slightly shorter or longer clip still lands on the same frames.
+ */
+export function spliceSpan(source: string, edited: string, out: string, span: { startSec: number; endSec: number }, info: { width: number; height: number; fps: number; durationSec: number; hasAudio: boolean }): Promise<boolean> {
+  const { width: w, height: h } = info;
+  const fps = info.fps > 0 ? info.fps : 24;
+  const dur = span.endSec - span.startSec;
+  const norm = `fps=${fps},scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
+  const parts: string[] = [];
+  const labels: string[] = [];
+  if (span.startSec > 0.01) { parts.push(`[0:v]trim=0:${secs(span.startSec)},setpts=PTS-STARTPTS,${norm}[a]`); labels.push("[a]"); }
+  parts.push(`[1:v]${norm},tpad=stop_mode=clone:stop_duration=${secs(dur)},trim=duration=${secs(dur)},setpts=PTS-STARTPTS[b]`); labels.push("[b]");
+  if (info.durationSec - span.endSec > 0.01) { parts.push(`[0:v]trim=start=${secs(span.endSec)},setpts=PTS-STARTPTS,${norm}[c]`); labels.push("[c]"); }
+  const graph = `${parts.join(";")};${labels.join("")}concat=n=${labels.length}:v=1:a=0[v]`;
+  return run(["-y", "-i", source, "-i", edited, "-filter_complex", graph, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
+}
+
+/** One frame of a clip, at a moment, as a picture. */
+export function frameAt(input: string, out: string, atSec: number): Promise<boolean> {
+  return run(["-y", "-ss", secs(Math.max(0, atSec)), "-i", input, "-frames:v", "1", "-q:v", "2", out]);
+}
+
+/**
+ * An edited clip laid over the original so that only the marked area is the edit: outside it every pixel is the original's.
+ * The edit is fitted to the original's size and frame rate and held or cut to its length; the mask (white is the marked area)
+ * gets a soft edge so the seam does not show. Picture only. This is what makes "change only this" true whatever the model did.
+ */
+export function restoreOutside(base: string, edited: string, mask: string, out: string, info: { width: number; height: number; fps: number; durationSec: number }): Promise<boolean> {
+  const { width: w, height: h } = info;
+  const fps = info.fps > 0 ? info.fps : 24;
+  const dur = secs(info.durationSec);
+  const fit = `fps=${fps},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1`;
+  const graph = [
+    `[0:v]${fit},format=yuv420p,trim=duration=${dur},setpts=PTS-STARTPTS[b]`,
+    `[1:v]${fit},tpad=stop_mode=clone:stop_duration=${dur},trim=duration=${dur},setpts=PTS-STARTPTS,format=yuva420p[e]`,
+    `[2:v]scale=${w}:${h},format=gray,gblur=sigma=${Math.max(2, Math.round(Math.min(w, h) / 120))}[m]`,
+    `[e][m]alphamerge[ea]`,
+    `[b][ea]overlay=shortest=1,format=yuv420p[v]`,
+  ].join(";");
+  return run(["-y", "-i", base, "-i", edited, "-loop", "1", "-t", dur, "-i", mask, "-filter_complex", graph, "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", dur, out]);
+}
+
+/** A clip played faster or slower so it lasts exactly `toSec`: a re-made span then lands its pinned last frame on the frame it was pinned to. */
+export function retimeTo(input: string, out: string, fromSec: number, toSec: number): Promise<boolean> {
+  const factor = fromSec > 0 ? toSec / fromSec : 1;
+  return run(["-y", "-i", input, "-vf", `setpts=${factor.toFixed(6)}*PTS`, "-an", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(toSec), out]);
+}
+
+/** The clip up to a moment, with its sound: a bad ending cut off. Local, free. */
+export function cutEnd(input: string, out: string, atSec: number, hasAudio: boolean): Promise<boolean> {
+  return run(["-y", "-i", input, "-t", secs(atSec), "-map", "0:v:0", ...(hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", out]);
+}
+
+/** The clip with its picture frozen from a moment to the end: the same length, the same sound, a bad ending held still. Local, free. */
+export function holdFrom(input: string, out: string, atSec: number, info: { durationSec: number; hasAudio: boolean }): Promise<boolean> {
+  const rest = Math.max(0, info.durationSec - atSec);
+  return run(["-y", "-i", input, "-filter_complex", `[0:v]trim=0:${secs(atSec)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${secs(rest)}[v]`, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
+}

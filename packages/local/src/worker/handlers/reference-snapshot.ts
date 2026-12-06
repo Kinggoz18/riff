@@ -1,0 +1,115 @@
+import { invalidInput, fitReferenceSlots, legacyLegend, referenceLegend, referenceHandles, hideCastNames, inputProps, orderReferenceSlots, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
+import { freezeReferenceUses, sameFrozenReferences } from "../../jobs/library-api.js";
+import { resolveReferenceSlots } from "./input-urls.js";
+
+export const isBuiltinCover = (use: ReferenceUse) => use.role === "style" && use.source.type === "reference" && use.source.id.startsWith("builtin-style:");
+export const COVER_NOTE = "The built-in style cover was left out for this model. The style phrase is still included.";
+
+export function withoutReferenceLegend(prompt: string, legend?: string): string {
+  return legend ? prompt.split(legend).join("").trim() : prompt;
+}
+
+/**
+ * Pictures for one take, fitted to what the model takes (`cap`, from its own schema). With too many, every character keeps its
+ * face first, then style, then full bodies, then one setting picture (see `fitReferenceSlots`). `crowded` names the setting and
+ * object pictures with people in them, which go first when room runs out: their faces bleed into the cast.
+ */
+export async function prepareReferences(opts: { repository: Repository; storage: Storage; uses: ReferenceUse[]; cap: number; snapshot?: ReferenceSnapshot; allowEmpty?: boolean; crowded?: (assetIds: string[]) => Promise<Set<number>> }) {
+  const current = await freezeReferenceUses({ repository: opts.repository, uses: opts.uses, cap: 100 });
+  const snapshot = opts.snapshot && sameFrozenReferences(current, opts.snapshot.references) ? opts.snapshot : undefined;
+  const all = snapshot?.references ?? current;
+  const covers = all.filter(isBuiltinCover);
+  let references = all.filter(use => !isBuiltinCover(use));
+  const ordered = orderReferenceSlots(references.map((use, i) => ({ url: String(i), role: use.role, strength: use.strength, ...(use.character ? { character: use.character } : {}), ...(use.characterSource ? { characterSource: use.characterSource } : {}) })));
+  references = ordered.map(slot => references[Number(slot.url)]!);
+  let slots = orderReferenceSlots(await resolveReferenceSlots({ ...opts, uses: references, cap: 100 }));
+  if (references.length !== slots.length || (!opts.allowEmpty && opts.uses.some(use => !isBuiltinCover(use)) && references.length === 0)) {
+    throw invalidInput("A reference image was not found.", "Attach it again and try a new take.");
+  }
+  if (slots.length > opts.cap) {
+    if (snapshot) throw invalidInput("This model cannot keep the reference layout.", "Pick a model that accepts all draft references in Settings.");
+    const crowded = opts.crowded && slots.some(slot => slot.role === "identity") ? await opts.crowded(references.map(use => use.role !== "identity" && use.source.type === "asset" ? use.source.id : "")) : new Set<number>();
+    const keep = fitReferenceSlots(slots, opts.cap, crowded);
+    const selected = keep.map(i => slots[i]!);
+    if (selected.length === 0 || (slots.some(slot => slot.role === "style") && !selected.some(slot => slot.role === "style"))) {
+      throw invalidInput(`This model accepts ${opts.cap} references.`, "Remove one.");
+    }
+    slots = selected;
+    references = keep.map(i => references[i]!);
+  }
+  return { references, slots, covers, snapshot };
+}
+
+export function snapshotReferences(model: CatalogModel, references: ReferenceUse[], slots: ImageSlot[], prompt: string, saved?: ReferenceSnapshot, hideNames = false, strictRoles = false): ReferenceSnapshot {
+  const splitStyle = "style_reference_images" in inputProps(model.schema) && slots.some(slot => slot.role === "style" || slot.role === "colour") && saved?.splitStyle !== false;
+  const legendWith = (hide: boolean, modelId: string | undefined = model.id, strict = false) => referenceLegend(model.schema, slots, model.description, splitStyle, modelId, hide, strict);
+  // A draft made before names were hidden, or before setting pictures were named as such, keeps the legend it was made with,
+  // so its HD and reshoots still match it.
+  const older = [legendWith(false), legendWith(false, undefined), legendWith(true)].flatMap(text => [text, legacyLegend(text)]);
+  // A Planner still names each picture's one job strictly; a still saved before that keeps the legend it was made with.
+  const legend = saved && older.includes(saved.legend) ? saved.legend : legendWith(hideNames, model.id, strictRoles);
+  if (saved?.modelId === model.id && saved.legend !== legend) throw invalidInput("This model cannot keep the reference legend.", "Pick a model with the same reference syntax in Settings.");
+  return { ...(saved ?? {}), references, legend, prompt, splitStyle, modelId: model.id };
+}
+
+/** Every name the person gave this request's cast: the attached items, and the shot's own cast when avatars were left out for a start frame. */
+async function castNamesFor(repository: Repository, uses: readonly ReferenceUse[]): Promise<string[]> {
+  const names: string[] = [];
+  for (const use of uses) {
+    // A thing (a product, a prop) keeps its plain name when its picture is not in this request: only people get a stand-in word.
+    if (use.role === "object") continue;
+    if (use.character?.trim()) names.push(use.character.trim());
+    const row = use.source.type === "avatar" ? await repository.getAvatar(use.source.id) : use.source.type === "reference" ? await repository.getReference(use.source.id) : null;
+    if (row?.name?.trim()) names.push(row.name.trim());
+  }
+  return [...new Set(names)];
+}
+
+/**
+ * The prompt a video or image model gets, with people's names taken out: a name with a picture here becomes that picture's label,
+ * any other becomes "the first character". The model sees the picture, not a character it may know or refuse.
+ */
+export async function hideNamesIn(opts: { repository: Repository; uses: readonly ReferenceUse[]; shotId?: string | null; model: CatalogModel; slots: ImageSlot[]; prompt: string }): Promise<string> {
+  const shot = opts.shotId ? await opts.repository.getShot(opts.shotId) : null;
+  const names = await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]);
+  if (!names.length) return opts.prompt;
+  return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id), names);
+}
+
+/** Covers can only use space on the selected model, after the real references. */
+export async function bindPreparedReferences(opts: {
+  prepared: Awaited<ReturnType<typeof prepareReferences>>;
+  repository: Repository;
+  storage: Storage;
+  model: CatalogModel;
+  need: VisualNeed;
+  prompt: string;
+  /** Leave people's names out of the legend. Recast keeps them. */
+  hideNames?: boolean;
+  /** A Planner still: each picture is named with one strict job (see `STILL_IDENTITY_USE`). */
+  strictRoles?: boolean;
+  build: (slots: ImageSlot[], snapshot: ReferenceSnapshot) => Json;
+}) {
+  const { prepared, model } = opts;
+  const base = withoutReferenceLegend(opts.prompt, prepared.snapshot?.legend);
+  const build = (references: ReferenceUse[], slots: ImageSlot[]) => {
+    const ordered = orderReferenceSlots(references.map((use, i) => ({ ...use, url: String(i) })));
+    references = ordered.map(slot => references[Number(slot.url)]!);
+    const saved = prepared.snapshot && sameFrozenReferences(references, prepared.snapshot.references) ? prepared.snapshot : undefined;
+    const snapshot = snapshotReferences(model, references, slots, base, saved, opts.hideNames === true, opts.strictRoles === true);
+    const input = opts.build(slots, snapshot);
+    snapshot.prompt = String((input as Record<string, Json>).prompt ?? base);
+    return { input, snapshot, slots };
+  };
+  if (prepared.covers.length) {
+    try {
+      const dummy = prepared.covers.map(() => ({ url: "https://files.example/style.webp", role: "style" as const, strength: 0.7 }));
+      if (!schemaTakesVisuals(model.schema, { ...opts.need, identity: [...prepared.slots, ...dummy], requested: false })) throw invalidInput("The style cover does not fit.", "");
+      const covers = await resolveReferenceSlots({ ...opts, uses: prepared.covers, cap: prepared.covers.length });
+      return { ...build([...prepared.references, ...prepared.covers], orderReferenceSlots([...prepared.slots, ...covers])), note: null };
+    } catch {
+      return { ...build(prepared.references, prepared.slots), note: COVER_NOTE };
+    }
+  }
+  return { ...build(prepared.references, prepared.slots), note: null };
+}
