@@ -16,8 +16,8 @@ If you are not sure, ask. The [LICENSE](LICENSE) text decides; this page is a pl
 
 ## Your options
 
-1. **Use Riff online.** Riff's paid online service at [https://riffstudioai.com](https://riffstudioai.com) runs under its own terms of service. It is the simplest way to use Riff for business: you don't install anything or manage provider keys.
-2. **Get a commercial license** for this code. Contact us at [https://riffstudioai.com](https://riffstudioai.com) with your company name, what you want to do with Riff, and roughly how many people will use it.
+1. **Use Riff Online.** Riff's paid online service at [riffstudioai.com/online](https://riffstudioai.com/online) runs under its own terms of service. It is the simplest way to use Riff for business: you don't install anything or manage provider keys.
+2. **Get a commercial license** for this code. Email [hello@riffstudioai.com](mailto:hello@riffstudioai.com) with your company name, what you want to do with Riff, and roughly how many people will use it.
 
 ## What the license does not cover
 

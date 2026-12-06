@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkTerms, checkUiClasses, identityPatterns, licensorName, termRegexes, withoutPublicIdentity, checkNotes } from "./lib.mjs";
+import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkTerms, checkUiClasses, identityPatterns, licensorHost, licensorName, termRegexes, withoutPublicIdentity, checkNotes } from "./lib.mjs";
 
 describe("checkUiClasses", () => {
   it("flags retired button links and tiny text in screen code only", () => {
@@ -119,6 +119,18 @@ describe("licensorName", () => {
     const p = identityPatterns(["Zqx"]);
     expect(checkIdentity("f", withoutPublicIdentity("between you and Zqx Person, the licensor", "https://github.com/zq-owner/riff", name), p)).toEqual([]);
     expect(checkIdentity("f", withoutPublicIdentity("Zqx chose this", "https://github.com/zq-owner/riff", name), p)).toHaveLength(1);
+  });
+});
+
+describe("licensorHost", () => {
+  it("accepts contact addresses at the licensor's own website, and no other address", () => {
+    const notice = "Required Notice: Copyright Zqx Person (https://zqx-site.example)\n";
+    const host = licensorHost(notice);
+    expect(host).toBe("zqx-site.example");
+    const p = identityPatterns([]);
+    const url = "https://github.com/zq-owner/riff";
+    expect(checkIdentity("f", withoutPublicIdentity("Email hello@" + "zqx-site.example", url, "", host), p)).toEqual([]);
+    expect(checkIdentity("f", withoutPublicIdentity("Email someone@" + "other.example", url, "", host), p)).toHaveLength(1);
   });
 });
 

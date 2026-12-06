@@ -25,4 +25,4 @@ Riff runs every film through one pipeline; kinds of film differ only by settings
 ## Optional
 
 - [MCP server](https://github.com/Kinggoz18/riff/blob/main/packages/local/src/mcp/server.ts): tools list_assets, get_asset, estimate, job_status, create_job and cancel_job; started with `node scripts/mcp.mjs` over stdio. `node scripts/mcp.mjs --print <app>` prints the entry for claude-code, claude-desktop, cursor, codex or vscode with this checkout's paths
-- [Riff online](https://riffstudioai.com): Riff's paid online service
+- [Riff Online](https://riffstudioai.com/online): Riff's paid online service

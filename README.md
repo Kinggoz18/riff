@@ -10,7 +10,7 @@ Riff is an AI video studio that runs on your computer. Write a shot, make stills
 Riff is **source-available and free for non-commercial use**. It uses the [PolyForm Noncommercial License 1.0.0](LICENSE). It is not an open-source license.
 
 - **Free:** personal projects, study, research, hobby work, and use by charities, schools, public research bodies and government.
-- **Needs a license:** any commercial use, such as using Riff in a business, for paid client work, or inside a product or service you sell. See [COMMERCIAL.md](COMMERCIAL.md), or use [Riff online](https://riffstudioai.com).
+- **Needs a license:** any commercial use, such as using Riff in a business, for paid client work, or inside a product or service you sell. See [COMMERCIAL.md](COMMERCIAL.md), or use [Riff Online](https://riffstudioai.com/online).
 - **You may** read, change and share the code under the same terms. Keep the license and the `Required Notice` line with any copy.
 
 The [LICENSE](LICENSE) file is the legal text. This summary does not replace it.

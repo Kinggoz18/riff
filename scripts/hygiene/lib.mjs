@@ -116,6 +116,12 @@ export function licensorName(licenseText) {
   return /^Required Notice: Copyright (.+?) \(/m.exec(licenseText ?? "")?.[1] ?? "";
 }
 
+/** The licensor's website host from the same notice line, whose addresses (hello@<host>) are public contact addresses. */
+export function licensorHost(licenseText) {
+  const url = /^Required Notice: Copyright .+? \((https?:\/\/[^)\s]+)\)/m.exec(licenseText ?? "")?.[1];
+  try { return url ? new URL(url).host : ""; } catch { return ""; }
+}
+
 // Screen code uses the button tiers and the type scale: no underlined button links, no text under the 11 px label size.
 const UI_RETIRED = /\bharness-link\b|\btext-\[(?:[0-9]|10)px\]/;
 /** Flags retired UI classes in the web app's screens. */
@@ -163,11 +169,13 @@ export function checkIdentity(file, text, patterns) {
  * The repository's own address, its owner's handle (as `.github/CODEOWNERS` names it) and the licensor's full name are
  * public by design, so the identity check reads them as neutral words. Anything else that names the owner is still flagged.
  */
-export function withoutPublicIdentity(text, repositoryUrl, licensor = "") {
+export function withoutPublicIdentity(text, repositoryUrl, licensor = "", publicHost = "") {
   const owner = new URL(repositoryUrl).pathname.split("/").filter(Boolean)[0] ?? "";
   let neutral = text.replaceAll(repositoryUrl, "https://github.com/repository");
   // The licensor's full name, as the license states it, is public in the license and the contributor agreement.
   if (licensor) neutral = neutral.replaceAll(licensor, "the licensor");
+  // Contact addresses at the licensor's own website (for example hello@ that host) are public by design.
+  if (publicHost) neutral = neutral.replace(new RegExp(`[A-Za-z0-9._%+-]+@${publicHost.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g"), "contact address");
   return owner ? neutral.replace(new RegExp(`@${owner.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "g"), "@repository-owner") : neutral;
 }
 

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/Kinggoz18/riff/security/advisories/new
     about: Please report security problems privately, never in a public issue.
   - name: Commercial license
-    url: https://riffstudioai.com
+    url: https://github.com/Kinggoz18/riff/blob/main/COMMERCIAL.md
     about: Using Riff in a business? See COMMERCIAL.md.

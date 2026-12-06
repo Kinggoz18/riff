@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkUiClasses, checkTerms, identityPatterns, licensorName, termRegexes, VERBATIM_TEXTS, withoutPublicIdentity, checkNotes, NOTES_EXEMPT } from "./lib.mjs";
+import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkUiClasses, checkTerms, identityPatterns, licensorHost, licensorName, termRegexes, VERBATIM_TEXTS, withoutPublicIdentity, checkNotes, NOTES_EXEMPT } from "./lib.mjs";
 
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
@@ -30,7 +30,9 @@ const idPatterns = identityPatterns(extraIds);
 const SKIP_CONTENT = /\.(png|jpe?g|webp|gif|ico|woff2?|ttf|otf|mp4|webm|mp3|wav|zip|gz|task)$|(^|\/)package-lock\.json$/i;
 
 const licenseFile = join(root, "LICENSE");
-const licensor = licensorName(existsSync(licenseFile) ? readFileSync(licenseFile, "utf8") : "");
+const licenseText = existsSync(licenseFile) ? readFileSync(licenseFile, "utf8") : "";
+const licensor = licensorName(licenseText);
+const publicHost = licensorHost(licenseText);
 
 const findings = [];
 if (mode === "msg") {
@@ -50,7 +52,7 @@ if (mode === "msg") {
       findings.push(...checkSecrets(f, text));
       continue;
     }
-    findings.push(...checkSecrets(f, text), ...checkTerms(f, text, terms), ...checkIdentity(f, withoutPublicIdentity(text, repositoryUrl, licensor), idPatterns), ...checkOrigin(f, text), ...checkPlaceholders(f, text), ...(NOTES_EXEMPT.some((r) => r.test(f)) ? [] : checkNotes(f, text)));
+    findings.push(...checkSecrets(f, text), ...checkTerms(f, text, terms), ...checkIdentity(f, withoutPublicIdentity(text, repositoryUrl, licensor, publicHost), idPatterns), ...checkOrigin(f, text), ...checkPlaceholders(f, text), ...(NOTES_EXEMPT.some((r) => r.test(f)) ? [] : checkNotes(f, text)));
   }
   const gl = spawnSync("gitleaks", mode === "staged" ? ["protect", "--staged", "--no-banner", "--redact"] : ["detect", "--no-banner", "--redact"], { cwd: root, stdio: "inherit" });
   if (!gl.error && gl.status !== 0) findings.push({ file: "gitleaks", line: 0, rule: "secret", detail: "gitleaks reported a leak" });
