@@ -2,6 +2,7 @@ import { invalidInput } from "../errors.js";
 import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
 import { isProviderKind, type ProviderKind } from "../provider/models.js";
+import { rosterCutout, type ModelRoster } from "../provider/roster.js";
 import { inputProps } from "../provider/schema.js";
 import type { OpenApiSchema } from "../provider/schema.js";
 
@@ -30,18 +31,35 @@ export function cutoutModelFor(provider: ProviderKind, media: CutoutMedia = "ima
   return media === "video" ? MATTE_MODELS[provider] ?? MATTE_MODELS.replicate! : CUTOUT_MODELS[provider] ?? CUTOUT_MODELS.replicate!;
 }
 
+/**
+ * The background-removal model that runs for pictures or clips: the one a service's roster names, else the provider's
+ * own (following the Image role's provider). Null where the roster offers none for that media.
+ */
+export function cutoutPickIn(roster: ModelRoster | null | undefined, imageProvider: ProviderKind, media: CutoutMedia): { provider: ProviderKind; id: string } | null {
+  const named = rosterCutout(roster, media);
+  if (named === null) return null;
+  return named ?? { provider: imageProvider, id: cutoutModelFor(imageProvider, media).id };
+}
+
 export function emptyCutoutPayload(): CutoutPayload {
   return { assetId: "", name: "", provider: "replicate", modelId: "", media: "image" };
 }
 
-export function assertCutoutPayload(raw: unknown): CutoutPayload {
+/**
+ * A queued cutout, checked again when it runs. The model is never the payload's own choice: it is the roster's, when a
+ * service names one for this provider and media, else the provider's fixed model.
+ */
+export function assertCutoutPayload(raw: unknown, roster?: ModelRoster | null): CutoutPayload {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalidInput("The cutout job is not valid.", "Try again.");
   const row = raw as Record<string, unknown>;
   const provider = typeof row.provider === "string" && isProviderKind(row.provider) ? row.provider : null;
   if (typeof row.assetId !== "string" || !row.assetId || !provider) throw invalidInput("The cutout job is not valid.", "Try again.");
   const name = typeof row.name === "string" ? row.name.trim().slice(0, 70) : "";
   const media: CutoutMedia = row.media === "video" ? "video" : "image";
-  return { assetId: row.assetId, name, provider, modelId: cutoutModelFor(provider, media).id, media };
+  const named = rosterCutout(roster, media);
+  if (named === null) throw invalidInput(media === "video" ? "Removing the background from clips isn't available here." : "Removing the background isn't available here.", "Use a picture with a plain background, or try again later.");
+  const modelId = named && named.provider === provider ? named.id : cutoutModelFor(provider, media).id;
+  return { assetId: row.assetId, name, provider, modelId, media };
 }
 
 export function cutoutIdempotencyKey(payload: CutoutPayload, hash: IncrementalHash, attempt = ""): string {

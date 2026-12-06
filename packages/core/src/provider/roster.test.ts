@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { assertCutoutPayload, cutoutPickIn } from "../jobs/cutout.js";
+import { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterPicks } from "./roster.js";
+
+const roster = parseModelRoster({
+  roles: { image: ["fal:alibaba/qwen-image-3/text-to-image", " fal:google/nano-banana-2.1/edit ", "fal:alibaba/qwen-image-3/text-to-image", 7], speech: [] },
+  cutout: { image: "fal:bria/rmbg-3", video: null },
+})!;
+
+describe("a service's model roster", () => {
+  it("reads each role's models in order, default first, once each, and drops what is not a pick", () => {
+    expect(rosterPicks(roster, "image")).toEqual(["fal:alibaba/qwen-image-3/text-to-image", "fal:google/nano-banana-2.1/edit"]);
+    expect(rosterPicks(roster, "speech")).toBeNull();
+    expect(rosterDefaults(roster)).toEqual({ image: "fal:alibaba/qwen-image-3/text-to-image" });
+    expect(parseModelRoster(null)).toBeNull();
+    expect(parseModelRoster({ roles: [] })).toBeNull();
+  });
+
+  it("lets only its models run for a role it lists, and leaves every other role as Settings name it", () => {
+    expect(rosterAllows(roster, "image", "fal:google/nano-banana-2.1/edit")).toBe(true);
+    expect(rosterAllows(roster, "image", "replicate:bytedance/seedream-4.5")).toBe(false);
+    expect(rosterAllows(roster, "image", "")).toBe(false);
+    expect(rosterAllows(roster, "speech", "replicate:minimax/speech-02-turbo")).toBe(true);
+    // The free app has no roster: everything listed may run.
+    expect(rosterAllows(null, "image", "replicate:bytedance/seedream-4.5")).toBe(true);
+    expect(() => assertRosterAllows(roster, "image", "replicate:bytedance/seedream-4.5")).toThrow("That image model isn't available here.");
+    // The refusal names the role, never the model or who serves it.
+    try {
+      assertRosterAllows(roster, "image", "replicate:bytedance/seedream-4.5");
+    } catch (e) {
+      expect(String((e as Error).message)).not.toMatch(/seedream|replicate|fal/i);
+    }
+  });
+
+  it("chooses background removal: the roster's model, none where it offers none, else the provider's own", () => {
+    expect(rosterCutout(roster, "image")).toEqual({ provider: "fal", id: "bria/rmbg-3" });
+    expect(rosterCutout(roster, "video")).toBeNull();
+    expect(rosterCutout(null, "image")).toBeUndefined();
+    expect(cutoutPickIn(roster, "fal", "image")).toEqual({ provider: "fal", id: "bria/rmbg-3" });
+    expect(cutoutPickIn(roster, "fal", "video")).toBeNull();
+    expect(cutoutPickIn(null, "fal", "video")).toEqual({ provider: "fal", id: "fal-ai/birefnet/v2/video" });
+    expect(cutoutPickIn(parseModelRoster({ roles: {} }), "replicate", "image")).toEqual({ provider: "replicate", id: "lucataco/remove-bg" });
+  });
+
+  it("runs a queued cutout on the roster's model, never on one the payload names", () => {
+    expect(assertCutoutPayload({ assetId: "a", provider: "fal", modelId: "evil/model" }, roster).modelId).toBe("bria/rmbg-3");
+    expect(assertCutoutPayload({ assetId: "a", provider: "fal", modelId: "evil/model" }).modelId).toBe("fal-ai/birefnet/v2");
+    // A roster model on another provider does not apply to this one.
+    expect(assertCutoutPayload({ assetId: "a", provider: "replicate" }, roster).modelId).toBe("lucataco/remove-bg");
+    // Offered none: a clip queued before the model was turned off is refused when it runs.
+    expect(() => assertCutoutPayload({ assetId: "a", provider: "fal", media: "video" }, roster)).toThrow("Removing the background from clips isn't available here.");
+  });
+});

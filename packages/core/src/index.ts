@@ -554,7 +554,8 @@ export type { DeliveryCanvas, SequenceSnapshot } from "./editor/sequence.js";
 
 export { MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX, SPEED_MIN, TEXT_MAX_CHARS, TRANSITION_KINDS, TRANSITION_MAX_MS, TRANSITION_MIN_MS, VOLUME_MAX, mergeClipEffects, outputMs, parseClipEffects, parseCrop, parseSpeed, parseTexts, parseTransition, parseVolume, validateMusic, validateOverlay } from "./editor/effects.js";
 export type { ClipCrop, ClipEffects, ClipText, ClipTransition, MusicClip, OverlayClip, TransitionKind } from "./editor/effects.js";
-export { CUTOUT_MODELS, MATTE_MODELS, buildMatteInput, matteVideoField, assertCutoutPayload, buildCutoutInput, cutoutIdempotencyKey, cutoutImageField, cutoutModelFor, emptyCutoutPayload } from "./jobs/cutout.js";
+export { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterPicks, type ModelRoster } from "./provider/roster.js";
+export { CUTOUT_MODELS, MATTE_MODELS, cutoutPickIn, buildMatteInput, matteVideoField, assertCutoutPayload, buildCutoutInput, cutoutIdempotencyKey, cutoutImageField, cutoutModelFor, emptyCutoutPayload } from "./jobs/cutout.js";
 export type { CutoutMedia, CutoutPayload, CutoutResult } from "./jobs/cutout.js";
 
 export { effectiveOverride, overrideRoleValue, parseModelOverride, withModelOverride, type ModelOverride } from "./router/override.js";

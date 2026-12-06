@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
-import { assertLibraryImages, isRiffError, REFERENCE_KIND_LABELS, type ReferenceKind } from "@riff/core";
+import { assertLibraryImages, isRiffError, REFERENCE_KIND_LABELS, rosterCutout, type ReferenceKind } from "@riff/core";
 import { getJson, sendJson } from "@/settings/api";
+import { useModelRoster } from "@/settings/roster";
 import { AddToEdit } from "@/ui/add-to-edit";
 import { ConfirmDialog } from "@/ui/dialog";
 import { Menu } from "@/ui/kit/menu";
@@ -65,6 +66,7 @@ function referenceIssue(form: ReturnType<typeof blankReference>) {
 }
 
 export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: { filter: Exclude<AssetFilter, "audio" | "cast">; initialId: string | null; initialNew: boolean; initialQuery: string }) {
+  const { ready: rosterReady, roster } = useModelRoster();
   const router = useRouter();
   const frame = useAppFrame();
   const uploadFile = useRef<HTMLInputElement>(null);
@@ -252,6 +254,8 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
   const shown = selecting ? eligible : rows;
   const pickedIds = new Set(picked.map(row => row.id));
   const allPicked = eligible.length > 0 && eligible.every(row => pickedIds.has(row.id));
+  // Clips have only the model way to remove a background: where the service offers no model for it, the action is not shown.
+  const clipCutout = rosterReady && rosterCutout(roster, "video") !== null;
   const tile: AssetTile | null = selected?.assetIds[0] ? { assetId: selected.assetIds[0], name: selected.name, kind: selected.kind === "clip" ? "video" : "image", ...(!isMedia(selected) ? { referenceId: selected.id } : {}) } : null;
   const deleteNoun = confirm?.length === 1 ? (confirm[0]?.kind === "clip" ? "clip" : confirm[0]?.kind === "still" ? "still" : "reference") : null;
   const primary = creating ? <button type="button" className={ASSET_PRIMARY} disabled={busy || Boolean(formIssue)} onClick={() => void saveReference()}>Save</button> : filter === "all"
@@ -263,7 +267,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
       more={!creating ? <Menu label="Asset tools" groups={[{ items: [{ label: "Select items", disabled: eligible.length ? null : "Nothing here can be selected.", onSelect: () => { closeSelection(); setSelecting(true); } }, { label: "Refresh", onSelect: refresh }] }]} trigger={props => <button {...props} type="button" className="kit-icon" aria-label="Asset tools" title="Asset tools">⋯</button>} /> : null}
       details={selected && !creating ? <div className="asset-details">
         {tile ? <MediaPreviewButton assetId={tile.assetId} kind={tile.kind} name={selected.name} className="asset-preview"><AssetPicture key={tile.assetId} id={tile.assetId} video={tile.kind === "video"} hasPoster={isMedia(selected) ? selected.hasPoster : true} /></MediaPreviewButton> : null}
-        <div className="asset-detail-title"><p>{selected.name}</p><AssetActionsMenu name={selected.name} onDelete={() => setConfirm([selected])} onExport={tile ? () => setExporting(tile) : undefined} onRemoveBackground={tile ? () => setCutting(tile) : undefined} /></div>
+        <div className="asset-detail-title"><p>{selected.name}</p><AssetActionsMenu name={selected.name} onDelete={() => setConfirm([selected])} onExport={tile ? () => setExporting(tile) : undefined} onRemoveBackground={tile && (tile.kind !== "video" || clipCutout) ? () => setCutting(tile) : undefined} /></div>
         {isMedia(selected) ? <MediaActions key={selected.id} assetId={selected.id} kind={selected.kind === "clip" ? "video" : "image"} initialName={selected.name} preview={false} onRenamed={name => {
           setRows(current => current.map(row => row.id === selected.id ? { ...row, name } : row));
           setOutsidePage({ ...selected, name });

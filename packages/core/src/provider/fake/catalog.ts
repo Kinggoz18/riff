@@ -105,7 +105,7 @@ const FAKE_RATES: Record<string, Record<string, string>> = {
   "luma/modify-video": { usd_per_second: "0.12" },
   "luma/agent/ray/v3.2/video-to-video": { usd_per_second: "0.10" },
   "zsxkib/mmaudio": { usd_per_run: "0.0077" },
-  "mirelo-ai/sfx-v1/video-to-audio": { usd_per_second: "0.007" },
+  "mirelo-ai/sfx2.0/video-to-audio": { usd_per_second: "0.015" },
   "minimax/speech-02-turbo": { usd_per_run: "0.02" },
   "fal-ai/elevenlabs/tts/turbo-v2.5": { usd_per_run: "0.02" },
   "sync/lipsync-2": { usd_per_second: "0.05" },

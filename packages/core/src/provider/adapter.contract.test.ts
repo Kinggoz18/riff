@@ -121,7 +121,7 @@ describe("fal adapter extras", () => {
 
   it("a recorded schema stands in when fal's listing is down and nothing was read yet", async () => {
     const client = createFalAdapter({ key: "test-token", fetch: async () => json(null, 500), timeoutMs: 20_000, cache: new Map(), cacheMs: 0, stamp: "snap" });
-    const model = await client.getModel("mirelo-ai/sfx-v1/video-to-audio");
+    const model = await client.getModel("mirelo-ai/sfx2.0/video-to-audio");
     expect(model.schema).toBeTruthy();
     await expect(client.getModel("fal-ai/never/recorded")).rejects.toMatchObject({ code: "provider_unavailable" });
   });

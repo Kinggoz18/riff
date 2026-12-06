@@ -385,6 +385,28 @@ describe("model override", () => {
     await expect(enqueueImageJob({ ...deps, body: { prompt: "a boat", groupId: "img2", modelOverride: { provider: "fal", id: "fal-ai/qwen-image-edit" } } })).rejects.toThrow();
     s.db.close();
   });
+
+  it("where a service chooses the models, runs only its roster's, for a new take and for one redone from an older take", async () => {
+    const s = openLocal({ dataDir: tmp(), start: false });
+    s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
+    const wan = "fal:alibaba/wan-3.0/reference-to-video";
+    s.settings.set("modelRoles", { ...picksForTier("medium"), image: "fal:alibaba/qwen-image-3/text-to-image", videoPreview: wan, videoFinal: wan });
+    const common = { ownerId: "local", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, gates: s.gates, hash: nodeSha256 };
+    const kling = { provider: "replicate", id: "kwaivgi/kling-v3-omni-video" };
+    const older = await enqueueVideoJob({ ...common, body: { prompt: "older boat", groupId: "ros", modelOverride: kling } });
+    s.settings.set("modelRoster", { roles: { videoPreview: [wan, "fal:bytedance/seedance-2.0/fast/reference-to-video"], image: ["fal:alibaba/qwen-image-3/text-to-image"] } });
+    // The roster's default and its other models run; anything else is refused, in plain words that name no model.
+    await expect(enqueueVideoJob({ ...common, body: { prompt: "plain boat", groupId: "ros" } })).resolves.toBeTruthy();
+    await expect(enqueueVideoJob({ ...common, body: { prompt: "fast boat", groupId: "ros", modelOverride: { provider: "fal", id: "bytedance/seedance-2.0/fast/reference-to-video" } } })).resolves.toBeTruthy();
+    await expect(enqueueVideoJob({ ...common, body: { prompt: "own boat", groupId: "ros", modelOverride: kling } })).rejects.toThrow("That video preview model isn't available here.");
+    // A reshoot of a take made before the model left the roster is refused too.
+    const claimed = await s.jobQueue.claim({ kinds: ["video"] });
+    await s.jobQueue.complete(claimed!.id, claimed!.claimToken, { artifactSha256: "b".repeat(64), generationId: "gen_ros" });
+    await expect(enqueueVideoJob({ ...common, body: { reshoot: older.id, groupId: "ros" } })).rejects.toThrow("isn't available here");
+    const { enqueueImageJob } = await import("./image-api.js");
+    await expect(enqueueImageJob({ ...common, body: { prompt: "a boat", groupId: "ros-img", modelOverride: { provider: "replicate", id: "bytedance/seedream-5-pro" } } })).rejects.toThrow("That image model isn't available here.");
+    s.db.close();
+  });
 });
 
 describe("HD mode", () => {

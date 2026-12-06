@@ -1,5 +1,6 @@
 import { contextScope, productCheck, projectInputs, attachProjectCast } from "./project-inputs.js";
 import {
+  assertRosterAllows,
   effectiveOverride,
   parseModelOverride,
   withModelOverride,
@@ -160,6 +161,8 @@ export async function enqueueImageJob(opts: {
     parseModelOverride(opts.body.modelOverride) ??
     (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? parseModelOverride((sourceForOverride.payload as { modelOverride?: unknown }).modelOverride) : null);
   const modelOverride = effectiveOverride(roles, imageRole, requested);
+  // Where a service chooses the models, only its roster's run: a pick it never listed, or has since turned off, is refused.
+  assertRosterAllows(opts.settings.getModelRoster(), imageRole, withModelOverride(roles, imageRole, modelOverride)[imageRole]);
   const { client, pick } = clientForRole({
     roles: withModelOverride(roles, imageRole, modelOverride),
     role: imageRole,

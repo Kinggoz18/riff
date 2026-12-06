@@ -78,7 +78,7 @@ it("keeps ordinary media on the selected model", async () => {
 });
 
 function settingsFor(modelRoles = roles) {
-  return { getModelRoles: () => modelRoles, getQa: () => ({ autoReshoot: false, maxReshoots: 0 }), getRecast: () => ({ autoRetry: false }), getBudget: () => ({ perJobRetries: 0, perJobCalls: 8 }), getAutoTagNewItems: () => false, getRoutingMode: () => "settings" } as unknown as SettingsStore;
+  return { getModelRoles: () => modelRoles, getModelRoster: () => null, getQa: () => ({ autoReshoot: false, maxReshoots: 0 }), getRecast: () => ({ autoRetry: false }), getBudget: () => ({ perJobRetries: 0, perJobCalls: 8 }), getAutoTagNewItems: () => false, getRoutingMode: () => "settings" } as unknown as SettingsStore;
 }
 
 it("does not treat a style pack as a Veo reference", async () => {

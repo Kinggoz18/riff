@@ -6,7 +6,9 @@ import {
   encodeRolePick,
   invalidInput,
   MODEL_ROLES,
+  parseModelRoster,
   parseRolePick,
+  type ModelRoster,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
   LOCAL, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
@@ -145,6 +147,11 @@ export class SettingsStore {
 
   getStorage(): StorageSettings {
     return this.get<StorageSettings>("storage") ?? DEFAULT_STORAGE;
+  }
+
+  /** The service's model roster, where a service chooses the models (`ModelRoster`); null in the free app. */
+  getModelRoster(): ModelRoster | null {
+    return parseModelRoster(this.get<unknown>("modelRoster"));
   }
 
   getModelRoles(): ModelRoles {

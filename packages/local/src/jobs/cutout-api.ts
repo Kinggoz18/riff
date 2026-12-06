@@ -1,5 +1,5 @@
 import {
-  assertCutoutPayload, cutoutIdempotencyKey, cutoutModelFor, invalidInput, iso, missingProviderMessage, newId, notFound, parseRolePick, systemClock,
+  assertCutoutPayload, cutoutIdempotencyKey, cutoutPickIn, invalidInput, iso, missingProviderMessage, newId, notFound, parseRolePick, systemClock,
   type Clock, type HashFactory, type Job, type JobQueue, type ProviderKind, type Repository, type Storage, type CutoutPayload,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -54,17 +54,20 @@ export async function cutoutAsset(opts: {
   return { assetId: id, name };
 }
 
-/** The cutout model follows the provider of the Image role, the key the person already uses for stills. */
-export function cutoutProvider(settings: SettingsStore, secrets: SecretBox): ProviderKind {
-  const pick = parseRolePick(settings.getModelRoles().image ?? "");
-  const provider: ProviderKind = pick?.provider ?? "replicate";
-  if (!secrets.getText(provider)) { const copy = missingProviderMessage(provider); throw invalidInput(copy.message, copy.hint); }
-  return provider;
+/**
+ * The cutout model: the one a service's roster names, else the provider's own, which follows the provider of the Image
+ * role (the key the person already uses for stills). Refused where the roster offers none, or its key is missing.
+ */
+export function cutoutProvider(settings: SettingsStore, secrets: SecretBox, media: "image" | "video" = "image"): ProviderKind {
+  const pick = cutoutPickIn(settings.getModelRoster(), parseRolePick(settings.getModelRoles().image ?? "")?.provider ?? "replicate", media);
+  if (!pick) throw invalidInput(media === "video" ? "Removing the background from clips isn't available here." : "Removing the background isn't available here.", "Use a picture with a plain background, or try again later.");
+  if (!secrets.getText(pick.provider)) { const copy = missingProviderMessage(pick.provider); throw invalidInput(copy.message, copy.hint); }
+  return pick.provider;
 }
 
-/** The model the paid cutout would use, for the price shown before anything is spent. */
+/** The model the paid cutout would use, for the price shown before anything is spent. Empty where none is offered. */
 export function cutoutModelId(settings: SettingsStore, media: "image" | "video" = "image"): string {
-  return cutoutModelFor(parseRolePick(settings.getModelRoles().image ?? "")?.provider ?? "replicate", media).id;
+  return cutoutPickIn(settings.getModelRoster(), parseRolePick(settings.getModelRoles().image ?? "")?.provider ?? "replicate", media)?.id ?? "";
 }
 
 /** Queue the paid, any-background cutout. The model is fixed per provider and is billed like a still. */
@@ -77,8 +80,8 @@ export async function enqueueCutoutJob(opts: {
   const asset = await opts.repository.getAsset(opts.assetId);
   const media = opts.media === "video" ? "video" : "image";
   if (!asset || asset.ownerId !== opts.ownerId || asset.kind !== media) throw invalidInput(media === "video" ? "That clip was not found." : "That picture was not found.", media === "video" ? "Choose a clip in your Library." : "Choose a picture in your Library.");
-  const provider = cutoutProvider(opts.settings, opts.secrets);
-  const payload = assertCutoutPayload({ assetId: asset.id, name: opts.name || asset.name || "", provider, media });
+  const provider = cutoutProvider(opts.settings, opts.secrets, media);
+  const payload = assertCutoutPayload({ assetId: asset.id, name: opts.name || asset.name || "", provider, media }, opts.settings.getModelRoster());
   return opts.queue.enqueue<CutoutPayload>({
     ownerId: opts.ownerId, kind: "cutout", payload, groupId,
     idempotencyKey: cutoutIdempotencyKey(payload, opts.hash(), opts.again ? newId("job") : ""),

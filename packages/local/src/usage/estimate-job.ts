@@ -6,7 +6,8 @@ import {
   recastPick,
   encodeRolePick,
   createProviderClient,
-  cutoutModelFor,
+  cutoutPickIn,
+  type ModelRoster,
   estimate,
   listedRateFromRaw,
   liveProviderAllowed,
@@ -100,7 +101,7 @@ export function estimateSettingsFrom(settings: SettingsStore): EstimateSettings 
   };
 }
 
-export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>): EstimateJob {
+export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>, roster: ModelRoster | null = null): EstimateJob {
   const preview = roleId(roles, "videoPreview");
   const final = roleId(roles, "videoFinal");
   const image = roleId(roles, "image");
@@ -116,9 +117,9 @@ export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>
       return { kind: "edit", model: roleId(roles, EDIT_ROLE[op]), durationSec, perRun: op === "speech", count: Math.max(1, query.count) };
     }
     case "matte":
-      return { kind: "matte", durationSec, model: cutoutModelFor(parseRolePick(roles.image ?? "")?.provider ?? "replicate", "video").id };
+      return { kind: "matte", durationSec, model: cutoutPickIn(roster, parseRolePick(roles.image ?? "")?.provider ?? "replicate", "video")?.id ?? "" };
     case "cutout":
-      return { kind: "image", count: 1, model: cutoutModelFor(parseRolePick(roles.image ?? "")?.provider ?? "replicate").id };
+      return { kind: "image", count: 1, model: cutoutPickIn(roster, parseRolePick(roles.image ?? "")?.provider ?? "replicate", "image")?.id ?? "" };
     case "image":
     case "still":
       return { kind: "image", count: Math.max(1, query.count), model: image };
@@ -180,7 +181,7 @@ export async function estimateFromQuery(opts: {
   // Recast prices the model the take runs on (or the one Settings name), its draft and its HD.
   const recastAt = (quality: "draft" | "final") => { const pick = recastPick({ setting: opts.settings.getRecast().videoModel, started: opts.recastStarted as never, quality }); return encodeRolePick(pick.provider, pick.id); };
   const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") } : selected;
-  const job = jobFromQuery(opts.query, roles);
+  const job = jobFromQuery(opts.query, roles, opts.settings.getModelRoster());
   // A layout clip is billed per shot at the model's minimum length plus a flat request fee, both read from the routing policy.
   if (opts.query.layout && (job.kind === "video" || job.kind === "reshoot" || job.kind === "hd")) {
     const model = job.kind === "hd" ? job.finalModel : job.previewModel;

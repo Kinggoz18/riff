@@ -56,6 +56,11 @@ export async function getJobQueue(): Promise<JobQueue> {
   return (await getServices()).jobQueue;
 }
 
+/** The models this service offers, where it chooses them; null in the free app. */
+export async function readModelRoster() {
+  return (await getServices()).settings.getModelRoster();
+}
+
 export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {}) {
   const rt = await runtime();
   const s = await getServices();

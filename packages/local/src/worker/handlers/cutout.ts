@@ -71,7 +71,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export function createCutoutHandler(getDeps: () => CutoutHandlerDeps): JobHandler {
   return async (job: ClaimedJob, ctx: WorkerCtx, signal: AbortSignal) => {
     const deps = getDeps();
-    const payload = assertCutoutPayload(job.payload);
+    const payload = assertCutoutPayload(job.payload, deps.settings.getModelRoster());
     if (liveProviderAllowed()) deps.artifacts.requireRemote();
     const source = await deps.repository.getAsset(payload.assetId);
     const video = payload.media === "video";

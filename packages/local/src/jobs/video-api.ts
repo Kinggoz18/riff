@@ -13,6 +13,7 @@ import { styleCamera,
   parseModelOverride,
   withModelOverride,
   assertReferenceCombination,
+  assertRosterAllows,
   videoReferenceRoom,
   fitReferenceSlots,
   orderReferenceSlots,
@@ -400,6 +401,8 @@ export async function enqueueVideoJob(opts: {
     (quality === "final" && inheritedRouted ? parseModelOverride(inheritedRouted.final) : inheritedPayload ? parseModelOverride(inheritedPayload.modelOverride) : null);
   const modelOverride = effectiveOverride(settingsRoles, role, requestedOverride);
   const roles = withModelOverride(settingsRoles, role, modelOverride);
+  // Where a service chooses the models, only its roster's run: a pick it never listed, or has since turned off, is refused.
+  assertRosterAllows(opts.settings.getModelRoster(), role, roles[role]);
   const resolved = clientForRole({
     roles,
     role,

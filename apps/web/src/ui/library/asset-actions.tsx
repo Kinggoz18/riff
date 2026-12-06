@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { rosterCutout } from "@riff/core";
+import { useModelRoster } from "@/settings/roster";
 import { PriceLine } from "@/ui/price-line";
 import { useEstimate } from "@/ui/use-estimate";
 import { Sheet } from "@/ui/dialog";
@@ -50,6 +52,8 @@ const STRENGTHS = [{ value: "low", label: "Gentle" }, { value: "medium", label: 
  */
 export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; onClose: () => void; onSaved: () => void }) {
   const isVideo = asset.kind === "video";
+  // Where the service chooses the models and offers none for pictures, only the plain backdrop is offered.
+  const modelOffered = rosterCutout(useModelRoster().roster, "image") !== null;
   const [method, setMethod] = useState<"plain" | "model">(isVideo ? "model" : "plain");
   const [duration, setDuration] = useState<number | null>(null);
   const [strength, setStrength] = useState("medium");
@@ -128,7 +132,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
     </>}>
       <div className="grid gap-5">
         <p className="truncate text-sm text-muted" title={asset.name}>{asset.name}</p>
-        {isVideo ? null : <div role="radiogroup" aria-label="Method" className="grid grid-cols-2 gap-2">
+        {isVideo || !modelOffered ? null : <div role="radiogroup" aria-label="Method" className="grid grid-cols-2 gap-2">
           {([["plain", "Plain backdrop", "Free, on this computer"], ["model", "AI background removal", "Any background, uses a model"]] as const).map(([value, label, hint]) => (
             <button key={value} type="button" role="radio" aria-checked={method === value} disabled={busy} className={method === value ? "aspect-tile aspect-tile-on cut-sm" : "aspect-tile cut-sm"} onClick={() => { setMethod(value); setError(null); setSavedName(null); setState("idle"); }}>
               <span className="label text-[11px]">{label}</span><span className="text-[11px]">{hint}</span>

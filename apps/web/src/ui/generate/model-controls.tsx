@@ -9,6 +9,7 @@ import {
   presetDisplayName,
   modelLabel,
   providerPresets,
+  rosterAllows,
   QUALITY_LABELS,
   QUALITY_TIERS,
   type ModelOverride,
@@ -19,6 +20,7 @@ import {
 import { deployment } from "@/brand";
 import { getJson } from "@/settings/api";
 import { ensureProviderCatalog } from "@/settings/provider-catalog";
+import { useModelRoster } from "@/settings/roster";
 import { FieldLabel } from "@/ui/fields";
 import { LockGlyph, Select, type SelectOption } from "@/ui/select";
 import { freeGenerationsLeft, useFreeGenerations, useModelLock, usesFreeGeneration } from "@/ui/model-access";
@@ -96,15 +98,17 @@ export function useOpenModels(role: OverrideRole, settingsPick: string, value: M
   const lock = useModelLock();
   // Without the list on screen, the saved keys are read only when something is locked (never in the free app).
   const saved = useSavedProviders(list || lock !== null);
-  const open = useCallback((pick: string) => !lock || (role !== "videoPreview" && lock.allowed.has(pick)), [lock, role]);
+  // Where the service chooses the models, a model off its roster is never listed or chosen.
+  const { ready, roster } = useModelRoster();
+  const open = useCallback((pick: string) => rosterAllows(roster, role, pick) && (!lock || (role !== "videoPreview" && lock.allowed.has(pick))), [lock, role, roster]);
   const free = useFreeGenerations();
   // Of two copies of a model: one the person can use, then one that uses a free generation, then the one on the provider
   // their Settings pick is on.
   const models = useMemo(() => {
     const home = parseRolePick(settingsPick)?.provider;
     const rank = (value: string) => (lock && !open(value) ? 0 : 1) * 4 + (role !== "videoPreview" && usesFreeGeneration(free, value) ? 2 : 0) + (parseRolePick(value)?.provider === home ? 1 : 0);
-    return saved ? modelChoices(role, saved, rank) : [];
-  }, [role, saved, lock, open, settingsPick, free]);
+    return saved && ready ? modelChoices(role, saved, rank).filter((row) => rosterAllows(roster, role, row.value)) : [];
+  }, [role, saved, lock, open, settingsPick, free, ready, roster]);
   const firstOpen = models.find((row) => open(row.value)) ?? null;
   const chosenOpen = open(value ? overrideRoleValue(value) : settingsPick);
   useEffect(() => {
