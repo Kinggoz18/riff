@@ -163,3 +163,10 @@ describe("who uses the app, and where keys and settings come from", () => {
     for (const path of ["/", "/api/jobs"]) expect(signInRequired(LOCAL, path), path).toBe(false);
   });
 });
+
+describe("the bot check", () => {
+  it("is Turnstile online and nothing in the free app, which never loads it", () => {
+    expect(ONLINE.botCheck).toBe("turnstile");
+    expect(LOCAL.botCheck).toBe("none");
+  });
+});

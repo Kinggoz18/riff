@@ -6,6 +6,21 @@ export const SINGLE_USER: User = { id: "local", name: "You" };
 /** The cookie that carries a signed-in person's session, where people sign in. httpOnly, Secure, SameSite=Lax, host-only. */
 export const SESSION_COOKIE = "__Host-riff_session";
 
+/** The cookie that remembers a passed bot check, so a returning person is rarely asked again. httpOnly, Secure, Lax. */
+export const BOT_PASS_COOKIE = "__Host-riff_check";
+
+/** The action the sign-in page's bot check is made for; the server refuses a check made for anything else. */
+export const BOT_CHECK_ACTION = "sign-in";
+
+/**
+ * What the sign-in page needs to run the bot check. `remembered`: this browser's pass still counts, so the page runs the
+ * check only if a step is refused for want of one.
+ */
+export type BotCheckWidget = { provider: "turnstile"; siteKey: string; action: string; remembered: boolean };
+
+/** A passed check to remember in the browser, until `expiresAt`. */
+export type BotPass = { value: string; expiresAt: IsoTime };
+
 /** What an email code is for. */
 export type CodePurpose = "sign-in" | "reset";
 
@@ -65,7 +80,21 @@ export interface AccountService {
    * Finishes a Google sign-in from the callback's `code` and `state`. A Google account whose email Google has verified
    * makes or links the account with that email. Wrong, used or expired states reject with "unauthorized".
    */
-  finishGoogle(input: { code: string; state: string } & RequestMeta): Promise<GoogleOutcome>;
+  finishGoogle(input: { code: string; state: string; pass?: string | null } & RequestMeta): Promise<GoogleOutcome>;
+  /**
+   * The bot check the sign-in page runs for this visitor, or null when none is set up. `remembered` says whether the
+   * visitor's pass (the `BOT_PASS_COOKIE` value) still counts, so the page need not run it.
+   */
+  botCheckFor(pass: string | null): Promise<BotCheckWidget | null>;
+  /**
+   * Checks a step that may make an account or send email: asking for an email code (to sign in, sign up or reset a
+   * password) and starting Continue with Google. A remembered pass that still counts lets it through. Otherwise the
+   * check's token must pass the provider's verify call, once, for this site's host and `BOT_CHECK_ACTION`, and a new pass
+   * comes back to remember. A missing or failed check rejects with "unauthorized" and a plain sentence; nothing is sent.
+   * It is the only "unauthorized" these steps answer, so the page knows to run the check.
+   * `email` (when known) lets a pass count the accounts it makes, so one solved check cannot make accounts without end.
+   */
+  checkBot(input: { token: string | null; pass: string | null; ip: string; host: string; email?: string | null }): Promise<{ pass: BotPass | null }>;
 }
 
 /** Why a Google sign-in was refused, for the sign-in page to say in its own words. */

@@ -30,7 +30,7 @@ export async function sendJson<T>(
   url: string,
   method: "POST" | "PUT" | "DELETE",
   body?: unknown,
-): Promise<{ ok: true; data: T } | { ok: false } & Fail> {
+): Promise<{ ok: true; data: T } | { ok: false; status: number } & Fail> {
   const res = await fetch(url, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -38,7 +38,7 @@ export async function sendJson<T>(
   });
   const data = await readBody<T>(res);
   if (!res.ok) {
-    return { ok: false, message: data.message ?? "Something went wrong.", hint: data.hint ?? "Try again." };
+    return { ok: false, status: res.status, message: data.message ?? "Something went wrong.", hint: data.hint ?? "Try again." };
   }
   return { ok: true, data };
 }

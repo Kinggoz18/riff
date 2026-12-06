@@ -544,7 +544,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type MediaDelivery, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type MediaDelivery, type BotCheckMode, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 
@@ -657,5 +657,5 @@ export { requiredSettingFrom, withRequiredSettings, settingLearned, resetRequire
 export { BEAT_SEC, beatSeconds, orderedMotion, crowdedNote } from "./planner/beats.js";
 export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stores.js";
 export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";
-export { SESSION_COOKIE, SINGLE_USER } from "./accounts.js";
-export type { AccountService, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult } from "./accounts.js";
+export { BOT_PASS_COOKIE, BOT_CHECK_ACTION, SESSION_COOKIE, SINGLE_USER } from "./accounts.js";
+export type { AccountService, BotCheckWidget, BotPass, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult } from "./accounts.js";

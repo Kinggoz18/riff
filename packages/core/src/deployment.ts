@@ -62,6 +62,11 @@ export type Deployment = {
    * for media with CORS under `redirect`, so the storage must allow the app's origin.
    */
   media: MediaDelivery;
+  /**
+   * The check that a person, not a script, is asking for an email code or making an account through Google. `none`: no
+   * check, and the page never loads one. `turnstile`: Cloudflare Turnstile, on those steps only and remembered for a time.
+   */
+  botCheck: BotCheckMode;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -70,6 +75,7 @@ export type SecretSource = "saved" | "environment";
 export type SettingsOwner = "person" | "service";
 export type WorkerPlacement = "in-process" | "separate";
 export type MediaDelivery = "stream" | "redirect";
+export type BotCheckMode = "none" | "turnstile";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -82,6 +88,7 @@ export const LOCAL: Deployment = {
   settings: "person",
   worker: "in-process",
   media: "stream",
+  botCheck: "none",
 };
 
 export const ONLINE: Deployment = {
@@ -95,6 +102,7 @@ export const ONLINE: Deployment = {
   settings: "service",
   worker: "separate",
   media: "redirect",
+  botCheck: "turnstile",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };

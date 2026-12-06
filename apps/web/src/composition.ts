@@ -1,4 +1,4 @@
-import type { AccountService, Asset, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult } from "@riff/core";
+import type { AccountService, Asset, BotCheckWidget, BotPass, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult } from "@riff/core";
 import { DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, settledAmount } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
@@ -2166,26 +2166,39 @@ function field(body: unknown, name: string, max: number): string {
 }
 
 /** What the sign-in page may offer. Nothing where nobody signs in. */
-export async function accountOptions(): Promise<{ google: boolean }> {
+export async function accountOptions(pass: string | null = null): Promise<{ google: boolean; botCheck: BotCheckWidget | null }> {
   const accounts = (await getServices()).accounts;
-  return { google: accounts?.googleEnabled() ?? false };
+  // The bot check exists only where this build has one; the page runs it only for a visitor without a pass that counts.
+  const botCheck = accounts && deployment.botCheck !== "none" ? await accounts.botCheckFor(pass) : null;
+  return { google: accounts?.googleEnabled() ?? false, botCheck };
 }
 
-/** Where the browser goes when the person chooses Continue with Google. */
-export async function startGoogleSignIn(next: string): Promise<string> {
-  return (await (await accountService()).startGoogle({ next })).url;
+/** What a step that may make an account or send email needs to pass the bot check: its token and the remembered pass. */
+export type BotCheckInput = { token: string | null; pass: string | null; ip: string; host: string };
+
+/** Passes a step through the bot check, where this build has one. Answers a new pass to remember, if any. */
+async function passBotCheck(accounts: AccountService, check: BotCheckInput, email: string | null): Promise<BotPass | null> {
+  if (deployment.botCheck === "none") return null;
+  return (await accounts.checkBot({ ...check, email })).pass;
+}
+
+/** Where the browser goes when the person chooses Continue with Google, after the bot check, and any pass to remember. */
+export async function startGoogleSignIn(next: string, check: BotCheckInput): Promise<{ url: string; pass: BotPass | null }> {
+  const accounts = await accountService();
+  const pass = await passBotCheck(accounts, check, null);
+  return { url: (await accounts.startGoogle({ next })).url, pass };
 }
 
 /**
  * Finishes Continue with Google. Answers where to send the browser, and the session to set when one was made. A refusal
  * goes back to the sign-in page with its reason, which the page words itself.
  */
-export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMeta & { token: string | null }): Promise<{ location: string; session: SessionGrant | null }> {
+export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMeta & { token: string | null; pass?: string | null }): Promise<{ location: string; session: SessionGrant | null }> {
   const code = query.get("code");
   const state = query.get("state");
   if (!code || !state) return { location: "/sign-in?problem=google-failed", session: null };
   try {
-    const out = await (await accountService()).finishGoogle({ code, state, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token });
+    const out = await (await accountService()).finishGoogle({ code, state, pass: meta.pass ?? null, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token });
     if (out.status === "refused") return { location: `/sign-in?problem=google-${out.reason}`, session: null };
     if (out.result.status === "signed-in") return { location: out.next, session: out.result.session };
     if (out.result.status === "deleted") return { location: `/sign-in?deleted=${encodeURIComponent(out.result.restoreUntil)}`, session: null };
@@ -2197,7 +2210,7 @@ export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMe
 }
 
 /** What an account action answers: a body for the page, and the session cookie to set (a grant) or clear (null). */
-export type AccountReply = { body: { ok: true } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string }; session?: SessionGrant | null };
+export type AccountReply = { body: { ok: true } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string }; session?: SessionGrant | null; pass?: BotPass | null };
 
 function signInReply(result: SignInResult): AccountReply {
   if (result.status === "signed-in") return { body: { status: "signed-in" }, session: result.session };
@@ -2208,14 +2221,18 @@ function signInReply(result: SignInResult): AccountReply {
  * The sign-in page's actions. The session token travels only in the cookie, never in a body. Every field is bounded
  * before it reaches the account service.
  */
-export async function runAccountAction(action: string, body: unknown, meta: RequestMeta & { token: string | null }): Promise<AccountReply> {
+export async function runAccountAction(action: string, body: unknown, meta: RequestMeta & { token: string | null; pass?: string | null; host?: string }): Promise<AccountReply> {
   const accounts = await accountService();
   const who = { ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token };
   switch (action) {
     case "code": {
       const purpose = body && typeof body === "object" && (body as { purpose?: unknown }).purpose === "reset" ? "reset" : "sign-in";
-      await accounts.requestCode({ email: field(body, "email", 254), purpose, ip: meta.ip });
-      return { body: { ok: true } };
+      const email = field(body, "email", 254);
+      const raw = body && typeof body === "object" ? (body as { check?: unknown }).check : undefined;
+      const token = typeof raw === "string" && raw.length > 0 && raw.length <= 2048 ? raw : null;
+      const pass = await passBotCheck(accounts, { token, pass: meta.pass ?? null, ip: meta.ip, host: meta.host ?? "" }, email);
+      await accounts.requestCode({ email, purpose, ip: meta.ip });
+      return { body: { ok: true }, pass };
     }
     case "sign-in":
       return signInReply(await accounts.signInWithCode({ email: field(body, "email", 254), code: field(body, "code", 12), ...who }));

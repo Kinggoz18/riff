@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { BotCheckWidget } from "@riff/core";
 import { brand } from "@/brand";
 import { sendJson, type Fail } from "@/settings/api";
+import { useBotCheck } from "./bot-check";
 import { ErrorLine, FieldLabel } from "./fields";
 import { WelcomeFrame } from "./welcome-frame";
 
@@ -31,6 +33,7 @@ const GOOGLE_PROBLEMS: Record<string, Fail> = {
   "google-unverified": { message: "Google hasn't verified that email address.", hint: "Verify it with Google, or sign in with an email code." },
   "google-linked-elsewhere": { message: "This account is linked to a different Google account.", hint: "Use that one, or sign in with an email code." },
   "google-failed": { message: "Google sign-in didn't finish.", hint: "Try again, or sign in with an email code." },
+  check: { message: "We couldn't confirm you're a person.", hint: "Try again." },
 };
 
 /** Google's mark, as its sign-in guidelines ask for on a Continue with Google button. */
@@ -62,9 +65,11 @@ export function forgetThisBrowser(stores: Storage[] = [window.sessionStorage, wi
 /** A new code may be asked for once a minute. */
 const RESEND_AFTER_SEC = 60;
 
-export function SignInForm({ google = false }: { google?: boolean }) {
+export function SignInForm({ google = false, botCheck = null }: { google?: boolean; botCheck?: BotCheckWidget | null }) {
   const router = useRouter();
   const sp = useSearchParams();
+  const bot = useBotCheck(botCheck);
+  const googleStart = useRef<HTMLFormElement>(null);
   const [step, setStep] = useState<Step>(() => (sp.get("deleted") ? "deleted" : "email"));
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -77,6 +82,12 @@ export function SignInForm({ google = false }: { google?: boolean }) {
 
   useEffect(() => {
     forgetThisBrowser();
+    // Back from Google's page: this page may come back from the browser's cache as it was left, still busy.
+    const shown = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
   }, []);
 
   useEffect(() => {
@@ -85,11 +96,14 @@ export function SignInForm({ google = false }: { google?: boolean }) {
     return () => clearTimeout(timer);
   }, [wait]);
 
-  async function send(action: string, body: Record<string, string>): Promise<Reply | null> {
+  /** `checked`: a step that may make an account or send email, which carries the bot check (where there is one). */
+  async function send(action: string, body: Record<string, string>, checked = false): Promise<Reply | null> {
     setBusy(true);
     setError(null);
     try {
-      const res = await sendJson<Reply>(`/api/account/${action}`, "POST", body);
+      const check = checked ? await bot.token() : null;
+      const res = await sendJson<Reply>(`/api/account/${action}`, "POST", check ? { ...body, check } : body);
+      if (checked) bot.after(res.ok ? "passed" : res.status === 401 ? "refused" : "other");
       if (!res.ok) {
         setError({ message: res.message, hint: res.hint });
         return null;
@@ -98,6 +112,16 @@ export function SignInForm({ google = false }: { google?: boolean }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Continue with Google: a plain form post, so the browser goes on to Google's page with the check's token. */
+  async function continueWithGoogle(): Promise<void> {
+    const form = googleStart.current;
+    if (busy || !form) return;
+    setBusy(true);
+    setError(null);
+    (form.elements.namedItem("check") as HTMLInputElement).value = (await bot.token()) ?? "";
+    form.submit();
   }
 
   function land(reply: Reply | null): void {
@@ -116,7 +140,7 @@ export function SignInForm({ google = false }: { google?: boolean }) {
   }
 
   async function askCode(purpose: "sign-in" | "reset", then: Step): Promise<void> {
-    const reply = await send("code", { email, purpose });
+    const reply = await send("code", { email, purpose }, true);
     if (!reply) return;
     setCode("");
     setWait(RESEND_AFTER_SEC);
@@ -143,6 +167,9 @@ export function SignInForm({ google = false }: { google?: boolean }) {
   }
 
   const { logo } = brand;
+  // In the form's flow, never over it. Until Cloudflare asks the person something it sits out of the flow with no size,
+  // so the form keeps its spacing while the check runs unseen.
+  const checkBox = botCheck ? <div ref={bot.box} className={bot.shown ? "contents" : "pointer-events-none absolute size-0 overflow-hidden"} /> : null;
   const codeField = (
     <div>
       <FieldLabel htmlFor="code">Code</FieldLabel>
@@ -164,6 +191,7 @@ export function SignInForm({ google = false }: { google?: boolean }) {
               <input id="restore-email" name="email" type="email" className="field cut-sm w-full" value={email} required maxLength={254} autoComplete="email" disabled={busy} onChange={(e) => setEmail(e.target.value)} />
             </div>
           ) : null}
+          {checkBox}
           {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
           <div className="setup-actions">
             <button type="button" className="btn-primary cut label min-h-11 text-sm" disabled={busy || !email} onClick={() => void askCode("sign-in", "restore")}>Restore my account</button>
@@ -176,10 +204,10 @@ export function SignInForm({ google = false }: { google?: boolean }) {
         <form className="setup-fields" onSubmit={(e) => void onSubmit(e)}>
           {step === "email" && google ? (
             <>
-              <a href={`/api/account/google?next=${encodeURIComponent(nextPath(sp.get("next")))}`} className="btn-outline cut label min-h-11 text-sm flex w-full items-center justify-center gap-2.5">
+              <button type="button" className="btn-outline cut label min-h-11 text-sm flex w-full items-center justify-center gap-2.5" disabled={busy} onClick={() => void continueWithGoogle()}>
                 <GoogleMark />
                 Continue with Google
-              </a>
+              </button>
               <div className="flex items-center gap-3 text-xs text-muted" role="separator" aria-label="or">
                 <span className="h-px flex-1 bg-[color:var(--hairline)]" />
                 or
@@ -208,6 +236,7 @@ export function SignInForm({ google = false }: { google?: boolean }) {
               <input id="new-password" name="new-password" type="password" className="field cut-sm w-full" value={password} required minLength={10} maxLength={256} autoComplete="new-password" disabled={busy} onChange={(e) => setPassword(e.target.value)} />
             </div>
           ) : null}
+          {checkBox}
           {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
           <div className="setup-actions">
             <button type="submit" className="btn-primary cut label min-h-11 text-sm" disabled={busy}>
@@ -234,6 +263,12 @@ export function SignInForm({ google = false }: { google?: boolean }) {
           </div>
         </form>
       )}
+      {google ? (
+        <form ref={googleStart} method="post" action="/api/account/google" hidden>
+          <input type="hidden" name="next" value={nextPath(sp.get("next"))} />
+          <input type="hidden" name="check" defaultValue="" />
+        </form>
+      ) : null}
     </WelcomeFrame>
   );
 }
