@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CATALOG, LOCAL, ONLINE, catalogShown, linkState, toolThumbSrc } from "@riff/core";
+import { CATALOG, LOCAL, ONLINE, WORKS, WORK_BUDGET, catalogShown, linkState } from "@riff/core";
 import { GUIDE_GROUPS, GUIDE_TOPICS, guideTopicsFor } from "./guide";
 
 describe("guide follows the feature index", () => {
@@ -35,9 +36,43 @@ describe("guide follows the feature index", () => {
     }
   });
 
-  it("every tool and feature in Explore points at a picture that exists", () => {
-    const missing = CATALOG.map((row) => toolThumbSrc(row.id)).filter((src) => !existsSync(join(process.cwd(), "apps/web/public", src)));
-    expect(missing).toEqual([]);
+});
+
+/** The width of a WebP still, from its header (lossy, lossless or extended). */
+function webpWidth(bytes: Buffer): number {
+  if (bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.toString("ascii", 8, 12) !== "WEBP") return 0;
+  const chunk = bytes.toString("ascii", 12, 16);
+  if (chunk === "VP8X") return 1 + bytes.readUIntLE(24, 3);
+  if (chunk === "VP8L") return 1 + (bytes.readUInt32LE(21) & 0x3fff);
+  if (chunk === "VP8 ") return bytes.readUInt16LE(26) & 0x3fff;
+  return 0;
+}
+
+describe("the works Explore shows", () => {
+  it("each have a poster in the repository: a WebP at most 640 px wide and within its size budget", () => {
+    for (const work of WORKS) {
+      const file = join(process.cwd(), "apps/web/public", work.poster);
+      expect(existsSync(file), `${work.id} poster ${work.poster} is missing`).toBe(true);
+      expect(statSync(file).size, `${work.id} poster size`).toBeLessThanOrEqual(WORK_BUDGET.posterBytes);
+      const width = webpWidth(readFileSync(file));
+      expect(width, `${work.id} poster is not a WebP`).toBeGreaterThan(0);
+      expect(width, `${work.id} poster width`).toBeLessThanOrEqual(WORK_BUDGET.posterWidth);
+    }
+  });
+
+  // The manifest that ties each real work to the job and asset it came from is private, like the word lists the hygiene
+  // check reads. Where it is present (the maintainer's checkout, or the main checkout of a worktree), every real work needs
+  // an entry in it.
+  it("each have their source job and asset in the private manifest, where it is present", () => {
+    const common = dirname(execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim());
+    const manifest = [join(process.cwd(), ".internal/explore-works.json"), join(common, ".internal/explore-works.json")].find((file) => existsSync(file));
+    if (!manifest) return;
+    const rows = (JSON.parse(readFileSync(manifest, "utf8")) as { works: Array<{ id: string; job?: string; asset?: string }> }).works;
+    for (const work of WORKS.filter((row) => !row.test)) {
+      const row = rows.find((entry) => entry.id === work.id);
+      expect(row?.job, `${work.id} has no source job in the manifest`).toBeTruthy();
+      expect(row?.asset, `${work.id} has no source asset in the manifest`).toBeTruthy();
+    }
   });
 });
 

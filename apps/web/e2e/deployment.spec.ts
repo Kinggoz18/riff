@@ -1,4 +1,5 @@
 import { CATALOG } from "../../../packages/core/src/tools/catalog.js";
+import { WORKS } from "../../../packages/core/src/tools/works.js";
 import { DEPLOYMENT_NAME, expect, test, type Page } from "./test";
 import { shotDir, snap } from "./shot";
 
@@ -70,15 +71,43 @@ test("a hidden tool's pages and API answer 404, and the shared project actions s
   }
 });
 
-test("Explore lists only this deployment's entries, with no mark on any", async ({ page }, info) => {
-  await page.goto("/explore?row=features");
-  const grid = page.locator(".explore-grid");
-  const shown = CATALOG.filter((row) => row.kind === "feature" && stateOf(row.deploymentTool) !== "hidden");
-  await expect(grid.locator(".kit-card")).toHaveCount(shown.length);
-  await expect(grid.getByText("Under development")).toHaveCount(0);
-  await snap(page, dir, info, "explore-features");
+test("Explore lists only this deployment's tools and works, with no mark on any", async ({ page }, info) => {
+  await page.goto("/explore");
+  const tools = CATALOG.filter((row) => row.kind === "tool" && stateOf(row.deploymentTool) !== "hidden");
+  await expect(page.locator(".explore-tools-row > li")).toHaveCount(tools.length);
+  const works = WORKS.filter((work) => stateOf(CATALOG.find((row) => row.id === work.entry)?.deploymentTool) !== "hidden");
+  await expect(page.getByRole("list", { name: "Works made in Riff" }).locator(":scope > li")).toHaveCount(works.length);
+  await expect(page.locator("main").getByText("Under development")).toHaveCount(0);
+  await snap(page, dir, info, "explore");
   const planner = await page.goto("/features/planner");
   expect(planner?.status()).toBe(ONLINE ? 404 : 200);
+});
+
+test("Explore opens before setup or sign-in only where the deployment makes it public", async ({ page, browser }) => {
+  if (ONLINE) {
+    // A visitor with no session: the public pages render, with only Sign in in the top bar, and call nothing that answers 401.
+    const visitor = await browser.newPage();
+    const refused: string[] = [];
+    visitor.on("response", (res) => { if (res.status() === 401) refused.push(new URL(res.url()).pathname); });
+    for (const path of ["/explore", "/tools/video", "/features/cameras"]) {
+      await visitor.goto(path);
+      await expect(visitor, path).toHaveURL(new RegExp(`${path}$`));
+      await expect(visitor.getByRole("link", { name: "Sign in", exact: true }), path).toBeVisible();
+      await expect(visitor.getByRole("link", { name: "Settings" }), path).toHaveCount(0);
+    }
+    await visitor.waitForTimeout(1500);
+    expect(refused).toEqual([]);
+    await visitor.goto("/generate");
+    await expect(visitor).toHaveURL(/\/sign-in\?next=%2Fgenerate$/);
+    await visitor.close();
+    return;
+  }
+  await page.request.put("/api/settings", { data: { onboarded: false } });
+  for (const path of ["/explore", "/tools/video", "/features/cameras"]) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/onboarding/);
+  }
+  await onboard(page);
 });
 
 test("Recast offers only this deployment's models and modes", async ({ page }, info) => {

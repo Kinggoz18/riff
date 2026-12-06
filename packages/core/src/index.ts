@@ -332,34 +332,27 @@ export {
   FLOW_OWNERS,
   TOOLS,
   TOOL_STATUSES,
-  EXPLORE_ROWS,
-  EXPLORE_ROW_LABELS,
   CATALOG_KINDS,
-  CATALOG_PARTS,
   catalogById,
   catalogPageHref,
   catalogShown,
   catalogState,
   deepLinkFor,
   featureById,
-  featurePageHref,
   featuresForTool,
   featuresGroupedByTool,
   isFeature,
   isTool,
   launcherLabel,
   oneLinerOk,
-  parseCatalogPart,
-  parseExploreRow,
-  writeExploreQuery,
-  writeToolQuery,
   toolById,
-  toolsInRow,
-  toolThumbSrc,
-  toolExampleSrc,
+  catalogWorks,
+  worksShown,
   usedInLabel,
 } from "./tools/catalog.js";
-export type { CatalogEntry, CatalogKind, CatalogPart, ExploreRowId, FeatureEntry, ToolEntry, ToolStatus } from "./tools/catalog.js";
+export type { CatalogEntry, CatalogKind, FeatureEntry, ToolEntry, ToolStatus } from "./tools/catalog.js";
+export { WORKS, WORK_BUDGET, WORK_MEDIA_BASE, madeLabel, workById, workClipUrl, workCssAspect, workRatio, type Work, type WorkTry } from "./tools/works.js";
+export { workFacts } from "./tools/work-facts.js";
 export { parseScore, parseSceneScore, overallScore, parseTags, parseBatchTags, parseLikeness, parsePick, overall } from "./qa/parse.js";
 export { qaPictureSplit, qaFrameTimes, qaFrameLabel, QA_FRAME_FALLBACK_FPS, QA_CUT_FRAME_GAP_SEC, type QaPictureSplit } from "./qa/frames.js";
 export { screenPoint, expectedHeads, framingFinding, measureFix, pendingFixes, FRAMING_TOLERANCE } from "./qa/fixes.js";
@@ -545,7 +538,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode } from "./deployment.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 

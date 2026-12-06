@@ -1,13 +1,11 @@
 import type { Deployment, DeploymentTool, ToolState } from "../deployment.js";
+import { WORKS, workById, type Work } from "./works.js";
 
 export const TOOL_STATUSES = ["ready", "on-fake", "coming"] as const;
 export type ToolStatus = (typeof TOOL_STATUSES)[number];
 
 export const CATALOG_KINDS = ["tool", "feature"] as const;
 export type CatalogKind = (typeof CATALOG_KINDS)[number];
-
-export const EXPLORE_ROWS = ["tools", "features"] as const;
-export type ExploreRowId = (typeof EXPLORE_ROWS)[number];
 
 export type CatalogBase = {
   id: string;
@@ -17,6 +15,7 @@ export type CatalogBase = {
   owner: string;
   href: string;
   how: readonly [string, string, string];
+  /** Works that show the entry off, by id (`works.ts`); the first is its hero. */
   examples: readonly string[];
   guide: string;
   status: ToolStatus;
@@ -89,7 +88,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.video",
     href: "/generate",
     how: ["Write the shot.", "Pick Look and Motion.", "Review the model notice and cost, then Let it rip."],
-    examples: ["video", "image", "cameras"],
+    examples: ["test-video", "test-image", "test-cameras"],
     guide: "generate",
     status: "on-fake",
     features: ["preview", "generated-media", "cameras", "blocked-shot", "style", "references", "planner", "formats", "voice-track", "chaining", "stitch", "projects", "qa", "reshoot", "auto-tags", "rates", "model-choice", "auto-routing", "look-presets", "extensions", "project-memory", "whats-sent"],
@@ -103,7 +102,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.still",
     href: "/generate?output=still",
     how: ["Set Output to Still.", "Choose Image task on Look.", "Let it rip."],
-    examples: ["image", "video", "style"],
+    examples: ["test-image", "test-video", "test-style"],
     guide: "generate#still",
     status: "on-fake",
     features: ["preview", "generated-media", "style", "references", "view", "projects", "auto-tags", "rates", "model-choice", "pick-better", "extensions", "project-memory", "whats-sent"],
@@ -117,7 +116,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "library.avatars",
     href: "/library/avatars",
     how: ["Add a face photo and pick a style.", "Set body and features.", "Create, then pick it in References."],
-    examples: ["avatars", "view", "references"],
+    examples: ["test-avatars", "test-view", "test-references"],
     guide: "library#avatars",
     status: "on-fake",
     features: ["preview", "generated-media", "references", "projects", "rates"],
@@ -131,7 +130,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "editor",
     href: "/editor",
     how: ["Import clips or add project media.", "Split, reorder and trim the sequence.", "Export the saved cut."],
-    examples: ["editor", "trim", "compare"],
+    examples: ["test-editor", "test-trim", "test-compare"],
     guide: "editor",
     status: "on-fake",
     features: ["preview", "generated-media", "sequence-edit", "blocked-shot", "trim", "mark-up", "compare", "qa", "reshoot", "rates", "finish", "audio-assets", "generative-edits"],
@@ -145,7 +144,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "recast",
     href: "/recast",
     how: ["Add a source clip and choose the mode.", "Attach the cast or look and describe any changes in Prompt.", "Let it rip."],
-    examples: ["recast", "avatars", "video"],
+    examples: ["test-recast", "test-avatars", "test-video"],
     guide: "recast",
     status: "on-fake",
     features: ["preview", "generated-media", "transfer", "swap", "restyle", "motion-guide", "qa", "reshoot", "rates"],
@@ -156,7 +155,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     goodFor: "Checking image detail or watching a finished clip without the surrounding controls.",
     owner: "library.preview", href: "/library/generated",
     how: ["Choose a reference or generated result.", "Open Preview.", "Close the view or press Escape."],
-    examples: ["image", "video", "editor"], guide: "library#preview", status: "ready",
+    examples: ["test-image", "test-video", "test-editor"], guide: "library#preview", status: "ready",
     usedIn: ["video", "image", "avatars", "editor", "recast"],
   },
   {
@@ -164,8 +163,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     what: "Keep generated images, clips, and exports together with names you choose.",
     goodFor: "Finding finished media by name, tag, or media type.",
     owner: "library.generated", href: "/library/generated",
-    how: ["Open Library, then Generated.", "Search or filter Images and Videos.", "Preview, rename, download, or delete the result. Add a clip to the current project and open it in Editor."],
-    examples: ["image", "video", "editor"], guide: "library#generated", status: "ready",
+    how: ["Open Assets.", "Search, or filter to Video or Stills.", "Preview, rename, download, or delete the result. Add a clip to the current project and open it in Editor."],
+    examples: ["test-image", "test-video", "test-editor"], guide: "library#generated", status: "ready",
     usedIn: ["video", "image", "avatars", "editor", "recast"],
   },
   {
@@ -177,7 +176,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.style",
     href: "/generate?step=look",
     how: ["Choose Video or Still and write a prompt on Shot.", "Optionally add a pack on Look with pictures or text. Avatars keep their saved look.", "Let it rip once the inputs are ready."],
-    examples: ["style", "image", "video"],
+    examples: ["test-style", "test-image", "test-video"],
     guide: "styles",
     status: "on-fake",
     usedIn: ["video", "image"],
@@ -190,8 +189,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     goodFor: "A face, a location, or a product you need to keep consistent.",
     owner: "library.references",
     href: "/generate?step=look",
-    how: ["Add a name and images.", "Open Generate.", "Attach on Look."],
-    examples: ["references", "avatars", "projects"],
+    how: ["Add a name and images.", "Open Create.", "Attach on Look."],
+    examples: ["test-references", "test-avatars", "test-projects"],
     guide: "library",
     status: "on-fake",
     usedIn: ["video", "image", "avatars"],
@@ -205,7 +204,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "images.view",
     href: "/generate?output=still&step=look&use=edit",
     how: ["Open a still on Look.", "Set Image task to Edit with references.", "Let it rip."],
-    examples: ["view", "avatars", "image"],
+    examples: ["test-view", "test-avatars", "test-image"],
     guide: "library#packs",
     status: "on-fake",
     usedIn: ["image"],
@@ -219,7 +218,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.cameras",
     href: "/generate?step=motion",
     how: ["Open Motion.", "Tap a chip.", "The phrase follows the prompt."],
-    examples: ["cameras", "video", "chaining"],
+    examples: ["test-cameras", "test-video", "test-chaining"],
     guide: "cameras",
     status: "on-fake",
     usedIn: ["video"],
@@ -234,7 +233,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.blocking",
     href: "/generate",
     how: ["Open Blocking on Create, a Planner shot or the Editor.", "Let Riff draft the layout, or place it yourself.", "Review it in 3D, then Let it rip."],
-    examples: ["video", "cameras", "planner"],
+    examples: ["test-cameras", "test-video", "test-planner"],
     guide: "blocked-shot",
     status: "on-fake",
     usedIn: ["video", "editor"],
@@ -249,7 +248,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner",
     href: "/planner",
     how: ["Paste a brief or a script, attach your cast, and plan, or skip Idea and add shots.", "Review each shot and make its picture.", "Review video generation, then let it rip. The drafts join into one cut."],
-    examples: ["planner", "chaining", "stitch"],
+    examples: ["test-planner", "test-chaining", "test-stitch"],
     guide: "planner",
     status: "on-fake",
     usedIn: ["video"],
@@ -264,7 +263,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.formats",
     href: "/planner",
     how: ["Choose a format in Plan options and add what it asks for, such as a product picture or a track.", "Plan the shots. Each person it invents joins the cast with one look line.", "Make pictures. Each person gets one picture first, so every shot uses the same face and clothes."],
-    examples: ["planner", "references", "avatars"],
+    examples: ["test-planner", "test-references", "test-avatars"],
     guide: "planner#formats",
     status: "on-fake",
     usedIn: ["video"],
@@ -279,7 +278,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.voice",
     href: "/planner?view=watch",
     how: ["Write lines in quotes, or let a format plan them. Each person keeps one voice.", "After the draft clips, Make voices, then Join the cut: voices on top, music lowered under them.", "After Make it HD, Lip sync matches each talking shot's mouth to its line."],
-    examples: ["stitch", "planner", "editor"],
+    examples: ["test-planner", "test-stitch", "test-editor"],
     guide: "planner#voice",
     status: "on-fake",
     usedIn: ["video"],
@@ -294,7 +293,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.chain",
     href: "/planner?step=storyboard",
     how: ["Give each hard cut its picture.", "Leave a shot as continue to start it from the end of the one before.", "Render in order; a join that jumps is listed."],
-    examples: ["chaining", "planner", "cameras"],
+    examples: ["test-chaining", "test-planner", "test-cameras"],
     guide: "planner#render",
     status: "on-fake",
     usedIn: ["video"],
@@ -309,7 +308,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.stitch",
     href: "/planner?step=render",
     how: ["Generate the reviewed draft videos.", "Join draft clips.", "Review HD generation and let it rip."],
-    examples: ["stitch", "planner", "video"],
+    examples: ["test-stitch", "test-planner", "test-video"],
     guide: "planner#render",
     status: "on-fake",
     usedIn: ["video"],
@@ -322,8 +321,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     goodFor: "Saved references, locked avatars, and clips you want to open again.",
     owner: "projects",
     href: "/library",
-    how: ["Open Library.", "Keep references and avatars.", "Reuse them on Generate."],
-    examples: ["projects", "references", "video"],
+    how: ["Open Assets.", "Keep references and avatars.", "Reuse them in Create."],
+    examples: ["test-projects", "test-references", "test-video"],
     guide: "library",
     status: "on-fake",
     usedIn: ["video", "image", "avatars"],
@@ -337,7 +336,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "qa",
     href: "/generate?step=review",
     how: ["A draft finishes.", "Scores show on Review.", "Reshoot stops at the cap."],
-    examples: ["qa", "reshoot", "editor"],
+    examples: ["test-qa", "test-reshoot", "test-editor"],
     guide: "quality#qa",
     status: "on-fake",
     usedIn: ["video", "editor", "recast"],
@@ -351,7 +350,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "reshoot",
     href: "/generate?step=review",
     how: ["Open Review.", "Tap Reshoot, or press R.", "The new take keeps the same photos."],
-    examples: ["reshoot", "qa", "editor"],
+    examples: ["test-reshoot", "test-qa", "test-editor"],
     guide: "quality#reshoot",
     status: "on-fake",
     usedIn: ["video", "editor", "recast"],
@@ -364,8 +363,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     goodFor: "A rainy scene, a product still, or finding clips by label.",
     owner: "library.tags",
     href: "/library",
-    how: ["A still or clip lands.", "Labels appear as quiet chips.", "Search the Library by a tag."],
-    examples: ["auto-tags", "image", "projects"],
+    how: ["A still or clip lands.", "Labels appear as quiet chips.", "Search Assets by a tag."],
+    examples: ["test-auto-tags", "test-image", "test-projects"],
     guide: "quality#tags",
     status: "on-fake",
     usedIn: ["image", "video"],
@@ -376,7 +375,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     goodFor: "Building a cut from imported clips or generated takes.",
     owner: "editor.sequence", href: "/editor",
     how: ["Import clips or add them from Project media.", "Split, duplicate, remove, reorder and trim with Undo and Redo.", "Review the saved sequence, then Export."],
-    examples: ["editor", "trim", "compare"], guide: "editor#sequence", status: "on-fake", usedIn: ["editor"],
+    examples: ["test-editor", "test-trim", "test-compare"], guide: "editor#sequence", status: "on-fake", usedIn: ["editor"],
   },
   {
     kind: "feature",
@@ -386,8 +385,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     goodFor: "A shorter beat, a leftover head, or a clip Match this motion can pick.",
     owner: "editor.trim",
     href: "/editor",
-    how: ["Select a clip in the timeline.", "Drag its edges or enter exact In and Out milliseconds.", "Open Clip controls and save the trimmed clip to Library."],
-    examples: ["trim", "editor", "stitch"],
+    how: ["Select a clip in the timeline.", "Drag its edges or enter exact In and Out milliseconds.", "Open Clip controls and save the trimmed clip to Assets."],
+    examples: ["test-trim", "test-editor", "test-stitch"],
     guide: "editor#trim",
     status: "on-fake",
     usedIn: ["editor"],
@@ -401,7 +400,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "editor.markup",
     href: "/editor",
     how: ["Tap Mark up.", "Add an arrow or a note.", "Reshoot uses this mark-up."],
-    examples: ["mark-up", "reshoot", "editor"],
+    examples: ["test-mark-up", "test-reshoot", "test-editor"],
     guide: "editor#markup",
     status: "on-fake",
     usedIn: ["editor"],
@@ -415,7 +414,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "editor.compare",
     href: "/editor?review=side",
     how: ["Shoot two takes.", "Tap Compare.", "Pick the take that stays."],
-    examples: ["compare", "editor", "reshoot"],
+    examples: ["test-compare", "test-editor", "test-reshoot"],
     guide: "editor#compare",
     status: "on-fake",
     usedIn: ["editor"],
@@ -429,7 +428,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "usage.rates",
     href: "/usage",
     how: ["Watch the listed rate on Let it rip.", "Turn automatic retries on to raise the cap.", "Read Spent in the header after a run."],
-    examples: ["video", "image", "editor"],
+    examples: ["test-projects", "test-video", "test-image", "test-editor"],
     guide: "pricing",
     status: "on-fake",
     usedIn: ["video", "image", "avatars", "editor", "recast"],
@@ -443,7 +442,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "editor.finish",
     href: "/editor",
     how: ["Open the Finish control in Editor.", "Pick Natural, or turn single steps on.", "Export; a step that would hurt the picture is dropped."],
-    examples: ["editor", "compare", "trim"],
+    examples: ["test-editor", "test-compare", "test-trim"],
     guide: "editor#play",
     status: "on-fake",
     usedIn: ["editor"],
@@ -457,7 +456,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.model",
     href: "/generate",
     how: ["Open the prompt step on Create.", "Pick a Model or a Quality tier.", "The price follows the pick; Let it rip."],
-    examples: ["video", "image", "cameras"],
+    examples: ["test-video", "test-image", "test-cameras"],
     guide: "quality#qa",
     status: "on-fake",
     usedIn: ["video", "image"],
@@ -471,7 +470,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "router",
     href: "/settings/models",
     how: ["Turn on Choose models for me in Settings, Models.", "Create or plan as usual.", "The card says which model was picked, or why not."],
-    examples: ["video", "planner", "chaining"],
+    examples: ["test-video", "test-planner", "test-chaining"],
     guide: "quality#qa",
     status: "on-fake",
     usedIn: ["video"],
@@ -485,7 +484,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "generate.look",
     href: "/generate?step=motion",
     how: ["Open Motion on a video.", "Pick a Look.", "A reshoot and Make it HD keep it."],
-    examples: ["cameras", "style", "video"],
+    examples: ["test-cameras", "test-style", "test-video"],
     guide: "quality#qa",
     status: "on-fake",
     usedIn: ["video"],
@@ -499,7 +498,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "images.pick",
     href: "/generate?step=look",
     how: ["Open Look on a still.", "Turn on Make two and pick the better.", "The pick comes first; See the other keeps the second."],
-    examples: ["image", "qa", "view"],
+    examples: ["test-image", "test-qa", "test-view"],
     guide: "quality#qa",
     status: "on-fake",
     usedIn: ["image"],
@@ -513,7 +512,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "library.audio",
     href: "/library/audio",
     how: ["Open Assets, then Audio.", "Add a sound; play, rename or delete it.", "Add it on the Editor sound track."],
-    examples: ["editor", "trim", "references"],
+    examples: ["test-editor", "test-trim", "test-references"],
     guide: "library#preview",
     status: "on-fake",
     usedIn: ["editor"],
@@ -528,7 +527,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "extensions",
     href: "/settings/extensions",
     how: ["List a tool in extensions.json.", "Open Settings, then Extensions, and fill its inputs.", "Check the price, then Let it rip."],
-    examples: ["editor", "video", "references"],
+    examples: ["test-video", "test-editor", "test-references"],
     guide: "editor#play",
     status: "on-fake",
     usedIn: ["video", "image"],
@@ -542,7 +541,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "harness.memory",
     href: "/generate",
     how: ["Open the project pane with the bracket key.", "Add a person from Assets, then pin them.", "Make a clip and see them kept the same."],
-    examples: ["references", "projects", "planner"],
+    examples: ["test-projects", "test-references", "test-planner"],
     guide: "memory#project",
     status: "on-fake",
     usedIn: ["video", "image"],
@@ -556,7 +555,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "harness.compile",
     href: "/generate",
     how: ["Write your prompt as usual.", "Open Sent to see what was added and why.", "Turn on Send my words as written to skip the additions."],
-    examples: ["cameras", "style", "video"],
+    examples: ["test-references", "test-cameras", "test-style", "test-video"],
     guide: "memory#sent",
     status: "on-fake",
     usedIn: ["video", "image"],
@@ -570,7 +569,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "editor.generative",
     href: "/editor",
     how: ["Select a clip on the timeline.", "Open the ✦ menu and choose an edit.", "Check the price, then Let it rip."],
-    examples: ["editor", "trim", "audio-assets"],
+    examples: ["test-editor", "test-trim"],
     guide: "editor#generative",
     status: "on-fake",
     usedIn: ["editor"],
@@ -584,7 +583,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "recast.transfer",
     href: "/recast",
     how: ["Add a source clip.", "Attach the new cast.", "Review the model notice and cost, then Let it rip."],
-    examples: ["recast", "avatars", "video"],
+    examples: ["test-recast", "test-avatars", "test-video"],
     guide: "recast#transfer",
     status: "on-fake",
     usedIn: ["recast"],
@@ -599,7 +598,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "recast.swap",
     href: "/recast",
     how: ["Pick Swap.", "Choose who to replace.", "Let it rip."],
-    examples: ["recast", "avatars", "image"],
+    examples: ["test-recast", "test-avatars", "test-image"],
     guide: "recast#swap",
     status: "on-fake",
     usedIn: ["recast"],
@@ -614,7 +613,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "recast.restyle",
     href: "/recast",
     how: ["Pick Restyle.", "Attach the look.", "Let it rip."],
-    examples: ["recast", "style", "video"],
+    examples: ["test-recast", "test-style", "test-video"],
     guide: "recast#restyle",
     status: "on-fake",
     usedIn: ["recast"],
@@ -629,7 +628,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "recast.motion",
     href: "/recast",
     how: ["Add a source clip.", "Keep or override Suggested.", "Let it rip."],
-    examples: ["recast", "video", "editor"],
+    examples: ["test-recast", "test-video", "test-editor"],
     guide: "recast#motion",
     status: "on-fake",
     usedIn: ["recast"],
@@ -648,11 +647,6 @@ export function catalogShown(row: CatalogEntry, deployment: Deployment): boolean
   return catalogState(row, deployment) !== "hidden";
 }
 
-export const EXPLORE_ROW_LABELS: Record<ExploreRowId, string> = {
-  tools: "Tools",
-  features: "Features",
-};
-
 const OPENING_VERB = /^(Turn|Pick|Attach|Change|Start|Join|Keep|Score|Run|Build|Play|Edit|Tag|Open|Write|Make|Reuse|Trim|Mark|Compare)\b/;
 
 export function oneLinerOk(text: string): boolean {
@@ -667,15 +661,6 @@ export function usedInLabel(ids: readonly string[]): string {
   if (names.length === 2) return `Used in ${names[0]}, ${names[1]}`;
   const last = names[names.length - 1];
   return `Used in ${names.slice(0, -1).join(", ")}, ${last}`;
-}
-
-export function parseExploreRow(raw: string | null | undefined): ExploreRowId {
-  if (raw && (EXPLORE_ROWS as readonly string[]).includes(raw)) return raw as ExploreRowId;
-  return "tools";
-}
-
-export function writeExploreQuery(row: ExploreRowId): string {
-  return row === "tools" ? "/explore" : `/explore?row=${row}`;
 }
 
 export function catalogById(id: string): CatalogEntry | null {
@@ -700,10 +685,6 @@ export function isFeature(row: CatalogEntry): row is FeatureEntry {
   return row.kind === "feature";
 }
 
-export function toolsInRow(row: ExploreRowId): CatalogEntry[] {
-  return row === "tools" ? [...TOOLS] : [...FEATURES];
-}
-
 export function catalogPageHref(id: string): string {
   const row = catalogById(id);
   if (row?.kind === "feature") return `/features/${row.id}`;
@@ -711,21 +692,15 @@ export function catalogPageHref(id: string): string {
   return `/tools/${id}`;
 }
 
-export function featurePageHref(id: string): string {
-  return `/features/${id}`;
+/** The works that show an entry off, hero first. */
+export function catalogWorks(row: CatalogEntry): Work[] {
+  return row.examples.map(workById).filter((work): work is Work => work !== null);
 }
 
-export function toolThumbSrc(id: string): string {
-  const art: Record<string, string> = { finish: "editor", "model-choice": "video", "auto-routing": "video", "look-presets": "cameras", "pick-better": "image", "audio-assets": "editor", extensions: "video",
-    "blocked-shot": "cameras", formats: "planner", "voice-track": "planner", rates: "projects", "project-memory": "projects", "whats-sent": "references",
-    "generative-edits": "editor", transfer: "recast", swap: "recast", restyle: "recast", "motion-guide": "recast" };
-  const mapped = art[id] ?? (id === "sequence-edit" ? "editor" : id === "still" || id === "preview" || id === "generated-media" ? "image" : id);
-  return `/art/tools/${mapped}.webp`;
-}
-
-export function toolExampleSrc(slot: string): string {
-  const mapped = slot === "still" ? "image" : slot;
-  return `/art/tools/${mapped}.webp`;
+/** Every work Explore shows in this deployment, each once, in the order the works list keeps. */
+export function worksShown(deployment: Deployment): Work[] {
+  const shown = new Set(CATALOG.filter((row) => catalogShown(row, deployment)).map((row) => row.id));
+  return WORKS.filter((work) => shown.has(work.entry));
 }
 
 export function featuresForTool(toolId: string): FeatureEntry[] {
@@ -739,27 +714,14 @@ export function featuresGroupedByTool(): Array<{ tool: ToolEntry; items: Feature
   })).filter((group) => group.items.length > 0);
 }
 
-export const CATALOG_PARTS = ["how", "examples", "inside"] as const;
-export type CatalogPart = (typeof CATALOG_PARTS)[number];
-
-export function parseCatalogPart(raw: string | null | undefined): CatalogPart {
-  if (raw === "examples" || raw === "inside") return raw;
-  return "how";
-}
-
-export function writeToolQuery(id: string, part: CatalogPart): string {
-  const base = catalogPageHref(id);
-  return part === "how" ? base : `${base}?part=${part}`;
-}
-
 export function launcherLabel(href: string): string {
-  if (href.startsWith("/generate")) return "Open Generate";
+  if (href.startsWith("/generate")) return "Open Create";
   if (href.startsWith("/planner")) return "Open Planner";
   if (href.startsWith("/library/avatars")) return "Open Avatars";
-  if (href.startsWith("/library")) return "Open Library";
+  if (href.startsWith("/library")) return "Open Assets";
   if (href.startsWith("/editor")) return "Open Editor";
   if (href.startsWith("/recast")) return "Open Recast";
-  if (href.startsWith("/usage")) return "Open Usage";
+  if (href.startsWith("/usage")) return "Open History";
   if (href.startsWith("/settings")) return "Open Settings";
   return "Open";
 }

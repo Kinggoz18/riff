@@ -3,6 +3,7 @@
 import { Dialog } from "./dialog";
 import Link from "next/link";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { toolShown, type DeploymentTool } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { AssetsIcon, CreateIcon, EditorIcon, ExploreIcon, HelpIcon, HistoryIcon, HomeIcon, MenuIcon, PlannerIcon, RecastLoopIcon, SearchIcon, SettingsIcon } from "./nav-icons";
@@ -41,15 +42,20 @@ const TOOLS: Tool[] = [
 // The app's links do not prefetch. Every screen is rendered on request, so Next's prefetch of them returns an empty shell:
 // a click still waits for the full render, while the shell requests (two per link on every page) compete with the screen's
 // own requests and cost the server work.
-export function AppShell({ children, current }: { children: ReactNode; current?: RailId }) {
+//
+// `visitor`: a public page (`publicPages` in `deployment.ts`) seen by someone who is not signed in. The top bar then holds
+// only the wordmark and Sign in: the project, search, activity, guide and settings all belong to a signed-in person.
+export function AppShell({ children, current, visitor = false }: { children: ReactNode; current?: RailId; visitor?: boolean }) {
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const { logo } = brand;
-  const keys = useProviderKeys();
+  const keys = useProviderKeys(!visitor);
+  const pathname = usePathname() ?? "/";
   // No dot while all is well; a blood dot only when no provider key is saved at all.
   const keyProblem = keys !== null && !keys.fal && !keys.replicate;
 
   useEffect(() => {
+    if (visitor) return;
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -59,7 +65,7 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [visitor]);
 
   // Recast is not tied to a project, so it has no project pane; it has the inspector like the other tools.
   const hasProject = current === "generate" || current === "planner" || current === "editor";
@@ -74,6 +80,9 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
         <Link prefetch={false} href="/" className="topbar-brand" aria-label="RIFF Studio home">
           <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={logo.width} height={logo.height} className="topbar-logo" />
         </Link>
+        {visitor ? <div className="topbar-end topbar-visitor">
+          <Link prefetch={false} href={`/sign-in?next=${encodeURIComponent(pathname)}`} className="btn-outline cut label inline-flex min-h-11 items-center px-5">Sign in</Link>
+        </div> : <>
         <ProjectMenu />
         <button type="button" className="topbar-search cut-sm" onClick={() => setSearch(true)} aria-keyshortcuts="Meta+K Control+K">
           <SearchIcon />
@@ -90,6 +99,7 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
             {keyProblem ? <span aria-hidden="true" className="key-dot" /> : null}
           </Link>
         </div>
+        </>}
       </header>}
       rail={<aside aria-label="Rail" className="rail hidden min-[900px]:flex"><RailNav current={current} layout="rail" /></aside>}>
       <Suspense fallback={null}><LoadingIndicator /></Suspense>
@@ -102,14 +112,14 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
           <aside className="relative z-10 flex h-full w-[248px] flex-col gap-4 overflow-y-auto bg-bg p-4">
             <button type="button" className="btn-outline cut min-h-11 px-3 text-xs" onClick={() => setMenu(false)}>Close menu</button>
             <RailNav current={current} layout="drawer" onNavigate={() => setMenu(false)} />
-            <nav className="rail-nav rail-nav-drawer rail-nav-more" aria-label="Help and settings">
+            {visitor ? null : <nav className="rail-nav rail-nav-drawer rail-nav-more" aria-label="Help and settings">
               <Link prefetch={false} href="/guide" className={current === "guide" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "guide" ? "page" : undefined} onClick={() => setMenu(false)}><HelpIcon size={20} /><span className="label">Guide</span></Link>
               <Link prefetch={false} href={SETTINGS_HOME} className={current === "settings" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "settings" ? "page" : undefined} onClick={() => setMenu(false)}><SettingsIcon size={20} /><span className="label">Settings</span></Link>
-            </nav>
+            </nav>}
           </aside>
         </Dialog>
       ) : null}
-      {search ? <CommandPalette onClose={() => setSearch(false)} /> : null}
+      {search && !visitor ? <CommandPalette onClose={() => setSearch(false)} /> : null}
       <UndoToast />
   </>;
 }

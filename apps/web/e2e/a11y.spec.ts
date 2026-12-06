@@ -102,7 +102,7 @@ test("home and catalog contrast meets aa", async ({ page }, info) => {
   await expectContrast(page);
   await snap(page, dir, info, "home-contrast");
   await page.goto("/explore");
-  await expect(page.getByRole("heading", { name: /^tools and features$/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Made in Riff", exact: true })).toBeVisible();
   await expectContrast(page);
   await snap(page, dir, info, "explore-contrast");
 });

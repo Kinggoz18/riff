@@ -23,7 +23,6 @@ const EXCEPTIONS: Array<{ match: string | RegExp; reason: string }> = [
 const ROUTES = [
   "/",
   "/explore",
-  "/explore?row=features",
   ...TOOLS.map((row) => catalogPageHref(row.id)),
   ...FEATURES.map((row) => catalogPageHref(row.id)),
   "/guide/explore",

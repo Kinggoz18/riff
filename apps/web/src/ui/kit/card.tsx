@@ -4,7 +4,7 @@ import type { ReactNode, MouseEventHandler, KeyboardEventHandler } from "react";
 export function Card({ picture, name, label, meta, selected, onClick, onKeyDown, menu, overlay, aspect = "16 / 9", className = "", href }: { picture: ReactNode; name: string; label?: string; meta?: ReactNode; selected?: boolean; onClick?: MouseEventHandler<HTMLButtonElement>; onKeyDown?: KeyboardEventHandler<HTMLButtonElement>; menu?: ReactNode; overlay?: ReactNode; aspect?: string; className?: string; href?: string }) {
   const content = <div className="kit-card-meta"><span>{name}</span>{meta}</div>;
   if (href) return <article className={`kit-card ${className}`}>
-    <Link href={href} className="kit-card-link">
+    <Link prefetch={false} href={href} className="kit-card-link">
       <div className="kit-card-picture" style={{ aspectRatio: aspect }}>{picture}</div>
       {content}
     </Link>

@@ -1,29 +1,28 @@
-import Link from "next/link";
-import {
-  EXPLORE_ROWS, EXPLORE_ROW_LABELS, FEATURES, TOOLS, catalogPageHref, catalogShown, toolThumbSrc, writeExploreQuery, type ExploreRowId,
-} from "@riff/core";
+import { TOOLS, catalogById, catalogPageHref, catalogShown, catalogWorks, workFacts, worksShown } from "@riff/core";
 import { deployment } from "@/brand";
-import { Canvas, CanvasHeader, Card, Workspace } from "@/ui/kit";
+import { Canvas, CanvasHeader, Workspace } from "@/ui/kit";
+import { ToolCard, WorkGallery } from "./work-gallery";
 
-export function ExploreHome({ row }: { row: ExploreRowId }) {
-  const entries = (row === "tools" ? TOOLS : FEATURES).filter(entry => catalogShown(entry, deployment));
+/** Explore: the tools, then the works made in Riff. The works carry the page; a card is a picture and a few words. */
+export function ExploreHome() {
+  const tools = TOOLS.filter((tool) => catalogShown(tool, deployment));
+  const works = worksShown(deployment).map((work) => ({ work, facts: workFacts(work, catalogById(work.entry)?.name ?? "", deployment) }));
   return (
     <Workspace className="explore-workspace">
-      <CanvasHeader title="Tools and features" actions={
-        <div className="kit-text-tabs catalog-tabs" role="tablist" aria-label="Explore">
-          {EXPLORE_ROWS.map(id => <Link key={id} href={writeExploreQuery(id)} role="tab" aria-selected={id === row}>
-            {EXPLORE_ROW_LABELS[id]}
-          </Link>)}
-        </div>
-      }><span aria-hidden="true">Explore</span></CanvasHeader>
+      <CanvasHeader title="Explore" hideInspector><span aria-hidden="true">Explore</span></CanvasHeader>
       <Canvas label="Explore canvas">
-        <ul className="explore-grid" data-row={row}>
-          {entries.map(entry => <li key={entry.id}>
-            <Card className="catalog-card" name={entry.name} meta={<p>{entry.what}</p>}
-              href={catalogPageHref(entry.id)}
-              picture={<img src={toolThumbSrc(entry.id)} alt="" loading="lazy" />} />
-          </li>)}
-        </ul>
+        <div className="explore-page">
+          <section aria-labelledby="explore-tools">
+            <header className="explore-section-head"><h2 id="explore-tools">Tools</h2></header>
+            <ul className="explore-tools-row">
+              {tools.map((tool) => <ToolCard key={tool.id} name={tool.name} href={catalogPageHref(tool.id)} hero={catalogWorks(tool)[0] ?? null} />)}
+            </ul>
+          </section>
+          {works.length > 0 ? <section aria-labelledby="explore-works">
+            <header className="explore-section-head"><h2 id="explore-works">Made in Riff</h2></header>
+            <WorkGallery works={works} label="Works made in Riff" />
+          </section> : null}
+        </div>
       </Canvas>
     </Workspace>
   );

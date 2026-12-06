@@ -26,6 +26,20 @@ export async function getServices() {
 /** Who is acting: the one local person, or, where people sign in, the person whose session sent this request. */
 export const identity: Identity = deployment.identity === "accounts" ? new SessionIdentity(async () => (await getServices()).accounts) : new LocalIdentity();
 
+/**
+ * Whether someone is signed in. Always true in the free app, where the one person at this computer is the user. Where people
+ * sign in, false only when this request carries no live session, so a public page can render for a visitor.
+ */
+export async function readSignedIn(): Promise<boolean> {
+  try {
+    await identity.currentUser();
+    return true;
+  } catch (e) {
+    if (isRiffError(e) && e.code === "unauthorized") return false;
+    throw e;
+  }
+}
+
 function withListedPiecePlan<T extends { payload: unknown; checkpoint?: unknown }>(job: T): T {
   const payload = job.payload;
   if (!payload || typeof payload !== "object") return job;

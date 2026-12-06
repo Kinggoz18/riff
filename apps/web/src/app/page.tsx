@@ -16,7 +16,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
   }
   if (!snap.onboarded) redirect("/onboarding");
   const q = await searchParams;
-  if (typeof q.row === "string") redirect(`/explore?row=${encodeURIComponent(q.row)}`);
+  if (typeof q.row === "string") redirect("/explore");
   const keyed = (role: ModelRole) => {
     const pick = parseRolePick(snap.modelRoles[role]) ?? { provider: defaultProviderFor(role), id: "" };
     return Boolean(snap.secrets[pick.provider]?.last4);

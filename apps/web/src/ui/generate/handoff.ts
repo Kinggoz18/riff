@@ -1,4 +1,4 @@
-import { planTemplate, type NativeOutput, type ReferenceUse } from "@riff/core";
+import { planTemplate, workById, type NativeOutput, type ReferenceUse, type Work } from "@riff/core";
 
 const FORM_KEY = "riff.generate.form";
 export const START_KEY = "riff.generate.start";
@@ -19,6 +19,51 @@ export function queuePromptOnly(prompt: string) {
     sessionStorage.removeItem(START_KEY);
   } catch {
     /* storage blocked: Create opens with an empty form */
+  }
+}
+
+/**
+ * "Try this" on a work in Explore opens its tool with `?try=<work id>`. The choice travels in the address, not in the browser's
+ * storage, so it survives signing in (which clears that storage) and leaves nothing behind: Create looks the work up in the
+ * public works list and fills its form from it.
+ */
+export function tryThisHref(work: Work): string {
+  if (!work.try.create) return work.try.href;
+  const [path, query = ""] = work.try.href.split("?");
+  const params = new URLSearchParams(query);
+  params.set("try", work.id);
+  return `${path}?${params}`;
+}
+
+/** Create, as it opens: takes `?try=` off the address and puts that work's words, output and shape into the saved form. */
+export function takeTryThis() {
+  try {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("try");
+    if (id === null) return;
+    url.searchParams.delete("try");
+    window.history.replaceState(window.history.state, "", url);
+    const work = workById(id);
+    if (work?.try.create) queueTryThis(work.prompt, work.try.create);
+  } catch {
+    /* Create opens with its current form */
+  }
+}
+
+/** The work's words, output and the shape, size and length it used go into Create's saved form, to be checked before anything is spent. */
+function queueTryThis(prompt: string, create: NonNullable<Work["try"]["create"]>) {
+  try {
+    const raw = sessionStorage.getItem(FORM_KEY);
+    const saved = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    const formats = saved.formats && typeof saved.formats === "object" ? (saved.formats as Record<string, Record<string, unknown>>) : {};
+    const { output, ...shape } = create;
+    const format = { ...formats[output], ...shape };
+    // Create keeps a saved format only when it is whole, so a partial one is left for Create's own default to fill.
+    const whole = typeof format.aspectRatio === "string" && typeof format.resolution === "string";
+    sessionStorage.setItem(FORM_KEY, JSON.stringify({ ...saved, prompt, output, mode: "text", step: "shot", ...(whole ? { formats: { ...formats, [output]: format } } : {}) }));
+    sessionStorage.removeItem(START_KEY);
+  } catch {
+    /* storage blocked: Create opens with its current form */
   }
 }
 

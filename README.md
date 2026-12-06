@@ -59,7 +59,7 @@ For live calls, run `npm run setup`, then `npm start`. Setup downloads the face 
 - **Recast:** keeps a clip's motion and swaps who or what is in it. The one-step H3 Recast is a normal mode.
 - **Assets:** everything you upload and make, and the cast members you reuse.
 - **History:** every take, its model and its cost. Settings, Budget sets call and retry caps.
-- **Explore:** what each tool and feature does, with examples.
+- **Explore:** works made in Riff, with the prompt and settings behind each, and a page for every tool and feature.
 
 Open `/guide` in the app for each tool, and for how a model is picked and which limits follow from it.
 

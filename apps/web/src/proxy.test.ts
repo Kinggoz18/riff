@@ -99,6 +99,21 @@ describe("sign-in, where people sign in", () => {
     }
   });
 
+  it("serves the public pages without a session: Explore, its tool and feature pages, and their posters", () => {
+    for (const path of ["/explore", "/tools/video", "/features/cameras", "/explore/hero.webp"]) {
+      expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(200);
+    }
+  });
+
+  it("keeps the rest behind sign-in, a public page's neighbours and Try this's destination included", () => {
+    for (const path of ["/explorer", "/toolsy", "/generate?try=test-video"]) {
+      const res = proxy(new NextRequest(`http://localhost${path}`));
+      expect(res.status, path).toBe(307);
+      expect(new URL(res.headers.get("location")!).searchParams.get("next"), path).toBe(path);
+    }
+    expect(proxy(new NextRequest("http://localhost/api/explore")).status).toBe(401);
+  });
+
   it("refuses a change sent with a session cookie that does not say where it came from", () => {
     expect(proxy(signedIn("/api/jobs", { method: "POST" })).status).toBe(403);
     expect(proxy(signedIn("/api/jobs", { method: "POST", headers: { origin: "http://localhost", host: "localhost" } })).status).toBe(200);

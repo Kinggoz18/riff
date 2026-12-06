@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
-import { readActiveTheme } from "@/composition";
+import { readActiveTheme, readSignedIn } from "@/composition";
 import { UsageEventsProvider } from "@/ui/usage/usage-events";
 
 export const metadata: Metadata = { title: "Riff", description: "AI video studio",
@@ -11,14 +11,14 @@ export const metadata: Metadata = { title: "Riff", description: "AI video studio
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const theme = await readActiveTheme();
+  const [theme, signedIn] = await Promise.all([readActiveTheme(), readSignedIn()]);
   return (
     <html lang="en" data-theme={theme.id} suppressHydrationWarning>
       <head>
         {/* The chosen theme's colours. The default theme needs none: globals.css is already it. */}
         <style id="riff-theme" dangerouslySetInnerHTML={{ __html: theme.css }} />
       </head>
-      <body suppressHydrationWarning><UsageEventsProvider>{children}</UsageEventsProvider></body>
+      <body suppressHydrationWarning><UsageEventsProvider signedIn={signedIn}>{children}</UsageEventsProvider></body>
     </html>
   );
 }

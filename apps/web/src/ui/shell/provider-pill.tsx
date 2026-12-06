@@ -27,14 +27,15 @@ export function forgetProviderKeys() {
 const KEYS_EVENT = "riff:provider-keys";
 
 /** Which provider keys are saved, shared by the key-health dot on the gear and the Settings > Keys detail. */
-export function useProviderKeys(): KeyState | null {
+export function useProviderKeys(enabled = true): KeyState | null {
   const [keys, setKeys] = useState<KeyState | null>(cached?.value ?? null);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     const load = () => void readKeys(new AbortController().signal).then(value => { if (live && value) setKeys(value); });
     load();
     window.addEventListener(KEYS_EVENT, load);
     return () => { live = false; window.removeEventListener(KEYS_EVENT, load); };
-  }, []);
+  }, [enabled]);
   return keys;
 }

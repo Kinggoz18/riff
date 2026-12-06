@@ -17,13 +17,13 @@ function readEvent(raw: string): UsageTotal | null {
 }
 
 /** The root layout keeps one connection across page and shell remounts. */
-export function UsageEventsProvider({ children }: { children: ReactNode }) {
+export function UsageEventsProvider({ children, signedIn = true }: { children: ReactNode; signedIn?: boolean }) {
   const [total, setTotal] = useState<UsageTotal | null>(null);
-  // The sign-in page is shown before anyone is signed in, so it has no usage to follow.
+  // The sign-in page and a public page seen by a visitor are shown before anyone is signed in, so they have no usage to follow.
   const pathname = usePathname() ?? "";
   const accountPage = ACCOUNT_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
   useEffect(() => {
-    if (accountPage) return;
+    if (accountPage || !signedIn) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let reading = false;
@@ -77,7 +77,7 @@ export function UsageEventsProvider({ children }: { children: ReactNode }) {
       events.close();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [accountPage]);
+  }, [accountPage, signedIn]);
   return <UsageContext.Provider value={total}>{children}</UsageContext.Provider>;
 }
 

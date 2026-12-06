@@ -12,10 +12,8 @@ import {
   featuresForTool,
   featuresGroupedByTool,
   oneLinerOk,
-  parseExploreRow,
   toolById,
   usedInLabel,
-  writeExploreQuery,
 } from "./catalog.js";
 import { ONLINE, LOCAL, hiddenRouteTool } from "../deployment.js";
 
@@ -73,10 +71,6 @@ describe("feature index", () => {
     }
     expect(oneLinerOk("Twelve moves.")).toBe(false);
     expect(oneLinerOk("A clip from a prompt, a still, or a style pack.")).toBe(false);
-    expect(parseExploreRow("features")).toBe("features");
-    expect(parseExploreRow("nope")).toBe("tools");
-    expect(writeExploreQuery("tools")).toBe("/explore");
-    expect(writeExploreQuery("features")).toBe("/explore?row=features");
     expect(toolById("still")?.id).toBe("image");
     expect(usedInLabel(["video", "image"])).toBe("Used in Video, Image");
     expect(featuresForTool("video").length).toBeGreaterThan(0);

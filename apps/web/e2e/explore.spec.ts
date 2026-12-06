@@ -1,8 +1,12 @@
-import { expect, test, type Page } from "./test";
-import { FEATURES, TOOLS, catalogPageHref } from "../../../packages/core/src/tools/catalog.js";
+import { expect, test, DEPLOYMENT_NAME, type Page } from "./test";
+import { CATALOG, FEATURES, TOOLS, catalogById, catalogPageHref, type CatalogEntry } from "../../../packages/core/src/tools/catalog.js";
+import { WORKS } from "../../../packages/core/src/tools/works.js";
 import { shotDir, snap } from "./shot";
 
 const dir = shotDir("explore");
+// The online service leaves out every entry that names a tool it may leave out (`deployment.ts`); the free app shows them all.
+const shown = (row: CatalogEntry | null) => Boolean(row) && !(DEPLOYMENT_NAME === "online" && row!.deploymentTool);
+const worksShown = WORKS.filter((work) => shown(catalogById(work.entry)));
 
 async function onboard(page: Page) {
   await page.request.put("/api/settings", {
@@ -14,95 +18,103 @@ test.beforeEach(async ({ page }) => {
   await onboard(page);
 });
 
-test("explore lists tools then features, and old feature urls redirect", async ({ page }, info) => {
-  test.setTimeout(120_000);
+test("Explore shows the tools, then the works made in Riff, with nothing over any picture", async ({ page }, info) => {
   await page.goto("/explore");
-  await expect(page.getByRole("heading", { name: /^tools and features$/i })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /^tools$/i })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /^features$/i })).toBeVisible();
-
+  await expect(page.getByRole("heading", { name: "Explore", exact: true })).toBeAttached();
   const main = page.locator("main");
   await expect(main.locator(".kit-canvas-header")).toHaveCount(1);
-  await expect(main.locator(".explore-grid")).toHaveCount(1);
-  await expect(main.locator(".tab-chevron, .explore-tools, .page-fit, [data-pane-toggle]")).toHaveCount(0);
-  await expect(main.locator(".explore-grid .kit-card")).toHaveCount(TOOLS.length);
-  await expect.poll(async () => main.locator(".explore-grid img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  for (const tool of TOOLS) {
-    const tile = main.getByRole("link", { name: new RegExp(`^${tool.name}\\b`) }).first();
-    await expect(tile, `${tool.id} tool tile`).toBeVisible();
-    await expect(tile).toHaveAttribute("href", catalogPageHref(tool.id));
-  }
-  for (const feature of FEATURES) {
-    await expect(main.getByRole("link", { name: new RegExp(`^${feature.name}\\b`) }), `${feature.id} not in Tools`).toHaveCount(0);
-  }
-  await snap(page, dir, info, "explore-tools");
+  await expect(main.getByRole("tab")).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Features", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "Features", exact: true })).toHaveAttribute("aria-selected", "true");
+  const tools = main.locator(".explore-tools-row > li");
+  await expect(tools).toHaveCount(TOOLS.filter(shown).length);
+  for (const tool of TOOLS.filter(shown)) {
+    await expect(main.getByRole("link", { name: tool.name, exact: true }), `${tool.id} tool card`).toHaveAttribute("href", catalogPageHref(tool.id));
+  }
+  await expect(main.locator(".explore-tools-row .kit-card-meta p")).toHaveCount(0);
+
+  const works = main.getByRole("list", { name: "Works made in Riff" }).locator(":scope > li");
+  await expect(works).toHaveCount(worksShown.length);
+  for (const work of worksShown) await expect(main.getByRole("button", { name: work.title, exact: true }), work.id).toBeVisible();
+  // A card is its picture and its title: no button, badge or text sits on the picture.
+  await expect(main.locator(".kit-card-picture > :not(.kit-card-select, .explore-media), .kit-card-select > :not(.explore-media)")).toHaveCount(0);
+  await expect.poll(async () => main.locator(".explore-works img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await snap(page, dir, info, "explore");
+
   await page.goto("/?row=features");
-  await expect(page).toHaveURL(/\/explore\?row=features/);
-  await expect(main.locator(".explore-grid .kit-card")).toHaveCount(FEATURES.length);
-  for (const feature of FEATURES) {
-    const tile = page.locator("main").getByRole("link", { name: new RegExp(`^${feature.name}\\b`) }).first();
-    await expect(tile, `${feature.id} feature tile`).toBeVisible();
-    await expect(tile).toHaveAttribute("href", catalogPageHref(feature.id));
-  }
-  await snap(page, dir, info, "explore-features");
+  await expect(page).toHaveURL(/\/explore$/);
+});
 
-  for (const tool of TOOLS) {
-    const res = await page.goto(catalogPageHref(tool.id));
-    expect(res?.ok(), `${tool.id} page`).toBeTruthy();
-    await expect(page.getByRole("heading", { name: tool.name, exact: true })).toBeVisible();
-    await expect(page.getByText(tool.what)).toBeVisible();
-    if (tool.status === "coming") {
-      await expect(page.getByText(tool.arrives ?? "")).toBeVisible();
-      await expect(page.getByRole("link", { name: /^open /i })).toHaveCount(0);
-    } else {
-      const launch = page.getByRole("link", { name: /^open /i });
-      await expect(launch).toBeVisible();
-      const href = await launch.getAttribute("href");
-      expect(href, `${tool.id} launcher`).toBeTruthy();
-      const dest = await page.request.get(href ?? "");
-      expect(dest.ok(), `${tool.id} launcher ${href}`).toBeTruthy();
+test("a work opens full screen: its prompt, the rest folded under Details, and one action", async ({ page }, info) => {
+  const work = worksShown[0]!;
+  await page.goto("/explore");
+  await page.locator("main").getByRole("button", { name: work.title, exact: true }).click();
+  const viewer = page.getByRole("dialog", { name: work.title });
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByText(work.prompt, { exact: true })).toBeVisible();
+  const details = viewer.locator("details", { hasText: "Details" });
+  await expect(details).not.toHaveAttribute("open");
+  const model = details.locator("dl > div", { has: page.locator("dt", { hasText: /^Model$/ }) }).locator("dd");
+  await expect(model).toBeHidden();
+  await details.locator("summary").click();
+  await expect(model).toBeVisible();
+  // The online service names no provider, here as on every screen.
+  if (DEPLOYMENT_NAME === "online") await expect(model).not.toHaveText(/\b(fal|replicate)\b|fal\.ai|fal-ai/i);
+  await expect(viewer.locator(".btn-primary")).toHaveCount(1);
+  await expect(viewer.getByRole("button", { name: "Try this", exact: true })).toBeVisible();
+  await snap(page, dir, info, "work-viewer");
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+});
+
+test("Try this opens Create with the work's prompt filled in and starts nothing", async ({ page }) => {
+  const work = worksShown.find((row) => row.try.create?.output === "video")!;
+  const activity = async () => JSON.stringify(await (await page.request.get("/api/activity")).json());
+  const before = await activity();
+  await page.goto("/explore");
+  await page.locator("main").getByRole("button", { name: work.title, exact: true }).click();
+  await page.getByRole("dialog", { name: work.title }).getByRole("button", { name: "Try this", exact: true }).click();
+  await expect(page).toHaveURL(/\/generate/);
+  await expect(page.locator("#generate-prompt")).toHaveValue(work.prompt);
+  expect(await activity()).toBe(before);
+});
+
+test("every tool and feature page: its name and line, one main action, its steps folded", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await page.goto("/explore");
+  await page.evaluate(() => localStorage.clear());
+  for (const entry of CATALOG.filter(shown)) {
+    const res = await page.goto(catalogPageHref(entry.id));
+    expect(res?.ok(), `${entry.id} page`).toBeTruthy();
+    const main = page.locator("main");
+    await expect(main.getByRole("heading", { level: 1, name: entry.name, exact: true })).toBeVisible();
+    await expect(main.getByText(entry.what)).toBeVisible();
+    const primary = main.locator(".btn-primary");
+    if (entry.status === "coming") await expect(primary).toHaveCount(0);
+    else {
+      await expect(primary).toHaveCount(1);
+      await expect(primary).toHaveText(/^Open /);
+      const dest = await page.request.get((await primary.getAttribute("href")) ?? "");
+      expect(dest.ok(), `${entry.id} launcher`).toBeTruthy();
     }
-    await expect(page.getByRole("link", { name: /^learn more$/i })).toBeVisible();
-  }
-  await snap(page, dir, info, "tool-video");
-
-  for (const feature of FEATURES) {
-    const res = await page.goto(catalogPageHref(feature.id));
-    expect(res?.ok(), `${feature.id} page`).toBeTruthy();
-    await expect(page.getByRole("heading", { name: feature.name, exact: true })).toBeVisible();
-    await expect(page.getByText(feature.what)).toBeVisible();
-    await expect(page.getByText(feature.goodFor)).toBeVisible();
-    if (feature.status === "coming") {
-      await expect(page.getByText(feature.arrives ?? "")).toBeVisible();
-      await expect(page.getByRole("link", { name: /^open /i })).toHaveCount(0);
-    } else {
-      await expect(page.getByRole("link", { name: /^open /i }).first()).toBeVisible();
+    // Folded until the person opens it; like every folding section, it then stays as they left it, so it is folded again here.
+    const how = main.locator("details", { hasText: "How it works" });
+    await expect(how, `${entry.id} steps start folded`).not.toHaveAttribute("open");
+    const kept = () => page.evaluate(() => localStorage.getItem("riff.sections.explore.How it works"));
+    await how.locator("summary").click();
+    await expect(how.getByText(entry.how[0], { exact: true })).toBeVisible();
+    await expect(how.getByRole("link", { name: "Read the guide" })).toHaveAttribute("href", `/guide/${entry.guide}`);
+    await expect.poll(kept, `${entry.id} remembers the steps open`).toBe("1");
+    await how.locator("summary").click();
+    await expect.poll(kept, `${entry.id} remembers the steps folded`).toBe("0");
+    await expect(how, `${entry.id} steps fold again`).not.toHaveAttribute("open");
+    if (entry.kind === "tool" && FEATURES.some((feature) => feature.usedIn.includes(entry.id) && shown(feature))) {
+      await expect(main.locator("details", { hasText: `What's in ${entry.name}` })).not.toHaveAttribute("open");
     }
-    await expect(page.getByRole("link", { name: /^learn more$/i })).toBeVisible();
+    if (entry.id === "video") await snap(page, dir, info, "tool-video");
+    if (entry.id === "cameras") await snap(page, dir, info, "feature-cameras");
   }
-  await snap(page, dir, info, "feature-cameras");
-
   await page.goto("/tools/cameras");
   await expect(page).toHaveURL(/\/features\/cameras/);
   await page.goto("/tools/still");
   await expect(page).toHaveURL(/\/tools\/image/);
-});
-
-test("catalog details keep their examples and links in the shared canvas", async ({ page }, info) => {
-  await page.goto("/tools/video");
-  await expect(page.locator(".catalog-detail .kit-canvas-header")).toHaveCount(1);
-  await expect(page.locator(".catalog-detail .tab-chevron, .catalog-detail .page-fit")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Examples", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Examples", exact: true })).toBeVisible();
-  await expect.poll(async () => page.locator(".catalog-detail img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  await snap(page, dir, info, "catalog-examples");
-  await page.getByRole("tab", { name: "Features", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Features inside", exact: true })).toBeVisible();
-  await page.goto("/features/cameras");
-  await page.getByRole("tab", { name: "Use", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "How to use it", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^open in/i }).first()).toBeVisible();
 });

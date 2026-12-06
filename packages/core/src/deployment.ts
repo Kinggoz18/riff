@@ -84,6 +84,11 @@ export type Deployment = {
    * Every screen gets a model's name from `modelLabel`, never by formatting a provider itself.
    */
   providerNames: ProviderNames;
+  /**
+   * Pages anyone may open without signing in or setting Riff up, by path prefix: Explore and its tool and feature pages, so
+   * the works can be seen and shared. Every other page keeps its usual gate. API routes are never public.
+   */
+  publicPages: readonly string[];
 };
 
 export type JobLoader = "plain" | "playful";
@@ -112,6 +117,7 @@ export const LOCAL: Deployment = {
   credits: "own-keys",
   modelAccess: "all",
   providerNames: "shown",
+  publicPages: [],
 };
 
 export const ONLINE: Deployment = {
@@ -129,6 +135,7 @@ export const ONLINE: Deployment = {
   credits: "prepaid",
   modelAccess: "by-credit",
   providerNames: "hidden",
+  publicPages: ["/explore", "/tools", "/features"],
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -186,6 +193,11 @@ export function linkState(deployment: Deployment, href: string): ToolState {
   return tool ? deployment.tools[tool] : "on";
 }
 
+/** Whether a page may be opened without signing in or setting Riff up in this deployment (`publicPages`). Never an API route. */
+export function pagePublic(deployment: Deployment, pathname: string): boolean {
+  return !pathname.startsWith("/api/") && deployment.publicPages.some((prefix) => under(pathname, prefix));
+}
+
 /** The sign-in page and the account API. Only a deployment where people sign in serves them; the free app answers 404. */
 export const ACCOUNT_ROUTES = ["/sign-in", "/api/account"] as const;
 
@@ -218,13 +230,14 @@ export function billingRouteHidden(deployment: Deployment, pathname: string): bo
 
 /**
  * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
- * account API, a payment processor's reports, Next's own files or the app's static files (a last segment with a file
- * extension: art, fonts, icons).
+ * account API, a payment processor's reports, the deployment's public pages, Next's own files or the app's static files
+ * (a last segment with a file extension: art, fonts, icons).
  */
 export function signInRequired(deployment: Deployment, pathname: string): boolean {
   if (deployment.identity !== "accounts") return false;
   if (ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (deployment.credits === "prepaid" && under(pathname, PAYMENT_EVENT_ROUTE)) return false;
+  if (pagePublic(deployment, pathname)) return false;
   if (pathname.startsWith("/_next/")) return false;
   if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;
   return true;

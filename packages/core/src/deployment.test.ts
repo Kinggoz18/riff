@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
+import { keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -161,6 +161,18 @@ describe("who uses the app, and where keys and settings come from", () => {
     for (const path of ["/", "/generate", "/library", "/api/jobs", "/api/media/ast_1", "/api/media/ast_1.mp4"]) expect(signInRequired(ONLINE, path), path).toBe(true);
     for (const path of ["/sign-in", "/api/account/code", "/_next/static/x.js", "/art/logo-riff.webp", "/favicon.ico"]) expect(signInRequired(ONLINE, path), path).toBe(false);
     for (const path of ["/", "/api/jobs"]) expect(signInRequired(LOCAL, path), path).toBe(false);
+  });
+
+  it("lets anyone open Explore and its pages online, and nothing else; the free app keeps them behind setup", () => {
+    for (const path of ["/explore", "/tools/video", "/features/cameras", "/explore/hero.webp"]) {
+      expect(pagePublic(ONLINE, path), path).toBe(true);
+      expect(signInRequired(ONLINE, path), path).toBe(false);
+      expect(pagePublic(LOCAL, path), path).toBe(false);
+    }
+    for (const path of ["/explorer", "/toolsy", "/generate", "/api/explore", "/api/tools/video"]) {
+      expect(pagePublic(ONLINE, path), path).toBe(false);
+      expect(signInRequired(ONLINE, path), path).toBe(true);
+    }
   });
 });
 

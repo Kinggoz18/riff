@@ -71,7 +71,7 @@ import { lazyModule } from "@/ui/lazy-module";
 import { combineEstimates } from "@riff/core";
 import { ModelControls, useOpenModels, type OverrideRole } from "./model-controls";
 import { TakeStrip } from "./take-strip";
-import { startStillFresh, takeGenerateStart } from "./handoff";
+import { startStillFresh, takeGenerateStart, takeTryThis } from "./handoff";
 import { canChooseView, visibleGenerateStep, parseGenerateMode, parseGenerateStep, parseImageUse, writeGenerateQuery, type GenerateStep } from "./steps";
 import type { StylePackTile } from "@/ui/styles/style-row";
 import { isPlainKey } from "@/ui/hotkeys";
@@ -463,6 +463,7 @@ export function GenerateStudio({
   }), []);
 
   useEffect(() => {
+    takeTryThis();
     const snap = readForm();
     if (snap.overrideLook === true || (snap.overrideLook === undefined && (snap.stylePresetId || snap.lookPresetId))) setOverrideLook(true);
     if (Array.isArray(snap.selectedCast)) setSelectedCast(snap.selectedCast);
