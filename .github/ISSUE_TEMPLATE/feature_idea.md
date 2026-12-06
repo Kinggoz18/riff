@@ -17,4 +17,4 @@ labels: idea
 
 <!-- Which kinds of film would use this (for example ads, explainers, music videos, short stories; live action or a drawn style)? Riff runs every film through the same steps, so an idea that only one kind needs usually becomes a setting of that kind, not a new step. -->
 
-<!-- Feature ideas for Planner are on hold while it is a work in progress. Bug reports for it are welcome. -->
+<!-- Feature ideas for Planner are on hold while it is under development. Bug reports for it are welcome. -->

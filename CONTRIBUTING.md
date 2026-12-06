@@ -14,7 +14,7 @@ A pull request without an issue labelled `accepted` is closed.
 ## What is not accepted
 
 - A new provider or model without a schema test.
-- Feature pull requests for Planner while it is a work in progress. Bug reports for it are welcome.
+- Feature pull requests for Planner while it is under development. Bug reports for it are welcome.
 - Style-only rewrites: formatting, renames or reshuffles with no change in behaviour.
 - A step that only one kind of film needs. Riff runs every film through the same steps in the same order. What differs between kinds of film (an ad, an explainer, a music video, a short story, a drawn style) is a setting of that kind, never an extra step. See "One pipeline, suited per kind of film" in [AGENTS.md](AGENTS.md).
 - A fixed limit on prompt length, seconds, pictures or shots. Limits come from the model. See "Limits follow the model" in [AGENTS.md](AGENTS.md).

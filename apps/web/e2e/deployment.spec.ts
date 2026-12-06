@@ -75,7 +75,7 @@ test("Explore lists only this deployment's entries, with no mark on any", async 
   const grid = page.locator(".explore-grid");
   const shown = CATALOG.filter((row) => row.kind === "feature" && stateOf(row.deploymentTool) !== "hidden");
   await expect(grid.locator(".kit-card")).toHaveCount(shown.length);
-  await expect(grid.getByText("Work in progress")).toHaveCount(0);
+  await expect(grid.getByText("Under development")).toHaveCount(0);
   await snap(page, dir, info, "explore-features");
   const planner = await page.goto("/features/planner");
   expect(planner?.status()).toBe(ONLINE ? 404 : 200);

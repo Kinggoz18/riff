@@ -82,9 +82,9 @@ Characters, seconds, pictures and shots come from the model's schema first, then
 - `packages/core/src/planner/room.test.ts` fails if the room stops growing with the model's limit. Keep it passing.
 - Before you call any limit "fixed", check both the send path and the planner path.
 
-### Work in progress
+### Under development
 
-Planner (with its formats, voice track, chaining and the Planner side of stitch), Riff's own guided Recast (Transfer, Swap, Restyle, Motion guide) and scene blocking ship in the free app and are still being built. They are the tools the online service hides (`DEPLOYMENT_TOOLS`), apart from Extensions, which is a normal local feature. Only the README's Work in progress list says so: the app shows no badge, mark or notice for it, so don't add one. Fix bugs in them; don't grow them without an accepted issue.
+Planner (with its formats, voice track, chaining and the Planner side of stitch), Riff's own guided Recast (Transfer, Swap, Restyle, Motion guide) and scene blocking ship in the free app and are still being built. They are the tools the online service hides (`DEPLOYMENT_TOOLS`), apart from Extensions, which is a normal local feature. Only the README's Under development list and the website say so: the app shows no badge, mark or notice for it, so don't add one. Fix bugs in them; don't grow them without an accepted issue.
 
 ## Security rules
 

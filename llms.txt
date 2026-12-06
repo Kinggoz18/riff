@@ -7,7 +7,7 @@ Riff runs every film through one pipeline; kinds of film differ only by settings
 ## Start here
 
 - [SETUP.md](https://github.com/Kinggoz18/riff/blob/main/SETUP.md): step-by-step setup for an agent: check Node 22.13+, clone, `npm ci`, demo, `npm run setup`, `npm run doctor`, `npm start`, then connect MCP with `node scripts/mcp.mjs --check` and `--print <app>`
-- [README.md](https://github.com/Kinggoz18/riff/blob/main/README.md): what Riff does, tools, Work in progress tools, MCP setup for Claude Code, Claude Desktop, Cursor, Codex and VS Code, checks
+- [README.md](https://github.com/Kinggoz18/riff/blob/main/README.md): what Riff does, tools, tools under development, MCP setup for Claude Code, Claude Desktop, Cursor, Codex and VS Code, checks
 - [AGENTS.md](https://github.com/Kinggoz18/riff/blob/main/AGENTS.md): guide for coding agents: commands, where things live, standing rules, security rules, commit style
 
 ## Working on the code

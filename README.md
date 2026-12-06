@@ -63,15 +63,15 @@ For live calls, run `npm run setup`, then `npm start`. Setup downloads the face 
 
 Open `/guide` in the app for each tool, and for how a model is picked and which limits follow from it.
 
-### Work in progress
+### Under development
 
-These tools ship in the free app and work, but they are still being built. Results and settings may change between versions. The app itself shows no mark for this; this list is the only place it is said.
+These tools ship in the free app and work, but they are still being built. Results and settings may change between versions. The app itself shows no mark for this.
 
 - **Planner:** a brief or a script becomes shots, pictures, draft clips and one joined cut. This includes its formats, the voice track, chaining and the Planner side of stitch.
 - **Riff's own guided Recast:** Transfer, Swap, Restyle and Motion guide, the route that builds a motion guide, masks and a scene description piece by piece.
 - **Scene blocking:** the 3D layout in Editor, Fix.
 
-Bug reports for these tools are welcome. Feature pull requests for Planner are closed while it is a work in progress.
+Bug reports for these tools are welcome. Feature pull requests for Planner are closed while it is under development.
 
 ## Connect Riff to your AI app (MCP)
 

@@ -16,8 +16,8 @@ export const DEPLOYMENT_TOOLS = ["planner", "recast-guided", "blocking", "extens
 export type DeploymentTool = (typeof DEPLOYMENT_TOOLS)[number];
 
 /**
- * `on`: in this build. `hidden`: not in this build. The app never labels a tool as unfinished; the free app's Work in progress
- * tools are named only in the public repository's own docs (its README).
+ * `on`: in this build. `hidden`: not in this build. The app never labels a tool as unfinished; the free app's tools that are
+ * under development are named only in the repository's docs and on the website.
  */
 export type ToolState = "on" | "hidden";
 
