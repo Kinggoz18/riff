@@ -18,8 +18,10 @@ Each interface lives in `packages/core/src` with its contract written as a doc c
 | `Repository` | Users, projects, shots, assets and references. Lists are pages. Shot indexes stay dense. |
 | `JobQueue` | Durable jobs (video, image, plan, qa, tag, trim, stitch, export, recast, storage migration) with leases, retries and idempotency keys. |
 | `Storage` | Streamed bytes for clips, frames and images, a connection self-test, and `presignGet` for a fetchable link. |
-| `Identity` | The current user. Here it is one fixed local user. |
+| `Identity` | Who is acting. In the free app, one fixed local user; where people sign in (`deployment.identity` is `accounts`), the person whose session sent the request. |
 | `UsageMeter` | Records the cost of each model call and reports totals. |
+| `AccountService` | Sign-in by email code or Google (OpenID Connect with PKCE), optional password and second step, sessions. Only a build where people sign in has one. |
+| Smaller stores (`packages/core/src/stores.ts`) | `CallLedger` (call holds), `AgentLog`, `Gates`, `QaScores`, `AssetTags`, `SavedVoices`, `Recipes`, `ExtensionData`, `Preferences` (each person's open project and theme), plus `Secrets` and `SettingsBackend`. Their contract suites are in `contracts/stores.contract.ts`. |
 
 Failures cross an interface as `RiffError` (`code`, `message`, `hint`). `message` says what failed and `hint` says what to do next. Lists use `Page`: a limit of 1 to 200 (default 50) and an opaque cursor. Walking every page returns each record once.
 
@@ -28,6 +30,19 @@ Failures cross an interface as `RiffError` (`code`, `message`, `hint`). `message
 ## Composition
 
 `apps/web/src/composition.ts` is the only file that picks implementations. UI code imports from it and never from `packages/local` directly.
+
+The stores come from one module, `@riff/local/services`: its `openServices()` opens the free app's SQLite database, files and worker (`openLocal`). `openLocal` builds the SQLite stores and hands them to `openRuntime`, which registers the job handlers and, in the process that runs jobs, starts the worker. A build may put another module with the same `openServices` in its place by naming it in `RIFF_SERVICES_MODULE` when it builds (`apps/web/next.config.ts`); that module passes its own stores to the same `openRuntime`. The steps, their order and the screens stay the same.
+
+What differs between the free app and the online service is the deployment record (`packages/core/src/deployment.ts`):
+
+| Field | Free app | Online service |
+| --- | --- | --- |
+| `identity` | `single`: no sign-in | `accounts`: every page and API route needs a session, except the sign-in page and the account API |
+| `secrets` | `saved`: keys saved in Settings, encrypted | `environment`: keys come from the server; nothing is saved through the app |
+| `settings` | `person`: Settings changes them | `service`: the shared settings are refused to everyone's requests |
+| `worker` | `in-process`: the web server runs jobs | `separate`: a worker process runs jobs |
+
+The sign-in page (`/sign-in`) and the account API (`/api/account/*`) answer 404 where nobody signs in, like a hidden tool. Where people sign in, the proxy sends a signed-out page to sign-in and answers 401 to a signed-out API call, and a request that changes something with a session cookie must say where it came from (Origin or `Sec-Fetch-Site`).
 
 ## Design tokens
 

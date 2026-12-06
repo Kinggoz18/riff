@@ -32,7 +32,7 @@ export async function recordTakeVerdict(opts: {
     if (!job || job.ownerId !== opts.ownerId || (job.kind !== "video" && job.kind !== "image")) return;
     const payload = job.payload as { specHash?: string; model?: string; prompt?: string; layout?: { specHash?: string; rendererVersion?: number } };
     const generationId = (job.result as { generationId?: string } | null)?.generationId ?? null;
-    const saved = generationId ? opts.qa.latestForGeneration(generationId) : null;
+    const saved = generationId ? await opts.qa.latestForGeneration(generationId) : null;
     let scored: QaResult | null = null;
     const page = await opts.queue.list({ ownerId: opts.ownerId, kind: ["qa"] }, { limit: 200 });
     const match = page.items.filter((row: Job) => (row.payload as QaPayload).sourceJobId === opts.jobId && row.status === "succeeded").sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];

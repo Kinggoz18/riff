@@ -1,5 +1,5 @@
 import type { Artifact, Job, JobQueue, Storage } from "@riff/core";
-import type { SqliteArtifactRows } from "../artifacts/sqlite-rows.js";
+import type { ArtifactRowStore } from "@riff/core";
 import { findOwnedRecastDraft } from "./recast-api.js";
 import { jobTmpDir, removeDir, removeStoragePrefix } from "../ffmpeg/files.js";
 import type { Ledger } from "../ledger/reservations.js";
@@ -22,7 +22,7 @@ export async function cleanupTerminalJob(opts: {
   storage: Storage;
   dataDir: string;
 }): Promise<{ released: number; removed: number }> {
-  const released = opts.ledger.releaseHeldForJob(opts.jobId);
+  const released = await opts.ledger.releaseHeldForJob(opts.jobId);
   await removeDir(jobTmpDir(opts.dataDir, opts.jobId));
   const removed = await removeStoragePrefix(opts.storage, `tmp/${opts.jobId.toLowerCase()}/`);
   return { released, removed };
@@ -37,7 +37,7 @@ export async function sweepTerminalJobs(opts: {
   let released = 0;
   let removed = 0;
   const seen = new Set<string>();
-  for (const row of opts.ledger.listHeld()) {
+  for (const row of await opts.ledger.listHeld()) {
     const job = await opts.queue.get(row.jobId);
     if (isLive(job)) continue;
     const out = await cleanupTerminalJob({ jobId: row.jobId, ledger: opts.ledger, storage: opts.storage, dataDir: opts.dataDir });
@@ -81,7 +81,7 @@ function isRecastIntermediate(art: Artifact): boolean {
 export async function cleanupRecastIntermediates(opts: {
   job: Job;
   queue: JobQueue;
-  rows: SqliteArtifactRows;
+  rows: ArtifactRowStore;
   storage: Storage;
 }): Promise<{ removed: number }> {
   const { job } = opts;
@@ -93,10 +93,10 @@ export async function cleanupRecastIntermediates(opts: {
     if (draft) jobIds.push(draft.id);
   }
   let removed = 0;
-  for (const art of opts.rows.takesForJobs(jobIds)) {
-    if (!isRecastIntermediate(art) || opts.rows.usedOutside(art.sha256, jobIds)) continue;
+  for (const art of await opts.rows.takesForJobs(jobIds)) {
+    if (!isRecastIntermediate(art) || await opts.rows.usedOutside(art.sha256, jobIds)) continue;
     await opts.storage.delete(art.storageKey);
-    opts.rows.forget(art.sha256);
+    await opts.rows.forget(art.sha256);
     removed += 1;
   }
   return { removed };

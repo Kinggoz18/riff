@@ -343,7 +343,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
               return paid;
             },
             reserve: async () => {
-              const row = deps.ledger.reserve({
+              const row = await deps.ledger.reserve({
                 jobId: job.id,
                 projectId: payload.projectId,
                 caps: deps.settings.getBudget(),
@@ -352,10 +352,10 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
               return { id: row.id };
             },
             settle: async (callId, cost, predictionId) => {
-              deps.ledger.settle(callId, cost, predictionId);
+              await deps.ledger.settle(callId, cost, predictionId);
             },
             release: async (callId) => {
-              deps.ledger.release(callId);
+              await deps.ledger.release(callId);
             },
             checkpoint: async () => {
               const current = await deps.queue.get(job.id);
@@ -465,7 +465,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
               return arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
             },
             reserve: async () => {
-              const row = deps.ledger.reserve({
+              const row = await deps.ledger.reserve({
                 jobId: job.id,
                 projectId: payload.projectId,
                 caps: deps.settings.getBudget(),
@@ -474,10 +474,10 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
               return { id: row.id };
             },
             settle: async (callId, cost, predictionId) => {
-              deps.ledger.settle(callId, cost, predictionId);
+              await deps.ledger.settle(callId, cost, predictionId);
             },
             release: async (callId) => {
-              deps.ledger.release(callId);
+              await deps.ledger.release(callId);
             },
             checkpoint: async () => {
               const current = await deps.queue.get(job.id);
@@ -568,10 +568,10 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
             detail: entry.detail ?? {},
           });
         },
-        gateValid: async (gate, sha256) => deps.gates.valid(job.id, gate, sha256),
+        gateValid: async (gate, sha256) => await deps.gates.valid(job.id, gate, sha256),
         reserveRetry: async () => {
           if (payload.piecePlan) return;
-          deps.ledger.reserve({
+          await deps.ledger.reserve({
             jobId: job.id,
             projectId: payload.projectId,
             kind: "retry",

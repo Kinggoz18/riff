@@ -37,9 +37,30 @@ export type Deployment = {
    * `playful`: the same words beside a small toy to play with while the job runs (the online service). Both say the same things.
    */
   jobLoader: JobLoader;
+  /**
+   * Who uses the app. `single`: the one person at this computer, with no sign-in. `accounts`: people sign in with their
+   * email, and every record and file belongs to the person signed in.
+   */
+  identity: IdentityMode;
+  /**
+   * Where provider keys come from. `saved`: the person saves them in Settings, encrypted on this computer. `environment`:
+   * the server's environment holds them; the app never saves, shows or changes a key.
+   */
+  secrets: SecretSource;
+  /**
+   * Who changes the shared settings (model roles, call caps, storage, retention). `person`: whoever uses the app, in
+   * Settings. `service`: the service sets them, and a request to change them is refused.
+   */
+  settings: SettingsOwner;
+  /** Whether the web server runs the job worker itself (`in-process`) or a separate worker process does (`separate`). */
+  worker: WorkerPlacement;
 };
 
 export type JobLoader = "plain" | "playful";
+export type IdentityMode = "single" | "accounts";
+export type SecretSource = "saved" | "environment";
+export type SettingsOwner = "person" | "service";
+export type WorkerPlacement = "in-process" | "separate";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -47,6 +68,10 @@ export const LOCAL: Deployment = {
   budget: "settings",
   autoReshoots: true,
   jobLoader: "plain",
+  identity: "single",
+  secrets: "saved",
+  settings: "person",
+  worker: "in-process",
 };
 
 export const ONLINE: Deployment = {
@@ -55,6 +80,10 @@ export const ONLINE: Deployment = {
   budget: { ...DEFAULT_BUDGET, perJobRetries: 1 },
   autoReshoots: false,
   jobLoader: "playful",
+  identity: "accounts",
+  secrets: "environment",
+  settings: "service",
+  worker: "separate",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -110,6 +139,26 @@ export function hiddenRouteTool(deployment: Deployment, pathname: string): Deplo
 export function linkState(deployment: Deployment, href: string): ToolState {
   const tool = routeTool(href.split(/[?#]/)[0] ?? "");
   return tool ? deployment.tools[tool] : "on";
+}
+
+/** The sign-in page and the account API. Only a deployment where people sign in serves them; the free app answers 404. */
+export const ACCOUNT_ROUTES = ["/sign-in", "/api/account"] as const;
+
+/** True for the sign-in page or the account API in a deployment without sign-in, which answer as if they never existed. */
+export function accountRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.identity !== "accounts" && ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+/**
+ * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
+ * account API, Next's own files or the app's static files (a last segment with a file extension: art, fonts, icons).
+ */
+export function signInRequired(deployment: Deployment, pathname: string): boolean {
+  if (deployment.identity !== "accounts") return false;
+  if (ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
+  if (pathname.startsWith("/_next/")) return false;
+  if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;
+  return true;
 }
 
 /**

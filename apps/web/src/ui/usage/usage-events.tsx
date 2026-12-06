@@ -1,5 +1,7 @@
 "use client";
 
+import { ACCOUNT_ROUTES } from "@riff/core";
+import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 export type UsageTotal = { microUsd: number; estimated: boolean; running: boolean; count?: number };
@@ -17,7 +19,11 @@ function readEvent(raw: string): UsageTotal | null {
 /** The root layout keeps one connection across page and shell remounts. */
 export function UsageEventsProvider({ children }: { children: ReactNode }) {
   const [total, setTotal] = useState<UsageTotal | null>(null);
+  // The sign-in page is shown before anyone is signed in, so it has no usage to follow.
+  const pathname = usePathname() ?? "";
+  const accountPage = ACCOUNT_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
   useEffect(() => {
+    if (accountPage) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let reading = false;
@@ -71,7 +77,7 @@ export function UsageEventsProvider({ children }: { children: ReactNode }) {
       events.close();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [accountPage]);
   return <UsageContext.Provider value={total}>{children}</UsageContext.Provider>;
 }
 

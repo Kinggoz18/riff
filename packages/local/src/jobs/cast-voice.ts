@@ -26,7 +26,7 @@ const people = (project: Project): CastItem[] => memoryOf(project).cast.filter((
 export async function saveCastVoice(opts: CastVoiceDeps & { key: string; name: string; assetId: string; words: string; by: SavedVoice["by"]; append?: boolean; signal?: AbortSignal }): Promise<SavedVoice | null> {
   const source = await opts.repository.getAsset(opts.assetId);
   if (!source || source.ownerId !== opts.ownerId || (source.kind !== "audio" && source.kind !== "video")) throw notFound("The sound");
-  const before = opts.voices.get(opts.ownerId, opts.key);
+  const before = await opts.voices.get(opts.ownerId, opts.key);
   const earlier = opts.append && before?.assetId ? await opts.repository.getAsset(before.assetId) : null;
   const dir = await mkdtemp(join(tmpdir(), "riff-voice-"));
   const clock = opts.clock ?? systemClock;
@@ -46,23 +46,23 @@ export async function saveCastVoice(opts: CastVoiceDeps & { key: string; name: s
       width: null, height: null, durationSec: cut.durationMs / 1000, posterKey: null, name: `Voice of ${opts.name}`.slice(0, 80), createdAt: iso(clock.now()),
     });
     // A new sample is a new voice to a provider: ids made from the old one are dropped.
-    return opts.voices.save({ key: opts.key, ownerId: opts.ownerId, assetId: id, durationMs: cut.durationMs, words: opts.words || before?.words || "", by: opts.by });
+    return await opts.voices.save({ key: opts.key, ownerId: opts.ownerId, assetId: id, durationMs: cut.durationMs, words: opts.words || before?.words || "", by: opts.by });
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
 /** The voice a cast member has saved, or null. */
-export function castVoice(voices: VoiceStore, ownerId: string, project: Project, item: CastItem): SavedVoice | null {
+export async function castVoice(voices: VoiceStore, ownerId: string, project: Project, item: CastItem): Promise<SavedVoice | null> {
   return voices.get(ownerId, voiceKey(item, project.id));
 }
 
 /** Every person in the cast with their saved voice, for the cast panel. */
-export function castVoices(voices: VoiceStore, ownerId: string, project: Project): Array<{ castId: string; key: string; assetId: string | null; durationMs: number; words: string; by: SavedVoice["by"] | null }> {
-  return people(project).map((item) => {
-    const saved = castVoice(voices, ownerId, project, item);
+export async function castVoices(voices: VoiceStore, ownerId: string, project: Project): Promise<Array<{ castId: string; key: string; assetId: string | null; durationMs: number; words: string; by: SavedVoice["by"] | null }>> {
+  return Promise.all(people(project).map(async (item) => {
+    const saved = await castVoice(voices, ownerId, project, item);
     return { castId: item.id, key: voiceKey(item, project.id), assetId: saved?.assetId ?? null, durationMs: saved?.durationMs ?? 0, words: saved?.words || item.voice || "", by: saved?.by ?? null };
-  });
+  }));
 }
 
 /**
@@ -73,18 +73,19 @@ export function castVoices(voices: VoiceStore, ownerId: string, project: Project
 export async function syncVoiceWords(opts: Omit<CastVoiceDeps, "storage"> & { project: Project; speakers: readonly string[] }): Promise<Project> {
   const memory = memoryOf(opts.project);
   let changed = false;
-  const cast = memory.cast.map((item) => {
-    if (item.kind === "product") return item;
+  const cast: typeof memory.cast = [];
+  for (const item of memory.cast) {
+    if (item.kind === "product") { cast.push(item); continue; }
     const key = voiceKey(item, opts.project.id);
-    const saved = opts.voices.get(opts.ownerId, key);
+    const saved = await opts.voices.get(opts.ownerId, key);
     const speaks = opts.speakers.some((who) => sameSpeaker(item, who));
     const words = saved?.words || item.voice?.trim() || (speaks ? voiceWordsFor(memory, item.name) : "");
-    if (!words) return item;
-    if (!saved?.words) opts.voices.save({ key, ownerId: opts.ownerId, assetId: saved?.assetId ?? null, durationMs: saved?.durationMs ?? 0, words, by: saved?.by ?? "approved", ...(saved?.made ? { made: saved.made } : {}) });
-    if (item.voice === words) return item;
+    if (!words) { cast.push(item); continue; }
+    if (!saved?.words) await opts.voices.save({ key, ownerId: opts.ownerId, assetId: saved?.assetId ?? null, durationMs: saved?.durationMs ?? 0, words, by: saved?.by ?? "approved", ...(saved?.made ? { made: saved.made } : {}) });
+    if (item.voice === words) { cast.push(item); continue; }
     changed = true;
-    return { ...item, voice: words };
-  });
+    cast.push({ ...item, voice: words });
+  }
   if (!changed) return opts.project;
   const project = { ...opts.project, world: { ...opts.project.world, memory: { ...memory, cast, revision: memory.revision + 1 } }, updatedAt: iso((opts.clock ?? systemClock).now()) };
   await opts.repository.saveProject(project);
@@ -111,7 +112,7 @@ export async function keepApprovedVoices(opts: CastVoiceDeps & { project: Projec
     const item = memory.cast.find((row) => row.kind !== "product" && sameSpeaker(row, speakers[0]!));
     if (!item) continue;
     const key = voiceKey(item, opts.project.id);
-    const saved = opts.voices.get(opts.ownerId, key);
+    const saved = await opts.voices.get(opts.ownerId, key);
     if (saved?.assetId && (saved.by === "person" || saved.durationMs >= VOICE_SAMPLE_ENOUGH_MS)) continue;
     const speech = await shotSpeech({ ownerId: opts.ownerId, project: opts.project, shot, queue: opts.queue, own });
     if (!speech) continue;
@@ -129,17 +130,17 @@ export async function setCastVoice(opts: CastVoiceDeps & { project: Project; cas
   const item = memory.cast.find((row) => row.id === opts.castId && row.kind !== "product");
   if (!item) throw notFound("The cast member");
   const key = voiceKey(item, opts.project.id);
-  const saved = opts.voices.get(opts.ownerId, key);
+  const saved = await opts.voices.get(opts.ownerId, key);
   const words = typeof opts.words === "string" ? opts.words.replace(/\s+/g, " ").trim().slice(0, 240) : saved?.words || item.voice || voiceWordsFor(memory, item.name);
   let next: SavedVoice | null;
   if (opts.assetId === null) {
     // The sample goes; the words stay, so the person still sounds described the same way.
-    next = words ? opts.voices.save({ key, ownerId: opts.ownerId, assetId: null, durationMs: 0, words, by: "person" }) : (opts.voices.delete(opts.ownerId, key), null);
+    next = words ? await opts.voices.save({ key, ownerId: opts.ownerId, assetId: null, durationMs: 0, words, by: "person" }) : (await opts.voices.delete(opts.ownerId, key), null);
   } else if (opts.assetId) {
     next = await saveCastVoice({ ...opts, key, name: item.name, assetId: opts.assetId, words, by: "person" });
     if (!next) throw invalidInput("No speech was found in that sound.", "Choose a sound or clip where this person speaks.");
   } else {
-    next = opts.voices.save({ key, ownerId: opts.ownerId, assetId: saved?.assetId ?? null, durationMs: saved?.durationMs ?? 0, words, by: saved?.by ?? "person", ...(saved?.made ? { made: saved.made } : {}) });
+    next = await opts.voices.save({ key, ownerId: opts.ownerId, assetId: saved?.assetId ?? null, durationMs: saved?.durationMs ?? 0, words, by: saved?.by ?? "person", ...(saved?.made ? { made: saved.made } : {}) });
   }
   if ((next?.words ?? "") !== (item.voice ?? "")) {
     const { voice: _was, ...rest } = item;
@@ -153,14 +154,14 @@ export async function setCastVoice(opts: CastVoiceDeps & { project: Project; cas
  * The saved voice of everyone who speaks in a shot, as its take carries it. The same Library person gives the same
  * entry in every plan and project: that is what keeps one voice. A narrator and a speaker outside the cast have none.
  */
-export function speakerVoices(opts: { ownerId: string; project: Project; shot: Pick<Shot, "spec">; voices: VoiceStore }): SpeakerVoice[] {
+export async function speakerVoices(opts: { ownerId: string; project: Project; shot: Pick<Shot, "spec">; voices: VoiceStore }): Promise<SpeakerVoice[]> {
   const memory = memoryOf(opts.project);
   const out: SpeakerVoice[] = [];
   for (const who of new Set((opts.shot.spec?.sound?.dialogue ?? []).filter((row) => row.line.trim()).map((row) => row.who.trim()))) {
     const item = memory.cast.find((row) => row.kind !== "product" && sameSpeaker(row, who));
     if (!item) continue;
     const key = voiceKey(item, opts.project.id);
-    const saved = opts.voices.get(opts.ownerId, key);
+    const saved = await opts.voices.get(opts.ownerId, key);
     out.push({ who, key, assetId: saved?.assetId ?? null, durationMs: saved?.durationMs ?? 0, words: saved?.words || item.voice || voiceWordsFor(memory, who) });
   }
   return out;

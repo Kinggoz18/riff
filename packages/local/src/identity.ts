@@ -1,10 +1,8 @@
-import type { Identity, User } from "@riff/core";
+import { SINGLE_USER, type Identity, type User } from "@riff/core";
 
-const LOCAL_USER: User = { id: "local", name: "You" };
-
-/** Fixed single-user identity. */
+/** Fixed single-user identity: the free app's one person, with no sign-in. */
 export class LocalIdentity implements Identity {
   async currentUser(): Promise<User> {
-    return LOCAL_USER;
+    return SINGLE_USER;
   }
 }

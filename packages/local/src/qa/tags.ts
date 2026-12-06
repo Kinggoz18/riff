@@ -1,9 +1,13 @@
+import type { AssetTags } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
-export class TagStore {
+/** Asset tags, whatever database keeps them. */
+export type TagStore = AssetTags;
+
+export class SqliteTagStore implements AssetTags {
   constructor(private readonly db: AppDatabase) {}
 
-  replace(assetId: string, tags: string[]): string[] {
+  async replace(assetId: string, tags: string[]): Promise<string[]> {
     const tx = this.db.transaction(() => {
       this.db.prepare("DELETE FROM tags WHERE asset_id = ?").run(assetId);
       const insert = this.db.prepare("INSERT INTO tags (asset_id, tag) VALUES (?, ?)");
@@ -13,12 +17,12 @@ export class TagStore {
     return tags;
   }
 
-  listForAsset(assetId: string): string[] {
+  async listForAsset(assetId: string): Promise<string[]> {
     const rows = this.db.prepare("SELECT tag FROM tags WHERE asset_id = ? ORDER BY tag").all(assetId) as Array<{ tag: string }>;
     return rows.map((row) => row.tag);
   }
 
-  listForAssets(assetIds: string[]): Map<string, string[]> {
+  async listForAssets(assetIds: string[]): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     for (const id of assetIds) out.set(id, []);
     if (assetIds.length === 0) return out;
@@ -35,7 +39,7 @@ export class TagStore {
     return out;
   }
 
-  searchAssetIds(ownerId: string, query: string): string[] {
+  async searchAssetIds(ownerId: string, query: string): Promise<string[]> {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const rows = this.db

@@ -1,18 +1,18 @@
 import { backfillVideoPosters } from "./media/posters.js";
-import { VoiceStore } from "./voice/voice-store.js";
+import { SqliteVoiceStore, type VoiceStore } from "./voice/voice-store.js";
 import { createHash } from "node:crypto";
 import { styleCoverUrl } from "./worker/handlers/input-urls.js";
 import { loadLayoutPacks } from "./blocking/packs.js";
 import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import type { Clock, Deployment, JobQueue, Repository, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, systemClock, toolShown } from "@riff/core";
+import type { AccountService, ArtifactRowStore, Clock, Deployment, JobQueue, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
-import { GateStore } from "./ledger/gates.js";
-import { Ledger } from "./ledger/reservations.js";
-import { AgentLog } from "./ledger/agent-log.js";
+import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
+import { SqliteLedger, type Ledger } from "./ledger/reservations.js";
+import { SqliteAgentLog, type AgentLog } from "./ledger/agent-log.js";
 import { createVideoHandler } from "./worker/handlers/video.js";
 import { createImageHandler } from "./worker/handlers/image.js";
 import { createCutoutHandler } from "./worker/handlers/cutout.js";
@@ -22,9 +22,9 @@ import { createQaHandler } from "./worker/handlers/qa.js";
 import { createTagHandler } from "./worker/handlers/tag.js";
 import { createStitchHandler } from "./worker/handlers/stitch.js";
 import { createTrimHandler } from "./worker/handlers/trim.js";
-import { QaStore } from "./qa/store.js";
-import { TagStore } from "./qa/tags.js";
-import { RecipeStore } from "./jobs/recipes.js";
+import { SqliteQaStore, type QaStore } from "./qa/store.js";
+import { SqliteTagStore, type TagStore } from "./qa/tags.js";
+import { SqliteRecipeStore, type RecipeStore } from "./jobs/recipes.js";
 import { joinPlannerDrafts, reconcilePlannerFinals, rejoinAfterLipSync, type ResyncLipSync } from "./jobs/stitch-api.js";
 import { enqueuePlannerLipSync, lipSyncChosen } from "./jobs/planner-sound.js";
 import { remakeFaultyStill } from "./jobs/image-api.js";
@@ -47,28 +47,26 @@ import { createExtensionHandler } from "./worker/handlers/extension.js";
 import { storageMigrateHandler } from "./worker/handlers/storage-migrate.js";
 import { createRecastHandler } from "./worker/handlers/recast.js";
 import { readFileKey } from "./secrets/file-key.js";
-import { billingSecretName, SecretBox } from "./secrets/secrets.js";
+import { billingSecretName, SqliteSecretBox, type SecretBox } from "./secrets/secrets.js";
 import { settleDue } from "./usage/settle.js";
 import { SETTLE_SWEEP_MS } from "./worker/constants.js";
-import { SettingsStore } from "./settings/settings-store.js";
+import { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.js";
+import { SettingsPreferences } from "./settings/preferences.js";
 import { runRetention } from "./settings/retention.js";
 import { cleanupRecastIntermediates, cleanupTerminalJob, sweepTerminalJobs } from "./jobs/cleanup.js";
 import { verifyPinnedPresets } from "./settings/pins.js";
 import { bindFakeJobStore } from "./provider/fake-store.js";
 import { syncProviderExtensions } from "./extensions/provider-extensions.js";
-import { ExtensionStore } from "./extensions/store.js";
+import { SqliteExtensionStore, type ExtensionStore } from "./extensions/store.js";
 import { bundledExtensionIds, installBundledExtensions, removeExtensionFolder } from "./extensions/bundled-install.js";
 
-export type LocalServices = {
-  db: AppDatabase;
-  dataDir: string;
+/** Every store the runtime reads and writes. The free app keeps them in its SQLite file; another build may keep them elsewhere. */
+export type RuntimeStores = {
   repository: Repository;
   jobQueue: JobQueue;
   usage: UsageMeter;
   settings: SettingsStore;
   secrets: SecretBox;
-  getStorage: () => Storage;
-  getArtifacts: () => ArtifactStore;
   gates: GateStore;
   ledger: Ledger;
   log: AgentLog;
@@ -77,12 +75,25 @@ export type LocalServices = {
   voices: VoiceStore;
   tags: TagStore;
   recipes: RecipeStore;
-  worker: WorkerHandle;
-  /** What provider extensions keep, in this database. */
+  artifactRows: ArtifactRowStore;
+  /** What provider extensions keep. */
   extensionStore: ExtensionStore;
+  /** Each person's own choices (the open project, the theme), apart from the shared settings. */
+  prefs: Preferences;
+};
+
+export type RuntimeServices = RuntimeStores & {
+  dataDir: string;
+  getStorage: () => Storage;
+  getArtifacts: () => ArtifactStore;
+  worker: WorkerHandle;
   /** Which build this is: the record of tools, caps and Recast models that differ between the free app and the online service. */
   deployment: Deployment;
+  /** Sign-in, where people sign in (`deployment.identity` is "accounts"); null in the free app. */
+  accounts: AccountService | null;
 };
+
+export type LocalServices = RuntimeServices & { db: AppDatabase };
 
 function resolveDataDir(): string {
   const fromEnv = process.env.RIFF_DATA_DIR;
@@ -127,28 +138,78 @@ export function openLocal(opts: { dataDir?: string; clock?: Clock; start?: boole
   const g = globalThis as GlobalLocal;
   if (!opts.dataDir && (singleton || g[LOCAL_SYMBOL])) return singleton ?? g[LOCAL_SYMBOL]!;
   const dataDir = opts.dataDir ?? resolveDataDir();
-  bindFakeJobStore(dataDir);
   mkdirSync(join(dataDir, "files"), { recursive: true });
-  mkdirSync(join(dataDir, "tmp"), { recursive: true });
   const db = openDatabase(join(dataDir, "riff.db"));
   migrate(db);
   const clock = opts.clock ?? systemClock;
   // Read once at start: a misspelt RIFF_DEPLOYMENT stops the app here instead of quietly running the wrong deployment.
   const deployment = opts.deployment ?? deploymentFor(process.env.RIFF_DEPLOYMENT);
-  const jobQueue = new SqliteJobQueue(db, clock, deployment);
-  const repository = new SqliteRepository(db);
-  const settings = new SettingsStore(db, deployment);
-  const secrets = new SecretBox(db, readFileKey(dataDir), clock);
-  const getStorage = () => buildStorage(dataDir, settings, secrets);
-  const usage = new SqliteUsageMeter(db, clock);
-  const gates = new GateStore(db);
-  const ledger = new Ledger(db, clock);
-  const log = new AgentLog(db, clock);
-  const qa = new QaStore(db, clock);
-  const voices = new VoiceStore(db, clock);
-  const tags = new TagStore(db);
-  const recipes = new RecipeStore(db);
-  const getArtifacts = () => new ArtifactStore(getStorage(), new SqliteArtifactRows(db), nodeSha256, () => clock.now());
+  const stores: RuntimeStores = {
+    repository: new SqliteRepository(db),
+    jobQueue: new SqliteJobQueue(db, clock, deployment),
+    usage: new SqliteUsageMeter(db, clock),
+    settings: new SettingsStore(db, deployment),
+    secrets: new SqliteSecretBox(db, readFileKey(dataDir), clock),
+    gates: new SqliteGateStore(db),
+    ledger: new SqliteLedger(db, clock),
+    log: new SqliteAgentLog(db, clock),
+    qa: new SqliteQaStore(db, clock),
+    voices: new SqliteVoiceStore(db, clock),
+    tags: new SqliteTagStore(db),
+    recipes: new SqliteRecipeStore(db),
+    artifactRows: new SqliteArtifactRows(db),
+    extensionStore: new SqliteExtensionStore(db),
+    prefs: new SettingsPreferences(new SqliteSettingsBackend(db)),
+  };
+  const services: LocalServices = {
+    ...openRuntime({
+      stores,
+      dataDir,
+      clock,
+      deployment,
+      start: opts.start !== false,
+      onHour: () => walCheckpoint(db),
+      onShutdown: () => walCheckpoint(db),
+    }),
+    db,
+  };
+  if (!opts.dataDir) {
+    singleton = services;
+    g[LOCAL_SYMBOL] = services;
+  }
+  return services;
+}
+
+/**
+ * Starts the runtime on a set of stores: registers the job handlers, and when `start` is true runs the worker and its
+ * upkeep in this process. The free app calls it through `openLocal`; another build passes its own stores.
+ */
+export function openRuntime(opts: {
+  stores: RuntimeStores;
+  dataDir: string;
+  clock: Clock;
+  deployment: Deployment;
+  /** Run the job worker, its upkeep and the start-up checks in this process. */
+  start: boolean;
+  /** Where files are kept. Default: what the settings and secrets say (`buildStorage`). */
+  getStorage?: () => Storage;
+  accounts?: AccountService | null;
+  /** Called every hour by the worker, after the shared upkeep. */
+  onHour?: () => void;
+  onShutdown?: () => void;
+  /** How the worker waits for new work when it has none (see `StartWorkerOpts.idle`). Default: a short sleep. */
+  workerIdle?: () => Promise<void>;
+  /** More work the worker runs on its own clock, beside settling costs. */
+  periodic?: ReadonlyArray<{ name: string; everyMs: number; run: () => Promise<unknown> }>;
+}): RuntimeServices {
+  const { dataDir, clock, deployment } = opts;
+  const { jobQueue, repository, settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
+  bindFakeJobStore(dataDir);
+  mkdirSync(join(dataDir, "tmp"), { recursive: true });
+  // The hourly upkeep that walks one person's work (poster backfill, Planner reconcile) runs only where there is one person.
+  const upkeepOwner = deployment.identity === "single" ? SINGLE_USER.id : null;
+  const getStorage = opts.getStorage ?? (() => buildStorage(dataDir, settings, secrets));
+  const getArtifacts = () => new ArtifactStore(getStorage(), artifactRows, nodeSha256, () => clock.now());
   register(
     "storage-migrate",
     storageMigrateHandler(() => ({ from: new LocalStorage(join(dataDir, "files")), to: getStorage() })),
@@ -320,21 +381,22 @@ export function openLocal(opts: { dataDir?: string; clock?: Clock; start?: boole
     try { return (await enqueuePlannerLipSync({ ownerId, project, groupId, consent: true, auto: true, queue: jobQueue, repository, settings, secrets, hash: nodeSha256 })).length > 0; } catch { return false; }
   };
   const worker =
-    opts.start === false
+    !opts.start
       ? { stop: async () => undefined }
       : startWorker({
           queue: jobQueue,
+          ...(opts.workerIdle ? { idle: opts.workerIdle } : {}),
           onHour: () => {
-            walCheckpoint(db);
-            void backfillVideoPosters(repository, getStorage(), "local").catch(() => undefined);
+            opts.onHour?.();
+            if (upkeepOwner) void backfillVideoPosters(repository, getStorage(), upkeepOwner).catch(() => undefined);
             void runRetention({ queue: jobQueue, repository, settings, dataDir, clock });
-            void sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir });
-            void reconcilePlannerFinals({ ownerId: "local", queue: jobQueue, repository, hash: nodeSha256, resync });
+            void sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir }).catch(() => undefined);
+            if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync });
           },
-          onShutdown: () => walCheckpoint(db),
+          onShutdown: () => opts.onShutdown?.(),
           onJobTerminal: async (job) => {
             await cleanupTerminalJob({ jobId: job.id, ledger, storage: getStorage(), dataDir });
-            await cleanupRecastIntermediates({ job, queue: jobQueue, rows: new SqliteArtifactRows(db), storage: getStorage() }).catch(() => undefined);
+            await cleanupRecastIntermediates({ job, queue: jobQueue, rows: artifactRows, storage: getStorage() }).catch(() => undefined);
             await reconcilePlannerFinals({ ownerId: job.ownerId, queue: jobQueue, repository, hash: nodeSha256, resync });
             await joinPlannerDrafts({ job, queue: jobQueue, repository, hash: nodeSha256 }).catch(() => null);
             // A cast picture with a fault is made once more before anyone is bound to it; the better of the two is bound.
@@ -348,12 +410,12 @@ export function openLocal(opts: { dataDir?: string; clock?: Clock; start?: boole
             await rejoinAfterLipSync({ job, queue: jobQueue, repository, hash: nodeSha256, resync }).catch(() => null);
           },
           onRecover: async () => {
-            void backfillVideoPosters(repository, getStorage(), "local").catch(() => undefined);
+            if (upkeepOwner) void backfillVideoPosters(repository, getStorage(), upkeepOwner).catch(() => undefined);
             await sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir });
-            await reconcilePlannerFinals({ ownerId: "local", queue: jobQueue, repository, hash: nodeSha256, resync });
+            if (upkeepOwner) await reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync });
           },
           // A call's actual cost comes later, on the provider's bill: settling costs are looked up on their schedule.
-          periodic: [{
+          periodic: [...(opts.periodic ?? []), {
             name: "settle-costs",
             everyMs: SETTLE_SWEEP_MS,
             run: () => settleDue({
@@ -367,32 +429,15 @@ export function openLocal(opts: { dataDir?: string; clock?: Clock; start?: boole
             }),
           }],
         });
-  const extensionStore = new ExtensionStore(db);
-  const services: LocalServices = {
-    db,
+  const services: RuntimeServices = {
+    ...opts.stores,
     dataDir,
-    repository,
-    jobQueue,
-    usage,
-    settings,
-    secrets,
     getStorage,
     getArtifacts,
-    gates,
-    ledger,
-    log,
-    qa,
-    voices,
-    tags,
-    recipes,
     worker,
-    extensionStore,
     deployment,
+    accounts: opts.accounts ?? null,
   };
-  if (!opts.dataDir) {
-    singleton = services;
-    g[LOCAL_SYMBOL] = services;
-  }
   // Runs in every deployment: the bundled providers and themes are how Riff reaches its providers and draws its default theme.
   // An deployment that hides extensions starts only the providers that ship with Riff, so nothing added by hand ever runs there.
   installBundledExtensions(dataDir);
@@ -401,7 +446,7 @@ export function openLocal(opts: { dataDir?: string; clock?: Clock; start?: boole
     getKey: (kind) => services.secrets.getText(kind),
     extraIds: () => Object.values(settings.getModelRoles()).map((raw) => parseRolePick(raw)).filter((pick) => pick?.provider === "fal").map((pick) => pick!.id),
   });
-  if (opts.start !== false) {
+  if (opts.start) {
     void styleCoverUrl("/styles/cel.webp").then(url => {
       const sha256 = createHash("sha256").update(Buffer.from(url.slice(url.indexOf(",") + 1), "base64")).digest("hex");
       log.append({ actor: "runner", action: "style-cover-ready", detail: { id: "cel", sha256 } });
@@ -413,9 +458,9 @@ export function openLocal(opts: { dataDir?: string; clock?: Clock; start?: boole
     });
     void verifyPinnedPresets({ getKey: (kind) => services.secrets.getText(kind) });
     void loadRates(dataDir);
-    void reconcilePlannerFinals({ ownerId: "local", queue: jobQueue, repository, hash: nodeSha256, resync });
-    void sweepPlannerChain({ storage: getStorage(), dataDir,
-      ownerId: "local",
+    if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync });
+    if (upkeepOwner) void sweepPlannerChain({ storage: getStorage(), dataDir,
+      ownerId: upkeepOwner,
       queue: jobQueue,
       settings,
       secrets,
@@ -446,9 +491,13 @@ export {
   type ConnectedLists,
 } from "./settings/key-test.js";
 export { clientForRole } from "./provider/for-role.js";
-export { Ledger } from "./ledger/reservations.js";
-export { AgentLog } from "./ledger/agent-log.js";
-export { GateStore } from "./ledger/gates.js";
+export { SqliteLedger, type Ledger } from "./ledger/reservations.js";
+export { SqliteAgentLog, type AgentLog } from "./ledger/agent-log.js";
+export { SqliteGateStore, type GateStore } from "./ledger/gates.js";
+export { SqliteSecretBox, billingSecretName, secretSlot, last4FromPlain, ALLOWED_SECRET_NAMES, type SecretBox } from "./secrets/secrets.js";
+export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.js";
+export { SettingsPreferences } from "./settings/preferences.js";
+export { buildStorage as buildSettingsStorage };
 export { nodeSha256 } from "./hash.js";
 export { listUsage, usageForJobs, usageHeaderTotal } from "./usage/usage-api.js";
 export type { PublicUsageRow } from "./usage/usage-api.js";
@@ -464,7 +513,7 @@ export { saveAudioAsset } from "./jobs/audio-api.js";
 export { isAudioUploadType } from "./jobs/intake.js";
 export { pendingQuestion, answerQuestion } from "./mcp/questions.js";
 export { providerDescriptors, providerPresets } from "@riff/core";
-export { ExtensionStore } from "./extensions/store.js";
+export { SqliteExtensionStore, type ExtensionStore } from "./extensions/store.js";
 export { bundledExtensionIds, installBundledExtensions, removeExtensionFolder };
 export { discoverThemes, resolveTheme } from "./extensions/theme-extensions.js";
 export { discoverProviderExtensions, syncProviderExtensions } from "./extensions/provider-extensions.js";
@@ -477,8 +526,8 @@ export { previewRecastPairing, enqueueRecastTailor, type RecastPairingRow } from
 export { enqueueQaJob, retryQaJob } from "./jobs/qa-api.js";
 export { framesHaveFaces } from "./face-track/inputs.js";
 export { enqueueTagJob } from "./jobs/tag-api.js";
-export { QaStore, qaScoreId, type QaScoreRow } from "./qa/store.js";
-export { TagStore } from "./qa/tags.js";
+export { SqliteQaStore, qaScoreId, type QaStore, type QaScoreRow } from "./qa/store.js";
+export { SqliteTagStore, type TagStore } from "./qa/tags.js";
 export { attachQa, qaForJob, type PublicQa } from "./qa/view.js";
 export { keepTake, useTake } from "./qa/keep.js";
 export { recordTakeVerdict, verdictScores } from "./qa/verdict.js";
@@ -516,7 +565,7 @@ export { enqueueChainedShot, enqueueResumeShot, sweepPlannerChain } from "./jobs
 export { enqueueStitchJob, enqueuePlannerHd, enqueueFinalStitch, reconcilePlannerFinals } from "./jobs/stitch-api.js";
 export { enqueueCastSheets, bindCastSheet, remakeFaultySheet, castSheetPrompt, castWithoutPictures } from "./jobs/cast-sheets.js";
 export { saveCastVoice, castVoice, castVoices, syncVoiceWords, keepApprovedVoices, setCastVoice } from "./jobs/cast-voice.js";
-export { VoiceStore } from "./voice/voice-store.js";
+export { SqliteVoiceStore, type VoiceStore } from "./voice/voice-store.js";
 export { withFilmSpeech, decideFilmSpeech, shotSpeech, musicStatus, enqueuePlannerMusic, fitShotsToVoices, ensureProjectVoices, readSpeechChoices, voicePace, enqueuePlannerVoices, enqueuePlannerLipSync, lipSyncStatus, enqueuePlannerEffects, effectsStatus, effectLines, voiceStatus, listedVoices, plannerTracks, projectSound, voiceLines, talksToCamera, readSpeechVoices } from "./jobs/planner-sound.js";
 export {
   readEditor,
@@ -531,7 +580,7 @@ export {
   addEditorClip,
 } from "./jobs/editor-api.js";
 export type { EditorView, EditorShot, EditorJob, EditorBlock, EditorTake } from "./jobs/editor-api.js";
-export { RecipeStore, type RecipeRow } from "./jobs/recipes.js";
+export { SqliteRecipeStore, type RecipeStore, type RecipeRow } from "./jobs/recipes.js";
 export { enqueueStylePreviews, attachStylePackImages } from "./jobs/style-api.js";
 export {
   listLibraryReferences,

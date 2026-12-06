@@ -92,14 +92,14 @@ export function unscoredReason(qaJob: Pick<Job, "status" | "error">): string {
   return plain ? `The check did not finish: ${plain} The clip itself is fine. Score this take again.` : "The check did not finish, so this take has no score. The clip itself is fine. Score this take again.";
 }
 
-export function qaForJob(opts: {
+export async function qaForJob(opts: {
   job: Job;
   qaJobs: Job[];
   store: QaStore;
   maxReshoots: number;
   floor?: number;
   autoReshoot?: boolean;
-}): PublicQa | null {
+}): Promise<PublicQa | null> {
   if (opts.job.kind !== "video" && opts.job.kind !== "recast") return null;
   // A take with no pictures shows a check only once one was made for it (every draft is checked by default).
   if (refsOf(opts.job).length === 0 && !latestMatchingQa(opts.qaJobs, generationIdOf(opts.job), opts.job.id)) return null;
@@ -108,16 +108,16 @@ export function qaForJob(opts: {
     if (!uses.some((row) => row.role === "identity")) {
       const generationIdEarly = generationIdOf(opts.job);
       const qaEarly = latestMatchingQa(opts.qaJobs, generationIdEarly, opts.job.id);
-      if (!qaEarly && !(generationIdEarly ? opts.store.latestForGeneration(generationIdEarly) : null)) return null;
+      if (!qaEarly && !(generationIdEarly ? await opts.store.latestForGeneration(generationIdEarly) : null)) return null;
     }
   }
   const generationId = generationIdOf(opts.job);
   const qaJob = latestMatchingQa(opts.qaJobs, generationId, opts.job.id);
-  const saved = generationId ? opts.store.latestForGeneration(generationId) : null;
+  const saved = generationId ? await opts.store.latestForGeneration(generationId) : null;
   const floor = opts.floor ?? 70;
   const autoReshoot = opts.autoReshoot === true;
   const sha = opts.job.kind === "recast" ? (opts.job.result as RecastResult | null)?.draftSha256 : (opts.job.result as VideoResult | null)?.artifactSha256;
-  if (sha && opts.store.takeApproved?.(opts.job.id, sha)) {
+  if (sha && (await opts.store.takeApproved?.(opts.job.id, sha))) {
     return { status: "approved", identity: saved?.identity ?? null, style: saved?.style ?? null, motion: saved?.motion ?? null, take: saved?.take ?? 1, maxReshoots: opts.maxReshoots, floor, autoReshoot, progress: null };
   }
   if (qaJob && (qaJob.status === "queued" || qaJob.status === "running")) {
@@ -182,17 +182,17 @@ export function qaForJob(opts: {
   return null;
 }
 
-export function attachQa(opts: {
+export async function attachQa(opts: {
   jobs: Job[];
   qaJobs: Job[];
   store: QaStore;
   maxReshoots: number;
   floor?: number;
   autoReshoot?: boolean;
-}): Array<Job & { qa: PublicQa | null }> {
-  return opts.jobs.map((job) => ({
+}): Promise<Array<Job & { qa: PublicQa | null }>> {
+  return Promise.all(opts.jobs.map(async (job) => ({
     ...job,
-    qa: qaForJob({
+    qa: await qaForJob({
       job,
       qaJobs: opts.qaJobs,
       store: opts.store,
@@ -200,5 +200,5 @@ export function attachQa(opts: {
       floor: opts.floor,
       autoReshoot: opts.autoReshoot,
     }),
-  }));
+  })));
 }

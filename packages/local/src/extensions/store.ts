@@ -1,8 +1,9 @@
-import { invalidInput } from "@riff/core";
+import { EXTENSION_LIMITS, invalidInput, type ExtensionData } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
-/** Per extension: 5 MB in total, 10,000 rows, 64 KB a value. A runaway extension cannot fill the database. */
-export const EXTENSION_LIMITS = { totalBytes: 5 * 1024 * 1024, rows: 10_000, valueBytes: 64 * 1024, keyChars: 200 } as const;
+export { EXTENSION_LIMITS };
+/** Extension data, whatever database keeps it. */
+export type ExtensionStore = ExtensionData;
 
 const COLLECTION = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
@@ -18,16 +19,16 @@ function check(collection: unknown, key: unknown): { collection: string; key: st
  * and one set of pragmas for the whole app, one backup, one place to apply limits, and nothing an extension can reach but
  * its own rows.
  */
-export class ExtensionStore {
+export class SqliteExtensionStore implements ExtensionData {
   constructor(private readonly db: AppDatabase) {}
 
-  get(extensionId: string, collection: unknown, key: unknown): unknown {
+  async get(extensionId: string, collection: unknown, key: unknown): Promise<unknown> {
     const c = check(collection, key);
     const row = this.db.prepare("SELECT value_json AS v FROM extension_data WHERE extension_id = ? AND collection = ? AND key = ?").get(extensionId, c.collection, c.key) as { v: string } | undefined;
     return row ? JSON.parse(row.v) : null;
   }
 
-  set(extensionId: string, collection: unknown, key: unknown, value: unknown): { ok: true } {
+  async set(extensionId: string, collection: unknown, key: unknown, value: unknown): Promise<{ ok: true }> {
     const c = check(collection, key);
     const json = JSON.stringify(value ?? null);
     const bytes = Buffer.byteLength(json) + c.key.length;
@@ -45,13 +46,13 @@ export class ExtensionStore {
     return { ok: true };
   }
 
-  delete(extensionId: string, collection: unknown, key: unknown): { deleted: boolean } {
+  async delete(extensionId: string, collection: unknown, key: unknown): Promise<{ deleted: boolean }> {
     const c = check(collection, key);
     return { deleted: this.db.prepare("DELETE FROM extension_data WHERE extension_id = ? AND collection = ? AND key = ?").run(extensionId, c.collection, c.key).changes > 0 };
   }
 
   /** Keys (with values) in one collection, in key order, from `after`, optionally starting with `prefix`. */
-  list(extensionId: string, collection: unknown, opts: { prefix?: unknown; after?: unknown; limit?: unknown } = {}): { items: Array<{ key: string; value: unknown }>; next: string | null } {
+  async list(extensionId: string, collection: unknown, opts: { prefix?: unknown; after?: unknown; limit?: unknown } = {}): Promise<{ items: Array<{ key: string; value: unknown }>; next: string | null }> {
     const { collection: col } = check(collection, "x");
     const limit = typeof opts.limit === "number" && opts.limit >= 1 ? Math.min(200, Math.floor(opts.limit)) : 50;
     const prefix = typeof opts.prefix === "string" ? opts.prefix : "";
@@ -62,12 +63,12 @@ export class ExtensionStore {
     return { items, next: more ? items[items.length - 1]!.key : null };
   }
 
-  usage(extensionId: string): { rows: number; bytes: number } {
+  async usage(extensionId: string): Promise<{ rows: number; bytes: number }> {
     return this.db.prepare("SELECT COUNT(*) AS rows, COALESCE(SUM(bytes), 0) AS bytes FROM extension_data WHERE extension_id = ?").get(extensionId) as { rows: number; bytes: number };
   }
 
   /** Everything an extension stored. */
-  purge(extensionId: string): number {
+  async purge(extensionId: string): Promise<number> {
     return this.db.prepare("DELETE FROM extension_data WHERE extension_id = ?").run(extensionId).changes;
   }
 }

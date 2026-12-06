@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { BUILT_IN_PROVIDER_IDS, iso, isProviderKind, systemClock, type Clock } from "@riff/core";
+import { BUILT_IN_PROVIDER_IDS, iso, isProviderKind, systemClock, type Clock, type Secrets } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
 export const ALLOWED_SECRET_NAMES = ["replicate", "s3", "fal"] as const;
@@ -66,8 +66,11 @@ interface SecretRow {
   updated_at: string;
 }
 
-/** AES-256-GCM secret blobs. Decrypt only on the server. */
-export class SecretBox {
+/** Provider keys and other secrets, wherever they come from. */
+export type SecretBox = Secrets;
+
+/** AES-256-GCM secret blobs in the local database. Decrypt only on the server. */
+export class SqliteSecretBox implements Secrets {
   constructor(
     private readonly db: AppDatabase,
     private readonly key: Buffer,

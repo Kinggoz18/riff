@@ -52,7 +52,7 @@ import { arrivingOf, withEmptyOpening,
   type Repository,
   type Shot,
 } from "@riff/core";
-import { parseWorld } from "@riff/core";
+import { parseWorld, type Preferences } from "@riff/core";
 import { decideFilmSpeech, fitShotsToVoices } from "./planner-sound.js";
 import { syncVoiceWords } from "./cast-voice.js";
 import type { VoiceStore } from "../voice/voice-store.js";
@@ -677,7 +677,7 @@ export async function saveRecipe(opts: {
     })),
   };
   const now = iso(clock.now());
-  return opts.recipes.save({
+  return await opts.recipes.save({
     id: newId("recipe", clock),
     ownerId: opts.ownerId,
     name,
@@ -698,7 +698,7 @@ export async function loadRecipe(opts: {
   recipes: RecipeStore;
   clock?: Clock;
 }): Promise<{ shotCount: number }> {
-  const recipe = opts.recipes.get(opts.recipeId);
+  const recipe = await opts.recipes.get(opts.recipeId);
   if (!recipe || recipe.ownerId !== opts.ownerId) throw invalidInput("That recipe was not found.", "Pick another.");
   const clock = opts.clock ?? systemClock;
   const project = await ensurePlannerProject({ ownerId: opts.ownerId, repository: opts.repository, clock, projectId: opts.projectId });
@@ -967,9 +967,9 @@ export async function keepPlannerJoin(opts: { ownerId: string; shotId: string; r
 
 export { AD_FORMATS };
 
-export async function selectPlannerProject(opts: { ownerId: string; projectId: string; repository: Repository; settings: SettingsStore }) {
+export async function selectPlannerProject(opts: { ownerId: string; projectId: string; repository: Repository; prefs: Preferences }) {
   const project = await findPlannerProject(opts.repository, opts.ownerId, opts.projectId);
-  opts.settings.set("activeProjectId", project!.id);
+  await opts.prefs.set(opts.ownerId, "activeProjectId", project!.id);
   return project!;
 }
 

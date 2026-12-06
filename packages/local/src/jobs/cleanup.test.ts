@@ -31,8 +31,8 @@ describe("job tmp cleanup", () => {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });
     const job = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { prompt: "x" } });
-    s.ledger.reserve({ jobId: job.id, projectId: null, caps: DEFAULT_BUDGET });
-    s.ledger.reserve({ jobId: job.id, projectId: null, kind: "retry", caps: DEFAULT_BUDGET });
+    await s.ledger.reserve({ jobId: job.id, projectId: null, caps: DEFAULT_BUDGET });
+    await s.ledger.reserve({ jobId: job.id, projectId: null, kind: "retry", caps: DEFAULT_BUDGET });
     const key = `tmp/${job.id.toLowerCase()}/vision/frame.png`;
     await s.getStorage().put(key, bytes(), { contentType: "image/png" });
     const claimed = await s.jobQueue.claim({ kinds: ["video"] });
@@ -40,7 +40,7 @@ describe("job tmp cleanup", () => {
     const out = await cleanupTerminalJob({ jobId: job.id, ledger: s.ledger, storage: s.getStorage(), dataDir });
     expect(out.released).toBe(2);
     expect(out.removed).toBe(1);
-    expect(s.ledger.listHeld()).toEqual([]);
+    expect(await s.ledger.listHeld()).toEqual([]);
     expect(await s.getStorage().head(key)).toBeNull();
     expect((await s.getStorage().list("tmp/")).items).toEqual([]);
     s.db.close();
@@ -51,8 +51,8 @@ describe("job tmp cleanup", () => {
     const s = openLocal({ dataDir, start: false });
     const live = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { prompt: "live" } });
     const done = await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: { prompt: "done" } });
-    s.ledger.reserve({ jobId: live.id, projectId: null, caps: DEFAULT_BUDGET });
-    s.ledger.reserve({ jobId: done.id, projectId: null, caps: DEFAULT_BUDGET });
+    await s.ledger.reserve({ jobId: live.id, projectId: null, caps: DEFAULT_BUDGET });
+    await s.ledger.reserve({ jobId: done.id, projectId: null, caps: DEFAULT_BUDGET });
     const liveKey = `tmp/${live.id.toLowerCase()}/prepared.mp4`;
     const doneKey = `tmp/${done.id.toLowerCase()}/vision/a.png`;
     await s.getStorage().put(liveKey, bytes(), { contentType: "video/mp4" });
@@ -63,8 +63,8 @@ describe("job tmp cleanup", () => {
     expect(out.released).toBe(1);
     expect(await s.getStorage().head(liveKey)).not.toBeNull();
     expect(await s.getStorage().head(doneKey)).toBeNull();
-    expect(s.ledger.openCount({ jobId: live.id, kind: "call" })).toBe(1);
-    expect(s.ledger.openCount({ jobId: done.id, kind: "call" })).toBe(0);
+    expect(await s.ledger.openCount({ jobId: live.id, kind: "call" })).toBe(1);
+    expect(await s.ledger.openCount({ jobId: done.id, kind: "call" })).toBe(0);
     const leftover = await sweepTerminalJobs({ ledger: s.ledger, queue: s.jobQueue, storage: s.getStorage(), dataDir });
     expect(leftover.removed).toBe(0);
     expect((await s.getStorage().list("tmp/")).items.map((row) => row.key)).toEqual([liveKey]);

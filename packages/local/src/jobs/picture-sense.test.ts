@@ -381,7 +381,7 @@ describe("a picture is looked at before it is used", () => {
     expect(asks).toHaveLength(2);
     expect(asks[1]!.prompt).toContain(JSON_ONLY_LINE);
     // What came back the first time is kept in the log for whoever looks.
-    expect(t.s.log.list(done.id).some((row) => row.action === "picture_check_unread" && JSON.stringify(row.detail).includes("I cannot say."))).toBe(true);
+    expect((await t.s.log.list(done.id)).some((row) => row.action === "picture_check_unread" && JSON.stringify(row.detail).includes("I cannot say."))).toBe(true);
     t.s.db.close();
   }, 30_000);
 

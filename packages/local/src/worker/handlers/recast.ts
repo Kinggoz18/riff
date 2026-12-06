@@ -1120,7 +1120,7 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
           });
         },
         reserveRetry: async () => {
-          deps.ledger.reserve({
+          await deps.ledger.reserve({
             jobId: job.id,
             projectId: payload.projectId,
             kind: "retry",
@@ -1241,7 +1241,7 @@ async function splitStems(
         return paid;
       },
       reserve: async () => {
-        const row = deps.ledger.reserve({
+        const row = await deps.ledger.reserve({
           jobId: job.id,
           projectId: payload.projectId,
           caps: deps.settings.getBudget(),
@@ -1250,10 +1250,10 @@ async function splitStems(
         return { id: row.id };
       },
       settle: async (callId, cost, predictionId) => {
-        deps.ledger.settle(callId, cost, predictionId);
+        await deps.ledger.settle(callId, cost, predictionId);
       },
       release: async (callId) => {
-        deps.ledger.release(callId);
+        await deps.ledger.release(callId);
       },
       checkpoint: async () => {
         const current = await deps.queue.get(job.id);
@@ -1449,7 +1449,7 @@ async function paidArtifact(
         return arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
       },
       reserve: async () => {
-        const row = deps.ledger.reserve({
+        const row = await deps.ledger.reserve({
           jobId: job.id,
           projectId: payload.projectId,
           caps: deps.settings.getBudget(),
@@ -1458,10 +1458,10 @@ async function paidArtifact(
         return { id: row.id };
       },
       settle: async (callId, cost, predictionId) => {
-        deps.ledger.settle(callId, cost, predictionId);
+        await deps.ledger.settle(callId, cost, predictionId);
       },
       release: async (callId) => {
-        deps.ledger.release(callId);
+        await deps.ledger.release(callId);
       },
       checkpoint: async () => {
         const current = await deps.queue.get(job.id);

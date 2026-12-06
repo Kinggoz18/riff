@@ -163,7 +163,7 @@ export async function describeVision(
       cancel: (id, jobUrls, cancelSignal) => client.cancelPrediction(id, cancelSignal ?? AbortSignal.timeout(15_000), jobUrls),
       streamOutputs: async () => [],
       reserve: async () => {
-        const row = opts.ledger.reserve({
+        const row = await opts.ledger.reserve({
           jobId: opts.jobId,
           projectId: opts.projectId,
           caps: opts.settings.getBudget(),
@@ -172,10 +172,10 @@ export async function describeVision(
         return { id: row.id };
       },
       settle: async (callId, cost, predictionId) => {
-        opts.ledger.settle(callId, cost, predictionId);
+        await opts.ledger.settle(callId, cost, predictionId);
       },
       release: async (callId) => {
-        opts.ledger.release(callId);
+        await opts.ledger.release(callId);
       },
       checkpoint: async () => {
         const current = await opts.queue.get(opts.jobId);

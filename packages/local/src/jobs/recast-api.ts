@@ -110,8 +110,8 @@ export async function enqueueRecastJob(opts: {
     const refs = result?.referenceSnapshot?.references ?? frozen.references;
     if (opts.qa && refs.some((use) => use.role === "identity")) {
       const sha = result?.draftSha256 ?? "";
-      const accepted = Boolean(sha && opts.qa.takeApproved(draft.id, sha));
-      const score = result?.generationId ? opts.qa.latestForGeneration(result.generationId) : null;
+      const accepted = Boolean(sha && await opts.qa.takeApproved(draft.id, sha));
+      const score = result?.generationId ? await opts.qa.latestForGeneration(result.generationId) : null;
       const passed = Boolean(score && (score.status === "pass" || score.status === "approved"));
       if (!accepted && (!passed || Boolean(result?.qualityWarnings?.length))) {
         throw invalidInput(
@@ -213,7 +213,7 @@ export async function enqueueRecastJob(opts: {
     job = next;
   }
   if (payload.quality === "final" && payload.draftSha256 && opts.gates) {
-    opts.gates.approve(job.id, "hd", payload.draftSha256);
+    await opts.gates.approve(job.id, "hd", payload.draftSha256);
   }
   return job;
 }

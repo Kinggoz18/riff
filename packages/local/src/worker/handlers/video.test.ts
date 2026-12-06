@@ -682,7 +682,7 @@ describe("video handler", () => {
     expect(captured.input.style_reference_images).toEqual(["https://files.example/fake/assets/ast_grade"]);
     expect(captured.input).not.toHaveProperty("image_weights");
     expect((result as { note?: string }).note).toBe("This model uses one reference strength.");
-    expect(s.log.list(job.id).some((row) => row.action === "note")).toBe(true);
+    expect((await s.log.list(job.id)).some((row) => row.action === "note")).toBe(true);
     s.db.close();
   }, 45_000);
 
@@ -1353,7 +1353,7 @@ describe("video handler", () => {
         draftSha256: draftResult.artifactSha256,
       },
     });
-    s.gates.approve(hdJob.id, "hd", draftResult.artifactSha256);
+    await s.gates.approve(hdJob.id, "hd", draftResult.artifactSha256);
     const hdClaim = await s.jobQueue.claim({ kinds: ["video"] });
     const hdCtx = {
       queue: s.jobQueue,
@@ -1446,7 +1446,7 @@ describe("video handler", () => {
         references: [{ source: { type: "asset", id: "ast_face" }, role: "scene", strength: 0.8 }],
       },
     });
-    s.gates.approve(job.id, "hd", draftSha);
+    await s.gates.approve(job.id, "hd", draftSha);
     const claimed = await s.jobQueue.claim({ kinds: ["video"] });
     const ctx = {
       queue: s.jobQueue,
@@ -1496,7 +1496,7 @@ describe("video handler", () => {
     expect(made.status, made.stderr).toBe(0);
     const draft = await s.getArtifacts().put(new Uint8Array(readFileSync(draftPath)), { kind: "video", contentType: "video/mp4", inputs: { n: 1 }, jobId: "job_draft", projectId: null, quality: "draft", parents: [] });
     const job = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { ...payloadBase(finalPick.id), durationSec: 4, quality: "final", hdMode: "upscale-draft", resolution: "1080p", draftSha256: draft.sha256 } });
-    s.gates.approve(job.id, "hd", draft.sha256);
+    await s.gates.approve(job.id, "hd", draft.sha256);
     const claimed = await s.jobQueue.claim({ kinds: ["video"] });
     const ctx = { queue: s.jobQueue, heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) };
     const result = (await handler(claimed!, ctx, new AbortController().signal)) as { assetId: string };

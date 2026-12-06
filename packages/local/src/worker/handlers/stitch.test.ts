@@ -176,8 +176,8 @@ describe("stitch handler", () => {
     };
     const off = await run();
     const on = await run({ mode: "off", steps: { loudness: true } });
-    expect(s.log.list(off.jobId).some((row) => row.action === "finish")).toBe(false);
-    const row = s.log.list(on.jobId).find((entry) => entry.action === "finish");
+    expect((await s.log.list(off.jobId)).some((row) => row.action === "finish")).toBe(false);
+    const row = (await s.log.list(on.jobId)).find((entry) => entry.action === "finish");
     expect(row?.detail).toMatchObject({ applied: ["loudness"] });
     const [before, after] = [await lufs(off.assetId), await lufs(on.assetId)];
     expect(Math.abs(after - -14)).toBeLessThan(Math.abs(before - -14));

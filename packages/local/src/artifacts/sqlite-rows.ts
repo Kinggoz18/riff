@@ -1,4 +1,4 @@
-import type { Artifact, ArtifactRows, Json } from "@riff/core";
+import type { Artifact, ArtifactRowStore, Json } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
 type Row = {
@@ -33,7 +33,7 @@ function toArtifact(r: Row): Artifact {
   };
 }
 
-export class SqliteArtifactRows implements ArtifactRows {
+export class SqliteArtifactRows implements ArtifactRowStore {
   constructor(private readonly db: AppDatabase) {}
 
   async get(sha256: string): Promise<Artifact | null> {
@@ -87,7 +87,7 @@ export class SqliteArtifactRows implements ArtifactRows {
   }
 
   /** Latest take per blob that any of these jobs produced. */
-  takesForJobs(jobIds: string[]): Artifact[] {
+  async takesForJobs(jobIds: string[]): Promise<Artifact[]> {
     if (jobIds.length === 0) return [];
     const marks = jobIds.map(() => "?").join(", ");
     const rows = this.db
@@ -104,7 +104,7 @@ export class SqliteArtifactRows implements ArtifactRows {
   }
 
   /** True when a take of this blob came from a job outside the given set. */
-  usedOutside(sha256: string, jobIds: string[]): boolean {
+  async usedOutside(sha256: string, jobIds: string[]): Promise<boolean> {
     const marks = jobIds.map(() => "?").join(", ");
     const row = this.db
       .prepare(`SELECT 1 AS hit FROM artifact_takes WHERE sha256 = ? AND (job_id IS NULL OR job_id NOT IN (${marks})) LIMIT 1`)
@@ -113,7 +113,7 @@ export class SqliteArtifactRows implements ArtifactRows {
   }
 
   /** Forgets a blob and its takes. The caller deletes the stored bytes. */
-  forget(sha256: string): void {
+  async forget(sha256: string): Promise<void> {
     this.db.prepare(`DELETE FROM artifact_takes WHERE sha256 = ?`).run(sha256);
     this.db.prepare(`DELETE FROM artifacts WHERE sha256 = ?`).run(sha256);
   }

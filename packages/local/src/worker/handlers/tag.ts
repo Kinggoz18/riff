@@ -153,15 +153,15 @@ export function createTagHandler(getDeps: () => TagHandlerDeps): JobHandler {
         const rows = parseBatchTags(text, batchOrder.length);
         const tagsByAsset: Record<string, string[]> = {};
         const missed: string[] = [];
-        batchOrder.forEach((id, i) => {
+        for (const [i, id] of batchOrder.entries()) {
           const got = rows[i];
           if (got) {
             tagsByAsset[id] = got;
-            deps.tags.replace(id, got);
+            await deps.tags.replace(id, got);
           } else {
             missed.push(id);
           }
-        });
+        }
         for (const id of missed) {
           await enqueueTagJob({
             ownerId: job.ownerId,
@@ -192,7 +192,7 @@ export function createTagHandler(getDeps: () => TagHandlerDeps): JobHandler {
       }
       const parsed = parseTags(text);
       const tags = "error" in parsed ? [] : parsed;
-      if (tags.length > 0) deps.tags.replace(payload.assetId, tags);
+      if (tags.length > 0) await deps.tags.replace(payload.assetId, tags);
       deps.log.append({
         jobId: job.id,
         projectId,

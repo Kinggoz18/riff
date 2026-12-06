@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { picksForTier, QA_TAG_SYSTEM, resolveRole } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { enqueueTagJob } from "../../jobs/tag-api.js";
-import { TagStore } from "../../qa/tags.js";
+import { SqliteTagStore } from "../../qa/tags.js";
 import { openLocal } from "../../runtime.js";
 import { resetWorkerForTests } from "../loop.js";
 import { clearHandlers } from "../registry.js";
@@ -71,7 +71,7 @@ describe("tag handler", () => {
       seed: null,
       createdAt: new Date().toISOString(),
     });
-    const tags = new TagStore(s.db);
+    const tags = new SqliteTagStore(s.db);
     const client = createFakeProvider({ kind: "replicate" });
     const handle = createTagHandler(() => ({
       queue: s.jobQueue,
@@ -106,7 +106,7 @@ describe("tag handler", () => {
       new AbortController().signal,
     )) as { tags: string[] };
     expect(result.tags).toEqual(["rain", "boat", "neon"]);
-    expect(tags.listForAsset("ast_still")).toEqual(["boat", "neon", "rain"]);
+    expect(await tags.listForAsset("ast_still")).toEqual(["boat", "neon", "rain"]);
     s.db.close();
   }, 60_000);
 
@@ -126,7 +126,7 @@ describe("tag handler", () => {
     let calls = 0;
     const submit = client.submit;
     client.submit = async (body, signal) => { calls += 1; return submit(body, signal); };
-    const tags = new TagStore(s.db);
+    const tags = new SqliteTagStore(s.db);
     const handle = createTagHandler(() => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, tags, dataDir, clock: { now: () => Date.now() }, clientFor: () => ({ client, pick }) }));
     await enqueueTagJob({ ownerId: "local", queue: s.jobQueue, assetId: "ast_a", assetIds: ["ast_a", "ast_b"], generationId: null, mediaKind: "image" });
     const claimed = (await s.jobQueue.claim({ kinds: ["tag"] }))!;

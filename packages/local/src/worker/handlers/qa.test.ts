@@ -8,7 +8,7 @@ import { emptyRecastPayload, emptyVideoPayload, picksForTier, QA_RECAST_SCORE_SY
 import { createFakeProvider, fakeStillBytes, imageOnlyVisionSchema } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { enqueueQaJob } from "../../jobs/qa-api.js";
-import { QaStore } from "../../qa/store.js";
+import { SqliteQaStore } from "../../qa/store.js";
 import { openLocal } from "../../runtime.js";
 import { resolveFfmpeg } from "../../ffmpeg/bin.js";
 import { resetWorkerForTests } from "../loop.js";
@@ -137,7 +137,7 @@ async function seed(opts: { dataDir: string; prompt?: string; take?: number; pro
       projectId: opts.projectId ?? null,
     },
   });
-  const qa = new QaStore(s.db);
+  const qa = new SqliteQaStore(s.db);
   const base = createFakeProvider({ kind: "replicate", ...(opts.vision === "clip" ? {} : { schemas: { [pick.id]: imageOnlyVisionSchema() } }) });
   return { s, pick, source, qa, base, references };
 }
@@ -146,7 +146,7 @@ function handlerFor(
   s: ReturnType<typeof openLocal>,
   client: ReturnType<typeof createFakeProvider>,
   pick: ReturnType<typeof resolveRole>,
-  qa: QaStore,
+  qa: SqliteQaStore,
   dataDir: string,
 ) {
   return createQaHandler(() => ({
@@ -279,14 +279,14 @@ describe("qa handler", () => {
     };
     const result = await handle(claimed!, ctx, new AbortController().signal);
     expect(result).toMatchObject({ identity: 69, style: 69, status: "fail", take: 1 });
-    const row = qa.latestForGeneration("gen_shot");
+    const row = await qa.latestForGeneration("gen_shot");
     expect(row?.status).toBe("fail");
     const listed = await s.jobQueue.list({ ownerId: "local", kind: ["video"] });
     const reshoot = listed.items.find((j) => j.id !== source.id);
     expect(reshoot).toBeTruthy();
     expect(reshoot?.payload).toMatchObject({ quality: "draft", qaTake: 2, reshoot: "gen_shot", references, sequenceClip: { id: "clp_selected", generationId: "gen_shot" } });
     expect((reshoot?.payload as { prompt: string }).prompt.endsWith("Keep the character's face, hair and outfit as in the reference images.")).toBe(true);
-    expect(s.log.list(job.id).some((e) => e.actor === "qa" && e.action === "fail")).toBe(true);
+    expect((await s.log.list(job.id)).some((e) => e.actor === "qa" && e.action === "fail")).toBe(true);
     const usage = await s.usage.list("local", { jobId: job.id });
     expect(usage.items.length).toBe(1);
     s.db.close();
@@ -346,7 +346,7 @@ describe("qa handler", () => {
     expect(result).toMatchObject({ status: "held", take: 3, identity: 69 });
     const listed = await s.jobQueue.list({ ownerId: "local", kind: ["video"] });
     expect(listed.items.filter((j) => j.id !== source.id)).toHaveLength(0);
-    expect(qa.latestForGeneration("gen_shot")?.status).toBe("held");
+    expect((await qa.latestForGeneration("gen_shot"))?.status).toBe("held");
     s.db.close();
   }, 60_000);
 
@@ -436,7 +436,7 @@ describe("qa handler", () => {
     });
     s.settings.set("qa", { floor: 70, maxReshoots: 2, autoReshoot: true });
     s.settings.set("budget", { perJobCalls: 1, perProjectCalls: 40, perJobRetries: 3, perProjectRetries: 12 });
-    s.ledger.reserve({ jobId: source.id, projectId: null, caps: s.settings.getBudget() });
+    await s.ledger.reserve({ jobId: source.id, projectId: null, caps: s.settings.getBudget() });
     const handle = handlerFor(s, base, pick, qa, dataDir);
     await enqueueQaJob({
       ownerId: "local",
@@ -520,7 +520,7 @@ describe("qa handler", () => {
     const result = await handle(claimed!, ctx, new AbortController().signal);
     expect(captured.some((prompt) => prompt.startsWith(QA_RECAST_SCORE_SYSTEM) && prompt.includes("wardrobe"))).toBe(true);
     expect(result).toMatchObject({ status: "unreadable", identity: null, style: null });
-    expect(qa.latestForGeneration("gen_shot")?.status).toBe("unreadable");
+    expect((await qa.latestForGeneration("gen_shot"))?.status).toBe("unreadable");
     s.db.close();
   }, 60_000);
 
@@ -607,7 +607,7 @@ describe("checks see the whole clip, on every shot", () => {
       const claimed = await seeded.s.jobQueue.claim({ kinds: ["qa"] });
       const ctx = { queue: seeded.s.jobQueue, heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => seeded.s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) };
       const result = await handle(claimed!, ctx, new AbortController().signal) as Record<string, unknown>;
-      const logged = seeded.s.log.list(claimed!.id).map((row) => row.action);
+      const logged = (await seeded.s.log.list(claimed!.id)).map((row) => row.action);
       seeded.s.db.close();
       return { result, logged };
     };
@@ -686,7 +686,7 @@ describe("several takes, best one kept", () => {
     expect((await s.repository.getShot("sht_keep"))!.latestGenerationId).toBe("gen_shot");
     await check("gen_two", second.id);
     expect((await s.repository.getShot("sht_keep"))!.latestGenerationId).toBe("gen_two");
-    expect(s.log.list(second.id).some((e) => e.action === "keep-take")).toBe(true);
+    expect((await s.log.list(second.id)).some((e) => e.action === "keep-take")).toBe(true);
     s.db.close();
   }, 90_000);
 });

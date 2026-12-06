@@ -112,7 +112,7 @@ export async function listLibraryReferences(opts: {
   if (!q) {
     const page = await opts.repository.listReferences(opts.ownerId, undefined, opts.page);
     const assetIds = page.items.flatMap((row) => row.assetIds);
-    const tagMap = opts.tags ? opts.tags.listForAssets(assetIds) : new Map<string, string[]>();
+    const tagMap = opts.tags ? await opts.tags.listForAssets(assetIds) : new Map<string, string[]>();
     return {
       items: (await Promise.all(page.items.map(async row => ({ row, asset: row.assetIds[0] ? await opts.repository.getAsset(row.assetIds[0]) : null })))).filter(({ asset }) => asset?.kind !== "video").map(({ row }) => publicReference(row, unionTags(tagMap, row.assetIds))),
       nextCursor: page.nextCursor,
@@ -121,7 +121,7 @@ export async function listLibraryReferences(opts: {
   const all = await allReferences(opts.repository, opts.ownerId);
   const rows = (await Promise.all(all.map(async row => ({ row, asset: row.assetIds[0] ? await opts.repository.getAsset(row.assetIds[0]) : null })))).filter(({ asset }) => asset?.kind !== "video").map(({ row }) => row);
   const assetIds = rows.flatMap((row) => row.assetIds);
-  const tagMap = opts.tags ? opts.tags.listForAssets(assetIds) : new Map<string, string[]>();
+  const tagMap = opts.tags ? await opts.tags.listForAssets(assetIds) : new Map<string, string[]>();
   const matched = rows
     .map((row) => publicReference(row, unionTags(tagMap, row.assetIds)))
     .filter((row) => matchesQuery(q, row.name, row.tags));
@@ -161,7 +161,7 @@ export async function listLibraryGenerated(opts: {
   const filter = { kinds: ["image", "video"], sources: opts.includeUploads ? ["generated", "stitch", "export", "upload"] : ["generated", "stitch", "export"], ...(opts.kind ? { kind: opts.kind === "clip" ? "video" : "image" } : {}) } satisfies Parameters<Repository["listAssets"]>[1];
   if (!q && !opts.includeUploads) {
     const page = await opts.repository.listAssets(opts.ownerId, filter, opts.page);
-    const tagMap = opts.tags ? opts.tags.listForAssets(page.items.map((row) => row.id)) : new Map<string, string[]>();
+    const tagMap = opts.tags ? await opts.tags.listForAssets(page.items.map((row) => row.id)) : new Map<string, string[]>();
     return {
       items: page.items.map((row) => toGenerated(row, tagMap.get(row.id) ?? [])),
       nextCursor: page.nextCursor,
@@ -171,7 +171,7 @@ export async function listLibraryGenerated(opts: {
   let cursor: string | undefined;
   for (;;) {
     const page = await opts.repository.listAssets(opts.ownerId, filter, cursor ? { cursor, limit: 200 } : { limit: 200 });
-    const tagMap = opts.tags ? opts.tags.listForAssets(page.items.map((row) => row.id)) : new Map<string, string[]>();
+    const tagMap = opts.tags ? await opts.tags.listForAssets(page.items.map((row) => row.id)) : new Map<string, string[]>();
     for (const row of page.items) {
       // Unfiled start pictures belong to their shot or reference. Explicit Assets uploads have a name.
       if (row.source === "upload" && row.kind === "image" && !row.name) continue;
@@ -187,7 +187,7 @@ export async function listLibraryGenerated(opts: {
 export async function getLibraryReference(opts: { ownerId: string; id: string; repository: Repository; tags?: TagStore }) {
   const row = await opts.repository.getReference(opts.id);
   if (!row || row.ownerId !== opts.ownerId) return null;
-  const tagMap = opts.tags ? opts.tags.listForAssets(row.assetIds) : new Map<string, string[]>();
+  const tagMap = opts.tags ? await opts.tags.listForAssets(row.assetIds) : new Map<string, string[]>();
   return publicReference(row, unionTags(tagMap, row.assetIds));
 }
 

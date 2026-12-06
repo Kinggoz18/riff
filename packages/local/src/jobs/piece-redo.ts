@@ -23,6 +23,6 @@ export async function enqueuePieceRedo(opts: { prior: Job; ownerId: string; queu
   }
   const job = await opts.queue.enqueue({ ownerId: opts.ownerId, kind: prior.kind, payload: queuedIdentityPayload(frozen), groupId: opts.groupId ?? prior.groupId ?? undefined,
     idempotencyKey: `${opts.accept ? "piece-accept" : "piece-redo"}:${prior.id}`, maxAttempts: 3, timeoutMs: prior.timeoutMs });
-  if (frozen.quality === "final" && frozen.draftSha256 && opts.gates) opts.gates.approve(job.id, "hd", frozen.draftSha256);
+  if (frozen.quality === "final" && frozen.draftSha256 && opts.gates) await opts.gates.approve(job.id, "hd", frozen.draftSha256);
   return job;
 }

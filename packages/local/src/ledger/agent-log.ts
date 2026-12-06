@@ -1,26 +1,25 @@
-import { assertJson, type Clock, type Id, type Json, systemClock } from "@riff/core";
+import { assertJson, type AgentActor, type AgentLogEntry, type AgentLogRow, type AgentLog as AgentLogStore, type Clock, type Id, type Json, systemClock } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
-export type AgentActor = "planner" | "runner" | "qa" | "chain" | "user";
+export type { AgentActor, AgentLogRow };
+/** The agent log, whatever database keeps it. */
+export type AgentLog = AgentLogStore;
 
-export type AgentLogRow = {
-  id: number;
-  jobId: Id | null;
-  projectId: Id | null;
-  actor: AgentActor;
-  action: string;
-  stage: string | null;
-  detail: Json;
-  createdAt: number;
-};
-
-export class AgentLog {
+/** The agent log in the local database. Appends are written at once. */
+export class SqliteAgentLog implements AgentLogStore {
   constructor(
     private readonly db: AppDatabase,
     private readonly clock: Clock = systemClock,
   ) {}
 
-  append(entry: { jobId?: Id | null; projectId?: Id | null; actor: AgentActor; action: string; stage?: string | null; detail?: Json }): AgentLogRow {
+  append(entry: AgentLogEntry): void {
+    this.write(entry);
+  }
+
+  async flush(): Promise<void> {}
+
+  /** Writes one entry and returns it with its id. */
+  write(entry: AgentLogEntry): AgentLogRow {
     const detail = entry.detail ?? {};
     assertJson(detail, "The log detail");
     const createdAt = Math.floor(this.clock.now());
@@ -41,7 +40,7 @@ export class AgentLog {
     };
   }
 
-  list(jobId: Id): AgentLogRow[] {
+  async list(jobId: Id): Promise<AgentLogRow[]> {
     const rows = this.db.prepare(`SELECT * FROM agent_log WHERE job_id = ? ORDER BY id ASC`).all(jobId) as Array<{
       id: number;
       job_id: string | null;

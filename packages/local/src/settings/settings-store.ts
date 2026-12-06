@@ -9,7 +9,7 @@ import {
   parseRolePick,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
-  LOCAL, RiffError, recastModelIn, recastModelsFor, type Deployment } from "@riff/core";
+  LOCAL, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
 export type ModelRoles = Record<ModelRole, string>;
@@ -93,26 +93,45 @@ export function parseBudget(raw: Partial<BudgetCaps> | Record<string, unknown> |
   return caps;
 }
 
-/** JSON settings keyed by name. */
-export class SettingsStore {
-  /** The deployment decides which saved values apply: a fixed call cap, no automatic reshoots, the Recast models it offers. */
-  constructor(private readonly db: AppDatabase, readonly deployment: Deployment = LOCAL) {}
+/** Settings in the local database's `settings` table. */
+export class SqliteSettingsBackend implements SettingsBackend {
+  constructor(private readonly db: AppDatabase) {}
 
-  get<T>(key: string): T | null {
+  get(key: string): unknown {
     const row = this.db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as { value_json: string } | undefined;
-    if (!row) return null;
-    return JSON.parse(row.value_json) as T;
+    return row ? (JSON.parse(row.value_json) as unknown) : null;
   }
 
   set(key: string, value: unknown): void {
-    assertJson(value, "The settings value");
-    this.assertEditionAllows(key, value);
     this.db
       .prepare(
         `INSERT INTO settings (key, value_json) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
       )
       .run(key, JSON.stringify(value));
+  }
+}
+
+/** JSON settings keyed by name, read through typed getters with their defaults. */
+export class SettingsStore {
+  private readonly backend: SettingsBackend;
+
+  /**
+   * The deployment decides which saved values apply: a fixed call cap, no automatic reshoots, the Recast models it offers.
+   * Pass the local database, or any other place settings live.
+   */
+  constructor(backend: AppDatabase | SettingsBackend, readonly deployment: Deployment = LOCAL) {
+    this.backend = "prepare" in backend ? new SqliteSettingsBackend(backend) : backend;
+  }
+
+  get<T>(key: string): T | null {
+    return (this.backend.get(key) as T | null | undefined) ?? null;
+  }
+
+  set(key: string, value: unknown): void {
+    assertJson(value, "The settings value");
+    this.assertEditionAllows(key, value);
+    this.backend.set(key, value);
   }
 
   getOnboarded(): boolean {

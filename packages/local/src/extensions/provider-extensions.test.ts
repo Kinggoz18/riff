@@ -63,8 +63,8 @@ describe("provider extensions", () => {
     // Downloads go through Riff and only to a declared host.
     await expect(client.streamUrl("https://elsewhere.example/x.png")).rejects.toThrow(/declared/);
     // The call it handled is in Riff's table, under its own id, and nowhere else.
-    expect(store.list("toy", "predictions").items.map((row) => (row.value as { prompt: string }).prompt)).toEqual(["a boat"]);
-    expect(store.list("replicate", "predictions").items).toEqual([]);
+    expect((await store.list("toy", "predictions")).items.map((row) => (row.value as { prompt: string }).prompt)).toEqual(["a boat"]);
+    expect((await store.list("replicate", "predictions")).items).toEqual([]);
   }, 30_000);
 
   it("hands the key over once, keeps the process out of files and other programs, and mediates every storage call", async () => {
@@ -80,28 +80,28 @@ describe("provider extensions", () => {
     }
   }, 30_000);
 
-  it("keeps each extension's rows apart, applies limits, and purges", () => {
+  it("keeps each extension's rows apart, applies limits, and purges", async () => {
     const { store } = installWithStore();
-    store.set("a", "notes", "k", { n: 1 });
-    store.set("b", "notes", "k", { n: 2 });
-    expect(store.get("a", "notes", "k")).toEqual({ n: 1 });
-    expect(store.get("b", "notes", "k")).toEqual({ n: 2 });
-    expect(store.get("a", "notes", "missing")).toBeNull();
-    for (const k of ["x1", "x2", "y1"]) store.set("a", "list", k, k);
-    expect(store.list("a", "list", { prefix: "x" }).items.map((r) => r.key)).toEqual(["x1", "x2"]);
-    const page = store.list("a", "list", { limit: 2 });
+    await store.set("a", "notes", "k", { n: 1 });
+    await store.set("b", "notes", "k", { n: 2 });
+    expect(await store.get("a", "notes", "k")).toEqual({ n: 1 });
+    expect(await store.get("b", "notes", "k")).toEqual({ n: 2 });
+    expect(await store.get("a", "notes", "missing")).toBeNull();
+    for (const k of ["x1", "x2", "y1"]) await store.set("a", "list", k, k);
+    expect((await store.list("a", "list", { prefix: "x" })).items.map((r) => r.key)).toEqual(["x1", "x2"]);
+    const page = await store.list("a", "list", { limit: 2 });
     expect(page.next).toBe("x2");
-    expect(store.list("a", "list", { limit: 2, after: page.next! }).items.map((r) => r.key)).toEqual(["y1"]);
-    expect(() => store.set("a", "Bad Name", "k", 1)).toThrow(/collection name/);
-    expect(() => store.set("a", "notes", "", 1)).toThrow(/storage key/);
-    expect(() => store.set("a", "notes", "big", "x".repeat(EXTENSION_LIMITS.valueBytes))).toThrow(/too large/);
-    for (let i = 0; i < 87; i++) store.set("a", "fill", `k${i}`, "y".repeat(60_000));
-    expect(() => store.set("a", "fill", "more", "y".repeat(60_000))).toThrow(/used the storage/);
-    expect(store.set("b", "notes", "k2", 1)).toEqual({ ok: true });
-    expect(store.delete("a", "notes", "k")).toEqual({ deleted: true });
-    expect(store.purge("a")).toBeGreaterThan(0);
-    expect(store.usage("a")).toEqual({ rows: 0, bytes: 0 });
-    expect(store.usage("b").rows).toBe(2);
+    expect((await store.list("a", "list", { limit: 2, after: page.next! })).items.map((r) => r.key)).toEqual(["y1"]);
+    await expect(store.set("a", "Bad Name", "k", 1)).rejects.toThrow(/collection name/);
+    await expect(store.set("a", "notes", "", 1)).rejects.toThrow(/storage key/);
+    await expect(store.set("a", "notes", "big", "x".repeat(EXTENSION_LIMITS.valueBytes))).rejects.toThrow(/too large/);
+    for (let i = 0; i < 87; i++) await store.set("a", "fill", `k${i}`, "y".repeat(60_000));
+    await expect(store.set("a", "fill", "more", "y".repeat(60_000))).rejects.toThrow(/used the storage/);
+    expect(await store.set("b", "notes", "k2", 1)).toEqual({ ok: true });
+    expect(await store.delete("a", "notes", "k")).toEqual({ deleted: true });
+    expect(await store.purge("a")).toBeGreaterThan(0);
+    expect(await store.usage("a")).toEqual({ rows: 0, bytes: 0 });
+    expect((await store.usage("b")).rows).toBe(2);
   });
 
   it("refuses a manifest that reaches outside its folder", () => {

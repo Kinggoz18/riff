@@ -42,7 +42,7 @@ export async function sendSavedVoices(opts: SendVoicesOpts): Promise<VoiceSent[]
   if (!opts.projectId || !opts.shotId) return [];
   const [project, shot] = await Promise.all([opts.repository.getProject(opts.projectId), opts.repository.getShot(opts.shotId)]);
   if (!project || !shot || project.ownerId !== opts.ownerId) return [];
-  const speakers = speakerVoices({ ownerId: opts.ownerId, project, shot, voices: opts.voices });
+  const speakers = await speakerVoices({ ownerId: opts.ownerId, project, shot, voices: opts.voices });
   if (!speakers.length) return [];
   const take = voiceTakeOf(opts.schema);
   const notes = new Map<string, string>();
@@ -86,7 +86,7 @@ async function sampleLink(opts: SendVoicesOpts, voice: SpeakerVoice, maxMs: numb
 /** The voice id for a speaker on a model that binds one: remembered, else made once from the sample by the named endpoint. */
 async function boundVoice(opts: SendVoicesOpts, voice: SpeakerVoice, maker: string | null, index: number, notes: Map<string, string>): Promise<{ voiceId: string } | Record<string, never>> {
   if (!maker) { notes.set(voice.key, "This model binds a voice but names no way to make one."); return {}; }
-  const saved = opts.voices.get(opts.ownerId, voice.key);
+  const saved = await opts.voices.get(opts.ownerId, voice.key);
   const known = saved?.made?.[maker];
   if (known) return { voiceId: known };
   const model = await opts.client.getModel(maker);
@@ -108,9 +108,9 @@ async function boundVoice(opts: SendVoicesOpts, voice: SpeakerVoice, maker: stri
       get: (id, urls, signal) => opts.client.getPrediction(id, signal ?? opts.signal, urls),
       cancel: (id, urls, signal) => opts.client.cancelPrediction(id, signal ?? AbortSignal.timeout(15_000), urls),
       streamOutputs: async () => [],
-      reserve: async () => ({ id: opts.ledger.reserve({ jobId: opts.jobId, projectId: opts.projectId, caps: opts.settings.getBudget(), provider: opts.pick.provider }).id }),
-      settle: async (callId, cost, predictionId) => { opts.ledger.settle(callId, cost, predictionId); },
-      release: async (callId) => { opts.ledger.release(callId); },
+      reserve: async () => ({ id: (await opts.ledger.reserve({ jobId: opts.jobId, projectId: opts.projectId, caps: opts.settings.getBudget(), provider: opts.pick.provider })).id }),
+      settle: async (callId, cost, predictionId) => { await opts.ledger.settle(callId, cost, predictionId); },
+      release: async (callId) => { await opts.ledger.release(callId); },
       checkpoint: async () => readPaidCheckpoint(((await opts.queue.get(opts.jobId))?.checkpoint as Record<string, unknown> | null)?.[checkpointKey]),
       saveCheckpoint: async (cp: PaidCheckpoint) => {
         const current = (await opts.queue.get(opts.jobId))?.checkpoint as Record<string, unknown> | null;
@@ -123,6 +123,6 @@ async function boundVoice(opts: SendVoicesOpts, voice: SpeakerVoice, maker: stri
   await recordCharge(opts.usage, paidWithEstimate({ userId: opts.ownerId, jobId: opts.jobId, role: opts.role, pick: { ...opts.pick, id: maker }, result: paid, modelRates: model.rates }));
   const voiceId = madeVoiceId((await opts.client.getPrediction(paid.predictionId, opts.signal)).output);
   if (!voiceId) { notes.set(voice.key, "The voice endpoint returned no voice."); return {}; }
-  opts.voices.remember(opts.ownerId, voice.key, maker, voiceId);
+  await opts.voices.remember(opts.ownerId, voice.key, maker, voiceId);
   return { voiceId };
 }

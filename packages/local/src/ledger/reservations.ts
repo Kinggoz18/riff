@@ -1,21 +1,9 @@
-import { budgetError, newId, wouldExceed, type BudgetCaps, type CapKind, type Clock, type Id, type MicroUsd, systemClock } from "@riff/core";
+import { budgetError, newId, wouldExceed, type BudgetCaps, type CallLedger, type CapKind, type Clock, type Id, type MicroUsd, type Reservation, type ReservationState, systemClock } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
-export type ReservationState = "held" | "settled" | "released";
-
-export type Reservation = {
-  id: Id;
-  jobId: Id;
-  projectId: Id | null;
-  units: number;
-  kind: CapKind;
-  provider: string | null;
-  settledMicroUsd: MicroUsd | null;
-  predictionId: string | null;
-  state: ReservationState;
-  createdAt: number;
-  settledAt: number | null;
-};
+export type { Reservation, ReservationState };
+/** The call holds, whatever database keeps them. */
+export type Ledger = CallLedger;
 
 type Row = {
   id: string;
@@ -45,7 +33,8 @@ const toRow = (r: Row): Reservation => ({
   settledAt: r.settled_at,
 });
 
-export class Ledger {
+/** Call holds in the local database. Each method runs to the end before another starts, so a cap check and its hold are one step. */
+export class SqliteLedger implements CallLedger {
   constructor(
     private readonly db: AppDatabase,
     private readonly clock: Clock = systemClock,
@@ -56,7 +45,11 @@ export class Ledger {
     return typeof row?.parent === "string" && row.parent ? row.parent : projectId;
   }
 
-  openCount(scope: { jobId?: Id; projectId?: Id | null; kind: CapKind }): number {
+  async openCount(scope: { jobId?: Id; projectId?: Id | null; kind: CapKind }): Promise<number> {
+    return this.count(scope);
+  }
+
+  private count(scope: { jobId?: Id; projectId?: Id | null; kind: CapKind }): number {
     let sql = `SELECT COALESCE(SUM(units), 0) AS n FROM reservations WHERE state IN ('held','settled') AND kind = ?`;
     const args: unknown[] = [scope.kind];
     if (scope.jobId) {
@@ -71,11 +64,11 @@ export class Ledger {
     return Number(row.n ?? 0);
   }
 
-  reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null }): Reservation {
+  async reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null }): Promise<Reservation> {
     opts = { ...opts, projectId: opts.projectId ? this.projectScope(opts.projectId) : null };
     const kind: CapKind = opts.kind ?? "call";
-    const jobUsed = this.openCount({ jobId: opts.jobId, kind });
-    const projectUsed = opts.projectId ? this.openCount({ projectId: opts.projectId, kind }) : 0;
+    const jobUsed = this.count({ jobId: opts.jobId, kind });
+    const projectUsed = opts.projectId ? this.count({ projectId: opts.projectId, kind }) : 0;
     const jobCap = kind === "retry" ? opts.caps.perJobRetries : opts.caps.perJobCalls;
     const projectCap = kind === "retry" ? opts.caps.perProjectRetries : opts.caps.perProjectCalls;
     const over = wouldExceed({ add: 1, jobUsed, projectUsed, jobCap, projectCap });
@@ -103,7 +96,7 @@ export class Ledger {
     };
   }
 
-  settle(id: Id, costMicroUsd: MicroUsd, predictionId: string): void {
+  async settle(id: Id, costMicroUsd: MicroUsd, predictionId: string): Promise<void> {
     const now = Math.floor(this.clock.now());
     this.db
       .prepare(
@@ -112,27 +105,27 @@ export class Ledger {
       .run(costMicroUsd, predictionId, now, id);
   }
 
-  release(id: Id): void {
+  async release(id: Id): Promise<void> {
     this.db.prepare(`UPDATE reservations SET state = 'released', settled_at = ? WHERE id = ? AND state = 'held'`).run(Math.floor(this.clock.now()), id);
   }
 
-  releaseHeldForJob(jobId: Id): number {
+  async releaseHeldForJob(jobId: Id): Promise<number> {
     const now = Math.floor(this.clock.now());
     const r = this.db.prepare(`UPDATE reservations SET state = 'released', settled_at = ? WHERE job_id = ? AND state = 'held'`).run(now, jobId);
     return r.changes;
   }
 
-  listHeld(): Reservation[] {
-    const rows = this.db.prepare(`SELECT * FROM reservations WHERE state = 'held'`).all() as Row[];
+  async listHeld(limit = 500): Promise<Reservation[]> {
+    const rows = this.db.prepare(`SELECT * FROM reservations WHERE state = 'held' ORDER BY created_at ASC, id ASC LIMIT ?`).all(limit) as Row[];
     return rows.map(toRow);
   }
 
-  get(id: Id): Reservation | null {
+  async get(id: Id): Promise<Reservation | null> {
     const row = this.db.prepare(`SELECT * FROM reservations WHERE id = ?`).get(id) as Row | undefined;
     return row ? toRow(row) : null;
   }
 
-  clearProject(projectId: Id): void {
+  async clearProject(projectId: Id): Promise<void> {
     const now = Math.floor(this.clock.now());
     this.db
       .prepare(`UPDATE reservations SET state = 'released', settled_at = ? WHERE project_id = ? AND state IN ('held', 'settled')`)

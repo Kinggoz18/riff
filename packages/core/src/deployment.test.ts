@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
+import { ACCOUNT_ROUTES, accountRouteHidden, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -132,5 +132,27 @@ describe("Recast models per deployment", () => {
     expect(recastModelIn(LOCAL, null)).toBe(RECAST_MODELS[0]!.key);
     expect(recastModelIn(ONLINE, "replicate-omni")).toBe("fal-one-step");
     expect(recastModelIn(ONLINE, null)).toBe("fal-one-step");
+  });
+});
+
+describe("who uses the app, and where keys and settings come from", () => {
+  it("the free app has one person, saved keys and its own settings; the online service has accounts and the server's keys", () => {
+    expect([LOCAL.identity, LOCAL.secrets, LOCAL.settings, LOCAL.worker]).toEqual(["single", "saved", "person", "in-process"]);
+    expect([ONLINE.identity, ONLINE.secrets, ONLINE.settings, ONLINE.worker]).toEqual(["accounts", "environment", "service", "separate"]);
+  });
+
+  it("serves the sign-in page and account API only where people sign in", () => {
+    for (const path of ACCOUNT_ROUTES) {
+      expect(accountRouteHidden(LOCAL, path), path).toBe(true);
+      expect(accountRouteHidden(LOCAL, `${path}/deeper`), path).toBe(true);
+      expect(accountRouteHidden(ONLINE, path), path).toBe(false);
+    }
+    expect(accountRouteHidden(LOCAL, "/sign-inside")).toBe(false);
+  });
+
+  it("asks for sign-in on every page and API route online, except sign-in, Next's files and static files", () => {
+    for (const path of ["/", "/generate", "/library", "/api/jobs", "/api/media/ast_1", "/api/media/ast_1.mp4"]) expect(signInRequired(ONLINE, path), path).toBe(true);
+    for (const path of ["/sign-in", "/api/account/code", "/_next/static/x.js", "/art/logo-riff.webp", "/favicon.ico"]) expect(signInRequired(ONLINE, path), path).toBe(false);
+    for (const path of ["/", "/api/jobs"]) expect(signInRequired(LOCAL, path), path).toBe(false);
   });
 });

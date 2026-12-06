@@ -163,7 +163,7 @@ describe("enqueueVideoJob HD freeze", () => {
     expect(frozen.references).toEqual([{ source: { type: "asset", id: "ast_draft" }, role: "identity", strength: 0.8, character: "Draft", characterSource: "reference:ref_draft" }]);
     expect(frozen.quality).toBe("final");
     expect(frozen.draftSha256).toBe("a".repeat(64));
-    expect(s.gates.valid(hd.id, "hd", "a".repeat(64))).toBe(true);
+    expect(await s.gates.valid(hd.id, "hd", "a".repeat(64))).toBe(true);
     s.db.close();
   });
 
@@ -475,7 +475,7 @@ describe("auto routing", () => {
     expect(p.faceModel).toMatchObject({ provider: "fal", id: "minimax/h3-max/reference-to-video" });
     expect(p.routed).toMatchObject({ rule: 3, final: { provider: "fal", id: "minimax/h3-max/reference-to-video", resolution: "768p" } });
     expect(p.faceNote).toMatch(/^Auto picked/);
-    expect(s.log.list(draft.id).find((row) => row.action === "router_decision")?.detail).toMatchObject({ mode: "auto", rule: 3 });
+    expect((await s.log.list(draft.id)).find((row) => row.action === "router_decision")?.detail).toMatchObject({ mode: "auto", rule: 3 });
     const claimed = await s.jobQueue.claim({ kinds: ["video"] });
     await s.jobQueue.complete(draft.id, claimed!.claimToken, { artifactSha256: "a".repeat(64), generationId: "gen_auto", assetId: "ast_missing" });
     // Settings change after the draft; HD still follows the frozen pick.
@@ -531,17 +531,17 @@ describe("shadow routing", () => {
     s.settings.set("modelRoles", picksForTier("medium"));
     const args = { ownerId: "local", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, gates: s.gates, hash: nodeSha256, log: s.log };
     const job = await enqueueVideoJob({ ...args, body: { prompt: "shadow boat", groupId: "shadow" } });
-    const rows = s.log.list(job.id).filter((row) => row.action === "router_decision");
+    const rows = (await s.log.list(job.id)).filter((row) => row.action === "router_decision");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.detail).toMatchObject({ mode: "shadow", rule: 7 });
     expect((job.payload as VideoPayload).faceModel?.id).toBe("alibaba/wan-3.0/reference-to-video");
     // A chained shot logs the rule it would use.
     const chained = await enqueueVideoJob({ ...args, body: { prompt: "chained boat", groupId: "shadow", shotCut: "continue", mode: "text" } });
-    expect(s.log.list(chained.id).find((row) => row.action === "router_decision")?.detail).toMatchObject({ rule: 3, final: "fal:minimax/h3-max/reference-to-video" });
+    expect((await s.log.list(chained.id)).find((row) => row.action === "router_decision")?.detail).toMatchObject({ rule: 3, final: "fal:minimax/h3-max/reference-to-video" });
     // Auto mode is a different feature: no shadow row.
     s.settings.set("routingMode", "auto");
     const auto = await enqueueVideoJob({ ...args, body: { prompt: "auto boat", groupId: "shadow" } });
-    expect(s.log.list(auto.id).some((row) => row.action === "router_decision")).toBe(false);
+    expect((await s.log.list(auto.id)).some((row) => row.action === "router_decision")).toBe(false);
     s.db.close();
   });
 });
@@ -713,7 +713,7 @@ describe("real-face enqueue", () => {
       await s.jobQueue.fail(claimed.id, claimed.claimToken, error.toJobError());
     }
     expect((await s.jobQueue.get(failed.id))!.status).toBe("failed");
-    expect(s.ledger.openCount({ jobId: failed.id, kind: "call" })).toBe(0);
+    expect(await s.ledger.openCount({ jobId: failed.id, kind: "call" })).toBe(0);
 
     s.db.close();
   });

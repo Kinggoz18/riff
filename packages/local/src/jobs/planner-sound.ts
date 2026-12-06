@@ -389,7 +389,7 @@ export async function enqueuePlannerVoices(opts: SoundOpts): Promise<Job<EditPay
   for (const line of status.missing) {
     // The speaker's saved voice goes with the line, for a speech model that can match a sound.
     const person = speakerOf(castMemory, line.who);
-    const sample = person && opts.voices ? opts.voices.get(opts.ownerId, voiceKey(person, opts.project.id))?.assetId : null;
+    const sample = person && opts.voices ? (await opts.voices.get(opts.ownerId, voiceKey(person, opts.project.id)))?.assetId : null;
     out.push(await enqueueEditJob({
       ownerId: opts.ownerId, groupId: opts.groupId, batch: true,
       body: { op: "speech", text: line.text, voiceId: line.voiceId, ...(line.delivery ? { delivery: line.delivery } : {}), ...(line.voiceNote ? { voiceNote: line.voiceNote } : {}), ...(line.before ? { before: line.before } : {}), ...(sample ? { voiceSampleAssetId: sample } : {}), consent: true, name: `Shot ${line.shotIndex + 1} voice`, planner: { projectId: opts.project.id, shotId: line.shotId, use: "voice", line: line.line } },

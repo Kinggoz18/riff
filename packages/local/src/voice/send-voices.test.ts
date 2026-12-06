@@ -115,7 +115,7 @@ describe("the same Library person sends the same saved voice in every plan and p
     expect(String(t.made[0]!.voice_url)).toBeTruthy();
     const ids = bound.map((row) => (row.input.elements as Array<{ voice_id?: string }>)[0]!.voice_id);
     expect(new Set(ids)).toEqual(new Set(["voice_of_1"]));
-    expect(t.s.voices.get("local", "ref_maya")!.made).toEqual({ [MAKER]: "voice_of_1" });
+    expect((await t.s.voices.get("local", "ref_maya"))!.made).toEqual({ [MAKER]: "voice_of_1" });
     for (const row of bound) expect(row.sent.map((r) => r.how)).toEqual(["bound"]);
 
     // A model that takes no voice: the same words, word for word, in both projects, under either name she goes by.
@@ -123,7 +123,7 @@ describe("the same Library person sends the same saved voice in every plan and p
     for (const [f, i] of takes) worded.push(await t.send("words", f, i));
     expect(new Set(worded.map((row) => row.words)).size).toBe(1);
     for (const [n, row] of worded.entries()) { expect(row.sent.map((r) => r.how)).toEqual(["words"]); expect(String(row.input.prompt)).toContain(`${takes[n]![0].name} (${voice.words || row.words}) says`); }
-    expect(worded[0]!.words).toBe(t.s.voices.get("local", "ref_maya")!.words);
+    expect(worded[0]!.words).toBe((await t.s.voices.get("local", "ref_maya"))!.words);
     t.s.db.close();
   }, 120_000);
 

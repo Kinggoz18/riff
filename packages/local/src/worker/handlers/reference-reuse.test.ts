@@ -67,7 +67,7 @@ for (const pack of STYLE_PACKS) for (const kind of ["video", "image"] as const) 
   expect(h.inputs[0]?.prompt).not.toContain("style only");
   expect(h.inputs[0]?.style_reference_images).toBeUndefined();
   if (shape === "single") expect(h.inputs[0]?.image).toBe("https://files.example/fake/assets/ast_a");
-  expect(h.s.log.list(job.id).filter(row => (row.detail as { message?: string }).message === COVER_NOTE)).toHaveLength(1);
+  expect((await h.s.log.list(job.id)).filter(row => (row.detail as { message?: string }).message === COVER_NOTE)).toHaveLength(1);
   expect(out.referenceSnapshot?.references).toEqual(refs);
   h.close();
 }, 45000);
@@ -120,7 +120,7 @@ it("refuses to drop a real Cel Library preview on a full single-image model", as
   await expect(h.run(job)).rejects.toThrow(/accepts 1 reference/);
   expect(h.inputs).toHaveLength(0);
   expect(h.lists()).toBe(0);
-  expect(h.s.log.list(job.id).some(row => (row.detail as { message?: string }).message === COVER_NOTE)).toBe(false);
+  expect((await h.s.log.list(job.id)).some(row => (row.detail as { message?: string }).message === COVER_NOTE)).toBe(false);
   h.close();
 });
 
@@ -131,6 +131,6 @@ it("drops only the built-in cover when a separate style field is already full", 
   expect(h.inputs[0]?.style_reference_images).toEqual(["https://files.example/fake/assets/ast_b"]);
   expect(h.lists()).toBe(0);
   expect(out.referenceSnapshot?.references).toEqual([b]);
-  expect(h.s.log.list(job.id).some(row => (row.detail as { message?: string }).message === COVER_NOTE)).toBe(true);
+  expect((await h.s.log.list(job.id)).some(row => (row.detail as { message?: string }).message === COVER_NOTE)).toBe(true);
   h.close();
 }, 45000);

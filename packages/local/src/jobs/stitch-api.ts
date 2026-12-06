@@ -185,7 +185,7 @@ export async function enqueuePlannerHd(opts: {
   if (!frozen[0]) throw invalidInput("Plan the shots first.", "");
   if (frozen.some(row => (jobs.find(job => job.id === row.draftJobId)?.payload as VideoPayload | undefined)?.joinAfter === false)) {
     const sha = (draftCut.result as { artifactSha256?: string } | null)?.artifactSha256;
-    if (!sha || !opts.gates.valid(draftCut.id, "use-take", sha)) throw invalidInput("Use the cut in Review before making HD.", "Review the joined cut and choose Use this take.");
+    if (!sha || !await opts.gates.valid(draftCut.id, "use-take", sha)) throw invalidInput("Use the cut in Review before making HD.", "Review the joined cut and choose Use this take.");
   }
   const hdRun: HdRun = { cutId: draftCut.id, shots: frozen };
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir,

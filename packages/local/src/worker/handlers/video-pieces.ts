@@ -140,8 +140,8 @@ export async function renderVideoPieces(opts: { /** Pieces kept under the minimu
         submit: requestId => opts.client.submit({ model: opts.pick.id, version: opts.model.versionId ?? opts.pick.id, input: input as Record<string, unknown>, route: packet.slots.length || packet.sourceUrl || packet.guideUrl ? "visual" : "standard", idempotencyKey: requestId, outputShape: { durationSec: packet.piece.callSec } }, signal),
         get: (id, urls, getSignal) => opts.client.getPrediction(id, getSignal ?? signal, urls), cancel: (id, urls, cancelSignal) => opts.client.cancelPrediction(id, cancelSignal ?? AbortSignal.timeout(15_000), urls),
         checkpoint: async () => readPaidCheckpoint(row.paid), saveCheckpoint: async paid => { row.paid = paid; await save(); },
-        reserve: async () => ({ id: deps.ledger.reserve({ jobId: job.id, projectId: opts.projectId, caps: deps.settings.getBudget(), provider: opts.pick.provider }).id }),
-        settle: async (id, cost, predictionId) => { deps.ledger.settle(id, cost, predictionId); }, release: async id => { deps.ledger.release(id); },
+        reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: opts.projectId, caps: deps.settings.getBudget(), provider: opts.pick.provider })).id }),
+        settle: async (id, cost, predictionId) => { await deps.ledger.settle(id, cost, predictionId); }, release: async id => { await deps.ledger.release(id); },
         log: async entry => { deps.log.append({ jobId: job.id, projectId: opts.projectId, actor: "runner", action: entry.action, stage: role, detail: entry.detail ?? {} }); },
         streamOutputs: async urls => {
           const url = urls[0]; if (!url) throw new RiffError("invalid_input", "The model returned no clip.", "Reshoot this take.");

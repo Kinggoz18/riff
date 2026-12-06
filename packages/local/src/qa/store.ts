@@ -1,37 +1,26 @@
-import { assertJson, iso, systemClock, type Clock, type Id } from "@riff/core";
-import { GateStore } from "../ledger/gates.js";
+import { assertJson, iso, systemClock, type Clock, type Id, type QaScoreRow, type QaScoreStatus, type QaScores } from "@riff/core";
+import { SqliteGateStore } from "../ledger/gates.js";
 import type { AppDatabase } from "../db/database.js";
 
-export type QaScoreStatus = "pass" | "fail" | "held" | "approved" | "unreadable" | "capped";
+export type { QaScoreRow, QaScoreStatus };
+/** Quality scores, whatever database keeps them. */
+export type QaStore = QaScores;
 
-export type QaScoreRow = {
-  id: string;
-  generationId: string;
-  shotId: string | null;
-  take: number;
-  identity: number;
-  style: number;
-  motion: number;
-  status: QaScoreStatus;
-  jobId: string | null;
-  createdAt: string;
-};
-
-export class QaStore {
+export class SqliteQaStore implements QaScores {
   constructor(
     private readonly db: AppDatabase,
     private readonly clock: Clock = systemClock,
   ) {}
 
-  approveTake(jobId: string, sha: string): void {
-    new GateStore(this.db).approve(jobId, "use-take", sha);
+  async approveTake(jobId: string, sha: string): Promise<void> {
+    new SqliteGateStore(this.db).approveNow(jobId, "use-take", sha);
   }
 
-  takeApproved(jobId: string, sha: string): boolean {
-    return new GateStore(this.db).valid(jobId, "use-take", sha);
+  async takeApproved(jobId: string, sha: string): Promise<boolean> {
+    return new SqliteGateStore(this.db).approvedShaNow(jobId, "use-take") === sha;
   }
 
-  save(row: QaScoreRow): QaScoreRow {
+  async save(row: QaScoreRow): Promise<QaScoreRow> {
     assertJson(row as unknown as Record<string, unknown>, "The QA score");
     this.db
       .prepare(
@@ -48,13 +37,13 @@ export class QaStore {
     return row;
   }
 
-  get(id: string): QaScoreRow | null {
+  async get(id: string): Promise<QaScoreRow | null> {
     return this.map(
       this.db.prepare(`SELECT * FROM qa_scores WHERE id = ?`).get(id) as Record<string, unknown> | undefined,
     );
   }
 
-  latestForGeneration(generationId: string): QaScoreRow | null {
+  async latestForGeneration(generationId: string): Promise<QaScoreRow | null> {
     return this.map(
       this.db
         .prepare(`SELECT * FROM qa_scores WHERE generation_id = ? ORDER BY take DESC, id DESC LIMIT 1`)
@@ -62,7 +51,7 @@ export class QaStore {
     );
   }
 
-  latestForShot(shotId: string): QaScoreRow | null {
+  async latestForShot(shotId: string): Promise<QaScoreRow | null> {
     return this.map(
       this.db
         .prepare(`SELECT * FROM qa_scores WHERE shot_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`)

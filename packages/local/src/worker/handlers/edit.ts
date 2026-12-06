@@ -183,9 +183,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
             const paid: PaidArtifact[] = arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
             return paid;
           },
-          reserve: async () => ({ id: deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider }).id }),
-          settle: async (callId, cost, predictionId) => { deps.ledger.settle(callId, cost, predictionId); },
-          release: async (callId) => { deps.ledger.release(callId); },
+          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider })).id }),
+          settle: async (callId, cost, predictionId) => { await deps.ledger.settle(callId, cost, predictionId); },
+          release: async (callId) => { await deps.ledger.release(callId); },
           checkpoint: async () => readPaidCheckpoint(((await deps.queue.get(job.id))?.checkpoint ?? {}) as PaidCheckpoint),
           saveCheckpoint: async (cp: PaidCheckpoint) => { await beat({ checkpoint: { ...(((await deps.queue.get(job.id))?.checkpoint ?? {}) as object), ...cp } }); },
           log: async (entry) => { deps.log.append({ jobId: job.id, projectId: null, actor: entry.actor === "user" ? "user" : "runner", action: entry.action, stage: entry.stage ?? null, detail: entry.detail ?? {} }); },

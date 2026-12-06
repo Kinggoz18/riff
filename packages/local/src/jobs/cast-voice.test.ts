@@ -76,7 +76,7 @@ describe("a cast member keeps one voice", () => {
     const asset = (await t.s.repository.getAsset(saved[0]!.assetId!))!;
     expect(asset).toMatchObject({ kind: "audio", contentType: "audio/wav", name: "Voice of Maya" });
     expect(saved[0]!.words).toMatch(/voice, adult, General American accent, \w+ pace$/);
-    expect(castVoices(t.s.voices, "local", a.project)).toMatchObject([{ castId: "cast_maya", key: "ref_maya", assetId: saved[0]!.assetId, by: "approved" }]);
+    expect(await castVoices(t.s.voices, "local", a.project)).toMatchObject([{ castId: "cast_maya", key: "ref_maya", assetId: saved[0]!.assetId, by: "approved" }]);
     t.s.db.close();
   }, 60_000);
 
@@ -87,7 +87,7 @@ describe("a cast member keeps one voice", () => {
     // Another project, another cast id, another name for her on screen: the Library person is the same.
     const b = await t.film([person("cast_9", "The presenter", { sourceId: "ref_maya" })], "The presenter", spoken(t.dataDir, "b.mp4", { fromSec: 0.2, speechSec: 1, tailSec: 0.2, video: true }), "b");
     expect(b.project.id).not.toBe(a.project.id);
-    const there = castVoice(t.s.voices, "local", b.project, (b.project.world.memory ?? parseWorld(b.project.world).memory!).cast[0]!);
+    const there = await castVoice(t.s.voices, "local", b.project, (b.project.world.memory ?? parseWorld(b.project.world).memory!).cast[0]!);
     expect(there).toMatchObject({ key: "ref_maya", assetId: first!.assetId, words: first!.words });
     const synced = await syncVoiceWords({ ...t.deps, project: b.project, speakers: ["The presenter"] });
     expect((synced.world.memory ?? parseWorld(synced.world).memory!).cast[0]!.voice).toBe(first!.words);
@@ -130,7 +130,7 @@ describe("a cast member keeps one voice", () => {
     expect(quiet.status).toBe(0);
     const silent = await t.media("ast_QUIET", join(t.dataDir, "quiet.wav"), "audio");
     expect(await saveCastVoice({ ...t.deps, key: "ref_maya", name: "Maya", assetId: silent, words: "", by: "person" })).toBeNull();
-    expect(t.s.voices.get("local", "ref_maya")).toBeNull();
+    expect(await t.s.voices.get("local", "ref_maya")).toBeNull();
     t.s.db.close();
   }, 60_000);
 });

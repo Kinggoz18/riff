@@ -342,6 +342,10 @@ export type ErrorCode =
   | "cancelled"
   | "budget"
   | "storage_local_only"
+  /** The request needs a signed-in person, where people sign in. */
+  | "unauthorized"
+  /** Too many requests of one kind in a short time; try again later. */
+  | "rate_limited"
   | "internal";
 
 /** What a person did with a take, kept locally so the harness can learn from it. Resettable in Settings > Advanced. */

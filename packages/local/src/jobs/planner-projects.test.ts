@@ -84,7 +84,7 @@ describe("Planner alternatives and projects", () => {
     const sha = "c".repeat(64);
     await s.jobQueue.complete(joined.id, claim.claimToken, { assetId: "cut", artifactSha256: sha });
     await expect(enqueuePlannerHd({ ...options(s), projectId })).rejects.toThrow(/Use the cut/);
-    s.qa.approveTake(joined.id, sha);
+    await s.qa.approveTake(joined.id, sha);
     expect((await enqueuePlannerHd({ ...options(s), projectId })).kind).toBe("video");
   });
   it("replans a reviewed scene in place and preserves the other shot and its take", async () => {
@@ -113,8 +113,8 @@ describe("Planner alternatives and projects", () => {
     expect((await s.repository.listShots(original)).items).toEqual(before);
     for (const job of variants) { expect((await s.repository.getProject(job.payload.projectId))!.world.variantOf).toBe(original); expect((await s.repository.listShots(job.payload.projectId)).items).toHaveLength(2); }
     // The first plan and its review, then one call per alternative.
-    expect(s.ledger.openCount({ projectId: original, kind: "call" })).toBe(5);
-    expect(() => s.ledger.reserve({ jobId: "blocked", projectId: variants[0]!.payload.projectId, caps: { ...s.settings.getBudget(), perProjectCalls: 5 } })).toThrow(/cap/i);
+    expect(await s.ledger.openCount({ projectId: original, kind: "call" })).toBe(5);
+    await expect(s.ledger.reserve({ jobId: "blocked", projectId: variants[0]!.payload.projectId, caps: { ...s.settings.getBudget(), perProjectCalls: 5 } })).rejects.toThrow(/cap/i);
     for (const variant of variants) {
       const rows = (await s.repository.listShots(variant.payload.projectId)).items;
       expect(rows.every(shot => shot.references.some(use => use.source.id === "ref_actor"))).toBe(true);
@@ -122,13 +122,13 @@ describe("Planner alternatives and projects", () => {
       if (variant.payload.variant?.setting === "length") expect(rows.every(shot => shot.durationSec === 6)).toBe(true);
     }
     const selected = variants[1]!.payload.projectId;
-    await selectPlannerProject({ ownerId: "local", projectId: selected, repository: s.repository, settings: s.settings });
+    await selectPlannerProject({ ownerId: "local", projectId: selected, repository: s.repository, prefs: s.prefs });
     const editor = await readEditor({ ...options(s), qa: s.qa, projectId: s.settings.get<string>("activeProjectId")! });
     expect(editor.project!.id).toBe(selected); expect(editor.shots.every(shot => shot.projectId === selected)).toBe(true);
-    await expect(selectPlannerProject({ ownerId: "another", projectId: original, repository: s.repository, settings: s.settings })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(selectPlannerProject({ ownerId: "another", projectId: original, repository: s.repository, prefs: s.prefs })).rejects.toMatchObject({ code: "invalid_input" });
     const second = await planIdea(state, "[plan] another idea", true);
     expect(second).not.toBe(original); expect((await s.repository.listShots(original)).items).toEqual(before);
-    await selectPlannerProject({ ownerId: "local", projectId: original, repository: s.repository, settings: s.settings });
+    await selectPlannerProject({ ownerId: "local", projectId: original, repository: s.repository, prefs: s.prefs });
     expect((await readEditor({ ...options(s), qa: s.qa, projectId: original })).shots.map(shot => shot.id)).toEqual(before.map(shot => shot.id));
     s.db.close();
     const reopened = openLocal({ dataDir: state.dataDir, start: false });

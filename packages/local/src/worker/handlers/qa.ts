@@ -296,8 +296,8 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       const projectId = typeof generation.params.projectId === "string" ? generation.params.projectId : null;
       if (status === "fail" && qa.autoReshoot && payload.take <= qa.maxReshoots) {
         const caps = deps.settings.getBudget();
-        const jobUsed = deps.ledger.openCount({ jobId: payload.sourceJobId, kind: "call" });
-        const projectUsed = projectId ? deps.ledger.openCount({ projectId, kind: "call" }) : 0;
+        const jobUsed = await deps.ledger.openCount({ jobId: payload.sourceJobId, kind: "call" });
+        const projectUsed = projectId ? await deps.ledger.openCount({ projectId, kind: "call" }) : 0;
         const over = wouldExceed({
           add: 1,
           jobUsed,
@@ -361,7 +361,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
           }
         }
       }
-      deps.qa.save({
+      await deps.qa.save({
         id: qaScoreId(payload.generationId, payload.take),
         generationId: payload.generationId,
         shotId: payload.shotId,

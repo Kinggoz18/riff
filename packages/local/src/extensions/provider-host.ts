@@ -86,15 +86,19 @@ export class ProviderProcess {
 
   /** A request from the extension: storage, scoped to its own id. Anything else is refused. */
   private serve(msg: { id?: number; method: string; params?: Record<string, unknown> }): void {
+    void this.serveAsync(msg);
+  }
+
+  private async serveAsync(msg: { id?: number; method: string; params?: Record<string, unknown> }): Promise<void> {
     const reply = (body: { result?: unknown; error?: { message: string; hint?: string } }) => { if (msg.id !== undefined && this.child) this.child.stdin.write(`${JSON.stringify({ id: msg.id, ...body })}\n`); };
     const id = this.manifest.id;
     const p = msg.params ?? {};
     try {
       if (!this.store) throw invalidInput("Storage is not available here.", "");
-      if (msg.method === "storage.get") reply({ result: this.store.get(id, p.collection, p.key) });
-      else if (msg.method === "storage.set") reply({ result: this.store.set(id, p.collection, p.key, p.value) });
-      else if (msg.method === "storage.delete") reply({ result: this.store.delete(id, p.collection, p.key) });
-      else if (msg.method === "storage.list") reply({ result: this.store.list(id, p.collection, { prefix: p.prefix, after: p.after, limit: p.limit }) });
+      if (msg.method === "storage.get") reply({ result: await this.store.get(id, p.collection, p.key) });
+      else if (msg.method === "storage.set") reply({ result: await this.store.set(id, p.collection, p.key, p.value) });
+      else if (msg.method === "storage.delete") reply({ result: await this.store.delete(id, p.collection, p.key) });
+      else if (msg.method === "storage.list") reply({ result: await this.store.list(id, p.collection, { prefix: p.prefix, after: p.after, limit: p.limit }) });
       else reply({ error: { message: `Unknown request ${msg.method}.` } });
     } catch (e) {
       reply({ error: { message: e instanceof Error ? e.message : "The request failed.", hint: (e as { hint?: string }).hint } });

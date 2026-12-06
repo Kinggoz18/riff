@@ -67,7 +67,7 @@ describe("listLibraryGenerated", () => {
       posterKey: null,
       createdAt: NOW,
     });
-    s.tags.replace("ast_tagged", ["rain"]);
+    await s.tags.replace("ast_tagged", ["rain"]);
     const listed = await listLibraryGenerated({
       ownerId: "local",
       repository: s.repository,

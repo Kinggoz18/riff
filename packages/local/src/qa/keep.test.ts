@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { emptyVideoPayload } from "@riff/core";
 import { openLocal } from "../runtime.js";
 import { keepTake, useTake } from "./keep.js";
-import { QaStore } from "./store.js";
+import { SqliteQaStore } from "./store.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -29,7 +29,7 @@ describe("useTake", () => {
     const sha = "c".repeat(64);
     await s.jobQueue.complete(job.id, claim!.claimToken, { assetId: "cut", artifactSha256: sha });
     await useTake({ ownerId: "local", jobId: job.id, queue: s.jobQueue, qa: s.qa, log: s.log });
-    expect(s.qa.takeApproved(job.id, sha)).toBe(true);
+    expect(await s.qa.takeApproved(job.id, sha)).toBe(true);
     expect((await s.jobQueue.list({ ownerId: "local" }, { limit: 20 })).items).toHaveLength(1);
     s.db.close();
   });
@@ -43,8 +43,8 @@ describe("useTake", () => {
     const claimed = await s.jobQueue.claim({ kinds: ["video"] });
     expect(claimed).toBeTruthy();
     await s.jobQueue.complete(job.id, claimed!.claimToken, { generationId: "gen_take", artifactSha256: "a".repeat(64) });
-    const qa = new QaStore(s.db);
-    qa.save({
+    const qa = new SqliteQaStore(s.db);
+    await qa.save({
       id: "qa_take",
       generationId: "gen_take",
       shotId: null,
@@ -58,11 +58,11 @@ describe("useTake", () => {
     });
     const kept = await keepTake({ ownerId: "local", jobId: job.id, queue: s.jobQueue, qa, log: s.log });
     expect(kept.status).toBe("held");
-    expect(qa.latestForGeneration("gen_take")?.status).toBe("held");
+    expect((await qa.latestForGeneration("gen_take"))?.status).toBe("held");
     const used = await useTake({ ownerId: "local", jobId: job.id, queue: s.jobQueue, qa, log: s.log });
     expect(used.status).toBe("approved");
     expect(used.generationId).toBe("gen_take");
-    expect(qa.latestForGeneration("gen_take")?.status).toBe("approved");
+    expect((await qa.latestForGeneration("gen_take"))?.status).toBe("approved");
     const listed = await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 });
     expect(listed.items).toHaveLength(1);
     s.db.close();
@@ -77,9 +77,9 @@ it("persists approval of an unscored artifact without inventing a score or job",
   const sha = "b".repeat(64);
   await services.jobQueue.complete(job.id, claim!.claimToken, { generationId: "gen_unscored", artifactSha256: sha });
   await useTake({ ownerId: "local", jobId: job.id, queue: services.jobQueue, qa: services.qa, log: services.log });
-  expect(services.qa.latestForGeneration("gen_unscored")).toBeNull();
-  expect(new QaStore(services.db).takeApproved(job.id, sha)).toBe(true);
-  expect(new QaStore(services.db).takeApproved(job.id, "changed")).toBe(false);
+  expect(await services.qa.latestForGeneration("gen_unscored")).toBeNull();
+  expect(await new SqliteQaStore(services.db).takeApproved(job.id, sha)).toBe(true);
+  expect(await new SqliteQaStore(services.db).takeApproved(job.id, "changed")).toBe(false);
   expect((await services.jobQueue.list({ ownerId: "local" }, { limit: 20 })).items).toHaveLength(1);
   services.db.close();
 });

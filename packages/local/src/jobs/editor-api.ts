@@ -150,7 +150,7 @@ export async function readEditor(opts: {
     return payload.projectId === project?.id || (payload.shotId && shotIds.has(payload.shotId)) || (result?.generationId && generations.has(result.generationId)) || job.kind === "qa";
   });
   const qaJobs = listed.filter((job) => job.kind === "qa");
-  const jobs = attachQa({
+  const jobs = await attachQa({
     jobs: listed.filter((job) => job.kind !== "qa"),
     qaJobs,
     store: opts.qa,

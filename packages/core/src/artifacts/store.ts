@@ -39,6 +39,16 @@ export type ArtifactRows = {
   latestTake(sha256: string): Promise<Artifact | null>;
 };
 
+/** Everything the runtime does with artifact rows: what `ArtifactStore` needs, plus the clean-up of a job's intermediate takes. */
+export type ArtifactRowStore = ArtifactRows & {
+  /** The latest take of each blob any of these jobs produced. */
+  takesForJobs(jobIds: string[]): Promise<Artifact[]>;
+  /** True when a take of this blob came from a job outside the given set. */
+  usedOutside(sha256: string, jobIds: string[]): Promise<boolean>;
+  /** Forgets a blob and its takes. The caller deletes the stored bytes. */
+  forget(sha256: string): Promise<void>;
+};
+
 export type ArtifactRef = { sha256: string };
 
 function hexKey(sha256: string): string {

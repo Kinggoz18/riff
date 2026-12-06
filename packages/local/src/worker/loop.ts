@@ -38,6 +38,12 @@ export type StartWorkerOpts = {
    * after its last run started, never twice at once, and a failed run is logged and tried at the next turn.
    */
   periodic?: ReadonlyArray<{ name: string; everyMs: number; run: () => Promise<unknown> }>;
+  /**
+   * How the loop waits when a turn claimed nothing it could start. Default: 50 ms. A queue that can announce new work
+   * (a database notification) passes a wait that ends on that announcement or after its own longest wait; the loop also
+   * ends the wait itself as soon as one of its jobs finishes, so a freed slot is filled at once.
+   */
+  idle?: () => Promise<void>;
   /** Test hooks: how often Stop is checked, and the grace before a job that does not stop is finished as cancelled. */
   cancelPollMs?: number;
   cancelGraceMs?: number;
@@ -174,7 +180,10 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
     else exclusiveSlots++;
     const p = runJob(job, slot);
     running.add(p);
-    void p.finally(() => running.delete(p));
+    void p.finally(() => {
+      running.delete(p);
+      wakeLoop?.();
+    });
     return true;
   }
 
@@ -204,13 +213,24 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
     }
   }
 
+  let wakeLoop: (() => void) | null = null;
+  function idle(): Promise<void> {
+    if (!opts.idle) return sleep(50);
+    return new Promise<void>((resolve) => {
+      wakeLoop = () => resolve();
+      void opts.idle!().then(() => resolve(), () => resolve());
+    }).finally(() => {
+      wakeLoop = null;
+    });
+  }
+
   async function loop(): Promise<void> {
     const n = await opts.queue.recover();
     lastRecover = Date.now();
     if (n > 0) await recovered();
     while (alive) {
       await tick();
-      if (alive) await sleep(50);
+      if (alive) await idle();
     }
   }
 

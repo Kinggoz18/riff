@@ -9,7 +9,7 @@ import { openDatabase } from "../db/database.js";
 import { migrate } from "../db/migrate.js";
 import { SqliteJobQueue } from "../jobs/sqlite-job-queue.js";
 import { SqliteRepository } from "../repository/sqlite-repository.js";
-import { billingSecretName, SecretBox } from "../secrets/secrets.js";
+import { billingSecretName, SqliteSecretBox } from "../secrets/secrets.js";
 import { applyPresets, dropUnknownPreset, EMPTY_LISTS, testProviderKey } from "./key-test.js";
 import { runRetention } from "./retention.js";
 import { applySettingsPatch, buildSnapshot } from "./snapshot.js";
@@ -183,7 +183,7 @@ describe("snapshot", () => {
     migrate(db);
     const clock = new ManualClock();
     const settings = new SettingsStore(db);
-    const secrets = new SecretBox(db, randomBytes(32), clock);
+    const secrets = new SqliteSecretBox(db, randomBytes(32), clock);
     const queue = new SqliteJobQueue(db, clock);
     let walks = 0;
     const inner = new MemoryStorage();
@@ -215,7 +215,7 @@ describe("billing keys", () => {
     migrate(db);
     const clock = new ManualClock();
     const settings = new SettingsStore(db);
-    const secrets = new SecretBox(db, randomBytes(32), clock);
+    const secrets = new SqliteSecretBox(db, randomBytes(32), clock);
     const queue = new SqliteJobQueue(db, clock);
     const base = { settings, secrets, storage: new MemoryStorage(), queue, extraVideoProvider: false };
     applySettingsPatch(settings, secrets, { falKey: "model-key-1111", billingKeys: { fal: " admin-key-2222 ", "not a provider": "x" } });

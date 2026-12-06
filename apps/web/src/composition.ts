@@ -1,20 +1,30 @@
-import type { Asset, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, StorageTestResult } from "@riff/core";
+import type { AccountService, Asset, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult } from "@riff/core";
 import { DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, settledAmount } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
-import { brand, capabilities } from "@/brand";
+import { brand, capabilities, deployment } from "@/brand";
+import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange } from "@/history-target";
 
 export { brand, capabilities };
-
-/** The only place the app picks implementations. UI code imports from here, never from @riff/local. */
-export const identity: Identity = new LocalIdentity();
 
 type LocalRuntime = typeof import("@riff/local/runtime");
 
 async function runtime(): Promise<LocalRuntime> {
   return import("@riff/local/runtime");
 }
+
+/**
+ * The only place the app picks implementations. UI code imports from here, never from @riff/local.
+ * The stores come from `@riff/local/services`: the free app's local database and files, or the module a build puts in its
+ * place (`next.config.ts`). The steps that run on them are the same in every build.
+ */
+export async function getServices() {
+  return (await import("@riff/local/services")).openServices();
+}
+
+/** Who is acting: the one local person, or, where people sign in, the person whose session sent this request. */
+export const identity: Identity = deployment.identity === "accounts" ? new SessionIdentity(async () => (await getServices()).accounts) : new LocalIdentity();
 
 function withListedPiecePlan<T extends { payload: unknown; checkpoint?: unknown }>(job: T): T {
   const payload = job.payload;
@@ -24,12 +34,8 @@ function withListedPiecePlan<T extends { payload: unknown; checkpoint?: unknown 
   return piecePlan ? { ...job, payload: { ...payload, piecePlan } } : job;
 }
 
-export async function getServices() {
-  return (await runtime()).openLocal();
-}
-
 export function startAppWorker(): void {
-  void getServices();
+  getServices().catch((e: unknown) => console.error(`[riff] the app's services could not start: ${e instanceof Error ? e.message : String(e)}`));
 }
 
 export async function getJobQueue(): Promise<JobQueue> {
@@ -38,7 +44,7 @@ export async function getJobQueue(): Promise<JobQueue> {
 
 export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {}) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.buildSnapshot({
     settings: s.settings,
     secrets: s.secrets,
@@ -49,9 +55,20 @@ export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {})
   });
 }
 
+/**
+ * Where the service owns the shared settings and keys (`deployment.settings` "service", `deployment.secrets`
+ * "environment"), no one's request may change them: one person's change would change Riff for everyone.
+ */
+function assertSharedSettingsOpen(): void {
+  if (deployment.settings === "service" || deployment.secrets === "environment") {
+    throw new RiffError("unsupported", "These settings are set by Riff for everyone.", "Nothing to change here.");
+  }
+}
+
 export async function saveSettingsPatch(patch: import("@riff/local/runtime").SettingsPatch) {
+  assertSharedSettingsOpen();
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   rt.applySettingsPatch(s.settings, s.secrets, patch);
   return rt.buildSnapshot({
     settings: s.settings,
@@ -63,8 +80,9 @@ export async function saveSettingsPatch(patch: import("@riff/local/runtime").Set
 }
 
 export async function runKeyTest(key: string, kind: ProviderKind = "replicate") {
+  assertSharedSettingsOpen();
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const trimmed = key.trim();
   const use = trimmed || s.secrets.getText(kind) || "";
   const result = await rt.testProviderKey(use, fetch, kind);
@@ -81,11 +99,12 @@ export async function runKeyTest(key: string, kind: ProviderKind = "replicate") 
 
 export async function loadRoleLists() {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.loadConnectedLists({
     getKey: (k) => s.secrets.getText(k),
     getRoles: () => s.settings.getModelRoles(),
-    setRoles: (roles) => s.settings.set("modelRoles", roles),
+    // Reading the lists may fill empty roles with the presets; where the service owns the roles, a read changes nothing.
+    setRoles: (roles) => { if (deployment.settings === "person") s.settings.set("modelRoles", roles); },
     fetchFn: fetch,
   });
 }
@@ -104,8 +123,10 @@ export async function runStorageTest(input: {
   accessKeyId?: string;
   secretAccessKey?: string;
 }): Promise<StorageTestResult> {
+  // A probe reaches whatever address the form names, so it is only for whoever owns the settings.
+  assertSharedSettingsOpen();
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   let accessKeyId = input.accessKeyId?.trim() ?? "";
   let secretAccessKey = input.secretAccessKey ?? "";
   if (input.kind === "s3" && (!accessKeyId || !secretAccessKey.trim())) {
@@ -134,6 +155,7 @@ export async function runStorageTest(input: {
 }
 
 export async function enqueueStorageMigrate() {
+  assertSharedSettingsOpen();
   const s = await getServices();
   const user = await identity.currentUser();
   return s.jobQueue.enqueue({
@@ -156,7 +178,11 @@ export function httpError(e: unknown): { message: string; hint: string; status: 
           ? 404
           : e.code === "budget" || e.code === "conflict"
             ? 409
-            : 500;
+            : e.code === "unauthorized"
+              ? 401
+              : e.code === "rate_limited"
+                ? 429
+                : 500;
     return { message: e.message, hint: e.hint, status };
   }
   console.error("[riff] unexpected request error", e);
@@ -167,7 +193,7 @@ export { paidWorkNeedsBucket };
 
 export async function enqueueStylePackPreviews(body: { stylePackId?: string; groupId?: string }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const packId = typeof body.stylePackId === "string" ? body.stylePackId : "";
   const groupId = typeof body.groupId === "string" ? body.groupId : "";
@@ -188,7 +214,7 @@ export async function enqueueGenerate(
     import("@riff/local/runtime").EnqueueImageBody & { output?: string },
 ) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   let replacement: import("@riff/core").Estimate | null = null;
   const changed = new Error("Output review changed");
@@ -274,7 +300,7 @@ export async function listGenerateJobs(scope: { groupId: string; projectId?: str
   const jobs = requested?.ownerId === user.id && belongs(requested) && (requested.kind === "video" || requested.kind === "image") ? [...page.items, requested] : page.items;
   const groups = [...new Set(jobs.map(job => job.groupId).filter((id): id is string => Boolean(id)))];
   const qaPages = await Promise.all(groups.map(id => s.jobQueue.list({ ownerId: user.id, kind: ["qa"], groupId: id }, { limit: 50 })));
-  const items = rt.attachQa({
+  const items = await rt.attachQa({
     jobs,
     qaJobs: qaPages.flatMap(row => row.items),
     store: s.qa,
@@ -284,29 +310,29 @@ export async function listGenerateJobs(scope: { groupId: string; projectId?: str
   });
   // What the takes listed here have cost, their checks included, so Create can say it beside the price of the next one.
   const spent = await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: [...jobs, ...qaPages.flatMap(row => row.items)].map(job => job.id) });
-  return { ...page, spent, items: (await rt.attachMediaNames(items, s.repository)).map(job => {
+  return { ...page, spent, items: await Promise.all((await rt.attachMediaNames(items, s.repository)).map(async job => {
     const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256;
-    return { ...withListedPiecePlan(job), approved: Boolean(sha && s.qa.takeApproved(job.id, sha)) };
-  }) };
+    return { ...withListedPiecePlan(job), approved: Boolean(sha && await s.qa.takeApproved(job.id, sha)) };
+  })) };
 }
 
 export async function readGenerateCaps(videoPick?: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, videoPick });
 }
 
 /** The prompt, picture and clip limits read from every model the app can send media to, from each live schema. */
 export async function readModelLimits() {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.modelLimitsReport({ settings: s.settings, secrets: s.secrets, dataDir: s.dataDir });
 }
 
 /** Output limits for one job's own picks. Each pick is a role value like `fal:owner/name`; a provider without a saved key is refused. */
 export async function readGenerateCapsFor(picks: { video?: string | null; image?: string | null; imageEdit?: string | null }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const checked = (raw: string | null | undefined): string | undefined => {
     if (!raw) return undefined;
     const pick = parseRolePick(raw);
@@ -318,7 +344,7 @@ export async function readGenerateCapsFor(picks: { video?: string | null; image?
 
 export async function listUsageRows(from?: string, to?: string, page?: { limit?: number; cursor?: string }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.listUsage({
     ownerId: user.id,
@@ -331,7 +357,7 @@ export async function listUsageRows(from?: string, to?: string, page?: { limit?:
 
 export async function readUsageTotal() {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const rates = await rt.loadRates(s.dataDir);
   return rt.usageHeaderTotal({
@@ -382,7 +408,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   takeShotsSec?: number[];
 }, verified?: Awaited<ReturnType<LocalRuntime["reviewVideoInputs"]>>) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const settingsRoles = s.settings.getModelRoles();
   const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
   const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";
@@ -513,7 +539,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
 
 export async function subscribeUsageEvents(fn: () => void): Promise<() => void> {
   const rt = await runtime();
-  rt.openLocal();
+  await getServices();
   return rt.subscribeSpent(fn);
 }
 
@@ -542,7 +568,7 @@ async function readCollectionPages<T>(get: (page: { limit: number; cursor?: stri
 
 export async function readAssetCollection(filter: "all" | "video" | "stills" | "references", q?: string, page?: { limit?: number; cursor?: string }) {
   const rt = await runtime();
-  const { repository, tags } = rt.openLocal();
+  const { repository, tags } = await getServices();
   const { id: ownerId } = await identity.currentUser();
   const scope = { ownerId, repository, tags };
   if (filter === "references") return rt.listLibraryReferences({ ...scope, q, page });
@@ -564,7 +590,7 @@ export async function readAssetCollection(filter: "all" | "video" | "stills" | "
 
 export async function readAssetUses(ids: string[]) {
   const rt = await runtime();
-  const { repository } = rt.openLocal();
+  const { repository } = await getServices();
   const { id: ownerId } = await identity.currentUser();
   const wanted = new Set(ids);
   const projects = await rt.listPlannerProjects(repository, ownerId);
@@ -589,7 +615,7 @@ export async function readMediaDetails(id: string) {
   const s = await getServices(); const user = await identity.currentUser();
   const asset = await s.repository.getAsset(id);
   if (!asset || asset.ownerId !== user.id) return null;
-  return { named: Boolean(asset.name), source: asset.source, id: asset.id, name: asset.name ?? (asset.kind === "video" ? "Clip" : asset.kind === "audio" ? "Sound" : "Still"), kind: asset.kind, durationSec: asset.durationSec, width: asset.width, height: asset.height, bytes: asset.bytes, contentType: asset.contentType, createdAt: asset.createdAt, hasPoster: asset.kind === "image" || Boolean(asset.posterKey), tags: s.tags.listForAssets([id]).get(id) ?? [] };
+  return { named: Boolean(asset.name), source: asset.source, id: asset.id, name: asset.name ?? (asset.kind === "video" ? "Clip" : asset.kind === "audio" ? "Sound" : "Still"), kind: asset.kind, durationSec: asset.durationSec, width: asset.width, height: asset.height, bytes: asset.bytes, contentType: asset.contentType, createdAt: asset.createdAt, hasPoster: asset.kind === "image" || Boolean(asset.posterKey), tags: (await s.tags.listForAssets([id])).get(id) ?? [] };
 }
 
 export async function renameMedia(id: string, raw: unknown) {
@@ -616,7 +642,7 @@ export async function getLibraryReference(id: string) {
 
 export async function saveLibraryReference(body: { name?: unknown; kind?: unknown; notes?: unknown; assetIds?: unknown }, id?: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.saveLibraryReference({ ownerId: user.id, id, body, repository: s.repository });
 }
@@ -677,7 +703,7 @@ export async function getLibraryAvatar(id: string) {
 
 export async function saveLibraryAvatar(body: { name?: unknown; look?: unknown; assetIds?: unknown; photoAssetId?: unknown; stylePackId?: unknown; traits?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.saveLibraryAvatar({
     ownerId: user.id,
@@ -704,7 +730,7 @@ export async function deleteLibraryAvatar(id: string) {
 
 export async function fillMissingAvatarViews(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.fillMissingAvatarViews({
     ownerId: user.id,
@@ -719,7 +745,7 @@ export async function fillMissingAvatarViews(id: string) {
 
 export async function reshootAvatarView(id: string, label: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.reshootAvatarView({
     ownerId: user.id,
@@ -757,7 +783,7 @@ export async function cancelGenerateJob(id: string) {
 
 export async function keepGenerateTake(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const out = await rt.keepTake({ ownerId: user.id, jobId: id, queue: s.jobQueue, qa: s.qa, log: s.log });
   await noteVerdict(id, "kept");
@@ -768,7 +794,7 @@ export async function keepGenerateTake(id: string) {
 /** What the person did with a take, kept locally for learning. A failure here never changes the take's own result. */
 async function noteVerdict(jobId: string, verdict: "kept" | "used" | "reshot" | "rejected", note = "") {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   await rt.recordTakeVerdict({
     repository: s.repository, queue: s.jobQueue, qa: s.qa, ownerId: user.id, jobId, verdict, note,
@@ -778,7 +804,7 @@ async function noteVerdict(jobId: string, verdict: "kept" | "used" | "reshot" | 
 
 export async function useGenerateTake(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const out = await rt.useTake({ ownerId: user.id, jobId: id, queue: s.jobQueue, qa: s.qa, log: s.log });
   await noteVerdict(id, "used");
@@ -788,14 +814,14 @@ export async function useGenerateTake(id: string) {
 
 export async function retryGenerateQa(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.retryQaJob({ ownerId: user.id, jobId: id, queue: s.jobQueue });
 }
 
 export async function saveGenerateStartFrame(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.saveStartFrame({
     ownerId: user.id,
@@ -809,12 +835,12 @@ export async function saveGenerateUpload(file: { name?: string; type: string; si
   if (isRecastSourceType(file.type)) return saveRecastSource(file);
   const audioRt = await runtime();
   if (audioRt.isAudioUploadType(file.type)) {
-    const s = audioRt.openLocal();
+    const s = await getServices();
     return audioRt.saveAudioAsset({ ownerId: (await identity.currentUser()).id, file, repository: s.repository, storage: s.getStorage() });
   }
   const uploaded = await saveGenerateStartFrame(file);
   if (asReference) {
-    const rt = await runtime(); const s = rt.openLocal(); const user = await identity.currentUser();
+    const rt = await runtime(); const s = await getServices(); const user = await identity.currentUser();
     // Only a detected face makes an upload a character (an identity input). Anything else is an object until the person picks a kind in Assets.
     const { mkdtemp, rm } = await import("node:fs/promises"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
     const tmp = await mkdtemp(join(tmpdir(), "riff-upload-kind-"));
@@ -847,11 +873,11 @@ async function allShots(repository: import("@riff/core").Repository, projectId: 
 
 export async function readPlanner(_groupId?: string, projectId?: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
-  let project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: projectId ?? s.settings.get<string>("activeProjectId") ?? undefined });
+  let project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined });
   const projects = await rt.listPlannerProjects(s.repository, user.id);
-  if (!s.settings.get<string>("activeProjectId")) s.settings.set("activeProjectId", project.id);
+  if (!(await s.prefs.get(user.id, "activeProjectId"))) await s.prefs.set(user.id, "activeProjectId", project.id);
   let shots = await allShots(s.repository, project.id);
   // Every read of the plan routes its shots again, so a change of Settings model, keys, blocking, a length or a picture shows
   // on the shot (and in what the next run will be asked to confirm) before anything is sent.
@@ -866,7 +892,7 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
   // One speech route for the whole film, from its video model; kept once a clip exists. Decided here so the voices, the
   // lip sync and the cut all read the same answer.
   try { project = await rt.decideFilmSpeech({ project, shots, settings: s.settings, repository: s.repository }); } catch { /* the route is decided at the first render */ }
-  const recipes = s.recipes.list(user.id);
+  const recipes = await s.recipes.list(user.id);
   const filter: { ownerId: string; kind: Array<"plan" | "image" | "video" | "stitch" | "qa" | "edit">; groupId?: string } = {
     ownerId: user.id,
     kind: ["plan", "image", "video", "stitch", "qa", "edit"],
@@ -881,7 +907,7 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
   const qaJobs = listed.items.filter((job) => job.kind === "qa");
   const jobs = {
     ...listed,
-    items: rt.attachQa({
+    items: await rt.attachQa({
       jobs: listed.items.filter((job) => job.kind !== "qa"),
       qaJobs,
       store: s.qa,
@@ -926,7 +952,7 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
   const musicBed = await rt.musicStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
   const lipSync = await rt.lipSyncStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
   const planSound = { ...sound, inputs: rt.formatInputs(project.world), voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceWords: voice.words, voiceDefaults: voice.defaults, makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"), voices: await rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced, effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures: project.world.endPictures !== false, endPicturesDue: project.world.endPictures !== false && await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets }) ? rt.endPicturesDue(shots).map((shot) => shot.id) : [] };
-  return { project, projects, shots, routing, recipes, sound: planSound, jobs: jobs.items.map(job => { const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256; return { ...job, approved: !!sha && s.qa.takeApproved(job.id, sha) }; }), modelRoles: snap.modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"), budget: { ...snap.budget, projectCallsUsed: s.ledger.openCount({ projectId: project.id, kind: "call" }) }, spent: await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: listed.items.map(job => job.id) }), lastAssetId, film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) } };
+  return { project, projects, shots, routing, recipes, sound: planSound, jobs: await Promise.all(jobs.items.map(async job => { const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256; return { ...job, approved: !!sha && await s.qa.takeApproved(job.id, sha) }; })), modelRoles: snap.modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"), budget: { ...snap.budget, projectCallsUsed: await s.ledger.openCount({ projectId: project.id, kind: "call" }) }, spent: await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: listed.items.map(job => job.id) }), lastAssetId, film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) } };
 }
 
 const PLANNER_STARTS = new Set(["plan", "story-help", "variants", "render", "reshoot", "resume", "stitch", "hd", "make-picture", "make-angle", "make-picture-models", "make-preview", "missing-pictures", "delete-project", "clear-script", "cast-pictures", "voices", "lip-sync", "music"]);
@@ -936,13 +962,13 @@ type PlannerBody = Parameters<typeof runPlannerStep>[0];
 /** Anything that spends starts only when nothing in this short is queued or running, so a double click or a second tab cannot start a second set. */
 export async function runPlannerAction(body: PlannerBody) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   // Every tool's projects come through here, so a deployment without the Planner still serves those and refuses the rest.
   const refusal = plannerActionRefusal(s.deployment, body.action);
   if (refusal) throw refusal;
   if (typeof body.action !== "string" || !PLANNER_STARTS.has(body.action)) return runPlannerStep(body);
   const user = await identity.currentUser();
-  const projectId = body.projectId ?? s.settings.get<string>("activeProjectId") ?? undefined;
+  const projectId = body.projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined;
   if (!projectId) return runPlannerStep(body);
   return rt.withToolWork(s.jobQueue, user.id, "planner", () => runPlannerStep({ ...body, projectId }), projectId);
 }
@@ -995,12 +1021,12 @@ async function runPlannerStep(body: {
   defaults?: { references?: unknown; stylePresetId?: string | null; apply?: boolean };
 }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const groupId = typeof body.groupId === "string" ? body.groupId : "";
   const action = body.action;
-  if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, settings: s.settings });
-  const projectId = body.projectId ?? s.settings.get<string>("activeProjectId") ?? undefined;
+  if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, prefs: s.prefs });
+  const projectId = body.projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined;
   if (action === "plan" || action === "story-help") {
     const current = await rt.findPlannerProject(s.repository, user.id, projectId);
     // A different brief never silently forks or overwrites: with shots on the project, the person picks once.
@@ -1032,7 +1058,7 @@ async function runPlannerStep(body: {
       repository: s.repository,
       hash: rt.nodeSha256,
     });
-    s.settings.set("activeProjectId", job.payload.projectId);
+    await s.prefs.set(user.id, "activeProjectId", job.payload.projectId);
     return job;
   }
   if (action === "variants") {
@@ -1165,9 +1191,9 @@ async function runPlannerStep(body: {
     });
   }
   if (action === "delete-recipe") {
-    const row = s.recipes.get(typeof body.recipeId === "string" ? body.recipeId : "");
+    const row = await s.recipes.get(typeof body.recipeId === "string" ? body.recipeId : "");
     if (!row || row.ownerId !== user.id) return { ok: true };
-    s.recipes.delete(row.id);
+    await s.recipes.delete(row.id);
     return { ok: true };
   }
   if (action === "set-aspect") {
@@ -1187,13 +1213,13 @@ async function runPlannerStep(body: {
   if (action === "create-project") {
     const project = await rt.createEmptyPlannerProject({ ownerId: user.id, repository: s.repository, reuseEmpty: (body as { reuseEmpty?: unknown }).reuseEmpty === true,
       hasWork: async (id) => (await s.jobQueue.list({ ownerId: user.id }, { limit: 200 })).items.some((job) => { const p = job.payload as { projectId?: unknown; take?: { projectId?: unknown } } | null; return p?.projectId === id || p?.take?.projectId === id; }) });
-    s.settings.set("activeProjectId", project.id);
+    await s.prefs.set(user.id, "activeProjectId", project.id);
     return project;
   }
   if (action === "rename-project" && projectId) return rt.renamePlannerProject({ ownerId: user.id, projectId, title: (body as { title?: unknown }).title, repository: s.repository });
   if (action === "duplicate-project" && projectId) {
     const project = await rt.duplicatePlannerProject({ ownerId: user.id, projectId, repository: s.repository });
-    s.settings.set("activeProjectId", project.id); return project;
+    await s.prefs.set(user.id, "activeProjectId", project.id); return project;
   }
   if (action === "duplicate-shot") return rt.duplicatePlannerShot({ ownerId: user.id, shotId, repository: s.repository });
   if (action === "remove-shot") { await rt.removePlannerShot({ ownerId: user.id, shotId, repository: s.repository }); return { ok: true }; }
@@ -1252,11 +1278,11 @@ async function runPlannerStep(body: {
     const project = await rt.findPlannerProject(s.repository, user.id, projectId);
     if (project) {
       await s.repository.deleteProject(project.id);
-      s.ledger.clearProject(project.id);
+      await s.ledger.clearProject(project.id);
     }
     const next = (await rt.listPlannerProjects(s.repository, user.id))[0] ?? await rt.createEmptyPlannerProject({ ownerId: user.id, repository: s.repository });
-    const active = s.settings.get<string>("activeProjectId");
-    if (!active || active === project?.id || active === projectId) s.settings.set("activeProjectId", next.id);
+    const active = (await s.prefs.get(user.id, "activeProjectId"));
+    if (!active || active === project?.id || active === projectId) await s.prefs.set(user.id, "activeProjectId", next.id);
     return { ok: true, nextId: next.id };
   }
   if (action === "reset" || action === "clear-script") {
@@ -1268,11 +1294,11 @@ async function runPlannerStep(body: {
 
 export async function readEditorView(projectId?: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const view = await rt.readEditor({
     ownerId: user.id,
-    projectId: projectId ?? s.settings.get<string>("activeProjectId") ?? undefined,
+    projectId: projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined,
     repository: s.repository,
     queue: s.jobQueue,
     settings: s.settings,
@@ -1307,12 +1333,12 @@ export async function runEditorAction(body: {
   assetId?: string;
 }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const groupId = typeof body.groupId === "string" ? body.groupId : "";
   const action = body.action;
-  const projectId = body.projectId ?? s.settings.get<string>("activeProjectId") ?? undefined;
-  if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, settings: s.settings });
+  const projectId = body.projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined;
+  if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, prefs: s.prefs });
   if (action === "sequence-edit") {
     return rt.editEditorSequence({ ownerId: user.id, projectId: projectId ?? "", expectedRevision: body.expectedRevision ?? -1, edit: body.edit!, repository: s.repository });
   }
@@ -1422,7 +1448,7 @@ export async function runEditorAction(body: {
 
 export async function enqueueRecast(body: import("@riff/local/runtime").EnqueueRecastBody) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const job = await rt.withToolWork(s.jobQueue, user.id, "recast", () => rt.enqueueRecastJob({
     settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir,
@@ -1440,7 +1466,7 @@ export async function enqueueRecast(body: import("@riff/local/runtime").EnqueueR
 /** Who becomes whom for a Recast that has not started: nothing is queued and nothing is paid for. */
 export async function previewRecastPairing(body: { sourceAssetId?: unknown; references?: unknown; mode?: unknown; replaceRole?: unknown; motionGuide?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   if (typeof body.sourceAssetId !== "string" || !body.sourceAssetId || !Array.isArray(body.references)) throw invalidInput("Add a source clip and your cast first.", "");
   const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
@@ -1453,11 +1479,11 @@ export async function previewRecastPairing(body: { sourceAssetId?: unknown; refe
 /** Tailor a Recast direction that is longer than its room: one paid text call; nothing changes until the person accepts it. */
 export async function enqueueRecastTailor(body: { prompt?: unknown; sourceAssetId?: unknown; references?: unknown; mode?: unknown; replaceRole?: unknown; motionGuide?: unknown; groupId?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   if (typeof body.sourceAssetId !== "string" || !body.sourceAssetId || !Array.isArray(body.references)) throw invalidInput("Add a source clip and your cast first.", "");
   const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: s.settings.get<string>("activeProjectId") ?? undefined });
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: (await s.prefs.get(user.id, "activeProjectId")) ?? undefined });
   return rt.enqueueRecastTailor({
     ownerId: user.id, projectId: project.id, groupId: text(body.groupId) ?? "group_tailor", prompt: typeof body.prompt === "string" ? body.prompt : "",
     sourceAssetId: body.sourceAssetId, references: body.references as import("@riff/core").ReferenceUse[],
@@ -1472,7 +1498,7 @@ export async function listRecastJobs(groupId: string, limit = 20) {
   const user = await identity.currentUser();
   const page = await s.jobQueue.list({ ownerId: user.id, kind: ["recast"], groupId }, { limit });
   const qaPage = await s.jobQueue.list({ ownerId: user.id, kind: ["qa"], groupId }, { limit: 50 });
-  const items = rt.attachQa({
+  const items = await rt.attachQa({
     jobs: page.items,
     qaJobs: qaPage.items,
     store: s.qa,
@@ -1487,7 +1513,7 @@ export async function listRecastJobs(groupId: string, limit = 20) {
 
 export async function saveRecastSource(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const saved = await rt.saveSourceClip({
     ownerId: user.id,
@@ -1503,7 +1529,7 @@ export async function saveRecastSource(file: { type: string; size: number; strea
 /** Cut a Recast source to the chosen range as a new clip; the job's result names the new asset. */
 export async function enqueueSourceTrim(body: { assetId?: unknown; name?: unknown; trimInMs?: unknown; trimOutMs?: unknown; groupId?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.enqueueAssetTrim({
     ownerId: user.id,
@@ -1533,14 +1559,14 @@ export async function readRecastSent(job: import("@riff/core").Job) {
 
 export async function listExtensions() {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const { items, warnings } = rt.loadExtensions(s.dataDir);
   return { items: items.map(({ server: _server, ...row }) => row), warnings };
 }
 
 export async function runExtension(body: { extensionId?: unknown; input?: unknown; durationSec?: unknown; maxUsd?: unknown; confirmUnpriced?: unknown; idempotencyKey?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.enqueueExtensionJob({
     ownerId: user.id,
@@ -1560,7 +1586,7 @@ export async function runExtension(body: { extensionId?: unknown; input?: unknow
 /** The question a running extension is waiting on, or null. Only the job's owner can see it. */
 export async function readExtensionQuestion(jobId: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const job = await s.jobQueue.get(jobId);
   if (!job || job.ownerId !== user.id || job.kind !== "extension") return null;
@@ -1569,7 +1595,7 @@ export async function readExtensionQuestion(jobId: string) {
 
 export async function answerExtensionQuestion(jobId: string, body: { action?: unknown; content?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const job = await s.jobQueue.get(jobId);
   if (!job || job.ownerId !== user.id || job.kind !== "extension") throw invalidInput("That job was not found.", "Reload the page.");
@@ -1581,7 +1607,7 @@ export async function answerExtensionQuestion(jobId: string, body: { action?: un
 /** What the browser needs to show a provider an extension added: its id, label and the models it offers per role. */
 export async function readProviderCatalog() {
   const rt = await runtime();
-  rt.openLocal();
+  await getServices();
   return { providers: rt.providerDescriptors().map((row) => ({ id: row.id, label: row.label, builtIn: row.builtIn, presets: row.builtIn ? [] : rt.providerPresets().filter((p) => p.provider === row.id) })) };
 }
 
@@ -1592,7 +1618,7 @@ export async function readProviderCatalog() {
  */
 async function ensureBundledExtensions() {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const written = rt.installBundledExtensions(s.dataDir);
   if (written.length) rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: s.settings.getEnabledProviderExtensions(), store: s.extensionStore });
   return { rt, s };
@@ -1604,7 +1630,7 @@ export async function listProviderExtensions() {
   const enabled = s.settings.getEnabledProviderExtensions();
   const { items, warnings } = rt.discoverProviderExtensions(s.dataDir);
   return {
-    items: items.map(({ manifest, bundled }) => ({ id: manifest.id, name: manifest.name, version: manifest.version, net: manifest.permissions.net, models: bundled ? rt.providerPresets().filter((p) => p.provider === manifest.id).length : manifest.contributes.local ? manifest.contributes.local.models.length : manifest.contributes.presets.length, enabled: enabled === null ? bundled : enabled.includes(manifest.id), bundled, storedBytes: s.extensionStore.usage(manifest.id).bytes, local: manifest.contributes.local ?? null })),
+    items: await Promise.all(items.map(async ({ manifest, bundled }) => ({ id: manifest.id, name: manifest.name, version: manifest.version, net: manifest.permissions.net, models: bundled ? rt.providerPresets().filter((p) => p.provider === manifest.id).length : manifest.contributes.local ? manifest.contributes.local.models.length : manifest.contributes.presets.length, enabled: enabled === null ? bundled : enabled.includes(manifest.id), bundled, storedBytes: (await s.extensionStore.usage(manifest.id)).bytes, local: manifest.contributes.local ?? null }))),
     warnings,
     removedBundled: s.settings.getRemovedBundledExtensions(),
   };
@@ -1612,7 +1638,7 @@ export async function listProviderExtensions() {
 
 export async function setProviderExtension(id: string, on: boolean) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const { items } = rt.discoverProviderExtensions(s.dataDir);
   if (!items.some((row) => row.manifest.id === id)) throw invalidInput("That provider extension was not found.", "Install it under extensions in your data folder.");
   const next = new Set(s.settings.getEnabledProviderExtensions() ?? items.filter((row) => row.bundled).map((row) => row.manifest.id));
@@ -1624,8 +1650,7 @@ export async function setProviderExtension(id: string, on: boolean) {
 
 /** The models a person's own model server lists, so they can pick from them instead of typing names. The saved key is used when none is typed. */
 export async function findLocalModels(body: { address?: unknown; key?: unknown; id?: unknown }) {
-  const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const typed = typeof body.key === "string" ? body.key.trim() : "";
   const saved = typeof body.id === "string" && body.id ? s.secrets.getText(body.id) : null;
   return { models: await listLocalServerModels(typeof body.address === "string" ? body.address : "", typed || saved) };
@@ -1637,7 +1662,7 @@ export async function findLocalModels(body: { address?: unknown; key?: unknown; 
  */
 export async function saveLocalModelsExtension(body: { id?: unknown; name?: unknown; address?: unknown; models?: unknown; key?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const { id, created, manifest } = rt.saveLocalModels(s.dataDir, body);
   const { items } = rt.discoverProviderExtensions(s.dataDir);
   const enabled = new Set(s.settings.getEnabledProviderExtensions() ?? items.filter((row) => row.bundled).map((row) => row.manifest.id));
@@ -1654,7 +1679,7 @@ export async function saveLocalModelsExtension(body: { id?: unknown; name?: unkn
 /** Start the server a person pasted, read the tools it offers, and stop it. No tool is run. */
 export async function findToolsOnServer(body: { entry?: unknown }) {
   const rt = await runtime();
-  rt.openLocal();
+  await getServices();
   const servers = rt.parseServerEntry(typeof body.entry === "string" ? body.entry : "");
   const out = [];
   for (const { name, server } of servers.slice(0, 3)) out.push({ name, server, tools: await rt.probeServerTools(server) });
@@ -1664,7 +1689,7 @@ export async function findToolsOnServer(body: { entry?: unknown }) {
 /** Add the tools a person ticked to extensions.json. */
 export async function addTools(body: { server?: unknown; tools?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const server = body.server as { command?: unknown; args?: unknown; env?: unknown } | null;
   if (!server || typeof server.command !== "string") throw invalidInput("The server has no command.", "Find its tools again.");
   const env: Record<string, string> = {};
@@ -1674,7 +1699,7 @@ export async function addTools(body: { server?: unknown; tools?: unknown }) {
 
 export async function removeTool(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   if (!rt.removeToolExtension(s.dataDir, id)) throw invalidInput("That tool was not found.", "Reload the page.");
   return { ok: true };
 }
@@ -1684,8 +1709,7 @@ export async function removeTool(id: string) {
  * is not beside the app (a packaged build does not carry it).
  */
 export async function mcpLaunchConfig() {
-  const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const { existsSync } = await import("node:fs");
   const { dirname, join, resolve } = await import("node:path");
   let dir = process.cwd();
@@ -1704,10 +1728,10 @@ export async function mcpLaunchConfig() {
 /** Remove an added extension. Bundled providers and themes stay installed. */
 export async function removeInstalledExtension(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   if (rt.bundledExtensionIds().includes(id)) throw invalidInput("Default providers and themes cannot be removed.", "Choose another theme or turn the provider off instead.");
   if (!rt.removeExtensionFolder(s.dataDir, id)) throw invalidInput("That extension was not found.", "Reload the page.");
-  s.extensionStore.purge(id);
+  await s.extensionStore.purge(id);
   const enabled = s.settings.getEnabledProviderExtensions();
   if (enabled) s.settings.set("enabledProviderExtensions", enabled.filter((row) => row !== id));
   rt.syncProviderExtensions({ dataDir: s.dataDir, enabled: s.settings.getEnabledProviderExtensions(), store: s.extensionStore });
@@ -1717,7 +1741,7 @@ export async function removeInstalledExtension(id: string) {
 
 export async function restoreBundledExtensions() {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   s.settings.set("removedBundledExtensions", []);
   const written = rt.installBundledExtensions(s.dataDir);
   const enabled = s.settings.getEnabledProviderExtensions();
@@ -1730,11 +1754,22 @@ export async function restoreBundledExtensions() {
 let themeMemo: { id: string; css: string; scheme: string } | null = null;
 
 /** The active theme's CSS for the page head. Cached until the theme changes; never throws (a missing data folder is the default). */
+/** The theme this person picked, else the build's default. Before anyone has signed in, the default. */
+async function themeChoice(s: Awaited<ReturnType<typeof getServices>>): Promise<string> {
+  try {
+    const user = await identity.currentUser();
+    return (await s.prefs.get(user.id, "theme")) ?? s.settings.getTheme();
+  } catch (e) {
+    if (isRiffError(e, "unauthorized")) return s.settings.getTheme();
+    throw e;
+  }
+}
+
 export async function readActiveTheme(): Promise<{ id: string; css: string; scheme: "dark" | "light" }> {
   try {
     const rt = await runtime();
-    const s = rt.openLocal();
-    const wanted = s.settings.getTheme();
+    const s = await getServices();
+    const wanted = await themeChoice(s);
     if (themeMemo?.id === wanted) return themeMemo as { id: string; css: string; scheme: "dark" | "light" };
     const theme = rt.resolveTheme(s.dataDir, wanted);
     themeMemo = { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
@@ -1747,7 +1782,7 @@ export async function readActiveTheme(): Promise<{ id: string; css: string; sche
 export async function listThemes() {
   const { rt, s } = await ensureBundledExtensions();
   const { themes, warnings } = rt.discoverThemes(s.dataDir);
-  const active = rt.resolveTheme(s.dataDir, s.settings.getTheme()).id;
+  const active = rt.resolveTheme(s.dataDir, await themeChoice(s)).id;
   // Five colours to show on the theme's card. A theme that leaves one out takes it from the bundled theme of its scheme, as the app does.
   const swatch = (row: (typeof themes)[number]) => {
     const base = BUILT_IN_THEMES.find((theme) => theme.scheme === row.scheme)?.tokens ?? {};
@@ -1758,11 +1793,11 @@ export async function listThemes() {
 
 export async function setTheme(id: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const { themes } = rt.discoverThemes(s.dataDir);
   const theme = themes.find((row) => row.id === id);
   if (!theme) throw invalidInput("That theme was not found.", "Pick one from the list.");
-  s.settings.set("theme", theme.id);
+  await s.prefs.set((await identity.currentUser()).id, "theme", theme.id);
   themeMemo = null;
   return { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
 }
@@ -1977,11 +2012,11 @@ export async function readRecentProjects() {
 /** Improve one prompt. A paid text call on the planner job, so it goes through Let it rip with its estimate in the UI. */
 export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown; imageToVideo?: unknown; castNames?: unknown; groupId?: unknown; projectId?: unknown; shotId?: unknown; media?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   // A Planner shot improves within its own project; Create uses the project its cast comes from.
   const shot = typeof body.shotId === "string" ? await s.repository.getShot(body.shotId) : null;
-  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : s.settings.get<string>("activeProjectId") ?? undefined) });
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : (await s.prefs.get(user.id, "activeProjectId")) ?? undefined) });
   return rt.enqueuePromptImprove({
     ownerId: user.id, projectId: project.id, groupId: typeof body.groupId === "string" ? body.groupId : "group_improve",
     prompt: typeof body.prompt === "string" ? body.prompt : "", modelId: typeof body.modelId === "string" ? body.modelId : null,
@@ -1994,7 +2029,7 @@ export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown
 /** Improve a finished take: a change in words, an optional marked area and, for a clip, an optional span of seconds. */
 export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   return rt.enqueueImproveTake({
     kind: body.kind,
@@ -2007,11 +2042,11 @@ export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unkn
 /** Draft a 3D layout scene for a blocked shot. A paid text call on the planner job; the scene is reviewed in the blocking view before anything is drawn. */
 export async function enqueueScene(body: { prompt?: unknown; aspect?: unknown; durationSec?: unknown; castNames?: unknown; presetId?: unknown; shotType?: unknown; groupId?: unknown; projectId?: unknown; revise?: unknown; shotId?: unknown }) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   // A saved shot's draft belongs to the shot's own project, whatever project is active.
   const shot = typeof body.shotId === "string" ? await s.repository.getShot(body.shotId) : null;
-  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : s.settings.get<string>("activeProjectId") ?? undefined) });
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : (await s.prefs.get(user.id, "activeProjectId")) ?? undefined) });
   const { sceneRequestText, castBodyLine, parseWorld } = await import("@riff/core");
   const sceneCastNames = Array.isArray(body.castNames) ? body.castNames.filter((n): n is string => typeof n === "string") : [];
   const sceneCast = (parseWorld(project.world).memory?.cast ?? []).filter((item) => sceneCastNames.some((name) => name.trim().toLowerCase() === item.name.trim().toLowerCase()));
@@ -2038,20 +2073,20 @@ export async function readProjectContext(projectId: string) {
 /** Extend lengths and Reframe shapes the Video edit model lists; nulls when it lists none. */
 export async function readEditChoiceList(): Promise<{ seconds: number[] | null; aspects: string[] | null }> {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.readEditChoices({ settings: s.settings, secrets: s.secrets });
 }
 
 /** What the Improve sheet may offer for the Video edit model: a real mask or only words, and the words and clip length it takes. */
 export async function readImproveOptionList(): Promise<{ mask: boolean; promptMax: number | null; clipMinSec: number | null; clipMaxSec: number | null }> {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.readImproveOptions({ settings: s.settings, secrets: s.secrets });
 }
 
 export async function readSpeechVoiceList(): Promise<string[]> {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   return rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets });
 }
 
@@ -2059,17 +2094,17 @@ export async function readSpeechVoiceList(): Promise<string[]> {
 /** Each person's saved voice in a project, for the cast panel. */
 export async function readCastVoices(projectId: string) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const project = projectId ? await s.repository.getProject(projectId) : null;
   if (!project || project.ownerId !== user.id) return { items: [] };
-  return { items: rt.castVoices(s.voices, user.id, project) };
+  return { items: await rt.castVoices(s.voices, user.id, project) };
 }
 
 /** The person replaces a cast member's voice with a sound or clip from Assets, changes its words, or removes the sample. */
 export async function writeCastVoice(body: unknown) {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const user = await identity.currentUser();
   const input = (body ?? {}) as { projectId?: unknown; castId?: unknown; assetId?: unknown; words?: unknown };
   const project = typeof input.projectId === "string" ? await s.repository.getProject(input.projectId) : null;
@@ -2086,7 +2121,7 @@ export async function writeCastVoice(body: unknown) {
 async function keepVoicesOf(projectId: string | null | undefined, shotIds?: readonly string[]) {
   try {
     const rt = await runtime();
-    const s = rt.openLocal();
+    const s = await getServices();
     const user = await identity.currentUser();
     const project = projectId ? await s.repository.getProject(projectId) : null;
     if (!project || project.ownerId !== user.id) return;
@@ -2098,8 +2133,7 @@ async function keepVoicesOf(projectId: string | null | undefined, shotIds?: read
 /** The shot and project a take belongs to, for saving its speaker's voice. */
 async function keepVoiceOfTake(jobId: string) {
   try {
-    const rt = await runtime();
-    const s = rt.openLocal();
+    const s = await getServices();
     const job = await s.jobQueue.get(jobId);
     const payload = job?.payload as { shotId?: string | null; projectId?: string | null } | undefined;
     if (payload?.shotId && payload.projectId) await keepVoicesOf(payload.projectId, [payload.shotId]);
@@ -2108,7 +2142,99 @@ async function keepVoiceOfTake(jobId: string) {
 
 export async function readSpeechVoiceChoices(): Promise<{ items: string[]; typed: boolean }> {
   const rt = await runtime();
-  const s = rt.openLocal();
+  const s = await getServices();
   const choices = await rt.readSpeechChoices({ settings: s.settings, secrets: s.secrets });
   return { items: choices.voices.map(voice => voice.id).slice(0, 60), typed: choices.typed };
+}
+
+/** Sign-in, where people sign in. A build without accounts has none: its proxy answers 404 before this runs. */
+async function accountService(): Promise<AccountService> {
+  const accounts = (await getServices()).accounts;
+  if (!accounts) throw new RiffError("not_found", "This is not part of this version of Riff.", "Use the tools shown in the menu.");
+  return accounts;
+}
+
+function field(body: unknown, name: string, max: number): string {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>)[name] : undefined;
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > max) throw invalidInput("Something in the form is missing or too long.", "Check the form and try again.");
+  return raw;
+}
+
+/** What the sign-in page may offer. Nothing where nobody signs in. */
+export async function accountOptions(): Promise<{ google: boolean }> {
+  const accounts = (await getServices()).accounts;
+  return { google: accounts?.googleEnabled() ?? false };
+}
+
+/** Where the browser goes when the person chooses Continue with Google. */
+export async function startGoogleSignIn(next: string): Promise<string> {
+  return (await (await accountService()).startGoogle({ next })).url;
+}
+
+/**
+ * Finishes Continue with Google. Answers where to send the browser, and the session to set when one was made. A refusal
+ * goes back to the sign-in page with its reason, which the page words itself.
+ */
+export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMeta & { token: string | null }): Promise<{ location: string; session: SessionGrant | null }> {
+  const code = query.get("code");
+  const state = query.get("state");
+  if (!code || !state) return { location: "/sign-in?problem=google-failed", session: null };
+  try {
+    const out = await (await accountService()).finishGoogle({ code, state, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token });
+    if (out.status === "refused") return { location: `/sign-in?problem=google-${out.reason}`, session: null };
+    if (out.result.status === "signed-in") return { location: out.next, session: out.result.session };
+    if (out.result.status === "deleted") return { location: `/sign-in?deleted=${encodeURIComponent(out.result.restoreUntil)}`, session: null };
+    return { location: "/sign-in?problem=google-failed", session: null };
+  } catch (e) {
+    if (!isRiffError(e)) console.error("[riff] Google sign-in failed", e);
+    return { location: "/sign-in?problem=google-failed", session: null };
+  }
+}
+
+/** What an account action answers: a body for the page, and the session cookie to set (a grant) or clear (null). */
+export type AccountReply = { body: { ok: true } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string }; session?: SessionGrant | null };
+
+function signInReply(result: SignInResult): AccountReply {
+  if (result.status === "signed-in") return { body: { status: "signed-in" }, session: result.session };
+  return { body: result };
+}
+
+/**
+ * The sign-in page's actions. The session token travels only in the cookie, never in a body. Every field is bounded
+ * before it reaches the account service.
+ */
+export async function runAccountAction(action: string, body: unknown, meta: RequestMeta & { token: string | null }): Promise<AccountReply> {
+  const accounts = await accountService();
+  const who = { ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token };
+  switch (action) {
+    case "code": {
+      const purpose = body && typeof body === "object" && (body as { purpose?: unknown }).purpose === "reset" ? "reset" : "sign-in";
+      await accounts.requestCode({ email: field(body, "email", 254), purpose, ip: meta.ip });
+      return { body: { ok: true } };
+    }
+    case "sign-in":
+      return signInReply(await accounts.signInWithCode({ email: field(body, "email", 254), code: field(body, "code", 12), ...who }));
+    case "restore":
+      return signInReply(await accounts.signInWithCode({ email: field(body, "email", 254), code: field(body, "code", 12), restore: true, ...who }));
+    case "delete-code":
+      if (!meta.token) throw new RiffError("unauthorized", "Sign in to continue.", "Sign in with your email, then try again.");
+      await accounts.requestDeletionCode(meta.token, meta.ip);
+      return { body: { ok: true } };
+    case "delete": {
+      if (!meta.token) throw new RiffError("unauthorized", "Sign in to continue.", "Sign in with your email, then try again.");
+      const { restoreUntil } = await accounts.deleteAccount({ token: meta.token, code: field(body, "code", 12), ip: meta.ip });
+      return { body: { status: "deleted", restoreUntil }, session: null };
+    }
+    case "password":
+      return signInReply(await accounts.signInWithPassword({ email: field(body, "email", 254), password: field(body, "password", 256), ...who }));
+    case "two-step":
+      return signInReply(await accounts.completeTwoStep({ ticket: field(body, "ticket", 200), code: field(body, "code", 12), ...who }));
+    case "reset":
+      return signInReply(await accounts.resetPassword({ email: field(body, "email", 254), code: field(body, "code", 12), newPassword: field(body, "password", 256), ...who }));
+    case "sign-out":
+      if (meta.token) await accounts.signOut(meta.token, meta.ip);
+      return { body: { ok: true }, session: null };
+    default:
+      throw new RiffError("not_found", "That account action does not exist.", "Reload the page.");
+  }
 }

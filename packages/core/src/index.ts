@@ -181,7 +181,7 @@ export type { PaidCtx, PaidCheckpoint, PaidArtifact, PaidResult, PaidLog } from 
 export { DEFAULT_BUDGET, wouldExceed, budgetError, assertBudgetCaps } from "./paid/budget.js";
 export type { BudgetCaps, CapKind } from "./paid/budget.js";
 export { ArtifactStore } from "./artifacts/store.js";
-export type { Artifact, ArtifactKind, ArtifactPut, ArtifactQuality, ArtifactRef, ArtifactRows } from "./artifacts/store.js";
+export type { Artifact, ArtifactKind, ArtifactPut, ArtifactQuality, ArtifactRef, ArtifactRows, ArtifactRowStore } from "./artifacts/store.js";
 export { canonicalJson, hashJson } from "./hash.js";
 export type { HashFactory, IncrementalHash } from "./hash.js";
 export { runPipeline, upstreamChanged } from "./stages/run.js";
@@ -544,7 +544,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 
@@ -655,3 +655,7 @@ export { REPLICATE_SCHEMA_SNAPSHOT } from "./provider/replicate/snapshot.js";
 export { shotPlaces, settingWithPlace } from "./planner/shot-place.js";
 export { requiredSettingFrom, withRequiredSettings, settingLearned, resetRequiredSettingsForTests, type RequiredSetting } from "./provider/required-settings.js";
 export { BEAT_SEC, beatSeconds, orderedMotion, crowdedNote } from "./planner/beats.js";
+export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stores.js";
+export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";
+export { SESSION_COOKIE, SINGLE_USER } from "./accounts.js";
+export type { AccountService, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult } from "./accounts.js";

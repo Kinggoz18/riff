@@ -294,7 +294,7 @@ describe("recast handler", () => {
     const check = stages?.find((row) => row.name === "mask-check");
     expect(check?.attempt).toBe(1);
     expect(check?.state).toBe("done");
-    expect(s.ledger.openCount({ jobId: claimed!.id, kind: "retry" })).toBe(0);
+    expect(await s.ledger.openCount({ jobId: claimed!.id, kind: "retry" })).toBe(0);
     s.db.close();
   }, 120_000);
 

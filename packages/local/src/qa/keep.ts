@@ -29,11 +29,11 @@ async function markTake<S extends Extract<QaScoreStatus, "held" | "approved">>(o
   if (opts.action === "use_take") {
     const sha = job.kind === "recast" ? (job.result as RecastResult | null)?.draftSha256 : (job.result as VideoResult | null)?.artifactSha256;
     if (!sha) throw invalidInput("That take is not ready.", "Wait for it to finish.");
-    opts.qa.approveTake(job.id, sha);
+    await opts.qa.approveTake(job.id, sha);
   }
-  const saved = opts.qa.latestForGeneration(generationId);
+  const saved = await opts.qa.latestForGeneration(generationId);
   if (saved && saved.status !== "pass") {
-    opts.qa.save({ ...saved, status: opts.status });
+    await opts.qa.save({ ...saved, status: opts.status });
   }
   const listed = await opts.queue.list({ ownerId: opts.ownerId, kind: ["video"] }, { limit: 200 });
   for (const row of listed.items) {

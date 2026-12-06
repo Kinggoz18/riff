@@ -618,7 +618,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
           cancel: (id, jobUrls, cancelSignal) => client.cancelPrediction(id, cancelSignal ?? AbortSignal.timeout(15_000), jobUrls),
           streamOutputs: async () => [],
           reserve: async () => {
-            const row = deps.ledger.reserve({
+            const row = await deps.ledger.reserve({
               jobId: job.id,
               projectId: payload.projectId,
               caps: deps.settings.getBudget(),
@@ -627,10 +627,10 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
             return { id: row.id };
           },
           settle: async (callId, cost, predictionId) => {
-            deps.ledger.settle(callId, cost, predictionId);
+            await deps.ledger.settle(callId, cost, predictionId);
           },
           release: async (callId) => {
-            deps.ledger.release(callId);
+            await deps.ledger.release(callId);
           },
           checkpoint: async () => {
             const current = await deps.queue.get(job.id);
@@ -768,7 +768,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // call cap leaves too few calls for every pass, the plan is made in one call as before and the result says so.
     const isIdea = !scenes && !blocks && !payload.baseShots?.length;
     const qa = deps.settings.getQa();
-    const callsLeft = deps.settings.getBudget().perJobCalls - deps.ledger.openCount({ jobId: job.id, kind: "call" });
+    const callsLeft = deps.settings.getBudget().perJobCalls - await deps.ledger.openCount({ jobId: job.id, kind: "call" });
     // Steps (Settings, Quality) are every pass. Without them a plan still gets its review: the shots, then the review, with
     // one call kept back so an unreadable answer can be asked for again.
     const stepPasses: readonly PlanPass[] = payload.baseShots?.length ? [] : isIdea ? IDEA_PASSES : SCRIPT_PASSES;
@@ -927,7 +927,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const need = (shot: PlannedShot) => Math.max(limits?.min ?? 2, speechSeconds(shot.dialogue ?? [], pace), beatSeconds(shot.beats));
       const fit = (seconds: number) => (limits ? fitDurationToModel(seconds, limits) : seconds);
       let timed = fitSeconds(parsed.shots, film, { need, fit });
-      const linesLeft = deps.settings.getBudget().perJobCalls - deps.ledger.openCount({ jobId: job.id, kind: "call" });
+      const linesLeft = deps.settings.getBudget().perJobCalls - await deps.ledger.openCount({ jobId: job.id, kind: "call" });
       if (isIdea && timed.over > 0 && linesLeft >= 1 && timed.shots.some((shot) => shot.dialogue?.length)) {
         try {
           const budget = lineBudget(timed.shots, film, { pace: pace ?? SPEECH_PACE_FALLBACK, silentNeed: () => fit(limits?.min ?? 2) });

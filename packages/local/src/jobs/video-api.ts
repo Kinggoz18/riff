@@ -718,7 +718,7 @@ export async function enqueueVideoJob(opts: {
     if (same) throw new SameInputsError(same);
   }
   if (opts.body.retry && opts.ledger && retrySourceId) {
-    opts.ledger.reserve({
+    await opts.ledger.reserve({
       jobId: retrySourceId,
       projectId: payload.projectId,
       kind: "retry",
@@ -737,7 +737,7 @@ export async function enqueueVideoJob(opts: {
   if (takes > 1) {
     // The whole set fits the project's call cap, or none of it is made.
     const caps = opts.settings.getBudget();
-    const projectUsed = opts.ledger && payload.projectId ? opts.ledger.openCount({ projectId: payload.projectId, kind: "call" }) : 0;
+    const projectUsed = opts.ledger && payload.projectId ? await opts.ledger.openCount({ projectId: payload.projectId, kind: "call" }) : 0;
     if (wouldExceed({ add: takes, jobUsed: 0, projectUsed, jobCap: Number.MAX_SAFE_INTEGER, projectCap: caps.perProjectCalls })) {
       throw invalidInput(`${takes} takes of this shot would pass the project's call cap.`, "Raise the cap in Settings, or ask for fewer takes.");
     }
@@ -758,7 +758,7 @@ export async function enqueueVideoJob(opts: {
     maxAttempts: 3,
   });
   if (quality === "final" && draftSha256) {
-    opts.gates.approve(job.id, "hd", draftSha256);
+    await opts.gates.approve(job.id, "hd", draftSha256);
   }
   // The other takes: the same frozen request with its own seed. They never carry on to a next shot or join the cut on their own.
   for (let index = 2; index <= takes; index++) {

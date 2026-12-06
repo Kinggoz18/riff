@@ -111,7 +111,7 @@ describe("recast enqueue", () => {
     expect(hd.payload.prompt).toBe("Keep the motion. Rebuild the cast. skipper");
     expect(hd.payload.sourceAssetId).toBe("ast_1");
     expect(hd.payload.references).toEqual(refs);
-    expect(s.gates.valid(hd.id, "hd", hash)).toBe(true);
+    expect(await s.gates.valid(hd.id, "hd", hash)).toBe(true);
     const after = await s.usage.list("local", {});
     expect(after.items.length).toBe(before.items.length);
     s.db.close();
@@ -195,7 +195,7 @@ describe("recast enqueue", () => {
       prompt: "Keep the motion. Rebuild the cast. skipper",
     });
     const hdBody = { sourceAssetId: "ast_1", references: refs, quality: "final" as const, draftSha256: hash };
-    s.qa.save({
+    await s.qa.save({
       id: "gen_recast:1",
       generationId: "gen_recast",
       shotId: null,
@@ -208,13 +208,13 @@ describe("recast enqueue", () => {
       createdAt: new Date().toISOString(),
     });
     await expect(enqueueRecastJob({ ownerId: "local", body: hdBody, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa })).rejects.toSatisfy((e) => isRiffError(e, "invalid_input") && (e as Error).message === "The appearance score is not accepted.");
-    s.qa.save({ ...s.qa.latestForGeneration("gen_recast")!, status: "unreadable", identity: 0, style: 0, motion: 0 });
+    await s.qa.save({ ...(await s.qa.latestForGeneration("gen_recast"))!, status: "unreadable", identity: 0, style: 0, motion: 0 });
     await expect(enqueueRecastJob({ ownerId: "local", body: hdBody, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa })).rejects.toSatisfy((e) => isRiffError(e, "invalid_input"));
-    s.qa.approveTake(draft.id, hash);
-    s.qa.save({ ...s.qa.latestForGeneration("gen_recast")!, status: "approved" });
+    await s.qa.approveTake(draft.id, hash);
+    await s.qa.save({ ...(await s.qa.latestForGeneration("gen_recast"))!, status: "approved" });
     const hd = await enqueueRecastJob({ ownerId: "local", body: hdBody, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa });
     expect(hd.payload.quality).toBe("final");
-    s.qa.save({ ...s.qa.latestForGeneration("gen_recast")!, id: "gen_recast:2", take: 2, status: "pass", identity: 86, style: 80, motion: 80 });
+    await s.qa.save({ ...(await s.qa.latestForGeneration("gen_recast"))!, id: "gen_recast:2", take: 2, status: "pass", identity: 86, style: 80, motion: 80 });
     const pass = await enqueueRecastJob({ ownerId: "local", body: hdBody, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa });
     expect(pass.payload.quality).toBe("final");
     s.db.close();
@@ -245,7 +245,7 @@ describe("recast enqueue", () => {
       prompt: "cast",
     });
     await enqueueQaJob({ ownerId: "local", queue: s.jobQueue, generationId: "gen_pending", assetId: "ast_out", shotId: null, take: 1, sourceJobId: draft.id });
-    expect(s.qa.latestForGeneration("gen_pending")).toBeNull();
+    expect(await s.qa.latestForGeneration("gen_pending")).toBeNull();
     const hdBody = { sourceAssetId: "ast_1", references: refs, quality: "final" as const, draftSha256: hash };
     const before = await s.usage.list("local", {});
     await expect(enqueueRecastJob({ ownerId: "local", body: hdBody, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa })).rejects.toSatisfy((e) => isRiffError(e, "invalid_input") && (e as Error).message === "The appearance score is not ready.");
@@ -253,7 +253,7 @@ describe("recast enqueue", () => {
     expect((await s.jobQueue.list({ ownerId: "local", kind: ["recast"] }, { limit: 20 })).items.filter((row) => (row.payload as { quality?: string }).quality === "final")).toHaveLength(0);
     const qaClaimed = await s.jobQueue.claim({ kinds: ["qa"] });
     await s.jobQueue.fail(qaClaimed!.id, qaClaimed!.claimToken, { code: "internal", message: "The score could not be read.", hint: "Score this take again." }, { retry: false });
-    expect(s.qa.latestForGeneration("gen_pending")).toBeNull();
+    expect(await s.qa.latestForGeneration("gen_pending")).toBeNull();
     await expect(enqueueRecastJob({ ownerId: "local", body: hdBody, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa })).rejects.toSatisfy((e) => isRiffError(e, "invalid_input") && (e as Error).message === "The appearance score is not ready.");
     expect((await s.jobQueue.list({ ownerId: "local", kind: ["recast"] }, { limit: 20 })).items.filter((row) => (row.payload as { quality?: string }).quality === "final")).toHaveLength(0);
     s.db.close();
@@ -356,10 +356,10 @@ it("requires explicit acceptance of a completed draft with a placement warning e
     const claimed = await s.jobQueue.claim({ kinds: ["recast"] });
     const sha = "ab".repeat(32);
     await s.jobQueue.complete(draft.id, claimed!.claimToken, { draftSha256: sha, generationId: "gen_warning", needsYou: false, qualityWarnings: [{ kind: "identity_mismatch", message: "Review the cast placement.", pieceIndex: 0 }], prompt: "cast" });
-    s.qa.save({ id: "qa_warning", generationId: "gen_warning", shotId: null, take: 1, identity: 90, style: 90, motion: 90, status: "pass", jobId: draft.id, createdAt: new Date().toISOString() });
+    await s.qa.save({ id: "qa_warning", generationId: "gen_warning", shotId: null, take: 1, identity: 90, style: 90, motion: 90, status: "pass", jobId: draft.id, createdAt: new Date().toISOString() });
     const opts = { ownerId: "local", body: { quality: "final", draftSha256: sha }, queue: s.jobQueue, hash: nodeSha256, gates: s.gates, qa: s.qa };
     await expect(enqueueRecastJob(opts)).rejects.toThrow(/appearance score is not accepted/);
-    s.qa.approveTake(draft.id, sha);
+    await s.qa.approveTake(draft.id, sha);
     expect((await enqueueRecastJob(opts)).payload.quality).toBe("final");
   } finally { s.db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
