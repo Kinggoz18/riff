@@ -251,6 +251,35 @@ describe("capabilitiesFromSchema", () => {
     expect(caps.segmentPrompt).toBe(true);
   });
 
+  // The pinned sound models declare their output only as a link, as their own pages do; their fields say it is a sound.
+  it("speech: words in, voice fields, a link out", () => {
+    const caps = capabilitiesFromSchema(wrap({ text: { type: "string" }, voice_id: { type: "string" }, sample_rate: { type: "integer" }, audio_format: { type: "string", enum: ["mp3", "wav"] } }, ["text"], uri));
+    expect(roleMatches("speech", caps)).toBe(true);
+    expect(roleMatches("image", caps)).toBe(false);
+  });
+
+  it("lip sync: a clip and a sound in, a clip out", () => {
+    const caps = capabilitiesFromSchema(wrap({ video: uri, audio: uri, sync_mode: { type: "string", enum: ["loop", "cut_off"] } }, ["video", "audio"], uri));
+    expect(roleMatches("lipSync", caps)).toBe(true);
+    expect(caps.videoOut).toBe(true);
+  });
+
+  it("sound effects: a clip in and a prompt that describes a sound, a link out", () => {
+    const caps = capabilitiesFromSchema(wrap({ video: uri, image: uri, prompt: { type: "string", description: "Text prompt for generated audio" }, duration: { type: "number" }, negative_prompt: { type: "string", description: "Negative prompt to avoid certain sounds" } }, ["video"], uri));
+    expect(roleMatches("sfx", caps)).toBe(true);
+    expect(roleMatches("videoPreview", caps)).toBe(false);
+    expect(roleMatches("videoEdit", caps)).toBe(false);
+  });
+
+  it("a clip model stays a clip model when its prompt mentions sound", () => {
+    const edit = capabilitiesFromSchema(wrap({ video: uri, prompt: { type: "string", description: "Describe the change to the clip" }, duration: { type: "number" } }, ["prompt", "video"], uri));
+    expect(roleMatches("videoEdit", edit)).toBe(true);
+    expect(roleMatches("sfx", edit)).toBe(false);
+    const talking = capabilitiesFromSchema(wrap({ prompt: { type: "string", description: "The scene, its dialogue and its sound" }, image: uri, video: uri, generate_audio: { type: "boolean" }, duration: { type: "number" } }, ["prompt"], uri));
+    expect(roleMatches("videoFinal", talking)).toBe(true);
+    expect(roleMatches("sfx", talking)).toBe(false);
+  });
+
   it("stem split from audio plus stem", () => {
     const caps = capabilitiesFromSchema(wrap({ audio: uri, stem: { type: "string" } }, ["audio"], uri));
     expect(roleMatches("stemSplit", caps)).toBe(true);

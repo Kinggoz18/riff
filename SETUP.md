@@ -47,7 +47,7 @@ Start it in the background:
 npm run dev
 ```
 
-Once it is ready it prints a `Local:` line with the address, usually `http://localhost:3000`. Give that address to the user. The demo uses a fake provider: it replays recorded results and never calls a paid service. In the first-run setup in the browser, the user enters `fake-token` as the API key and as the optional Fal key, keeps files on this computer, and picks a quality.
+Once it is ready it prints a `Local:` line with the address, usually `http://localhost:3000`. Give that address to the user. The demo uses a fake provider: it replays recorded results and never calls a paid service. In the first-run setup in the browser, the user types `fake-token` in both key fields (API key, then Fal key under Optional Fal key), keeps files on this computer, and presses Done. The demo needs both: its models are split between the two providers.
 
 Stop the dev server (end the process you started) before the next step.
 

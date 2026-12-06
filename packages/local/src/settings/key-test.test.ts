@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RiffError, providerPresets, uniquePresetPins, type ProviderClient } from "@riff/core";
+import { MODEL_ROLES, RiffError, parseRolePick, picksForTier, providerPresets, uniquePresetPins, type ProviderClient } from "@riff/core";
 import { loadConnectedLists, testProviderClient, testProviderKey } from "./key-test.js";
 import { DEFAULT_ROLES } from "./settings-store.js";
 
@@ -53,6 +53,28 @@ describe("test-key", () => {
     expect(result.modelCount).toBeGreaterThan(0);
     expect(result.lists.videoPreview.length).toBeGreaterThan(0);
     expect(calls).toEqual([]);
+  });
+
+  // The demo's first run: both keys are typed as fake-token. Onboarding's Done waits until every role has a listed model.
+  it("gives a fresh demo setup a listed model for every role, at every quality", async () => {
+    let saved = { ...DEFAULT_ROLES };
+    const result = await loadConnectedLists({
+      getKey: (kind) => (kind === "replicate" || kind === "fal" ? "fake-token" : null),
+      getRoles: () => saved,
+      setRoles: (roles) => { saved = roles; },
+      fetchFn: async () => {
+        throw new Error("live call");
+      },
+    });
+    expect(result.deadPins).toEqual([]);
+    const listed = (role: (typeof MODEL_ROLES)[number], pick: string | undefined) => {
+      const parsed = parseRolePick(pick ?? "");
+      return Boolean(parsed && result.lists[role].some((option) => option.id === parsed.id && option.provider === parsed.provider));
+    };
+    expect(MODEL_ROLES.filter((role) => !listed(role, result.roles[role]))).toEqual([]);
+    for (const tier of ["low", "medium", "high"] as const) {
+      expect({ tier, unlisted: MODEL_ROLES.filter((role) => !listed(role, picksForTier(tier)[role])) }).toEqual({ tier, unlisted: [] });
+    }
   });
 
   it("loads both saved providers", async () => {

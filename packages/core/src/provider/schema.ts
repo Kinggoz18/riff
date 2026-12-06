@@ -275,6 +275,10 @@ export function nativeAudioSupported(openapi: OpenApiSchema | null | undefined):
   return nativeAudioKey(openapi) !== null;
 }
 const MUSIC = new Set(["seconds_total", "music_length_ms", "music_length", "force_instrumental", "instrumental", "composition_plan", "lyrics", "song_length"]);
+/** Fields only a model that speaks asks for: the voice, and how its sound is saved. */
+const SPEECH = new Set(["voice_id", "voice", "sample_rate", "audio_format"]);
+/** How a model that adds sound to a clip describes its prompt ("Text prompt for generated audio", "avoid certain sounds"). */
+const SOUND_WORDS = /\b(audio|sounds?|foley)\b/i;
 const DURATION = new Set(["duration", "seconds", "num_frames"]);
 const DEPTH = new Set(["max_res", "process_length", "save_npz", "num_denoising_steps", "input_is_video", "window_size", "colormap", "include_raw_depths", "raw_depths", "encoder"]);
 const UPSCALE = new Set(["scale", "upscale_factor", "upscale_mode", "target_resolution"]);
@@ -698,11 +702,14 @@ export function capabilitiesFromSchema(openapi: OpenApiSchema | null | undefined
   if (media.video) cap.videoOut = !analysis;
   else if (media.image) cap.imageOut = !analysis;
   else {
-    cap.videoOut = Boolean(media.uri && !analysis && (dur !== undefined || (cap.videoIn && (cap.imageIn || cap.imagesIn))));
+    // A bare link out: a clip when it has a length, when it starts from a clip and a picture, or when it puts a sound on a clip (lip sync).
+    cap.videoOut = Boolean(media.uri && !analysis && (dur !== undefined || (cap.videoIn && (cap.imageIn || cap.imagesIn)) || (cap.videoIn && cap.audioIn)));
     cap.imageOut = Boolean(media.uri && !cap.videoOut && !analysis && !cap.videoIn);
   }
-  // A model that makes music returns a sound, whatever its output is declared as.
-  if (cap.musicHints) { cap.videoOut = false; cap.imageOut = false; }
+  // Music, speech and a clip's sound effects return a sound, though many declare their output only as a link: their fields say so.
+  const speaks = !cap.videoIn && !cap.imageIn && !cap.imagesIn && !cap.audioIn && [...names].some((n) => SPEECH.has(n));
+  const soundsForClip = cap.videoIn && !cap.audioIn && !cap.nativeAudio && !media.video && !media.image && SOUND_WORDS.test(`${props.prompt?.description ?? ""} ${props.negative_prompt?.description ?? ""}`);
+  if (cap.musicHints || speaks || soundsForClip) { cap.videoOut = false; cap.imageOut = false; }
   if (!cap.textOut && !media.uri && !media.video && !media.image && cap.prompt && !analysis && !cap.musicHints) cap.textOut = true;
   return cap;
 }

@@ -86,7 +86,8 @@ export function schemaForRole(role: ModelRole): OpenApiSchema {
     case "videoEdit":
       return { components: { schemas: { Input: { properties: { prompt: { type: "string" }, video: uri, mask: uri, first_frame: uri, last_frame: uri, aspect_ratio: { type: "string" }, duration: { type: "number", minimum: 2, maximum: 15 } }, required: ["prompt", "video"] }, Output: uri } } };
     case "sfx":
-      return { components: { schemas: { Input: { properties: { video: uri, prompt: { type: "string" }, duration: { type: "number" } }, required: ["video"] }, Output: uri } } };
+      // As the pinned model's own schema has it: the output is only a link, and the prompt says it describes a sound.
+      return { components: { schemas: { Input: { properties: { video: uri, prompt: { type: "string", description: "Text prompt for generated audio" }, duration: { type: "number" } }, required: ["video"] }, Output: uri } } };
     case "speech":
       return { components: { schemas: { Input: { properties: { text: { type: "string", maxLength: 4000 }, voice_id: { type: "string" } }, required: ["text"] }, Output: uri } } };
     case "music":

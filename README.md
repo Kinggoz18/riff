@@ -41,7 +41,7 @@ npm run dev
 ```
 <!-- install:end -->
 
-Open the local address the app prints. Finish the three setup steps with `fake-token` as the Replicate key and the optional Fal key, pick local disk, and save. The demo replays recorded text, image and video results and makes no paid calls. The costs it shows exercise the ledger and spend nothing. `npm run dev`, unit tests and browser tests always use the fake provider, even when a real key is saved.
+Open the local address the app prints. In the first-run setup, type `fake-token` in both key fields (API key, then Fal key under Optional Fal key), keep files on this computer, and press Done. The demo replays recorded text, image and video results and makes no paid calls. The costs it shows exercise the ledger and spend nothing. `npm run dev`, unit tests and browser tests always use the fake provider, even when a real key is saved.
 
 The install block above comes from `docs/install.mjs`. After changing that file, run `node scripts/readme-install.mjs`.
 
