@@ -224,7 +224,6 @@ function AddCredit({ billing, onBack }: { billing: Billing; onBack: () => void }
   const [refused, setRefused] = useState<Problem>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const [busy, setBusy] = useState(false);
-  const via = currency === "ngn" ? "Paystack" : "Stripe";
   const ownMinor = own === null ? null : typedMinor(own);
   // What the quote and the payment ask for: the chosen chip or the typed amount, in the person's currency.
   const creditMinor = own === null ? chosen : ownMinor;
@@ -302,7 +301,7 @@ function AddCredit({ billing, onBack }: { billing: Billing; onBack: () => void }
           </>
         )}
         <p className="settings-plan-note text-xs text-muted">
-          {expiry.days === null ? "Credits don't expire" : `Credits expire ${expiry.days} days after purchase`} (<a className="underline underline-offset-2 hover:text-[color:var(--text)]" href={expiry.termsUrl} target="_blank" rel="noreferrer">Terms</a>). You pay on {via}&apos;s secure page.
+          {expiry.days === null ? "Credits don't expire" : `Credits expire ${expiry.days} days after purchase`} (<a className="underline underline-offset-2 hover:text-[color:var(--text)]" href={expiry.termsUrl} target="_blank" rel="noreferrer">Terms</a>).
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-primary cut label min-h-11 w-fit px-8 text-sm" disabled={busy || !fresh || refused !== null} onClick={() => void pay()}>{busy ? "Opening…" : "Continue to payment"}</button>
