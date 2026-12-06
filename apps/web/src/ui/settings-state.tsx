@@ -34,12 +34,13 @@ function useSettingsSnapshotState(): SnapshotApi {
   const reload = useCallback(async () => {
     setLoadErr(null);
     try {
-      const res = await getJson<SettingsSnapshot>("/api/settings");
+      // Both are read together: the provider list does not depend on the settings, and asking for one after the other
+      // made every Settings page wait for two round trips.
+      const [res] = await Promise.all([getJson<SettingsSnapshot>("/api/settings"), ensureProviderCatalog()]);
       if (!res.ok) {
         setLoadErr({ message: res.message, hint: res.hint });
         return null;
       }
-      await ensureProviderCatalog();
       setSnap(res.data);
       return res.data;
     } catch {

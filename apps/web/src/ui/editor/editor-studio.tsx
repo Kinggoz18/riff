@@ -2,7 +2,7 @@
 
 import { Menu, MenuList } from "@/ui/kit/menu";
 import { Sheet } from "@/ui/dialog";
-import { draftMissingLayouts, needsLayout } from "@/ui/blocking/shot-blocking";
+import { needsLayout } from "@/ui/blocking/blocking-switch";
 import { watchJobs } from "../job-polling";
 
 import { UploadStatus } from "@/ui/upload-status";
@@ -504,6 +504,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (CAN_BLOCK && needsLayout(selected) && data?.canvas) {
       setLayoutLine("Blocking the shot…");
       const sourceId = authoredShotId(selected);
+      // Drafting a layout is rare in the Editor, so its code is downloaded when a reshoot needs it.
+      const { draftMissingLayouts } = await import("@/ui/blocking/shot-blocking");
       const done = await draftMissingLayouts([{ ...selected, id: sourceId, durationSec: selected.authoredDurationSec ?? selected.durationSec }], nearestAspect(data.canvas), async (_id, spec) => { onAuthoredPatch({ spec }); return true; });
       setLayoutLine(null);
       if (!done.ok) { setError({ message: done.message, hint: "Nothing was reshot." }); return; }

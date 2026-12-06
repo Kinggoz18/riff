@@ -544,7 +544,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type MediaDelivery, type DeploymentTool, type JobLoader, type ToolState } from "./deployment.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 

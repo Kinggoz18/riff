@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RECIPES, recipeScene, hasSetPicture, parseShotSpec, type AspectRatio, type ReferenceUse } from "@riff/core";
 import { BlockingSection, type BlockingState } from "./blocking-section";
-import { draftScene, writePendingDraft, type DraftRequest } from "./blocking-switch";
+import { draftScene, needsLayout, writePendingDraft, type DraftRequest } from "./blocking-switch";
 import { startingScene } from "./scene-edit";
 
 type ShotLike = { id?: string; prompt: string; durationSec: number; cameraPresetId: string | null; framing?: string | null; startImageAssetId?: string | null; references?: ReferenceUse[]; spec?: unknown };
@@ -15,11 +15,7 @@ export function shotDraftRequest(shot: ShotLike, aspect: string): DraftRequest {
   return { prompt: shot.prompt, aspect, durationSec: shot.durationSec, castNames: castNames(shot), presetId: shot.cameraPresetId, shotType: shot.framing ?? "" };
 }
 
-/** Shots on Model drafts it that have no layout yet: these are drafted before they are rendered or reshot. */
-export function needsLayout(shot: { spec?: unknown }): boolean {
-  const spec = (shot.spec ?? {}) as { blocking?: unknown; scene?: unknown };
-  return spec.blocking === "model" && !spec.scene;
-}
+export { needsLayout };
 
 /**
  * Drafts the layout of each shot that needs one and saves it to the shot, one after another (each is one planner call within the

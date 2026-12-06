@@ -389,7 +389,7 @@ export function Picker({
                         onClick={() => toggleAvatar(row)}
                       >
                         <span className="h-8 w-8 shrink-0 overflow-hidden bg-surface-2">
-                          {cover ? <img src={`/api/media/${cover}?poster=1`} alt="" className="h-full w-full object-cover" /> : null}
+                          {cover ? <img loading="lazy" src={`/api/media/${cover}?poster=1`} alt="" className="h-full w-full object-cover" /> : null}
                         </span>
                         <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
                         {row.locked ? <span className="label shrink-0 text-[11px] text-muted">Locked</span> : null}
@@ -434,7 +434,7 @@ export function Picker({
                         onClick={() => toggleLibrary(row)}
                       >
                         <span className="h-8 w-8 shrink-0 overflow-hidden bg-surface-2">
-                          {row.assetIds[0] ? <img src={`/api/media/${row.assetIds[0]}?poster=1`} alt="" className="h-full w-full object-cover" /> : null}
+                          {row.assetIds[0] ? <img loading="lazy" src={`/api/media/${row.assetIds[0]}?poster=1`} alt="" className="h-full w-full object-cover" /> : null}
                         </span>
                         <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
                         <span className="label shrink-0 text-[11px] text-muted">{REFERENCE_KIND_LABELS[row.kind]} · {row.assetIds.length} {row.assetIds.length === 1 ? "image" : "images"}</span>
@@ -494,7 +494,7 @@ export function Picker({
                         onClick={() => toggleUpload(up.id, up.name)}
                       >
                         <span className="h-8 w-8 shrink-0 overflow-hidden bg-surface-2">
-                          <img src={`/api/media/${up.id}?poster=1`} alt="" className="h-full w-full object-cover" />
+                          <img loading="lazy" src={`/api/media/${up.id}?poster=1`} alt="" className="h-full w-full object-cover" />
                         </span>
                         <span className="min-w-0 flex-1 truncate text-sm">{up.name}</span>
                         <span className="label text-[11px]">{on ? "Selected" : "Select"}</span>

@@ -27,7 +27,7 @@ export function SettingsNav() {
   return (
     <nav className="settings-sections" aria-label="Settings">
       {SHOWN_SETTINGS_SECTIONS.map(section => (
-        <Link key={section.id} href={section.href} aria-current={current === section.id ? "page" : undefined} onClick={event => { if (settingsHaveUnsavedEdits()) { event.preventDefault(); go(section.href); } }}>
+        <Link key={section.id} prefetch={false} href={section.href} aria-current={current === section.id ? "page" : undefined} onClick={event => { if (settingsHaveUnsavedEdits()) { event.preventDefault(); go(section.href); } }}>
           {section.label}
         </Link>
       ))}

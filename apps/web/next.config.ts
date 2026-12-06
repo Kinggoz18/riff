@@ -13,6 +13,8 @@ const servicesModule = process.env.RIFF_SERVICES_MODULE?.trim() || null;
 const servicesPackage = servicesModule ? servicesModule.split("/").slice(0, servicesModule.startsWith("@") ? 2 : 1).join("/") : null;
 const servicesExternal = (process.env.RIFF_SERVICES_EXTERNAL ?? "").split(",").map((name) => name.trim()).filter(Boolean);
 
+const PUBLIC_FILES = ["/fonts/:path*", "/art/:path*", "/styles/:path*", "/guide/:path*", "/layout/:path*", "/favicon.ico"];
+
 const config: NextConfig = {
   output: "standalone",
   outputFileTracingIncludes: { "/**": ["../../node_modules/ffmpeg-static/**", "../../node_modules/ffprobe-static/**", "../../node_modules/@mediapipe/tasks-vision/**", "../../node_modules/three/build/**", "../../node_modules/three/package.json"] },
@@ -25,6 +27,10 @@ const config: NextConfig = {
   // `proxy.ts` runs on /api/*; Next truncates proxied bodies at 10 MB by default, which broke every clip over 10 MB.
   // Keep this at the upload cap plus multipart overhead (`UPLOAD_MAX_BYTES` + 64 KiB in src/uploads.ts).
   experimental: { extensionAlias: { ".js": [".ts", ".tsx", ".js"] }, proxyClientMaxBodySize: 200 * 1024 * 1024 + 65536 },
+  // The fonts and pictures in `public/` keep their names from one release to the next, so Next serves them with `max-age=0` and every
+  // page load, and the tab icon on every move between screens, asks for each one again. A browser may keep them for a week and
+  // refresh them in the background after that.
+  headers: async () => PUBLIC_FILES.map((source) => ({ source, headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }] })),
   webpack: (cfg, { isServer, nextRuntime, webpack }) => {
     cfg.module.rules.push({ test: /\.sql$/, resourceQuery: /raw/, type: "asset/source" });
     if (servicesModule) {
@@ -37,6 +43,12 @@ const config: NextConfig = {
         resource.request = resource.request.includes("fixture-provider") ? join(root, "../../packages/core/src/provider/production-provider.ts") : join(root, "../../packages/local/src/provider/production-store.ts");
       }));
       cfg.resolve.alias = { ...cfg.resolve.alias, "./provider/fixture-provider.js": join(root, "../../packages/core/src/provider/production-provider.ts"), "./fixture-provider.js": join(root, "../../packages/core/src/provider/production-provider.ts"), "./provider/fake-store.js": join(root, "../../packages/local/src/provider/production-store.ts") };
+    }
+    if (!isServer) {
+      // Pages import a few helpers from `@riff/core`'s index, which re-exports the whole package. Nothing a page relies on happens
+      // when a core module is imported (registering the bundled providers matters only on the server), so the browser bundle
+      // keeps just the modules a page uses instead of the whole package.
+      cfg.module.rules.push({ test: /[\\/]packages[\\/]core[\\/]src[\\/]/, sideEffects: false });
     }
     if (nextRuntime === "edge" || !isServer) {
       cfg.resolve = cfg.resolve ?? {};

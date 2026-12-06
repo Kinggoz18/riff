@@ -8,16 +8,21 @@ export type BlockingMode = "off" | "model" | "manual";
 export type BlockingState = { mode: BlockingMode; scene: SceneSpec | null; reviewFirst?: boolean; revise?: boolean };
 export const BLOCKING_OFF: BlockingState = { mode: "off", scene: null };
 
+/** Shots on Model drafts it that have no layout yet: these are drafted before they are rendered or reshot. */
+export function needsLayout(shot: { spec?: unknown }): boolean {
+  const spec = (shot.spec ?? {}) as { blocking?: unknown; scene?: unknown };
+  return spec.blocking === "model" && !spec.scene;
+}
+
 /**
  * Block the shot, where the shot is described: one switch, then who makes the layout and, for the model, whether to stop and look
  * at it first. Nothing here spends; Let it rip does, with the drafting call in its price.
  */
 /** `options`: offer Show me the layout first and Check the draft (Create). A saved shot drafts on demand instead (Draft the layout now). */
 /** `part`: just the switch (Create's composer row), just the choices (Create's layout canvas), or both (a shot's inspector). */
-export function BlockingSwitch({ state, onChange, build, disabled, options = true, part = "all" }: { state: BlockingState; onChange: (next: BlockingState) => void; build: () => SceneSpec; disabled: boolean; options?: boolean; part?: "all" | "toggle" | "choices" }) {
+export function BlockingSwitch({ state, onChange, disabled, options = true, part = "all" }: { state: BlockingState; onChange: (next: BlockingState) => void; disabled: boolean; options?: boolean; part?: "all" | "toggle" | "choices" }) {
   const on = state.mode !== "off";
   // The model always drafts the layout. A layout it already drafted is kept when blocking is turned off and on again.
-  void build;
   const setMode = (mode: BlockingMode) => onChange({ ...state, mode: mode === "manual" ? "model" : mode });
   return <div className="blocking-switch" data-blocking-switch={part}>
     {part === "toggle" ? <button type="button" className="kit-icon blocking-toggle" aria-pressed={on} aria-label="3D layout: Block the shot" title="Block the shot: draft a 3D layout so you can check the action before the take" disabled={disabled} onClick={() => setMode(on ? "off" : "model")}>

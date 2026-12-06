@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import nodeModule from "node:module";
 import { dirname, join } from "node:path";
-import { chromium, type Browser } from "playwright";
+import type { Browser } from "playwright";
 import { aspectValue, parseSceneSpec, RiffError, sampleFramePose, sceneDrawConfig, type AspectRatio, type SceneSpec, type StandIn } from "@riff/core";
 import { resolveFfmpeg } from "../ffmpeg/bin.js";
 import { requireLayoutPacks } from "./packs.js";
@@ -72,6 +72,8 @@ export async function renderFrames(
 
   let browser: Browser | undefined;
   try {
+    // Loaded only when a layout is drawn: the browser library costs the server tens of megabytes held for its whole life.
+    const { chromium } = await import("playwright");
     browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
     const page = await browser.newPage({ viewport: { width: size.width, height: size.height } });
     await page.route("**/*", async (route) => {

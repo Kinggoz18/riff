@@ -1,3 +1,5 @@
+import { DEFAULT_PRESIGN_TTL_SEC } from "@riff/core";
+import { deployment } from "@/brand";
 import { httpError, readGenerateAsset } from "@/composition";
 
 export const runtime = "nodejs";
@@ -37,6 +39,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ assetId: string
     const download = url.searchParams.has("download");
     const key = poster ? got.asset.posterKey ?? (got.asset.kind === "image" ? got.asset.storageKey : null) : got.asset.storageKey;
     if (!key) return new Response(null, { status: 404 });
+    // Where the deployment says so, the owner is checked here and the bytes come from the storage's own signed link, so a clip
+    // never passes through this server. The browser keeps the link for half its life. A download keeps its file name, and a
+    // storage that cannot sign a link (a local folder) returns null, so both are streamed as before.
+    if (deployment.media === "redirect" && !download) {
+      const link = await got.storage.presignGet(key, DEFAULT_PRESIGN_TTL_SEC);
+      if (link) return new Response(null, { status: 302, headers: { Location: link, "Cache-Control": `private, max-age=${Math.floor(DEFAULT_PRESIGN_TTL_SEC / 2)}` } });
+    }
     const rangeHeader = req.headers.get("range");
     const head = await got.storage.head(key);
     if (!head) return new Response(null, { status: 404 });

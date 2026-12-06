@@ -68,7 +68,7 @@ export function BlockingSection({ state, onChange, build, disabled, note, reques
     finally { if (live.current) setDrafting(false); }
   }
   return <div className="blocking-section-summary" data-blocking-section>
-    <BlockingSwitch state={state} onChange={onChange} build={build} disabled={disabled || drafting} options={false} />
+    <BlockingSwitch state={state} onChange={onChange} disabled={disabled || drafting} options={false} />
     {waiting ? <>
       <p className="text-muted">Rendering drafts the layout from the shot's words first, in the same action. To look at it before that, draft it now.</p>
       <div className="blocking-draft-now"><button type="button" className="btn-outline min-h-11 px-4" disabled={disabled || drafting || !request.prompt.trim()} onClick={() => void draftNow()}>{drafting ? "Blocking the shot…" : "Draft the layout now"}</button><PriceLine estimate={estimate} compact /></div>

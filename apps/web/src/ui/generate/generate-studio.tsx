@@ -66,9 +66,8 @@ import { MediaActions } from "@/ui/media-actions";
 import { compileShot, parseShotSpec, parseSceneSpec, type AspectRatio } from "@riff/core";
 import { BLOCKING_OFF, type BlockingState } from "@/ui/blocking/blocking-section";
 import { BlockingSwitch, draftScene, readPendingDraft, waitForScene, writePendingDraft } from "@/ui/blocking/blocking-switch";
-import { LayoutEditorProvider, LayoutSections, LayoutStage } from "@/ui/blocking/layout-editor";
+import { lazyModule } from "@/ui/lazy-module";
 import { combineEstimates } from "@riff/core";
-import { startingScene } from "@/ui/blocking/scene-edit";
 import { ModelControls, type OverrideRole } from "./model-controls";
 import { TakeStrip } from "./take-strip";
 import { startStillFresh, takeGenerateStart } from "./handoff";
@@ -86,6 +85,9 @@ import { deployment } from "@/brand";
 
 // Scene blocking is part of a deployment; where it is left out, Create offers no 3D layout (`deployment.ts`).
 const CAN_BLOCK = toolShown(deployment, "blocking");
+// The 3D layout editor is the largest part of Create and shows only once a shot is blocked, so it is downloaded then.
+const layoutParts = lazyModule(() => import("@/ui/blocking/layout-parts"));
+type LayoutParts = typeof import("@/ui/blocking/layout-parts");
 
 const SESSION_KEY = "riff.session";
 const FORM_KEY = "riff.generate.form";
@@ -850,7 +852,7 @@ export function GenerateStudio({
   }, [blocking]);
   // Blocking: a 3D layout sets the shot's camera, positions, length and shape. It needs a scene, and it takes the place of a motion clip or start frame.
   const blockingScene = output === "video" && blocking.mode !== "off" ? blocking.scene : null;
-  const buildScene = () => startingScene({ prompt, aspect: (format.aspectRatio as AspectRatio) ?? "16:9", durationSec: format.durationSec ?? 4, presetId: cameraPresetId, shotType: harness.shotType || undefined, lens: lens || undefined, viewpoint: viewpoint || undefined, cast: projectData.cast.filter(item => selectedCast.includes(item.id)).map(item => ({ id: item.id, name: item.name })) });
+  const buildScene = (parts: LayoutParts) => parts.startingScene({ prompt, aspect: (format.aspectRatio as AspectRatio) ?? "16:9", durationSec: format.durationSec ?? 4, presetId: cameraPresetId, shotType: harness.shotType || undefined, lens: lens || undefined, viewpoint: viewpoint || undefined, cast: projectData.cast.filter(item => selectedCast.includes(item.id)).map(item => ({ id: item.id, name: item.name })) });
   // Model drafts it with no layout yet: Let it rip drafts it first, so that is not a missing input.
   const needsDraft = output === "video" && blocking.mode === "model" && !blocking.scene;
   const draftRequest = { prompt, aspect: format.aspectRatio, durationSec: format.durationSec ?? 4, castNames: projectData.cast.filter(item => selectedCast.includes(item.id)).map(item => item.name), presetId: cameraPresetId, shotType: harness.shotType };
@@ -1215,6 +1217,7 @@ export function GenerateStudio({
   }
   const frozen = selectedJob?.payload.compile;
   const blocked = output === "video" && blocking.mode !== "off";
+  const layout = layoutParts.use(blocked);
   const showLayout = blocked && canvasView === "layout";
   const layoutStale = Boolean(blocking.scene) && draftedFrom !== null && draftedFrom !== prompt && !staleKept && !drafting;
   const lengths = outputCaps && "duration" in outputCaps && outputCaps.duration?.kind === "choices" ? outputCaps.duration.values : null;
@@ -1223,7 +1226,7 @@ export function GenerateStudio({
     <Workspace className={`create-v3${initialPane ? " create-ready" : ""}`}>
       <CanvasHeader title="Create" children={blocked ? <div className="kit-view-switch" role="group" aria-label="Canvas">{(["layout", "takes"] as const).map(v => <button key={v} type="button" aria-pressed={canvasView === v} className={canvasView === v ? "camera-chip camera-chip-on" : "camera-chip"} onClick={() => setCanvasView(v)}>{v === "layout" ? "Layout" : "Takes"}</button>)}{showLayout && blocking.scene ? <LayoutRedraft disabled={locked} onRedraft={note => void redraftLayout(note)} /> : null}</div> : undefined} actions={visibleJobs.length >= 2 ? <button type="button" className="btn-quiet min-h-11" onClick={() => setCompareTakes(true)}>Compare</button> : null} more={<button type="button" className="kit-icon" aria-label="Take menu" disabled={!selectedJob} title={selectedJob ? undefined : "Make a take first."} onClick={() => setMoreOpen(true)}>⋯</button>} />
       <Canvas className="create-canvas" label={showLayout ? "Layout canvas" : "Take canvas"}><UploadStatus message={uploading} />{showLayout
-        ? <div className="layout-canvas"><BlockingSwitch part="choices" state={blocking} onChange={setBlocking} build={buildScene} disabled={locked} />{blocking.scene ? <LayoutStage status={drafting ? <p className="text-muted" role="status">Blocking the shot…</p> : null} stale={layoutStale} onKeepStale={() => setStaleKept(true)} hint={layoutHint} onRedraft={note => void redraftLayout(note)} /> : <div className="layout-empty" data-layout-empty><p className="label">{drafting ? "Blocking the shot…" : "Layout"}</p><p className="text-muted">{drafting ? "The model is placing the figures, props and camera. The take starts as soon as it is done." : blocking.reviewFirst !== false ? "Let it rip drafts the layout from your words and stops here so you can look at it." : "Let it rip drafts the layout from your words, then makes the take."}</p></div>}</div>
+        ? <div className="layout-canvas"><BlockingSwitch part="choices" state={blocking} onChange={setBlocking} disabled={locked} />{blocking.scene ? !layout ? null : <layout.LayoutStage status={drafting ? <p className="text-muted" role="status">Blocking the shot…</p> : null} stale={layoutStale} onKeepStale={() => setStaleKept(true)} hint={layoutHint} onRedraft={note => void redraftLayout(note)} /> : <div className="layout-empty" data-layout-empty><p className="label">{drafting ? "Blocking the shot…" : "Layout"}</p><p className="text-muted">{drafting ? "The model is placing the figures, props and camera. The take starts as soon as it is done." : blocking.reviewFirst !== false ? "Let it rip drafts the layout from your words and stops here so you can look at it." : "Let it rip drafts the layout from your words, then makes the take."}</p></div>}</div>
         : <TakeStage jobs={jobs} selectedId={selectedId} />}</Canvas>
       <div className="create-docks">
         {(dropError || pickCapsError || notice || projectData.note || !allowed || (prompt.trim() && inputIssue) || sameTakeView) ? <div className="create-notice" role={dropError || pickCapsError ? "alert" : "status"}>{dropError ?? pickCapsError ?? notice ?? projectData.note ?? (!allowed ? "Add a key to generate" : inputIssue)}{sameTakeView ? <div data-same-take><p>Same inputs as {sameTakeView.label}. Reuse it or make a new take.</p><button className="btn-quiet min-h-11" onClick={sameTakeView.onReuse}>Reuse it</button><button className="btn-quiet min-h-11" onClick={sameTakeView.onNewTake}>Let it rip · Make a new take</button></div> : null}</div> : null}
@@ -1232,12 +1235,12 @@ export function GenerateStudio({
           improve={<ImproveButton prompt={prompt} model={previewParsed.id || null} media={output === "still" ? "image" : "video"} projectId={projectData.project?.id ?? null} onAccept={setPrompt} groupId={groupRef.current ?? "group_improve"} disabled={locked} />}
           chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
           line={<p data-harness-line>{harness.sendAsWritten ? "Sent as written." : addsLine([...(compiled?.additions.map(a => a.text) ?? []), ...(cameraPhrase(cameraPresetId) ? [cameraPhrase(cameraPresetId)!] : [])]) ?? "Nothing added to your words."} · <button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
-          blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} build={buildScene} disabled={locked} /> : undefined}
+          blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} disabled={locked} /> : undefined}
           action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}<PriceLine estimate={shownEstimate} compact /><button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
         </Dock>
         {showLayout && !visibleJobs.length && !loading ? null : <Dock variant="takes"><TakeStrip jobs={jobs} selectedId={selectedId} loading={loading} error={error} onSelect={id => { setSelectedId(id); setSentPreview(false); }} onStartFrom={startFromTake} /></Dock>}
       </div>
-      <Inspector name={takeName} onTab={tab => replaceQuery({ sent: tab === "sent", step: tab === "review" ? "review" : "shot" })} settings={<CreateSettings defaultSection={initialStep === "look" || initialMode === "style" ? "look" : initialStep === "motion" ? "frames" : "shot"} blocking={blocking} layout={blocked && blocking.scene ? <LayoutSections /> : undefined} blockingNote={reviewEstimate?.review?.faceNote ?? null} sentLength={finalPrompt.length} output={output} busy={locked} harness={{ ...harness, photoreal: effectivePhotoreal }} onHarness={patchHarness} camera={cameraPresetId} onCamera={setCameraPresetId} lens={lens} viewpoint={viewpoint} onLens={setLens} onViewpoint={setViewpoint}
+      <Inspector name={takeName} onTab={tab => replaceQuery({ sent: tab === "sent", step: tab === "review" ? "review" : "shot" })} settings={<CreateSettings defaultSection={initialStep === "look" || initialMode === "style" ? "look" : initialStep === "motion" ? "frames" : "shot"} blocking={blocking} layout={blocked && blocking.scene ? layout ? <layout.LayoutSections /> : <></> : undefined} blockingNote={reviewEstimate?.review?.faceNote ?? null} sentLength={finalPrompt.length} output={output} busy={locked} harness={{ ...harness, photoreal: effectivePhotoreal }} onHarness={patchHarness} camera={cameraPresetId} onCamera={setCameraPresetId} lens={lens} viewpoint={viewpoint} onLens={setLens} onViewpoint={setViewpoint}
         cast={projectData.cast} selectedCast={selectedCast} onCast={(id, selected) => setSelectedCast(current => selected ? [...current, id] : current.filter(item => item !== id))} references={refs} projectReferences={projectReferences} onOpenRefs={openRefs} onRemoveRef={index => {
           const next = refs.filter((_, i) => i !== index);
           setRefs(next);
@@ -1326,5 +1329,5 @@ export function GenerateStudio({
     />
     </>;
   // The canvas layout view and the inspector's layout sections share one editing state.
-  return blocked && blocking.scene ? <LayoutEditorProvider scene={blocking.scene} onChange={scene => setBlocking(current => ({ ...current, scene }))} onReset={buildScene} disabled={locked}>{workspace}</LayoutEditorProvider> : workspace;
+  return blocked && blocking.scene && layout ? <layout.LayoutEditorProvider scene={blocking.scene} onChange={scene => setBlocking(current => ({ ...current, scene }))} onReset={() => buildScene(layout)} disabled={locked}>{workspace}</layout.LayoutEditorProvider> : workspace;
 }

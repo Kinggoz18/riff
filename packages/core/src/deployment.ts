@@ -54,6 +54,14 @@ export type Deployment = {
   settings: SettingsOwner;
   /** Whether the web server runs the job worker itself (`in-process`) or a separate worker process does (`separate`). */
   worker: WorkerPlacement;
+  /**
+   * How a media file reaches the browser once its owner is checked. `stream`: the app server sends the bytes, with range
+   * requests (the free app, whose files are usually on this computer). `redirect`: the app answers with a short-lived signed link
+   * from the storage, so the bytes come from the storage and its CDN and never pass through the app server (the online service).
+   * A storage that cannot sign a link, such as a local folder, is always streamed. Pages that read a frame into a canvas ask
+   * for media with CORS under `redirect`, so the storage must allow the app's origin.
+   */
+  media: MediaDelivery;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -61,6 +69,7 @@ export type IdentityMode = "single" | "accounts";
 export type SecretSource = "saved" | "environment";
 export type SettingsOwner = "person" | "service";
 export type WorkerPlacement = "in-process" | "separate";
+export type MediaDelivery = "stream" | "redirect";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -72,6 +81,7 @@ export const LOCAL: Deployment = {
   secrets: "saved",
   settings: "person",
   worker: "in-process",
+  media: "stream",
 };
 
 export const ONLINE: Deployment = {
@@ -84,6 +94,7 @@ export const ONLINE: Deployment = {
   secrets: "environment",
   settings: "service",
   worker: "separate",
+  media: "redirect",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };

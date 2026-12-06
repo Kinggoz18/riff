@@ -630,7 +630,7 @@ export function AvatarsStudio({
                     {photoAssetId ? (
                       <div className="mt-4 max-w-xs">
                         <MediaPreviewButton assetId={photoAssetId} name="Avatar photo" className="w-full">
-                          <img src={`/api/media/${photoAssetId}?poster=1`} alt="" className="aspect-square w-full object-cover bg-surface-2" />
+                          <img loading="lazy" src={`/api/media/${photoAssetId}?poster=1`} alt="" className="aspect-square w-full object-cover bg-surface-2" />
                         </MediaPreviewButton>
                         <button type="button" className="btn-outline cut-sm label mt-2 min-h-11 px-3 text-[11px]" disabled={busy} onClick={() => setPhotoAssetId(null)}>
                           Remove

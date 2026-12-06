@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { CameraRow } from "@/ui/cameras/camera-row";
-import { ShotBlocking } from "@/ui/blocking/shot-blocking";
+import { lazyModule } from "@/ui/lazy-module";
 import { FieldLabel } from "@/ui/fields";
 import { InspectorSection, TakeReview } from "@/ui/kit";
 import type { EditorJobView, EditorShotView } from "./types";
@@ -10,6 +10,14 @@ import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 
 const CAN_BLOCK = toolShown(deployment, "blocking");
+// The 3D layout section is only in a build that shows the tool. There it downloads once the page is idle, after the clip and the
+// edit, so it is ready when the Fix section opens; a build without the tool never downloads it.
+const shotBlocking = lazyModule(() => import("@/ui/blocking/shot-blocking"));
+if (CAN_BLOCK && typeof window !== "undefined") {
+  const preload = () => void shotBlocking.load().catch(() => {});
+  if ("requestIdleCallback" in window) window.requestIdleCallback(preload, { timeout: 4000 });
+  else setTimeout(preload, 2000);
+}
 
 export type InspectorMode = "clip" | "effects" | "tracks" | "generation" | "review";
 const button = "btn-outline label min-h-11 px-3";
@@ -22,13 +30,14 @@ export function EditorInspector({ mode, shot, clip, look, sound, aspect, disable
   onBlocking: (patch: { spec: Record<string, unknown>; durationSec?: number }) => void;
   onGenerative: (group: "picture" | "sound") => void;
 }) {
+  const blocking = shotBlocking.use(CAN_BLOCK);
   return <>
     <InspectorSection label="Clip" summary={shot.effects?.speed ? `${shot.effects.speed}x` : "1x"} open={mode === "clip"}>{clip}</InspectorSection>
     <InspectorSection label="Look" summary={shot.effects?.crop || shot.effects?.transitionIn ? "Adjusted" : "Original"} open={mode === "effects"}>{look}</InspectorSection>
     <InspectorSection label="Fix" summary="Prompt and picture" open={mode === "generation"}>
       <div><FieldLabel htmlFor="editor-prompt">Prompt</FieldLabel><textarea id="editor-prompt" value={shot.prompt} onChange={event => onPrompt(event.target.value)} onBlur={onPromptCommit} className="field-area min-h-24 w-full font-mono" /></div>
       <CameraRow value={shot.cameraPresetId} onChange={onCamera} />
-      {CAN_BLOCK ? <ShotBlocking shot={{ ...shot, durationSec: shot.authoredDurationSec ?? shot.durationSec }} aspect={aspect} busy={disabled} groupId="group_editor_blocking" onPatch={onBlocking} /> : null}
+      {CAN_BLOCK && blocking ? <blocking.ShotBlocking shot={{ ...shot, durationSec: shot.authoredDurationSec ?? shot.durationSec }} aspect={aspect} busy={disabled} groupId="group_editor_blocking" onPatch={onBlocking} /> : null}
       <button type="button" className="btn-quiet min-h-11" disabled={disabled || !shot.assetId || shot.missing} onClick={() => onGenerative("picture")}>Picture edits</button>
     </InspectorSection>
     <InspectorSection label="Sound" summary="Tracks and voices" open={mode === "tracks"}>

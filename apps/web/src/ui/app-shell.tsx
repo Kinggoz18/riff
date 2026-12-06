@@ -34,6 +34,9 @@ const TOOLS: Tool[] = [
   { id: "usage", label: "History", href: "/usage", icon: HistoryIcon },
 ];
 
+// The app's links do not prefetch. Every screen is rendered on request, so Next's prefetch of them returns an empty shell:
+// a click still waits for the full render, while the shell requests (two per link on every page) compete with the screen's
+// own requests and cost the server work.
 export function AppShell({ children, current }: { children: ReactNode; current?: RailId }) {
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
@@ -64,7 +67,7 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
         <button type="button" className="topbar-icon topbar-menu" aria-label="Menu" title="Menu" aria-expanded={menu} onClick={() => setMenu(true)}>
           <MenuIcon />
         </button>
-        <Link href="/" className="topbar-brand" aria-label="RIFF Studio home">
+        <Link prefetch={false} href="/" className="topbar-brand" aria-label="RIFF Studio home">
           <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={logo.width} height={logo.height} className="topbar-logo" />
         </Link>
         <ProjectMenu />
@@ -75,10 +78,10 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
         </button>
         <div className="topbar-end">
           <ActivityButton />
-          <Link href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on" : "topbar-icon"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
+          <Link prefetch={false} href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on" : "topbar-icon"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
             <HelpIcon />
           </Link>
-          <Link href="/settings/keys" className={current === "settings" ? "topbar-icon topbar-icon-on topbar-gear" : "topbar-icon topbar-gear"} aria-label={keyProblem ? "Settings. A provider key needs attention." : "Settings"} aria-current={current === "settings" ? "page" : undefined} title="Settings">
+          <Link prefetch={false} href="/settings/keys" className={current === "settings" ? "topbar-icon topbar-icon-on topbar-gear" : "topbar-icon topbar-gear"} aria-label={keyProblem ? "Settings. A provider key needs attention." : "Settings"} aria-current={current === "settings" ? "page" : undefined} title="Settings">
             <SettingsIcon />
             {keyProblem ? <span aria-hidden="true" className="key-dot" /> : null}
           </Link>
@@ -96,8 +99,8 @@ export function AppShell({ children, current }: { children: ReactNode; current?:
             <button type="button" className="btn-outline cut min-h-11 px-3 text-xs" onClick={() => setMenu(false)}>Close menu</button>
             <RailNav current={current} layout="drawer" onNavigate={() => setMenu(false)} />
             <nav className="rail-nav rail-nav-drawer rail-nav-more" aria-label="Help and settings">
-              <Link href="/guide" className={current === "guide" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "guide" ? "page" : undefined} onClick={() => setMenu(false)}><HelpIcon size={20} /><span className="label">Guide</span></Link>
-              <Link href="/settings/keys" className={current === "settings" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "settings" ? "page" : undefined} onClick={() => setMenu(false)}><SettingsIcon size={20} /><span className="label">Settings</span></Link>
+              <Link prefetch={false} href="/guide" className={current === "guide" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "guide" ? "page" : undefined} onClick={() => setMenu(false)}><HelpIcon size={20} /><span className="label">Guide</span></Link>
+              <Link prefetch={false} href="/settings/keys" className={current === "settings" ? "rail-tool rail-tool-on cut" : "rail-tool cut"} aria-current={current === "settings" ? "page" : undefined} onClick={() => setMenu(false)}><SettingsIcon size={20} /><span className="label">Settings</span></Link>
             </nav>
           </aside>
         </Dialog>
@@ -118,6 +121,7 @@ function RailNav({ current, layout, onNavigate }: { current?: RailId; layout: "r
         return (
           <Link
             key={tool.id}
+            prefetch={false}
             href={tool.href}
             className={selected ? "rail-tool rail-tool-on cut" : "rail-tool cut"}
             aria-current={selected ? "page" : undefined}

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import nodeModule from "node:module";
-import { chromium, type Browser, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { RiffError } from "@riff/core";
 import { faceModelLoads, faceModelPath } from "./model.js";
 
@@ -50,6 +50,8 @@ export async function loadLandmarker(
     minTrackingConfidence: opts?.minTrackingConfidence ?? 0.5,
   };
   try {
+    // Loaded only when faces are tracked: the browser library costs the server tens of megabytes held for its whole life.
+    const { chromium } = await import("playwright");
     browser = await chromium.launch({ headless: true });
     const page: Page = await browser.newPage();
     const require: NodeRequire = Reflect.apply(nodeModule.createRequire, undefined, [join(process.cwd(), "package.json")]);

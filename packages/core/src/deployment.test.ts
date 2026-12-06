@@ -34,6 +34,13 @@ describe("jobLoader", () => {
   });
 });
 
+describe("media", () => {
+  it("streams the free app's files and sends the online service's from the storage's own signed links", () => {
+    expect(LOCAL.media).toBe("stream");
+    expect(ONLINE.media).toBe("redirect");
+  });
+});
+
 describe("hiddenRouteTool", () => {
   it("answers for a hidden tool's pages and API routes, and their sub-routes", () => {
     expect(hiddenRouteTool(ONLINE, "/planner")).toBe("planner");

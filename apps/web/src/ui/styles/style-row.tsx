@@ -48,7 +48,7 @@ export function StyleRow({
                 onClick={() => onChange(selected ? null : row.id)}
               >
                 <span className="block aspect-video w-full bg-surface-2">
-                  {thumb ? <img src={thumb} alt="" className="h-full w-full object-contain" onError={(event) => { const cover = stylePack(row.id)?.cover; if (cover && event.currentTarget.getAttribute("src") !== cover) event.currentTarget.src = cover; }} /> : null}
+                  {thumb ? <img loading="lazy" src={thumb} alt="" className="h-full w-full object-contain" onError={(event) => { const cover = stylePack(row.id)?.cover; if (cover && event.currentTarget.getAttribute("src") !== cover) event.currentTarget.src = cover; }} /> : null}
                 </span>
                 <span className="label mt-2 block text-[11px]">{row.label}</span>
                 <span className="mt-1 block text-xs text-muted">{row.phrase}</span>
