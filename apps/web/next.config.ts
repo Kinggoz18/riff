@@ -12,6 +12,9 @@ const nodeInstrumentation = join(root, "src/instrumentation.node.ts");
 const servicesModule = process.env.RIFF_SERVICES_MODULE?.trim() || null;
 const servicesPackage = servicesModule ? servicesModule.split("/").slice(0, servicesModule.startsWith("@") ? 2 : 1).join("/") : null;
 const servicesExternal = (process.env.RIFF_SERVICES_EXTERNAL ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+// Next keys its build cache on its own settings, not on what the webpack function below changes. Without this, building the
+// free app and then the online service in one checkout reused the free app's compiled services in the online build.
+const buildVariant = JSON.stringify({ services: servicesModule, external: servicesExternal, fixtures: process.env.RIFF_E2E === "1" });
 
 const PUBLIC_FILES = ["/fonts/:path*", "/art/:path*", "/styles/:path*", "/guide/:path*", "/layout/:path*", "/favicon.ico"];
 
@@ -32,6 +35,7 @@ const config: NextConfig = {
   // refresh them in the background after that.
   headers: async () => PUBLIC_FILES.map((source) => ({ source, headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }] })),
   webpack: (cfg, { isServer, nextRuntime, webpack }) => {
+    if (cfg.cache && typeof cfg.cache === "object" && cfg.cache.type === "filesystem") cfg.cache = { ...cfg.cache, version: `${cfg.cache.version ?? ""}|${buildVariant}` };
     cfg.module.rules.push({ test: /\.sql$/, resourceQuery: /raw/, type: "asset/source" });
     if (servicesModule) {
       cfg.resolve.alias = { ...cfg.resolve.alias, "@riff/local/services$": servicesModule };
