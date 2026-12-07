@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import type { BillingSummary, CreditWorth, LoadQuote, PayCurrency, PlanInterval, PlanOffer } from "@riff/core";
+import { formatCredits, type BillingSummary, type CreditWorth, type LoadQuote, type PayCurrency, type PlanInterval, type PlanOffer } from "@riff/core";
 import { money } from "./pay-money";
 import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
@@ -404,7 +404,7 @@ function ChoosePlan({ billing, onBack, onChanged }: { billing: Billing; onBack: 
                   {label}
                 </button>
                 <ul className="settings-plan-gets">
-                  {plan.monthlyCreditMicroUsd > 0 ? <li>{dollars(plan.monthlyCreditMicroUsd)} of credit every month{worthWords(plan.monthlyCreditMicroUsd, billing.worth, { imagesOnly: true }) ? ` (${worthWords(plan.monthlyCreditMicroUsd, billing.worth, { imagesOnly: true })})` : ""}</li> : null}
+                  {plan.monthlyCreditMicroUsd > 0 ? <li>{formatCredits(plan.monthlyCreditMicroUsd)} every month{worthWords(plan.monthlyCreditMicroUsd, billing.worth, { imagesOnly: true }) ? ` (${worthWords(plan.monthlyCreditMicroUsd, billing.worth, { imagesOnly: true })})` : ""}</li> : null}
                   <li>{room(plan.storageBytes)} of storage</li>
                   <li>{plan.loadFeeBps > 0 ? `${plan.loadFeeBps / 100}% service fee on credit loads, at most ${dollars(plan.loadFeeCapMicroUsd)}` : "No service fee on credit loads"}</li>
                 </ul>

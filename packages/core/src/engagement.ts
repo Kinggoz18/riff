@@ -73,8 +73,8 @@ export type QuestionForm =
   | { kind: "text"; placeholder: string };
 
 /**
- * A plan suggested to someone on the free plan: the plan's real benefit in words, written from its record ("Pro adds $10
- * of credit every month"), and its prices in the person's currency, for the one price component to show. Never offered to
+ * A plan suggested to someone on the free plan: the plan's real benefit in words, written from its record ("Pro adds
+ * 1,000 credits every month"), and its prices in the person's currency, for the one price component to show. Never offered to
  * someone who already pays for a plan.
  */
 export type PlanHint = { id: string; name: string; benefit: string; prices: { month: number; year: number } | null; currency: PayCurrency };
