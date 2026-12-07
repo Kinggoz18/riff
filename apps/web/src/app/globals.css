@@ -178,8 +178,10 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 .panel:is(.cut, .cut-sm) { overflow: clip; }
-/* A floating list (a select's options) sits above the page. */
-.panel.fixed { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--edge), var(--elev-2); padding: 4px; }
+/* A floating list (a select's options) sits above the page. It scrolls when its options are taller than it: the cut panels' clip
+   above would otherwise hide every option past its height, out of reach of the wheel and the arrow keys. It sits outside the app
+   frame, so it takes the frame's thin scrollbar here. */
+.panel.fixed { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--edge), var(--elev-2); padding: 4px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
 .panel.fixed [role=option] { border-radius: var(--r-sm); }
 .banner-ok { box-shadow: inset 0 0 0 1px var(--volt); }
 
