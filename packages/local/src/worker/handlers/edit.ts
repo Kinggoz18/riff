@@ -1,7 +1,7 @@
 import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  assertEditPayload, buildEditInput, createProviderClient, editPrompt, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
+  assertEditPayload, buildEditInput, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
   isLocalFix, isProviderKind, readPaidCheckpoint, RiffError, runPaid,
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
@@ -183,7 +183,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
             const paid: PaidArtifact[] = arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
             return paid;
           },
-          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider, upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: payload.op === "speech" ? 1 : Math.max(1, Math.round(payload.durationSec)) }) })).id }),
+          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider, upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: editUnits(payload) }) })).id }),
           settle: async (callId, cost, predictionId) => { await deps.ledger.settle(callId, cost, predictionId); },
           release: async (callId) => { await deps.ledger.release(callId); },
           checkpoint: async () => readPaidCheckpoint(((await deps.queue.get(job.id))?.checkpoint ?? {}) as PaidCheckpoint),
@@ -192,7 +192,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         },
         signal,
       );
-      if (result) await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role, pick, result, modelRates: model.rates, units: payload.op === "speech" ? 1 : Math.max(1, Math.round(payload.durationSec)) }));
+      if (result) await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role, pick, result, modelRates: model.rates, units: editUnits(payload) }));
       const art = saved[0];
       if (!art && !local) throw new RiffError("provider_rejected", "The model returned nothing.", "Try again, or change the words.");
       const assetId = newId("asset", deps.clock);

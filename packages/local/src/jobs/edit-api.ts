@@ -1,5 +1,5 @@
 import {
-  assertEditPayload, conflict, EDIT_ROLE, editChoices, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
+  assertEditPayload, conflict, continueClipFor, EDIT_ROLE, editChoices, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
   isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
@@ -18,7 +18,11 @@ export async function editStepProblem(opts: { op: EditOp; pick: { provider: stri
     const role = EDIT_ROLE[opts.op];
     const { client } = clientForRole({ roles: opts.settings.getModelRoles(), role, getKey: (kind) => opts.secrets.getText(kind) });
     const model = await loadRoleModel(client, { ...opts.pick, version: null } as RolePick);
-    const problem = stepInputProblem(model, { clip: opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text });
+    // Extend and Bridge send the clip only where the model takes it as the clip to carry on; otherwise only its last frame
+    // goes, so the model's clip limits do not apply, and a model with no way to start from a frame cannot do the step at all.
+    const carry = opts.op === "extend" || opts.op === "bridge" ? continueClipFor(model.schema) : "send";
+    if (carry === "cannot") return `${shortModelName(opts.pick.id)} takes a clip only as a reference, so it cannot carry one on.`;
+    const problem = stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text });
     return problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null;
   } catch {
     return null;

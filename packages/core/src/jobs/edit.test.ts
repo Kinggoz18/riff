@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertEditPayload, buildEditInput, EDIT_LABELS, EDIT_OPS, editChoices, editPrompt, improveOptions, parseEditRegion } from "./edit.js";
+import { assertEditPayload, buildEditInput, continueClip, continueClipFor, EDIT_LABELS, EDIT_OPS, editChoices, editPrompt, editUnits, improveOptions, parseEditRegion } from "./edit.js";
 import type { OpenApiSchema } from "../provider/schema.js";
 import { schemaForRole } from "../provider/fake/schemas.js";
 
@@ -91,5 +91,74 @@ describe("a list field takes the file as a list of one", () => {
     const payload = assertEditPayload({ ...base, op: "fix", assetId: "a", prompt: "smooth it", region: { x: 0, y: 0, w: 1, h: 1 }, durationSec: 4 });
     expect(buildEditInput(schema, payload, { video: "https://x/v.mp4" })).toMatchObject({ video_urls: ["https://x/v.mp4"] });
     expect(buildEditInput(schema, assertEditPayload({ ...base, op: "lipsync", assetId: "a", secondAssetId: "b", consent: true, durationSec: 4 }), { video: "https://x/v.mp4", audio: "https://x/a.mp3" })).toMatchObject({ video_urls: ["https://x/v.mp4"], audio_urls: ["https://x/a.mp3"] });
+  });
+});
+
+describe("Extend and Bridge carry a clip on from its last frame", () => {
+  const uri = { type: "string", format: "uri" };
+  // Kling 3 Omni's own listed fields: a clip goes in only as a reference, and a start and end frame are listed.
+  const klingOmni = { components: { schemas: { Input: { type: "object", required: ["prompt"], properties: {
+    mode: { type: "string", enum: ["standard", "pro", "4k"], default: "pro" },
+    prompt: { type: "string" },
+    duration: { type: "integer", minimum: 3, maximum: 15, default: 5 },
+    end_image: uri,
+    start_image: uri,
+    aspect_ratio: { type: "string", enum: ["16:9", "9:16", "1:1"] },
+    generate_audio: { type: "boolean" },
+    reference_video: { ...uri, description: "Reference video (.mp4/.mov). Duration 3-10s, resolution 720-2160px per side, max 200MB." },
+    reference_images: { type: "array", items: uri },
+    keep_original_sound: { type: "boolean" },
+    video_reference_type: { type: "string", enum: ["feature", "base"], default: "feature", description: "How to use reference video: 'feature' for style/camera reference, 'base' for video editing." },
+  } } } } } as unknown as OpenApiSchema;
+  const extend = assertEditPayload({ op: "extend", assetId: "ast_a", seconds: 5, prompt: "She lands on the whale's back.", provider: "replicate", modelId: "kwaivgi/kling-v3-omni-video", durationSec: 5 });
+  const bridge = assertEditPayload({ op: "bridge", assetId: "ast_a", secondAssetId: "ast_b", provider: "replicate", modelId: "kwaivgi/kling-v3-omni-video", durationSec: 5 });
+
+  it("a live Extend on Kling 3 Omni sent the clip as a reference and got the clip back; it now starts from the last frame alone", () => {
+    const input = buildEditInput(klingOmni, extend, { video: "https://x/v.mp4", first: "https://x/last.png" }) as Record<string, unknown>;
+    expect(input.reference_video).toBeUndefined();
+    expect(input.video_reference_type).toBeUndefined();
+    expect(input.start_image).toBe("https://x/last.png");
+    expect(input.duration).toBe(5);
+    expect(input.prompt).toMatch(/She lands on the whale's back/);
+  });
+
+  it("a Bridge on the same model goes from one frame to the other without either clip", () => {
+    const input = buildEditInput(klingOmni, bridge, { video: "https://x/a.mp4", first: "https://x/a-last.png", last: "https://x/b-first.png" }) as Record<string, unknown>;
+    expect(input.reference_video).toBeUndefined();
+    expect(input).toMatchObject({ start_image: "https://x/a-last.png", end_image: "https://x/b-first.png" });
+  });
+
+  it("a model that takes a clip only as a reference and lists no start frame is refused before anything is paid", () => {
+    const props = { prompt: { type: "string" }, reference_video: { type: "string", format: "uri" } };
+    const referenceOnly = { components: { schemas: { Input: { type: "object", properties: props } } } } as unknown as OpenApiSchema;
+    expect(() => buildEditInput(referenceOnly, extend, { video: "https://x/v.mp4", first: "https://x/last.png" })).toThrow(/cannot carry one on/);
+  });
+
+  it("a clip edit model with a plain clip field still gets the clip, with the last frame where it lists one", () => {
+    const input = buildEditInput(schemaForRole("videoEdit"), extend, { video: "https://x/v.mp4", first: "https://x/last.png" }) as Record<string, unknown>;
+    expect(input.video).toBe("https://x/v.mp4");
+    expect(input.first_frame).toBe("https://x/last.png");
+  });
+
+  it("reads the clip field from the schema, never the model's name", () => {
+    const schema = (props: Record<string, unknown>, required: string[] = []) => ({ components: { schemas: { Input: { type: "object", required, properties: props } } } }) as unknown as OpenApiSchema;
+    const reference = { type: "string", description: "A reference clip for style." };
+    expect(continueClip(schema({ reference_video: reference }), "reference_video", "start_image")).toBe("frame-only");
+    expect(continueClip(schema({ reference_video: reference }), "reference_video", null)).toBe("cannot");
+    expect(continueClip(schema({ reference_video: reference }, ["reference_video"]), "reference_video", "start_image")).toBe("send");
+    expect(continueClip(schema({ reference_video: { type: "string", description: "The clip to extend." } }), "reference_video", "start_image")).toBe("send");
+    expect(continueClip(schema({ video: { type: "string" } }), "video", "first_frame")).toBe("send");
+    expect(continueClip(schema({}), null, "first_frame")).toBe("frame-only");
+  });
+
+  it("says before queueing what the step will send: the last frame alone to Kling 3 Omni, the clip to a clip edit model", () => {
+    expect(continueClipFor(klingOmni)).toBe("frame-only");
+    expect(continueClipFor(schemaForRole("videoEdit"))).toBe("send");
+  });
+
+  it("pays for the seconds Extend adds, not the length of the clip it carries on", () => {
+    expect(editUnits({ op: "extend", seconds: 3, durationSec: 10 })).toBe(3);
+    expect(editUnits({ op: "fix", seconds: null, durationSec: 10 })).toBe(10);
+    expect(editUnits({ op: "speech", seconds: null, durationSec: 10 })).toBe(1);
   });
 });

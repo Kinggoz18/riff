@@ -1,7 +1,7 @@
 import { invalidInput } from "../errors.js";
 import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
-import { collectEnum, inputProps, schemaNumberInput, type OpenApiSchema } from "../provider/schema.js";
+import { collectEnum, inputProps, requiredInputFields, schemaNumberInput, type OpenApiSchema } from "../provider/schema.js";
 import { FALLBACK_MAX_SEC } from "../provider/output-settings.js";
 import type { ModelRole } from "../provider/roles.js";
 import { deliveryInput, speechControls, withPauseMarks } from "./speech.js";
@@ -289,6 +289,35 @@ export function outputAsks(schema: OpenApiSchema | null | undefined, want: { wid
   return out;
 }
 
+/** The units an edit is paid for: one run for a voiceover, the seconds added for Extend, the clip's length for the rest. */
+export function editUnits(payload: Pick<EditPayload, "op" | "seconds" | "durationSec">): number {
+  if (payload.op === "speech") return 1;
+  if (payload.op === "extend" && payload.seconds) return Math.max(1, Math.round(payload.seconds));
+  return Math.max(1, Math.round(payload.durationSec));
+}
+
+/**
+ * Whether Extend or Bridge sends the clip itself, read from the model's schema. Both make new seconds that start on the clip's
+ * last frame, so that frame is what carries the clip on. A clip field whose own words say it is a reference (a style or camera
+ * reference, or an edit that keeps the clip's own length) does not continue anything: given one beside a start frame, Kling 3
+ * Omni sent the reference back instead of carrying it on. Such a field is left out when the model starts from a frame, and a
+ * model that has nothing else cannot continue a clip. A clip field the model requires, or whose words say it is the clip to
+ * extend or continue, is sent.
+ */
+export function continueClip(schema: OpenApiSchema | null | undefined, clipField: string | null, startField: string | null): "send" | "frame-only" | "cannot" {
+  if (!clipField) return startField ? "frame-only" : "cannot";
+  const props = inputProps(schema);
+  const words = about(props[clipField]);
+  if (/\b(?:extend|continu)/i.test(words) || requiredInputFields(schema).includes(clipField)) return "send";
+  if (!/reference/i.test(clipField) && !/reference/i.test(words)) return "send";
+  return startField ? "frame-only" : "cannot";
+}
+
+/** The same choice from the schema alone, before a job is queued: whether Extend or Bridge will send the clip to this model. */
+export function continueClipFor(schema: OpenApiSchema | null | undefined): "send" | "frame-only" | "cannot" {
+  return continueClip(schema, field(schema, ["video", "input_video", "video_url", "video_path", "media"], /video/), field(schema, ["first_frame", "start_image", "first_frame_image", "image"]));
+}
+
 export function buildEditInput(
   schema: OpenApiSchema | null | undefined,
   payload: EditPayload,
@@ -303,7 +332,11 @@ export function buildEditInput(
   const audioField = field(schema, ["audio", "audio_url", "input_audio"], /audio/);
   // A field the schema lists as a list (reference videos, reference sounds, reference pictures) takes the one file as a list of one.
   const put = (name: string, url: string): Json => (props[name]?.type === "array" ? [url] : url);
-  if (urls.video) { if (!videoField) throw invalidInput("This model does not take a clip.", "Choose another model in Settings."); input[videoField] = put(videoField, urls.video); }
+  const startField = field(schema, ["first_frame", "start_image", "first_frame_image", "image"]);
+  const continuing = payload.op === "extend" || payload.op === "bridge";
+  const carry = continuing && urls.video ? continueClip(schema, videoField, urls.first ? startField : null) : "send";
+  if (carry === "cannot") throw invalidInput("This model takes a clip only as a reference, so it cannot carry one on.", "Choose a video edit model in Settings, Models, that starts from a frame.");
+  if (urls.video && carry === "send") { if (!videoField) throw invalidInput("This model does not take a clip.", "Choose another model in Settings."); input[videoField] = put(videoField, urls.video); }
   if (urls.audio) { if (!audioField) throw invalidInput("This model does not take a sound.", "Choose another model in Settings."); input[audioField] = put(audioField, urls.audio); }
   if (payload.op === "speech") {
     // The speech model's own fields, read from its schema: the words (with its own pause mark where the line pauses), the
@@ -338,7 +371,7 @@ export function buildEditInput(
   if (payload.fixKind === "motion" && (!field(schema, ["first_frame", "start_image", "first_frame_image", "image"]) || (urls.last && !field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"])))) {
     throw invalidInput(urls.last ? "This take's model cannot start and end on given frames, so part of the clip cannot be re-made on it." : "This take's model cannot start from a frame.", "Mark the seconds up to the end of the clip, or use Reshoot.");
   }
-  const first = field(schema, ["first_frame", "start_image", "first_frame_image", "image"]);
+  const first = startField;
   const last = field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"]);
   if (urls.first && first) input[first] = put(first, urls.first);
   if (urls.last && last) input[last] = put(last, urls.last);
