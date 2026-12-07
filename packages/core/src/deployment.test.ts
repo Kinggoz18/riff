@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -249,6 +249,17 @@ describe("who pays the model providers", () => {
     expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/stripe`)).toBe(false);
     expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/paystack`)).toBe(false);
     for (const path of ["/api/billing/summary", "/api/billing/load", "/settings/plan", "/api/billing/eventsx"]) expect(signInRequired(ONLINE, path), path).toBe(true);
+  });
+
+  it("keeps deleted files in Trash only online, where its routes exist", () => {
+    expect(LOCAL.trashDays).toBe(0);
+    expect(ONLINE.trashDays).toBe(7);
+    for (const path of [...TRASH_ROUTES, "/api/library/trash/restore"]) {
+      expect(trashRouteHidden(LOCAL, path), path).toBe(true);
+      expect(trashRouteHidden(ONLINE, path), path).toBe(false);
+    }
+    expect(trashRouteHidden(LOCAL, "/api/library/trashy")).toBe(false);
+    expect(signInRequired(ONLINE, "/api/library/trash")).toBe(true);
   });
 
   it("takes providers' reports only where calls wait for them, without a session", () => {

@@ -1,13 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Sheet } from "@/ui/dialog";
 import { Canvas, CanvasHeader, Inspector, Workspace } from "@/ui/kit";
 import { ChevronIcon, SearchIcon } from "@/ui/nav-icons";
 import { ASSET_FILTERS, assetsHref, type AssetFilter } from "./filters";
 
 export const ASSET_PRIMARY = "btn-primary cut label min-h-11 px-4";
+
+/** Whether the Trash filter shows: only where the deployment keeps a Trash and it holds something (the page decides). */
+const TrashShownContext = createContext(false);
+export function TrashShown({ shown, children }: { shown: boolean; children: ReactNode }) {
+  return <TrashShownContext.Provider value={shown}>{children}</TrashShownContext.Provider>;
+}
 
 export function LibraryWorkspace({ filter, query, onQuery, onSearch, primary, more, views, details, form, children }: {
   filter: AssetFilter;
@@ -23,9 +29,11 @@ export function LibraryWorkspace({ filter, query, onQuery, onSearch, primary, mo
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const trashShown = useContext(TrashShownContext);
+  const shownFilters = ASSET_FILTERS.filter(([id]) => id !== "trash" || trashShown || filter === "trash");
   const filterLabel = ASSET_FILTERS.find(([id]) => id === filter)?.[1];
   const filters = (className: string, onSelect?: () => void) => <div className={`kit-view-switch asset-filters ${className}`} role="tablist" aria-label="Asset type">
-    {ASSET_FILTERS.map(([id, label]) => <Link key={id} href={assetsHref(id, { q: query })} role="tab" aria-selected={filter === id} onClick={onSelect}>{label}</Link>)}
+    {shownFilters.map(([id, label]) => <Link key={id} href={assetsHref(id, { q: query })} role="tab" aria-selected={filter === id} onClick={onSelect}>{label}</Link>)}
   </div>;
   const search = (id: string, done: () => void) => <input type="search" id={id} className="field asset-search" aria-label="Search assets" placeholder="Search assets…" value={query ?? ""} onChange={event => onQuery?.(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); done(); } }} />;
   return <Workspace className={form ? "asset-workspace asset-workspace-form" : "asset-workspace"}>

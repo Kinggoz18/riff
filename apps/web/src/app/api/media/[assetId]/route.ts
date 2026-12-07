@@ -32,9 +32,10 @@ function parseRange(header: string | null, size: number): { start: number; end: 
 export async function GET(req: Request, ctx: { params: Promise<{ assetId: string }> }) {
   try {
     const { assetId } = await ctx.params;
-    const got = await readGenerateAsset(assetId);
-    if (!got) return Response.json({ message: "The clip could not be saved.", hint: "Reshoot." }, { status: 404 });
     const url = new URL(req.url);
+    // `?trash=1` serves a file waiting in Trash, for the Trash view; everywhere else a trashed file is gone.
+    const got = await readGenerateAsset(assetId, { trashed: url.searchParams.get("trash") === "1" });
+    if (!got) return Response.json({ message: "The clip could not be saved.", hint: "Reshoot." }, { status: 404 });
     const poster = url.searchParams.get("poster") === "1";
     const download = url.searchParams.has("download");
     const key = poster ? got.asset.posterKey ?? (got.asset.kind === "image" ? got.asset.storageKey : null) : got.asset.storageKey;

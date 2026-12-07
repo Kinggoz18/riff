@@ -12,7 +12,9 @@ import {
   systemClock,
   type Clock,
   type Asset,
+  type IsoTime,
   type PageRequest,
+  type TrashedAsset,
   type Reference,
   type ReferenceKind,
   type ReferenceUse,
@@ -320,20 +322,125 @@ async function removeAssetBlobs(opts: { repository: Repository; storage?: Storag
   }
 }
 
-export async function deleteLibraryAudio(opts: { ownerId: string; id: string; repository: Repository; storage?: Storage }): Promise<boolean> {
+/**
+ * Deletes an asset the way the deployment deletes files: with `trashedAt`, it goes to Trash (its row leaves every list,
+ * its bytes stay until the purge); without, the row and its bytes go at once.
+ */
+async function removeAsset(opts: { repository: Repository; storage?: Storage; trashedAt?: IsoTime | null }, row: Asset): Promise<void> {
+  if (opts.trashedAt) {
+    await opts.repository.trashAsset(row.id, opts.trashedAt);
+    return;
+  }
+  await opts.repository.deleteAsset(row.id);
+  await removeAssetBlobs(opts, row);
+}
+
+export async function deleteLibraryAudio(opts: { ownerId: string; id: string; repository: Repository; storage?: Storage; trashedAt?: IsoTime | null }): Promise<boolean> {
   const row = await opts.repository.getAsset(opts.id);
   if (!row || row.ownerId !== opts.ownerId || row.kind !== "audio") return false;
-  await opts.repository.deleteAsset(opts.id);
-  await removeAssetBlobs(opts, row);
+  await removeAsset(opts, row);
   return true;
 }
 
-export async function deleteLibraryGenerated(opts: { ownerId: string; id: string; repository: Repository; storage?: Storage; includeUploads?: boolean }): Promise<boolean> {
+export async function deleteLibraryGenerated(opts: { ownerId: string; id: string; repository: Repository; storage?: Storage; includeUploads?: boolean; trashedAt?: IsoTime | null }): Promise<boolean> {
   const row = await opts.repository.getAsset(opts.id);
   if (!row || row.ownerId !== opts.ownerId || (!GENERATED_SOURCES.has(row.source) && !(opts.includeUploads && row.source === "upload" && row.kind !== "audio"))) return false;
-  await opts.repository.deleteAsset(opts.id);
-  await removeAssetBlobs(opts, row);
+  await removeAsset(opts, row);
   return true;
+}
+
+/** A file in Trash as the Trash view shows it: what it was, and how many whole days are left before it goes for good. */
+export type PublicTrashed = {
+  id: string;
+  kind: "still" | "clip" | "audio";
+  name: string;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  hasPoster: boolean;
+  bytes: number;
+  trashedAt: IsoTime;
+  /** Whole days until the file is removed for good, at least 1 while it is still here. */
+  daysLeft: number;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function publicTrashed(row: TrashedAsset, keepDays: number, now: number): PublicTrashed {
+  const goneAt = Date.parse(row.trashedAt) + keepDays * DAY_MS;
+  return {
+    id: row.id,
+    kind: row.kind === "video" ? "clip" : row.kind === "audio" ? "audio" : "still",
+    name: row.name ?? (row.kind === "video" ? "Clip" : row.kind === "audio" ? "Sound" : "Still"),
+    durationSec: row.durationSec,
+    width: row.width,
+    height: row.height,
+    hasPoster: row.kind === "image" || Boolean(row.posterKey),
+    bytes: row.bytes,
+    trashedAt: row.trashedAt,
+    daysLeft: Math.max(1, Math.ceil((goneAt - now) / DAY_MS)),
+  };
+}
+
+/** The owner's Trash, newest deleted first. */
+export async function listLibraryTrash(opts: { ownerId: string; repository: Repository; keepDays: number; now: number; page?: PageRequest }): Promise<{ items: PublicTrashed[]; nextCursor: string | null }> {
+  const page = await opts.repository.listTrash(opts.ownerId, opts.page);
+  return { items: page.items.map((row) => publicTrashed(row, opts.keepDays, opts.now)), nextCursor: page.nextCursor };
+}
+
+/**
+ * Puts a file back where it was: in Assets, and in any project, reference or history that still names it. `assertRoom`
+ * refuses it when the person's storage has no room for it, as it counts toward storage again.
+ */
+export async function restoreLibraryAsset(opts: { ownerId: string; id: string; repository: Repository; assertRoom?: (bytes: number) => Promise<void> }): Promise<boolean> {
+  const row = await opts.repository.getTrashedAsset(opts.id);
+  if (!row || row.ownerId !== opts.ownerId) return false;
+  await opts.assertRoom?.(row.bytes);
+  return (await opts.repository.restoreAsset(opts.id)) !== null;
+}
+
+/** Removes files from Trash for good: their rows, then their bytes once no other row points at them. */
+export async function purgeLibraryTrash(opts: { ownerId: string; ids: string[]; repository: Repository; storage?: Storage }): Promise<number> {
+  let purged = 0;
+  for (const id of opts.ids) {
+    const row = await opts.repository.getTrashedAsset(id);
+    if (!row || row.ownerId !== opts.ownerId) continue;
+    const gone = await opts.repository.purgeTrashedAsset(id);
+    if (!gone) continue;
+    await removeAssetBlobs(opts, gone);
+    purged += 1;
+  }
+  return purged;
+}
+
+/** Every file of the owner's Trash, for Empty trash. */
+export async function allTrashIds(opts: { ownerId: string; repository: Repository }): Promise<string[]> {
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await opts.repository.listTrash(opts.ownerId, cursor ? { cursor, limit: 200 } : { limit: 200 });
+    ids.push(...page.items.map((row) => row.id));
+    if (!page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  return ids;
+}
+
+/** The worker's purge: every file whose days in Trash have passed, a batch at a time, oldest first. */
+export async function purgeExpiredTrash(opts: { repository: Repository; storage?: Storage; keepDays: number; now: number; batch?: number }): Promise<number> {
+  if (opts.keepDays <= 0) return 0;
+  const cutoff = iso(opts.now - opts.keepDays * DAY_MS);
+  let purged = 0;
+  for (;;) {
+    const due = await opts.repository.listTrashedBefore(cutoff, opts.batch ?? 100);
+    if (due.length === 0) return purged;
+    for (const row of due) {
+      const gone = await opts.repository.purgeTrashedAsset(row.id);
+      if (!gone) continue;
+      await removeAssetBlobs(opts, gone);
+      purged += 1;
+    }
+  }
 }
 
 export async function freezeReferenceUses(opts: {

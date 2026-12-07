@@ -11,14 +11,16 @@ const CAN_PLAN = toolShown(deployment, "planner");
 import { getJson } from "@/settings/api";
 import { useProject } from "@/ui/use-project";
 
-export function AssetPicture({ id, video = false, hasPoster = true }: { id?: string; video?: boolean; hasPoster?: boolean }) {
+/** A file's picture. `trashed` reads one waiting in Trash, which is gone everywhere else. */
+export function AssetPicture({ id, video = false, hasPoster = true, trashed = false }: { id?: string; video?: boolean; hasPoster?: boolean; trashed?: boolean }) {
   const [noPoster, setNoPoster] = useState(!hasPoster);
   const [failed, setFailed] = useState(false);
   if (!id || failed) return <span className="asset-picture-placeholder" aria-hidden="true">{video ? "Video" : "Still"}</span>;
   const src = `/api/media/${id}`;
+  const trash = trashed ? "trash=1" : "";
   return video && noPoster
-    ? <video src={`${src}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" onError={() => setFailed(true)} />
-    : <img src={`${src}?poster=1`} alt="" loading="lazy" onError={() => video ? setNoPoster(true) : setFailed(true)} />;
+    ? <video src={`${src}${trash ? `?${trash}` : ""}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" onError={() => setFailed(true)} />
+    : <img src={`${src}?poster=1${trash ? `&${trash}` : ""}`} alt="" loading="lazy" onError={() => video ? setNoPoster(true) : setFailed(true)} />;
 }
 
 export function AssetDuration({ seconds }: { seconds?: number | null }) {

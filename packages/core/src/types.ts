@@ -142,6 +142,11 @@ export interface Asset {
   createdAt: IsoTime;
 }
 
+/** A deleted file waiting in Trash: the asset as it was, and when it went there. */
+export interface TrashedAsset extends Asset {
+  trashedAt: IsoTime;
+}
+
 export type ReferenceKind = "character" | "location" | "style" | "object";
 
 /** A named set of images in the library: a character sheet, location stills or a style pack. */

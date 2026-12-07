@@ -5,6 +5,8 @@ import { TipLine } from "@/ui/engagement/engagement-ui";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import { assertLibraryImages, isRiffError, REFERENCE_KIND_LABELS, rosterCutout, type ReferenceKind } from "@riff/core";
+import { deployment } from "@/brand";
+
 import { getJson, sendJson } from "@/settings/api";
 import { useModelRoster } from "@/settings/roster";
 import { AddToEdit } from "@/ui/add-to-edit";
@@ -23,6 +25,9 @@ import { AssetDuration, AssetPicture, AssetUses, ProjectAssetActions } from "./a
 import { assetsHref, type AssetFilter } from "./filters";
 import { ASSET_PRIMARY, LibraryWorkspace } from "./library-workspace";
 import { postUpload } from "@/ui/upload-file";
+
+/** Days a deleted file waits in Trash; 0 where deleting removes it at once. */
+const TRASH_DAYS = deployment.trashDays;
 
 export type LibraryRow = {
   id: string;
@@ -67,7 +72,7 @@ function referenceIssue(form: ReturnType<typeof blankReference>) {
   return null;
 }
 
-export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: { filter: Exclude<AssetFilter, "audio" | "cast">; initialId: string | null; initialNew: boolean; initialQuery: string }) {
+export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: { filter: Exclude<AssetFilter, "audio" | "cast" | "trash">; initialId: string | null; initialNew: boolean; initialQuery: string }) {
   const { ready: rosterReady, roster } = useModelRoster();
   const router = useRouter();
   const frame = useAppFrame();
@@ -247,6 +252,8 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
       setPicked(failed);
       if (!failed.length) leaveSelection();
       refresh();
+      // The Trash filter appears once Trash holds something.
+      if (TRASH_DAYS > 0 && confirm.some(isMedia)) router.refresh();
     } finally { setBusy(false); }
   }
 
@@ -307,8 +314,10 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     </LibraryWorkspace>
     {exporting ? <ExportDialog asset={exporting} onClose={() => setExporting(null)} /> : null}
     {cutting ? <CutoutDialog asset={cutting} onClose={() => setCutting(null)} onSaved={refresh} /> : null}
-    {confirm ? <ConfirmDialog title={deleteNoun ? `Delete this ${deleteNoun}?` : `Delete ${confirm.length} items?`} action={busy ? "Deleting…" : "Delete"} tone="danger" busy={busy} onConfirm={() => void deleteItems()} onCancel={() => setConfirm(null)}>
-      <p className="text-muted">Existing takes keep their saved inputs. Project links to deleted media may need updating.</p>
+    {confirm && TRASH_DAYS > 0 && confirm.every(isMedia) ? <ConfirmDialog title={confirm.length === 1 ? "Move to Trash?" : `Move ${confirm.length} items to Trash?`} action={busy ? "Moving…" : "Move to Trash"} busy={busy} onConfirm={() => void deleteItems()} onCancel={() => setConfirm(null)}>
+      <p className="text-muted">{confirm.length === 1 ? "It stays" : "They stay"} in Trash for {TRASH_DAYS} days and {confirm.length === 1 ? "doesn't" : "don't"} count toward your storage.</p>
+    </ConfirmDialog> : confirm ? <ConfirmDialog title={deleteNoun ? `Delete this ${deleteNoun}?` : `Delete ${confirm.length} items?`} action={busy ? "Deleting…" : "Delete"} tone="danger" busy={busy} onConfirm={() => void deleteItems()} onCancel={() => setConfirm(null)}>
+      <p className="text-muted">{TRASH_DAYS > 0 && confirm.some(isMedia) ? `Pictures and clips go to Trash for ${TRASH_DAYS} days. ` : ""}Existing takes keep their saved inputs. Project links to deleted media may need updating.</p>
     </ConfirmDialog> : null}
   </>;
 }

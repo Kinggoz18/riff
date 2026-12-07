@@ -20,6 +20,7 @@ Numbered files in `migrations/` apply in order. `user_version` matches the file 
 | `0015_sequence_instances.sql` | project_sequences: revision, reset epoch, durable clip instances and undo/redo snapshots |
 | `0016_shot_framing.sql` | shots.framing (shot type, `FRAMING_OPTIONS`) |
 | `0024_usage_settle.sql` | usage_entries.settle_at, billing_json; index usage_settle_due |
+| `0025_asset_trash.sql` | trashed_assets: deleted files kept a while where the deployment has a Trash |
 
 ## qa_scores
 

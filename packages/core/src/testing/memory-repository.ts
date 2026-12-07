@@ -4,7 +4,7 @@ import { parseWorld, worldToJson } from "../planner/world.js";
 import { applyMemoryPatch, type MemoryPatch } from "../harness/memory.js";
 import { compareKeys, pageSorted } from "../page.js";
 import type { Repository, ShotPatch } from "../repository.js";
-import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, Page, PageRequest, Project, Reference, ReferenceKind, Shot, User } from "../types.js";
+import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "../types.js";
 import { validateAsset, validateAvatar, validateGeneration, validateProject, validateReference, validateShot, validateUser } from "../validate.js";
 
 const desc = (a: Array<string | number>, b: Array<string | number>) => compareKeys(b, a);
@@ -19,6 +19,7 @@ export class MemoryRepository implements Repository {
   private projects = new Map<Id, Project>();
   private shots = new Map<Id, Shot>();
   private assets = new Map<Id, Asset>();
+  private trash = new Map<Id, TrashedAsset>();
   private refs = new Map<Id, Reference>();
   private generations = new Map<Id, Generation>();
   private avatars = new Map<Id, Avatar>();
@@ -165,7 +166,34 @@ export class MemoryRepository implements Repository {
   }
   async saveAsset(asset: Asset) { validateAsset(asset); this.assets.set(asset.id, clone(asset)); return clone(asset); }
   async deleteAsset(id: Id) { this.assets.delete(id); }
-  async storageKeyInUse(key: string) { return [...this.assets.values()].some((a) => a.storageKey === key || a.posterKey === key); }
+  async storageKeyInUse(key: string) { return [...this.assets.values(), ...this.trash.values()].some((a) => a.storageKey === key || a.posterKey === key); }
+  async trashAsset(id: Id, trashedAt: IsoTime) {
+    const row = this.assets.get(id);
+    if (!row) return;
+    this.assets.delete(id);
+    this.trash.set(id, clone({ ...row, trashedAt }));
+  }
+  async getTrashedAsset(id: Id) { return clone(this.trash.get(id) ?? null); }
+  async listTrash(ownerId: Id, page?: PageRequest): Promise<Page<TrashedAsset>> {
+    const rows = [...this.trash.values()].filter((a) => a.ownerId === ownerId).sort((a, b) => desc([a.trashedAt, a.id], [b.trashedAt, b.id]));
+    return clone(pageSorted(rows, page, (a) => [a.trashedAt, a.id], desc));
+  }
+  async restoreAsset(id: Id) {
+    const row = this.trash.get(id);
+    if (!row) return null;
+    const { trashedAt: _trashedAt, ...asset } = row;
+    this.trash.delete(id);
+    this.assets.set(id, clone(asset));
+    return clone(asset);
+  }
+  async purgeTrashedAsset(id: Id) {
+    const row = this.trash.get(id) ?? null;
+    this.trash.delete(id);
+    return clone(row);
+  }
+  async listTrashedBefore(cutoff: IsoTime, limit: number) {
+    return clone([...this.trash.values()].filter((a) => a.trashedAt < cutoff).sort((a, b) => compareKeys([a.trashedAt, a.id], [b.trashedAt, b.id])).slice(0, Math.max(0, limit)));
+  }
 
   async getReference(id: Id) { return clone(this.refs.get(id) ?? null); }
   async listReferences(ownerId: Id, filter?: { kind?: ReferenceKind }, page?: PageRequest): Promise<Page<Reference>> {

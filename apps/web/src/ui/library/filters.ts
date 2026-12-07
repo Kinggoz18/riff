@@ -1,6 +1,6 @@
 export const ASSET_FILTERS = [
   ["all", "All"], ["video", "Video"], ["stills", "Stills"],
-  ["audio", "Audio"], ["references", "References"], ["cast", "Cast"],
+  ["audio", "Audio"], ["references", "References"], ["cast", "Cast"], ["trash", "Trash"],
 ] as const;
 
 export type AssetFilter = typeof ASSET_FILTERS[number][0];

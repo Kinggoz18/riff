@@ -634,6 +634,12 @@ export {
   saveTrimmedClipReference,
   deleteLibraryReference,
   deleteLibraryGenerated,
+  listLibraryTrash,
+  restoreLibraryAsset,
+  purgeLibraryTrash,
+  purgeExpiredTrash,
+  allTrashIds,
+  type PublicTrashed,
 } from "./jobs/library-api.js";
 export { cutoutAsset, parseCutoutStrength, enqueueCutoutJob, cutoutModelId } from "./jobs/cutout-api.js";
 export { enqueueEditJob, readEditChoices, readImproveOptions } from "./jobs/edit-api.js";

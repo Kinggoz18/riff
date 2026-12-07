@@ -25,6 +25,8 @@ import {
   type HarnessVerdict,
   type MemoryPatch,
   type Asset,
+  type IsoTime,
+  type TrashedAsset,
   type AssetKind,
   type AssetSource,
   type Avatar,
@@ -94,6 +96,9 @@ interface AssetRow {
   poster_key: string | null;
   created_at: string;
 }
+type TrashedRow = AssetRow & { trashed_at: string };
+/** The columns an asset row and a trashed row share, in one order, for moving a row between them. */
+const ASSET_COLUMNS = "id, owner_id, name, kind, source, storage_key, content_type, bytes, width, height, duration_sec, poster_key, created_at";
 interface RefRow {
   id: string;
   owner_id: string;
@@ -199,6 +204,7 @@ const toAsset = (r: AssetRow): Asset => ({
   posterKey: r.poster_key,
   createdAt: r.created_at,
 });
+const toTrashed = (r: TrashedRow): TrashedAsset => ({ ...toAsset(r), trashedAt: r.trashed_at });
 const toRef = (r: RefRow): Reference => ({
   id: r.id,
   ownerId: r.owner_id,
@@ -524,7 +530,52 @@ export class SqliteRepository implements Repository {
   }
   async storageKeyInUse(key: string): Promise<boolean> {
     const hit = (table: string, column: string) => this.db.prepare(`SELECT 1 FROM ${table} WHERE ${column} = ? LIMIT 1`).get(key) !== undefined;
-    return hit("assets", "storage_key") || hit("assets", "poster_key") || hit("artifacts", "storage_key") || hit("artifact_takes", "storage_key");
+    return hit("assets", "storage_key") || hit("assets", "poster_key") || hit("trashed_assets", "storage_key") || hit("trashed_assets", "poster_key") || hit("artifacts", "storage_key") || hit("artifact_takes", "storage_key");
+  }
+
+  async trashAsset(id: Id, trashedAt: IsoTime): Promise<void> {
+    this.db.transaction(() => {
+      const moved = this.db.prepare(`INSERT INTO trashed_assets (${ASSET_COLUMNS}, trashed_at) SELECT ${ASSET_COLUMNS}, ? FROM assets WHERE id = ? ON CONFLICT(id) DO NOTHING`).run(trashedAt, id);
+      if (moved.changes > 0) this.db.prepare("DELETE FROM assets WHERE id = ?").run(id);
+    })();
+  }
+  async getTrashedAsset(id: Id): Promise<TrashedAsset | null> {
+    const r = this.db.prepare("SELECT * FROM trashed_assets WHERE id = ?").get(id) as TrashedRow | undefined;
+    return r ? toTrashed(r) : null;
+  }
+  async listTrash(ownerId: Id, page?: PageRequest): Promise<Page<TrashedAsset>> {
+    const clauses = ["owner_id = ?"];
+    const args: Array<string | number> = [ownerId];
+    const after = decodeCursor(page?.cursor);
+    if (after) {
+      if (after.length !== 2 || after.some(value => typeof value !== "string")) throw invalidInput("The page cursor is not valid.", "Start from the first page.");
+      clauses.push("(trashed_at < ? OR (trashed_at = ? AND id < ?))"); args.push(after[0]!, after[0]!, after[1]!);
+    }
+    const limit = pageLimit(page);
+    const rows = this.db.prepare(`SELECT * FROM trashed_assets WHERE ${clauses.join(" AND ")} ORDER BY trashed_at DESC, id DESC LIMIT ?`).all(...args, limit + 1) as TrashedRow[];
+    const items = rows.slice(0, limit).map(toTrashed); const last = items.at(-1);
+    return { items, nextCursor: rows.length > limit && last ? encodeCursor([last.trashedAt, last.id]) : null };
+  }
+  async restoreAsset(id: Id): Promise<Asset | null> {
+    return this.db.transaction(() => {
+      const r = this.db.prepare("SELECT * FROM trashed_assets WHERE id = ?").get(id) as TrashedRow | undefined;
+      if (!r) return null;
+      this.db.prepare(`INSERT INTO assets (${ASSET_COLUMNS}) SELECT ${ASSET_COLUMNS} FROM trashed_assets WHERE id = ?`).run(id);
+      this.db.prepare("DELETE FROM trashed_assets WHERE id = ?").run(id);
+      return toAsset(r);
+    })();
+  }
+  async purgeTrashedAsset(id: Id): Promise<TrashedAsset | null> {
+    return this.db.transaction(() => {
+      const r = this.db.prepare("SELECT * FROM trashed_assets WHERE id = ?").get(id) as TrashedRow | undefined;
+      if (!r) return null;
+      this.db.prepare("DELETE FROM trashed_assets WHERE id = ?").run(id);
+      return toTrashed(r);
+    })();
+  }
+  async listTrashedBefore(cutoff: IsoTime, limit: number): Promise<TrashedAsset[]> {
+    const rows = this.db.prepare("SELECT * FROM trashed_assets WHERE trashed_at < ? ORDER BY trashed_at ASC, id ASC LIMIT ?").all(cutoff, Math.max(0, Math.floor(limit))) as TrashedRow[];
+    return rows.map(toTrashed);
   }
 
   async getReference(id: Id): Promise<Reference | null> {

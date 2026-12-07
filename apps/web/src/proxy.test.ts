@@ -223,6 +223,19 @@ describe("rewrites stay inside the server", () => {
   });
 });
 
+describe("Trash", () => {
+  it("answers as if it never existed in the free app", () => {
+    state.deployment = LOCAL;
+    expect(proxy(new NextRequest("http://localhost/api/library/trash")).status).toBe(404);
+    expect(proxy(new NextRequest("http://localhost/api/library/trash/restore", { method: "POST" })).status).toBe(404);
+  });
+
+  it("needs a session online", () => {
+    state.deployment = ONLINE;
+    expect(proxy(new NextRequest("http://localhost/api/library/trash")).status).toBe(401);
+  });
+});
+
 describe("providers' reports", () => {
   it("answer as if they never existed where calls poll", () => {
     state.deployment = LOCAL;

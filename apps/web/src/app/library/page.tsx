@@ -1,11 +1,14 @@
 import { defaultProviderFor, paidWorkNeedsBucket, parseRolePick } from "@riff/core";
+import { deployment } from "@/brand";
 import { redirect } from "next/navigation";
-import { readMediaDetails, getLibraryReference, readSettingsSnapshot } from "@/composition";
+import { readMediaDetails, getLibraryReference, readLibraryTrash, readSettingsSnapshot } from "@/composition";
 import { AppShell } from "@/ui/app-shell";
 import { AudioStudio } from "@/ui/library/audio-studio";
 import { AvatarsStudio } from "@/ui/library/avatars-studio";
 import { assetFilter, assetsHref, type AssetQuery } from "@/ui/library/filters";
 import { LibraryStudio } from "@/ui/library/library-studio";
+import { TrashShown } from "@/ui/library/library-workspace";
+import { TrashStudio } from "@/ui/library/trash-studio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +26,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
   const filter = q.new === "1" && requested === "all" ? "references" : requested;
   const id = typeof q.id === "string" ? q.id : null;
   const query = typeof q.q === "string" ? q.q : "";
-  if (id && filter !== "audio" && filter !== "cast") {
+  if (id && filter !== "audio" && filter !== "cast" && filter !== "trash") {
     const media = await readMediaDetails(id);
     if (media?.kind === "audio") redirect(assetsHref("audio", { id, q: query }));
     const reference = !media ? await getLibraryReference(id) : null;
@@ -33,11 +36,17 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
   const pick = parseRolePick(snap.modelRoles.image) ?? { provider: defaultProviderFor("image"), id: "" };
   const needsBucket = paidWorkNeedsBucket(snap.storage.kind);
   const canGenerate = !needsBucket && Boolean(snap.secrets[pick.provider]?.last4);
+  // Trash shows only where the deployment keeps one, and as a filter only while it holds something.
+  const keepsTrash = deployment.trashDays > 0;
+  if (filter === "trash" && !keepsTrash) redirect(assetsHref("all"));
+  const trashShown = keepsTrash && (await readLibraryTrash({ limit: 1 }).then((page) => page.items.length > 0, () => false));
   return (
     <AppShell current="library">
-      {filter === "audio" ? <AudioStudio initialId={id} initialQuery={query} /> : filter === "cast" ? (
-        <AvatarsStudio generationIssue={needsBucket ? "Set up a bucket in Settings to make the sheet." : "Add a key to make the sheet."} canGenerate={canGenerate} initialNew={q.new === "1"} initialId={id} initialQuery={query} initialStep={typeof q.step === "string" ? q.step : null} />
-      ) : <LibraryStudio key={filter} filter={filter} initialNew={q.new === "1"} initialId={id} initialQuery={query} />}
+      <TrashShown shown={trashShown}>
+        {filter === "trash" ? <TrashStudio initialId={id} /> : filter === "audio" ? <AudioStudio initialId={id} initialQuery={query} /> : filter === "cast" ? (
+          <AvatarsStudio generationIssue={needsBucket ? "Set up a bucket in Settings to make the sheet." : "Add a key to make the sheet."} canGenerate={canGenerate} initialNew={q.new === "1"} initialId={id} initialQuery={query} initialStep={typeof q.step === "string" ? q.step : null} />
+        ) : <LibraryStudio key={filter} filter={filter} initialNew={q.new === "1"} initialId={id} initialQuery={query} />}
+      </TrashShown>
     </AppShell>
   );
 }

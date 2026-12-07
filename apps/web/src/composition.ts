@@ -693,16 +693,52 @@ export async function listLibraryAudio(q?: string, page?: { limit?: number; curs
   return (await runtime()).listLibraryAudio({ ownerId: user.id, repository: s.repository, q, page });
 }
 
+/** When a file deleted now goes to Trash, or null where deleting removes it at once (`deployment.trashDays`). */
+function trashedNow(): string | null {
+  return deployment.trashDays > 0 ? new Date().toISOString() : null;
+}
+
 export async function deleteLibraryAudio(id: string) {
   const s = await getServices();
   const user = await identity.currentUser();
-  return (await runtime()).deleteLibraryAudio({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage() });
+  return (await runtime()).deleteLibraryAudio({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage(), trashedAt: trashedNow() });
 }
 
 export async function deleteLibraryGenerated(id: string, includeUploads = false) {
   const s = await getServices();
   const user = await identity.currentUser();
-  return (await runtime()).deleteLibraryGenerated({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage(), includeUploads });
+  return (await runtime()).deleteLibraryGenerated({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage(), includeUploads, trashedAt: trashedNow() });
+}
+
+/** The signed-in person's Trash, newest deleted first. A build without one answers 404 at its proxy. */
+export async function readLibraryTrash(page?: { limit?: number; cursor?: string }) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return (await runtime()).listLibraryTrash({ ownerId: user.id, repository: s.repository, keepDays: deployment.trashDays, now: Date.now(), page });
+}
+
+/**
+ * What a person does in Trash: restore a file (refused when their storage has no room for it), remove one for good
+ * (Delete now), or remove everything (Empty trash).
+ */
+export async function runLibraryTrashAction(action: string, body: unknown): Promise<{ ok: true; count?: number }> {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const rt = await runtime();
+  switch (action) {
+    case "restore": {
+      const id = field(body, "id", 80);
+      const ok = await rt.restoreLibraryAsset({ ownerId: user.id, id, repository: s.repository, assertRoom: s.billing ? (bytes) => s.billing!.assertRoom(user.id, bytes) : undefined });
+      if (!ok) throw new RiffError("not_found", "That file is no longer in Trash.", "Reload the page.");
+      return { ok: true };
+    }
+    case "delete":
+      return { ok: true, count: await rt.purgeLibraryTrash({ ownerId: user.id, ids: [field(body, "id", 80)], repository: s.repository, storage: s.getStorage() }) };
+    case "empty":
+      return { ok: true, count: await rt.purgeLibraryTrash({ ownerId: user.id, ids: await rt.allTrashIds({ ownerId: user.id, repository: s.repository }), repository: s.repository, storage: s.getStorage() }) };
+    default:
+      throw new RiffError("not_found", "That action does not exist.", "Reload the page.");
+  }
 }
 
 export async function makeCutout(body: { assetId?: string; strength?: unknown; refine?: unknown; preview?: boolean; name?: string; mode?: string; again?: boolean; media?: string }) {
@@ -946,10 +982,11 @@ export async function saveGenerateUpload(file: { name?: string; type: string; si
   return uploaded;
 }
 
-export async function readGenerateAsset(assetId: string) {
+/** A file of the signed-in person, to serve. `trashed` reads one in Trash instead, for the Trash view's tiles. */
+export async function readGenerateAsset(assetId: string, opts: { trashed?: boolean } = {}) {
   const s = await getServices();
   const user = await identity.currentUser();
-  const asset = await s.repository.getAsset(assetId);
+  const asset = opts.trashed ? await s.repository.getTrashedAsset(assetId) : await s.repository.getAsset(assetId);
   if (!asset || asset.ownerId !== user.id) return null;
   return { asset, storage: s.getStorage() };
 }

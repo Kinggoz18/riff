@@ -1,5 +1,5 @@
 import type { Sequence, SequenceClip, SequenceEdit } from "./editor/sequence.js";
-import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, Page, PageRequest, Project, Reference, ReferenceKind, Shot, User } from "./types.js";
+import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "./types.js";
 
 /** Fields a caller may change on an existing shot. Position changes go through `moveShot`. */
 export type ShotPatch = Partial<Omit<Shot, "id" | "projectId" | "index" | "createdAt">>;
@@ -79,8 +79,24 @@ export interface Repository {
   listAssets(ownerId: Id, filter?: { kind?: AssetKind; kinds?: AssetKind[]; source?: AssetSource; sources?: AssetSource[] }, page?: PageRequest): Promise<Page<Asset>>;
   saveAsset(asset: Asset): Promise<Asset>;
   deleteAsset(id: Id): Promise<void>;
-  /** True while any asset row, artifact or take still points at this storage key (as its file or poster). */
+  /** True while any asset row (in Trash too), artifact or take still points at this storage key (as its file or poster). */
   storageKeyInUse(key: string): Promise<boolean>;
+
+  /**
+   * Trash, where the deployment keeps deleted files a while (`deployment.trash`). Trashing moves the row out of the
+   * assets, so every list, read, picker and job treats the file as deleted (and a service's storage count drops), while
+   * its bytes stay. Restoring moves it back unchanged. Purging removes the row; the caller removes the bytes.
+   * - trashAsset is idempotent and does nothing for an id that is not an asset.
+   * - listTrash is scoped to the owner, newest trashed first (trashedAt desc, then id desc).
+   * - restoreAsset and purgeTrashedAsset return null for an id that is not in Trash.
+   * - listTrashedBefore returns rows of every owner trashed before `cutoff`, oldest first, for the purge.
+   */
+  trashAsset(id: Id, trashedAt: IsoTime): Promise<void>;
+  getTrashedAsset(id: Id): Promise<TrashedAsset | null>;
+  listTrash(ownerId: Id, page?: PageRequest): Promise<Page<TrashedAsset>>;
+  restoreAsset(id: Id): Promise<Asset | null>;
+  purgeTrashedAsset(id: Id): Promise<TrashedAsset | null>;
+  listTrashedBefore(cutoff: IsoTime, limit: number): Promise<TrashedAsset[]>;
 
   getReference(id: Id): Promise<Reference | null>;
   listReferences(ownerId: Id, filter?: { kind?: ReferenceKind }, page?: PageRequest): Promise<Page<Reference>>;

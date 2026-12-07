@@ -23,6 +23,7 @@ import sql20 from "./migrations/0021_shot_end_picture.sql?raw";
 import sql21 from "./migrations/0022_shot_spec.sql?raw";
 import sql22 from "./migrations/0023_cast_voices.sql?raw";
 import sql23 from "./migrations/0024_usage_settle.sql?raw";
+import sql24 from "./migrations/0025_asset_trash.sql?raw";
 
 /** SQL travels with the server bundle; startup never depends on a source checkout. */
 export const bundledMigrations = [
@@ -50,4 +51,5 @@ export const bundledMigrations = [
   { name: "0022_shot_spec.sql", sql: sql21 },
   { name: "0023_cast_voices.sql", sql: sql22 },
   { name: "0024_usage_settle.sql", sql: sql23 },
+  { name: "0025_asset_trash.sql", sql: sql24 },
 ] as const;

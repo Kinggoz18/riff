@@ -214,6 +214,45 @@ export function repositoryContract(t: Runner, make: (ctx: ContractContext) => Pr
       assert((await r().getAsset("i1")) === null && (await r().getReference("c1")) === null, "deleted");
     });
 
+    t.it("moves a trashed asset out of every read until it is restored, keeping its bytes", async () => {
+      // The name sits right after the id, where stores put it, as the check compares records as JSON.
+      const { id: _id, ...rest } = asset("t1", "video", T0);
+      const poster = "assets/u1/t1/poster.png";
+      const kept: Asset = { id: "t1", name: "Beach", ...rest, durationSec: 4, posterKey: poster };
+      await r().saveAsset(kept);
+      await r().saveAsset(asset("t2", "image", T1));
+      await r().trashAsset("t1", T1);
+      await r().trashAsset("t1", T1);
+      await r().trashAsset("missing", T1);
+      assert((await r().getAsset("t1")) === null, "a trashed asset is not read");
+      assertEqual((await r().listAssets("u1")).items.map((a) => a.id), ["t2"], "nor listed");
+      assertEqual(await r().getTrashedAsset("t1"), { ...kept, trashedAt: T1 }, "trash keeps the row as it was");
+      assert(await r().storageKeyInUse(kept.storageKey), "its file stays in use");
+      assert(await r().storageKeyInUse(poster), "and its poster");
+      assertEqual(await r().restoreAsset("t1"), kept, "restoring returns the asset unchanged");
+      assertEqual(await r().getAsset("t1"), kept, "and it reads again");
+      assert((await r().getTrashedAsset("t1")) === null && (await r().restoreAsset("t1")) === null, "no longer in trash");
+    });
+
+    t.it("purges a trashed asset for good and lists trash per owner, newest first, and by age for the purge", async () => {
+      await r().saveAsset(asset("old", "image", T0));
+      await r().saveAsset(asset("new", "image", T0));
+      await r().saveAsset({ ...asset("theirs", "image", T0), ownerId: "u2", storageKey: "assets/u2/theirs/original" });
+      await r().trashAsset("old", T0);
+      await r().trashAsset("new", T1);
+      await r().trashAsset("theirs", T0);
+      assertEqual((await r().listTrash("u1")).items.map((a) => a.id), ["new", "old"], "newest trashed first");
+      assertEqual((await r().listTrash("u2")).items.map((a) => a.id), ["theirs"], "scoped to owner");
+      const all = await allPages((cursor) => r().listTrash("u1", cursor === undefined ? { limit: 1 } : { limit: 1, cursor }));
+      assertEqual(all.map((a) => a.id), ["new", "old"], "pages walk every row once");
+      assertEqual((await r().listTrashedBefore(T1, 10)).map((a) => a.id), ["old", "theirs"], "due rows of every owner, oldest first");
+      assertEqual((await r().listTrashedBefore(T1, 1)).length, 1, "at most the limit");
+      const purged = await r().purgeTrashedAsset("old");
+      assert(purged?.id === "old" && purged.trashedAt === T0, "purge returns the row");
+      assert((await r().getTrashedAsset("old")) === null && (await r().purgeTrashedAsset("old")) === null, "purged for good");
+      assert(!(await r().storageKeyInUse("assets/u1/old/original")), "its file is free to remove");
+    });
+
     t.it("requires a project, rejects a duplicate shot, and does not cascade other records", async () => {
       await assertRejects(r().insertShot(shot("a", "missing", 0)), "not_found", "shot needs a project");
       await r().saveProject(project("p1"));

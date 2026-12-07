@@ -110,6 +110,13 @@ export type Deployment = {
    */
   providerEvents: ProviderEventMode;
   /**
+   * How long a deleted file waits in Trash, in days. 0: deleting removes the file at once (the free app, whose files are
+   * on the person's own computer). Above 0: a deleted file, from Assets or a deleted project, leaves every list and stops
+   * counting toward storage, can be restored until then, and is removed for good when the days pass, or at once with
+   * Delete now or Empty trash.
+   */
+  trashDays: number;
+  /**
    * Pages anyone may open without signing in or setting Riff up, by path prefix: Explore and its tool and feature pages, so
    * the works can be seen and shared. Every other page keeps its usual gate. API routes are never public.
    */
@@ -192,6 +199,7 @@ export const LOCAL: Deployment = {
   indexing: "default",
   uploads: "server",
   providerEvents: "poll",
+  trashDays: 0,
   publicPages: [],
   engagement: "off",
   servicePages: "none",
@@ -220,6 +228,7 @@ export const ONLINE: Deployment = {
   indexing: "noindex",
   uploads: "direct",
   providerEvents: "webhook",
+  trashDays: 7,
   publicPages: ["/explore", "/tools", "/features"],
   engagement: "on",
   servicePages: "own-host",
@@ -326,6 +335,14 @@ export const PROVIDER_EVENT_ROUTE = "/api/provider-events";
 /** True for the provider report route in a deployment that polls, which answers as if it never existed. */
 export function providerEventRouteHidden(deployment: Deployment, pathname: string): boolean {
   return deployment.providerEvents !== "webhook" && under(pathname, PROVIDER_EVENT_ROUTE);
+}
+
+/** Trash's routes. Only a deployment that keeps deleted files a while serves them; the free app answers 404. */
+export const TRASH_ROUTES = ["/api/library/trash"] as const;
+
+/** True for a Trash route in a deployment that removes deleted files at once. */
+export function trashRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.trashDays <= 0 && TRASH_ROUTES.some((prefix) => under(pathname, prefix));
 }
 
 /** True for a plans or payments route in a deployment without credits, which answers as if it never existed. */

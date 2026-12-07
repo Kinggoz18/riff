@@ -14,6 +14,7 @@ import { AssetDuration, AssetUses } from "./asset-details";
 import { assetsHref } from "./filters";
 import { ASSET_PRIMARY, LibraryWorkspace } from "./library-workspace";
 import { postUpload } from "@/ui/upload-file";
+import { deployment } from "@/brand";
 
 type AudioRow = { id: string; name: string; durationSec: number | null; bytes: number; contentType: string; createdAt: string };
 
@@ -112,6 +113,8 @@ export function AudioStudio({ initialId, initialQuery }: { initialId: string | n
       update({ inspector: false }, false);
       router.replace(assetsHref("audio", { q: query.trim() }), { scroll: false });
       await load();
+      // The Trash filter appears once Trash holds something.
+      if (deployment.trashDays > 0) router.refresh();
     } finally { setBusy(false); }
   }
 
@@ -144,7 +147,9 @@ export function AudioStudio({ initialId, initialQuery }: { initialId: string | n
         {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
       </form>
     </Sheet> : null}
-    {confirmId ? <ConfirmDialog title="Delete this sound?" action="Delete" tone="danger" busy={busy} onConfirm={() => void remove(confirmId)} onCancel={() => setConfirmId(null)}>
+    {confirmId && deployment.trashDays > 0 ? <ConfirmDialog title="Move to Trash?" action={busy ? "Moving…" : "Move to Trash"} busy={busy} onConfirm={() => void remove(confirmId)} onCancel={() => setConfirmId(null)}>
+      <p>It stays in Trash for {deployment.trashDays} days and doesn't count toward your storage.</p>
+    </ConfirmDialog> : confirmId ? <ConfirmDialog title="Delete this sound?" action="Delete" tone="danger" busy={busy} onConfirm={() => void remove(confirmId)} onCancel={() => setConfirmId(null)}>
       <p>An edit that uses it will ask you to remove it from the sound track before it exports.</p>
     </ConfirmDialog> : null}
   </>;
