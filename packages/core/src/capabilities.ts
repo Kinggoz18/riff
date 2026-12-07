@@ -12,7 +12,8 @@ export interface Capabilities {
 /** Name and logo shown by the app. Colors come from the CSS tokens, not from here. */
 export interface Brand {
   name: string;
-  logo: { src: string; src2x: string; width: number; height: number; alt: string };
+  /** `ink` is the same wordmark in dark ink, drawn where the theme is light. */
+  logo: { src: string; src2x: string; ink: { src: string; src2x: string }; width: number; height: number; alt: string };
   /** The service's Terms and Privacy Policy, which people accept where they make an account. */
   legal: { terms: string; privacy: string };
   /**

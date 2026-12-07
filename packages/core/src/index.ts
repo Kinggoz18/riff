@@ -591,6 +591,7 @@ export type { Extension, ExtensionCost, ExtensionInput, ExtensionInputType, McpT
 export { assertExtensionPayload, extensionIdempotencyKey, EXTENSION_JOB_TIMEOUT_MS, type ExtensionPayload, type ExtensionResult } from "./jobs/extension.js";
 
 export { BUILT_IN_THEMES, DEFAULT_THEME_ID, RIFF_DARK, RIFF_LIGHT, THEME_TOKENS, contrastRatio, failingContrast, parseTheme, themeCss, type Theme, type ThemeScheme, type ThemeToken } from "./themes/themes.js";
+export { APPEARANCES, APPEARANCE_THEME_IDS, DEFAULT_APPEARANCE_CHOICE, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, type Appearance } from "./themes/appearance.js";
 export * from "./harness/spec.js";
 export * from "./harness/memory.js";
 export * from "./harness/compile.js";

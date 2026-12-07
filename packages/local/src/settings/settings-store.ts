@@ -11,7 +11,7 @@ import {
   type ModelRoster,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
-  LOCAL, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
+  DEFAULT_APPEARANCE_CHOICE, LOCAL, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 
 export type ModelRoles = Record<ModelRole, string>;
@@ -211,10 +211,10 @@ export class SettingsStore {
     return this.get<string>("routingMode") === "auto" ? "auto" : "settings";
   }
 
-  /** The chosen theme's id; the default when unset. */
+  /** The chosen theme's id, or "system" to follow the device; following the device when unset. */
   getTheme(): string {
     const raw = this.get<unknown>("theme");
-    return typeof raw === "string" && raw ? raw : "riff-dark";
+    return typeof raw === "string" && raw ? raw : DEFAULT_APPEARANCE_CHOICE;
   }
 
   /** Ids of the provider extensions the person has turned on. */

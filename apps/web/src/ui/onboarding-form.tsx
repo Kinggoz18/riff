@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { modelReadiness } from "@/settings/readiness";
-import { brand } from "@/brand";
 import { getJson, sendJson } from "@/settings/api";
 import {
   defaultPathStyle,
@@ -22,6 +21,7 @@ import {
 import { ErrorLine, FieldLabel, ModelCheckWarnings, QualityPresetBar, RoleSelects } from "./fields";
 import { StatusDot } from "./kit";
 import { WelcomeFrame } from "./welcome-frame";
+import { Wordmark } from "./wordmark";
 
 const TABS: Array<{ id: Step; label: string }> = [
   { id: "key", label: "Keys" },
@@ -470,8 +470,7 @@ function KeyOutcome({ saved, verified, count }: { saved: boolean; verified: bool
 }
 
 function SetupLogo() {
-  const { logo } = brand;
-  return <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />;
+  return <Wordmark width={112} height={38} />;
 }
 
 export function SetupLoading() {

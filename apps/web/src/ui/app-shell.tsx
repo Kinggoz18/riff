@@ -5,10 +5,11 @@ import Link from "next/link";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { toolShown, type DeploymentTool } from "@riff/core";
-import { brand, capabilities, deployment } from "@/brand";
+import { capabilities, deployment } from "@/brand";
 import { AssetsIcon, CreateIcon, EditorIcon, ExploreIcon, HelpIcon, HistoryIcon, HomeIcon, MenuIcon, PlannerIcon, RecastLoopIcon, SearchIcon, SettingsIcon } from "./nav-icons";
 import { LoadingIndicator } from "./loading-indicator";
 import { Slashes } from "./slashes";
+import { Wordmark } from "./wordmark";
 import { useProviderKeys } from "./shell/provider-pill";
 import { ActivityButton } from "./shell/activity";
 import { ProjectMenu } from "./shell/project-menu";
@@ -68,7 +69,6 @@ export function AppShell({ children, current, visitor: publicVisitor = false, gu
   const visitor = publicVisitor || guest !== null;
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
-  const { logo } = brand;
   const keys = useProviderKeys(!visitor);
   const pathname = usePathname() ?? "/";
   // No dot while all is well; a blood dot only when no provider key is saved at all.
@@ -116,7 +116,7 @@ export function AppShell({ children, current, visitor: publicVisitor = false, gu
           <MenuIcon />
         </button>
         <Link prefetch={false} href="/" className="topbar-brand" aria-label="RIFF Studio home">
-          <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={logo.width} height={logo.height} className="topbar-logo" />
+          <Wordmark className="topbar-logo" />
         </Link>
         {visitor ? <div className="topbar-end topbar-visitor">
           <TopbarSignIn pathname={pathname} />

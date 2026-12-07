@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { brand } from "@/brand";
+import { Wordmark } from "../wordmark";
 
 export function UnsubscribeButton({ token }: { token: string | null }) {
   const [state, setState] = useState<"ask" | "working" | "done" | "error">(token ? "ask" : "error");
   const [category, setCategory] = useState<"product" | "marketing">("product");
-  const { logo } = brand;
   const go = async () => {
     if (!token) return;
     setState("working");
@@ -20,7 +19,7 @@ export function UnsubscribeButton({ token }: { token: string | null }) {
   const what = category === "marketing" ? "news and offers" : "tips";
   return (
     <>
-      <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
+      <Wordmark width={112} height={38} />
       {state === "done" ? (
         <>
           <h1 className="setup-question">You&apos;re unsubscribed</h1>

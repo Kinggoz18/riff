@@ -1,5 +1,5 @@
 import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
+import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_LINK, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail } from "@riff/core";
@@ -1927,10 +1927,10 @@ export async function restoreBundledExtensions() {
   return { restored: written };
 }
 
-let themeMemo: { id: string; css: string; scheme: string } | null = null;
+type ActiveTheme = { id: string; css: string; scheme: "dark" | "light" | "system" };
+let themeMemo: ActiveTheme | null = null;
 
-/** The active theme's CSS for the page head. Cached until the theme changes; never throws (a missing data folder is the default). */
-/** The theme this person picked, else the build's default. Before anyone has signed in, the default. */
+/** The theme this person picked ("system" follows the device), else the build's default. Before anyone has signed in, the default. */
 async function themeChoice(s: Awaited<ReturnType<typeof getServices>>): Promise<string> {
   try {
     const user = await identity.currentUser();
@@ -1941,15 +1941,26 @@ async function themeChoice(s: Awaited<ReturnType<typeof getServices>>): Promise<
   }
 }
 
-export async function readActiveTheme(): Promise<{ id: string; css: string; scheme: "dark" | "light" }> {
+/** The CSS a saved choice draws: one theme, or Riff Light and Riff Dark by the device's own setting. */
+async function themeFor(choice: string): Promise<ActiveTheme> {
+  const rt = await runtime();
+  const s = await getServices();
+  if (choice === SYSTEM_THEME) {
+    const light = rt.resolveTheme(s.dataDir, APPEARANCE_THEME_IDS.light);
+    const dark = rt.resolveTheme(s.dataDir, APPEARANCE_THEME_IDS.dark);
+    return { id: SYSTEM_THEME, css: systemThemeCss(light, dark), scheme: "system" };
+  }
+  const theme = rt.resolveTheme(s.dataDir, choice);
+  return { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
+}
+
+/** The active theme's CSS for the page head. Cached until the choice changes; never throws (a missing data folder is the default). */
+export async function readActiveTheme(): Promise<ActiveTheme> {
   try {
-    const rt = await runtime();
-    const s = await getServices();
-    const wanted = await themeChoice(s);
-    if (themeMemo?.id === wanted) return themeMemo as { id: string; css: string; scheme: "dark" | "light" };
-    const theme = rt.resolveTheme(s.dataDir, wanted);
-    themeMemo = { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
-    return themeMemo as { id: string; css: string; scheme: "dark" | "light" };
+    const wanted = await themeChoice(await getServices());
+    if (themeMemo?.id === wanted) return themeMemo;
+    themeMemo = await themeFor(wanted);
+    return themeMemo;
   } catch {
     return { id: "riff-dark", css: "", scheme: "dark" };
   }
@@ -1958,7 +1969,9 @@ export async function readActiveTheme(): Promise<{ id: string; css: string; sche
 export async function listThemes() {
   const { rt, s } = await ensureBundledExtensions();
   const { themes, warnings } = rt.discoverThemes(s.dataDir);
-  const active = rt.resolveTheme(s.dataDir, await themeChoice(s)).id;
+  const choice = await themeChoice(s);
+  // Following the device is no one theme: no card is on, and Themes says so.
+  const active = choice === SYSTEM_THEME ? SYSTEM_THEME : rt.resolveTheme(s.dataDir, choice).id;
   // Five colours to show on the theme's card. A theme that leaves one out takes it from the bundled theme of its scheme, as the app does.
   const swatch = (row: (typeof themes)[number]) => {
     const base = BUILT_IN_THEMES.find((theme) => theme.scheme === row.scheme)?.tokens ?? {};
@@ -1975,7 +1988,30 @@ export async function setTheme(id: string) {
   if (!theme) throw invalidInput("That theme was not found.", "Pick one from the list.");
   await s.prefs.set((await identity.currentUser()).id, "theme", theme.id);
   themeMemo = null;
-  return { id: theme.id, css: themeCss(theme), scheme: theme.scheme };
+  return themeFor(theme.id);
+}
+
+/**
+ * How Riff looks for this person: System, Light or Dark, or null while a theme of their own is on (the free app's theme
+ * extensions), with that theme's name.
+ */
+export async function readAppearance(): Promise<{ appearance: Appearance | null; custom: string | null }> {
+  const s = await getServices();
+  const choice = await themeChoice(s);
+  const look = appearanceOf(choice);
+  if (look) return { appearance: look, custom: null };
+  // A theme of their own, or Riff Dark when that theme's extension was removed.
+  const shown = (await runtime()).resolveTheme(s.dataDir, choice);
+  return shown.id === choice ? { appearance: null, custom: shown.label } : { appearance: appearanceOf(shown.id), custom: null };
+}
+
+/** Saves System, Light or Dark in the same place a theme is saved; the answer carries the CSS to apply without a reload. */
+export async function setAppearance(appearance: unknown) {
+  if (!isAppearance(appearance)) throw invalidInput("Pick System, Light or Dark.", "Choose one of the three.");
+  const s = await getServices();
+  await s.prefs.set((await identity.currentUser()).id, "theme", appearanceChoice(appearance));
+  themeMemo = null;
+  return themeFor(appearanceChoice(appearance));
 }
 
 /** Project memory with items whose assets were deleted flagged as missing. Frozen takes are not touched. */

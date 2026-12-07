@@ -17,7 +17,7 @@ export const capabilities: Capabilities = {
 
 export const brand: Brand = {
   name: "Riff",
-  logo: { src: "/art/logo-riff.webp", src2x: "/art/logo-riff@2x.webp", width: 126, height: 43, alt: "Riff" },
+  logo: { src: "/art/logo-riff.webp", src2x: "/art/logo-riff@2x.webp", ink: { src: "/art/logo-riff-ink.webp", src2x: "/art/logo-riff-ink@2x.webp" }, width: 126, height: 43, alt: "Riff" },
   legal: { terms: "https://riffstudioai.com/terms", privacy: "https://riffstudioai.com/privacy" },
   help: { issues: `${REPORT_REPOSITORY_URL}/issues`, contact: "https://riffstudioai.com/contact", guide: "https://riffstudioai.com/guide" },
 };

@@ -113,9 +113,17 @@ export function parseTheme(raw: unknown, opts: { allowBundledId?: boolean } = {}
   return { id, label, scheme, tokens };
 }
 
+/**
+ * What a scheme sets beside the colours: `color-scheme`, and on a light page the wordmark in dark ink in place of the silver
+ * one (`globals.css` shows the silver one unless told).
+ */
+export function schemeCss(scheme: ThemeScheme): string {
+  return scheme === "light" ? "color-scheme:light;--wordmark-silver:none;--wordmark-ink:inline;" : `color-scheme:${scheme};`;
+}
+
 /** The CSS that applies a theme. The default theme needs none: it is what `globals.css` already says. */
 export function themeCss(theme: Theme): string {
   if (theme.id === DEFAULT_THEME_ID) return "";
   const body = THEME_TOKENS.map((name) => `${name}:${theme.tokens[name]};`).join("");
-  return `:root{${body}color-scheme:${theme.scheme};}`;
+  return `:root{${body}${schemeCss(theme.scheme)}}`;
 }

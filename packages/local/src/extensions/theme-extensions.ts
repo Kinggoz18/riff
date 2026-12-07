@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_THEME_ID, parseTheme, RIFF_DARK, type Theme } from "@riff/core";
+import { BUILT_IN_THEMES, DEFAULT_THEME_ID, parseTheme, RIFF_DARK, type Theme } from "@riff/core";
 import { bundledExtensionIds } from "./bundled-install.js";
 import { EXTENSIONS_DIR, MANIFEST_FILE } from "./provider-extensions.js";
 
@@ -44,10 +44,15 @@ export function discoverThemes(dataDir: string): { themes: ListedTheme[]; warnin
 }
 
 /**
- * The chosen theme. When it is gone (its extension was removed) or was never set: Riff Dark if it is installed, else the first
- * installed theme, else Riff Dark's colours, which `globals.css` already carries, so the app always has a theme.
+ * The chosen theme. Riff Dark and Riff Light ship with Riff and can't be removed, so they are there even where their
+ * extensions were never installed (a build with extensions off). When the chosen theme is gone (its extension was removed)
+ * or was never set: Riff Dark.
  */
 export function resolveTheme(dataDir: string, id: string | null): ListedTheme {
   const { themes } = discoverThemes(dataDir);
-  return themes.find((row) => row.id === id) ?? themes.find((row) => row.id === DEFAULT_THEME_ID) ?? themes[0] ?? { ...RIFF_DARK, source: "", bundled: true };
+  const builtIn = (wanted: string | null): ListedTheme | undefined => {
+    const theme = BUILT_IN_THEMES.find((row) => row.id === wanted);
+    return theme ? { ...theme, source: theme.id, bundled: true } : undefined;
+  };
+  return themes.find((row) => row.id === id) ?? builtIn(id) ?? themes.find((row) => row.id === DEFAULT_THEME_ID) ?? { ...RIFF_DARK, source: RIFF_DARK.id, bundled: true };
 }

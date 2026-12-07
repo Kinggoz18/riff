@@ -23,6 +23,7 @@ const ALL_COMMANDS: Command[] = [
   { id: "characters", group: "Go to", label: "Characters", hint: "Assets", href: "/library/avatars", words: "avatars cast sheet" },
   { id: "history", group: "Go to", label: "History", hint: "Jobs and spend", href: "/usage", words: "usage spent cost ledger jobs" },
   { id: "keys", group: "Settings", label: "Provider keys", href: "/settings/keys", words: "fal replicate api" },
+  { id: "appearance", group: "Settings", label: "Appearance", href: "/settings/appearance", words: "light dark mode theme system colours colors" },
   { id: "storage", group: "Settings", label: "Storage", href: "/settings/storage", words: "bucket disk s3 r2" },
   { id: "models", group: "Settings", label: "Models and presets", href: "/settings/models", words: "low medium high custom" },
   { id: "budget", group: "Settings", label: "Spend limits", href: "/settings/budget", words: "budget caps" },

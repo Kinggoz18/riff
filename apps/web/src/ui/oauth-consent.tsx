@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import type { McpScope, OAuthPending } from "@riff/core";
-import { brand } from "@/brand";
 import { sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
 import { WelcomeFrame } from "./welcome-frame";
+import { Wordmark } from "./wordmark";
 
 /** What a new app may start in a day unless the person sets another limit, in credits. */
 const DEFAULT_DAILY_CREDITS = 500;
@@ -17,7 +17,6 @@ type Checked = { ok: true; pending: OAuthPending } | { ok: false; redirect: stri
  * when the app asked for it, with a daily limit shown only while it is ticked.
  */
 export function OAuthConsent({ checked }: { checked: Checked }) {
-  const { logo } = brand;
   const asksSpend = checked.ok && checked.pending.scopes.includes("riff.spend");
   const [spend, setSpend] = useState(asksSpend);
   const [daily, setDaily] = useState(String(DEFAULT_DAILY_CREDITS));
@@ -46,7 +45,7 @@ export function OAuthConsent({ checked }: { checked: Checked }) {
   if (!checked.ok) {
     return (
       <WelcomeFrame label="Allow an app">
-        <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
+        <Wordmark width={112} height={38} />
         <h1 className="setup-question">This link can&apos;t be used</h1>
         <div className="setup-fields">
           <p className="text-sm text-muted">{checked.message}</p>
@@ -61,7 +60,7 @@ export function OAuthConsent({ checked }: { checked: Checked }) {
   const { client } = checked.pending;
   return (
     <WelcomeFrame label="Allow an app">
-      <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
+      <Wordmark width={112} height={38} />
       <h1 className="setup-question">Let {client.name} use Riff?</h1>
       <div className="setup-fields" data-oauth-consent={client.clientId}>
         <p className="text-sm text-muted">It can see your library and prices. You&apos;ll go back to {client.redirectHost}.</p>

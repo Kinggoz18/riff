@@ -9,6 +9,7 @@ import Link from "next/link";
 import { PriceLine } from "@/ui/price-line";
 import { Select } from "@/ui/select";
 import { getJson, sendJson } from "@/settings/api";
+import { applyTheme } from "./settings-appearance";
 import { ensureProviderCatalog } from "@/settings/provider-catalog";
 import { useSettingsSnapshot } from "./settings-state";
 import { AddToolsForm } from "@/ui/extensions/add-tools-form";
@@ -178,10 +179,7 @@ export function SettingsExtensions() {
   async function chooseTheme(id: string) {
     const got = await sendJson<{ id: string; css: string; scheme: string }>("/api/extensions/themes", "PUT", { theme: id });
     if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
-    // Apply without a reload: the head carries the theme's CSS, and the root says which theme is on.
-    const style = document.getElementById("riff-theme");
-    if (style) style.textContent = got.data.css;
-    document.documentElement.dataset.theme = got.data.id;
+    applyTheme(got.data);
     setThemes((current) => (current ? { ...current, active: got.data.id } : current));
   }
 
@@ -346,6 +344,7 @@ export function SettingsExtensions() {
       <section className="flex flex-col gap-3" aria-labelledby="themes-heading" data-themes="">
         <h2 id="themes-heading" className="heading text-lg">Themes</h2>
         <p className="text-sm text-muted">A theme sets Riff&apos;s colours and nothing else. Riff Dark and Riff Light ship with Riff. Add your own as a theme extension; Riff refuses one that is hard to read. <Link className="underline" href="/guide/connect#themes">See how</Link>.</p>
+        {themes?.active === "system" ? <p className="text-sm text-muted" data-themes-system="">Riff follows your device, light or dark, as <Link className="underline" href="/settings/appearance">Appearance</Link> says. Pick a theme here to keep one.</p> : null}
         <div role="radiogroup" aria-label="Theme" className="grid gap-3">
           {(themes?.items ?? []).map((row) => {
             const on = themes?.active === row.id;

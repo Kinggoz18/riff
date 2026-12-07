@@ -428,6 +428,9 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 .topbar { display: flex; align-items: center; gap: .5rem; min-height: 64px; flex-shrink: 0; padding: .5rem 1rem; background: transparent; }
 .topbar-brand { display: inline-flex; align-items: center; gap: .625rem; min-height: 44px; flex-shrink: 0; padding-inline: 4px 8px; border-radius: var(--r-md); }
 .topbar-brand:focus-visible { outline: 2px solid var(--hot); outline-offset: 0; }
+/* The wordmark: silver unless a light theme says dark ink (`schemeCss`). */
+.wordmark-silver { display: var(--wordmark-silver, inline); }
+.wordmark-ink { display: var(--wordmark-ink, none); }
 .topbar-logo { width: 84px; height: auto; }
 .topbar-search { display: flex; align-items: center; gap: .625rem; flex: 1; min-width: 0; max-width: 32rem; min-height: 44px; margin-inline: auto; padding: 0 .5rem 0 .875rem; color: var(--muted); background: var(--bg); border: 1px solid var(--edge); border-radius: var(--r-pill); text-align: left; transition: border-color 120ms var(--ease), color 120ms var(--ease); }
 .topbar-search:hover { color: var(--text); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
@@ -1487,6 +1490,23 @@ a.history-row-cells:hover { background: var(--hover); }
 .settings-plan-figure > .font-mono { font-size: var(--fs-heading); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
 .settings-plan-name, .settings-page-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-body); font-weight: 600; }
 .settings-plan-name > .text-muted, .settings-page-name > .text-muted { font-weight: 400; }
+/* Appearance: Quality's rows, each ending in a small Create screen in that look's own colours. */
+.look-frame { position: relative; display: block; flex: none; width: 64px; aspect-ratio: 16 / 10; border-radius: var(--r-sm); overflow: hidden; }
+.look-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--edge); pointer-events: none; }
+.look-half { position: absolute; inset: 0; clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }
+.look-screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--look-bg); }
+.look-screen i { display: block; }
+.look-bar { display: flex; align-items: center; height: 14%; padding-left: 6%; background: var(--look-surface); box-shadow: inset 0 -1px 0 var(--look-edge); }
+.look-brand { width: 12%; height: 32%; border-radius: 2px; background: var(--look-text); }
+.look-body { display: flex; flex: 1; min-height: 0; }
+.look-rail { display: flex; flex-direction: column; align-items: center; gap: 9%; width: 12%; padding-top: 9%; background: var(--look-surface); box-shadow: inset -1px 0 0 var(--look-edge); }
+.look-rail i { width: 44%; aspect-ratio: 1; border-radius: 2px; background: var(--look-muted); opacity: .5; }
+.look-rail i:first-child { background: var(--look-hot); opacity: 1; }
+.look-stage { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 9%; min-width: 0; padding: 8% 10% 7%; }
+.look-picture { flex: 1; width: 60%; border-radius: 3px; background: var(--look-raised); }
+.look-dock { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 22%; padding: 0 4% 0 7%; border-radius: var(--r-pill); background: var(--look-pane); box-shadow: inset 0 0 0 1px var(--look-edge); }
+.look-line { width: 46%; height: 16%; border-radius: var(--r-pill); background: var(--look-muted); opacity: .6; }
+.look-go { height: 60%; aspect-ratio: 1.8; border-radius: var(--r-pill); background: var(--look-hot); }
 .settings-plan-meter { width: min(360px, 100%); height: 6px; border-radius: var(--r-pill); background: var(--press); overflow: hidden; }
 .settings-plan-meter > span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--text); }
 .settings-plan-meter[data-full] > span { background: var(--blood-text); }

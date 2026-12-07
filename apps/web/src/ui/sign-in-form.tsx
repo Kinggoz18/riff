@@ -9,6 +9,7 @@ import { useBotCheck } from "./bot-check";
 import { ErrorLine, FieldLabel } from "./fields";
 import { CloseIcon } from "./nav-icons";
 import { WelcomeFrame } from "./welcome-frame";
+import { Wordmark } from "./wordmark";
 
 /**
  * The sign-in card shown over a page a guest is looking around (`deployment.guests`), instead of the sign-in page. It keeps
@@ -193,7 +194,6 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
       ? <p className="sign-in-check text-xs text-muted" role="status">Checking you&apos;re human…</p>
       : <p className="sign-in-check text-xs text-muted" role="status">The human check didn&apos;t finish. <button type="button" className="text-link" onClick={bot.retry}>Try again</button></p>
   ) : null;
-  const { logo } = brand;
   // In the form's flow, never over it. Until Cloudflare asks the person something it sits out of the flow with no size,
   // so the form keeps its spacing while the check runs unseen.
   const checkBox = botCheck ? <div ref={bot.box} className={bot.shown ? "contents" : "pointer-events-none absolute size-0 overflow-hidden"} /> : null;
@@ -206,7 +206,7 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
 
   const body = (
     <>
-      <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
+      <Wordmark width={112} height={38} />
       {inPlace ? <h2 id={inPlace.titleId} className="setup-question">{QUESTIONS[step]}</h2> : <h1 className="setup-question">{QUESTIONS[step]}</h1>}
       {step === "region" ? (
         <div className="setup-fields" data-region-refused="">

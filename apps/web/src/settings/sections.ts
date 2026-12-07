@@ -6,6 +6,7 @@ export const SETTINGS_SECTIONS = [
   { id: "plan", href: "/settings/plan", label: "Plan" },
   { id: "email", href: "/settings/email", label: "Email" },
   { id: "keys", href: "/settings/keys", label: "Keys" },
+  { id: "appearance", href: "/settings/appearance", label: "Appearance" },
   { id: "storage", href: "/settings/storage", label: "Storage" },
   { id: "models", href: "/settings/models", label: "Models" },
   { id: "quality", href: "/settings/quality", label: "Quality" },
