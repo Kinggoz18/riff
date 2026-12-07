@@ -24,7 +24,7 @@ function likeness(a: string, b: string, atSec: number, crop: string): number {
   return m ? (m[1] === "inf" ? 100 : Number(m[1])) : -1;
 }
 
-async function setup(extra: { schemas?: Record<string, unknown>; inputs?: Record<string, unknown>[] } = {}) {
+async function setup(extra: { schemas?: Record<string, unknown>; inputs?: Record<string, unknown>[]; /** Every result comes back as this clip with sound, as some sound models send one. */ soundOnClip?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "riff-edit-")); dirs.push(dataDir);
   mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
   const s = openLocal({ dataDir, start: false });
@@ -43,7 +43,8 @@ async function setup(extra: { schemas?: Record<string, unknown>; inputs?: Record
     await s.repository.saveAsset({ id, ownerId: "local", kind: "audio", source: "upload", storageKey: `assets/local/${id}/original.mp3`, contentType: "audio/mpeg", bytes: audioBytes.length, width: null, height: null, durationSec: 2, posterKey: null, createdAt: new Date().toISOString() });
   }
   const replicate = createFakeProvider({ kind: "replicate", ...(extra.schemas ? { schemas: extra.schemas as never } : {}) });
-  const clients = { fal: createFakeProvider({ kind: "fal" }), replicate: { ...replicate, submit: async (body: Parameters<typeof replicate.submit>[0], signal?: AbortSignal) => { extra.inputs?.push(body.input as Record<string, unknown>); return replicate.submit(body, signal); } } };
+  const clients = { fal: createFakeProvider({ kind: "fal" }), replicate: { ...replicate, submit: async (body: Parameters<typeof replicate.submit>[0], signal?: AbortSignal) => { extra.inputs?.push(body.input as Record<string, unknown>); return replicate.submit(body, signal); },
+    ...(extra.soundOnClip ? { streamUrl: async () => ({ contentType: "video/mp4", body: (async function* () { yield bytes; })() }) } : {}) } };
   const handler = createEditHandler(() => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, sleep: async () => undefined,
     clientFor: (provider) => (clients as Record<string, ProviderClient>)[provider]! }));
   async function run(body: Record<string, unknown>) {
@@ -120,9 +121,26 @@ describe("generative edits", () => {
     await clip("ast_a");
     const sfx = await run({ op: "sfx", assetId: "ast_a", prompt: "footsteps on gravel" });
     expect(sfx.result.kind).toBe("audio");
-    expect((await s.repository.getAsset(sfx.result.assetId))?.kind).toBe("audio");
+    expect(await s.repository.getAsset(sfx.result.assetId)).toMatchObject({ kind: "audio", width: null, height: null });
     const speech = await run({ op: "speech", text: "We leave at dawn.", consent: true });
     expect(speech.result.kind).toBe("audio");
+    // A music bed is named for itself, never with a word left blank.
+    const music = await run({ op: "music", prompt: "a warm acoustic guitar bed", durationSec: 6, name: "Music" });
+    expect(music.result.kind).toBe("audio");
+    expect((await s.repository.getAsset(music.result.assetId))?.name).toBe("Music");
+  }, 120_000);
+
+  it("a sound effect sent back on a clip is kept as its sound alone", async () => {
+    const { s, clip, run, file } = await setup({ soundOnClip: true });
+    await clip("ast_a");
+    const sfx = await run({ op: "sfx", assetId: "ast_a", prompt: "footsteps on gravel" });
+    const effect = (await s.repository.getAsset(sfx.result.assetId))!;
+    expect(effect).toMatchObject({ kind: "audio", width: null, height: null, contentType: "audio/mp4" });
+    expect(effect.storageKey).toMatch(/\.m4a$/);
+    const streams = spawnSync(resolveFfmpeg(), ["-i", (await file(effect.id)).path], { encoding: "utf8" }).stderr;
+    expect(streams).toMatch(/Audio:/);
+    expect(streams).not.toMatch(/Video:/);
+    expect(sfx.result.durationMs).toBeGreaterThan(1500);
   }, 120_000);
 
   it("refuses a voice or lip sync without the consent line, and an unfinished request", async () => {

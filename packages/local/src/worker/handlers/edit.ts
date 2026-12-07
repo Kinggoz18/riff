@@ -3,7 +3,7 @@ import { join } from "node:path";
 import {
   assertEditPayload, buildEditInput, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
   isLocalFix, isProviderKind, readPaidCheckpoint, RiffError, runPaid,
-  type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
+  type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditOp, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
 } from "@riff/core";
 import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
@@ -14,7 +14,7 @@ import type { AgentLog } from "../../ledger/agent-log.js";
 import { extractLastFrame, extractPoster, probeMedia } from "../../ffmpeg/poster.js";
 import { makeRegionMask } from "../../ffmpeg/edit-mask.js";
 import { cutEnd, cutSpan, frameAt, holdFrom, restoreOutside, retimeTo, spliceSpan } from "../../ffmpeg/splice.js";
-import { placeVoice } from "../../ffmpeg/trim.js";
+import { placeVoice, trimAudio } from "../../ffmpeg/trim.js";
 import { speechSpans } from "../../ffmpeg/sound.js";
 import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
 import { jobTmpDir, putObjectFile, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
@@ -197,8 +197,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       if (!art && !local) throw new RiffError("provider_rejected", "The model returned nothing.", "Try again, or change the words.");
       const assetId = newId("asset", deps.clock);
       // The file name follows what the model returned, so a WAV is stored and probed as a WAV.
-      const ext = resultKind === "audio" ? (/wav/i.test(art?.contentType ?? "") ? "wav" : /mp4|m4a|aac/i.test(art?.contentType ?? "") ? "m4a" : /ogg/i.test(art?.contentType ?? "") ? "ogg" : "mp3") : "mp4";
-      const outPath = join(tmp, `result.${ext}`);
+      let ext = resultKind === "audio" ? (/wav/i.test(art?.contentType ?? "") ? "wav" : /mp4|m4a|aac/i.test(art?.contentType ?? "") ? "m4a" : /ogg/i.test(art?.contentType ?? "") ? "ogg" : "mp3") : "mp4";
+      let outPath = join(tmp, `result.${ext}`);
+      let contentType = art?.contentType;
       if (art) await writeObjectFile(deps.storage, art.storageKey, outPath);
       else {
         // The free fixes: the clip cut at the moment, or held on that frame to its end.
@@ -209,6 +210,16 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         if (at < 0.2 || at > length - 0.04) throw invalidInput("Choose a moment inside the clip.", "Move the marker away from the very start or end.");
         const ok = payload.fixKind === "cut" ? await cutEnd(whole, outPath, at, info.hasAudio) : await holdFrom(whole, outPath, at, { durationSec: length, hasAudio: info.hasAudio });
         if (!ok) throw new RiffError("internal", "The clip could not be changed.", "Try a different moment.");
+      }
+      if (art && resultKind === "audio") {
+        // A sound edit keeps only its sound: a model given a clip may send the clip back with the new sound on it.
+        const got = await probeMedia(outPath).catch(() => null);
+        if (got && got.width) {
+          if (!got.hasAudio) throw new RiffError("provider_rejected", "The model returned a clip with no sound.", "Try again, or choose another model in Settings, Models.");
+          const sound = join(tmp, "result-sound.m4a");
+          await trimAudio(outPath, sound, 0, null, signal);
+          outPath = sound; ext = "m4a"; contentType = "audio/mp4";
+        }
       }
       if (span && source && pinnedEnd) {
         // The model's own length is rarely the span's: the re-made seconds are played at the speed that lands the pinned last frame on its frame.
@@ -233,15 +244,16 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       }
       let probe;
       try { probe = await probeMedia(outPath); } catch { throw new RiffError("invalid_input", "The result could not be read.", "Try again."); }
-      const stored = await putObjectFile(deps.storage, `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/original.${ext}`, outPath, art?.contentType || (resultKind === "audio" ? "audio/mpeg" : "video/mp4"));
+      const stored = await putObjectFile(deps.storage, `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/original.${ext}`, outPath, contentType || (resultKind === "audio" ? "audio/mpeg" : "video/mp4"));
       let posterKey: string | null = null;
       if (resultKind === "video") {
         const posterPath = join(tmp, "poster.png");
         try { if (await extractPoster(outPath, posterPath)) { posterKey = `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/poster.png`; await putObjectFile(deps.storage, posterKey, posterPath, "image/png"); } } catch { posterKey = null; }
       }
-      const base = (payload.name || source?.name || (payload.op === "speech" ? "Voiceover" : "Clip")).slice(0, 60);
-      const suffix: Record<string, string> = { fix: "fixed", extend: "extended", bridge: "bridge", reframe: "reframed", sfx: "sound", speech: "voiceover", lipsync: "lip sync", upscale: "upscaled" };
-      const name = payload.op === "speech" ? base : `${base} ${suffix[payload.op]}`.slice(0, 80);
+      const base = (payload.name || source?.name || (payload.op === "speech" ? "Voiceover" : payload.op === "music" ? "Music" : "Clip")).slice(0, 60);
+      const suffix: Record<EditOp, string> = { fix: "fixed", extend: "extended", bridge: "bridge", reframe: "reframed", sfx: "sound", speech: "voiceover", lipsync: "lip sync", upscale: "upscaled", music: "music" };
+      // A voiceover and a music bed are new sounds, named for themselves; the rest are named for the clip they came from.
+      const name = payload.op === "speech" || payload.op === "music" ? base : `${base} ${suffix[payload.op]}`.slice(0, 80);
       await deps.repository.saveAsset({
         id: assetId, name, ownerId: job.ownerId, kind: resultKind, source: "generated", storageKey: stored.key, contentType: stored.contentType, bytes: stored.bytes,
         width: probe.width, height: probe.height, durationSec: probe.durationSec, posterKey, createdAt: iso(deps.clock.now()),
