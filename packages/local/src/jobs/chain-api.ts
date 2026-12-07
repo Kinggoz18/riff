@@ -258,62 +258,33 @@ export async function enqueueResumeShot(opts: {
   return job;
 }
 
-export async function sweepPlannerChain(opts: {
-  ownerId: string;
-  groupId?: string;
-  queue: JobQueue;
-  settings: SettingsStore;
-  storage?: Storage;
-  dataDir?: string;
-  secrets: SecretBox;
-  repository: Repository;
-  gates: GateStore;
-  hash: HashFactory;
-  log?: AgentLog;
-  projectId?: string;
-}): Promise<number> {
+/** A shot a cut-short run would have made next: its project, its place in the project, and the shot itself. */
+export type WaitingShot = { projectId: string; projectTitle: string; shotId: string; index: number };
+
+/**
+ * The shots a Planner run named as its next one but never made, because the run was cut short (the app closed, the worker
+ * restarted). Nothing is queued here: money moves only on a person's request, so each of these waits for the person, who
+ * carries it on with Resume in the Planner (`enqueueResumeShot`). A hard cut, or a shot the take before it did not name as
+ * its next one, was never asked for and is not listed.
+ */
+export async function cutShortChains(opts: { ownerId: string; queue: JobQueue; repository: Repository }): Promise<WaitingShot[]> {
   const projects = await listPlannerProjects(opts.repository, opts.ownerId);
   const jobs = await allVideoJobs(opts.queue, opts.ownerId);
-  let n = 0;
+  const waiting: WaitingShot[] = [];
   for (const project of projects) {
-  const shots = await allShots(opts.repository, project.id);
-  for (let i = 1; i < shots.length; i++) {
-    const prev = shots[i - 1];
-    const shot = shots[i];
-    if (!prev?.latestGenerationId || !shot) continue;
-    const previousJob = jobs.find(job => job.result && (job.result as { generationId?: string }).generationId === prev.latestGenerationId);
-    const previousPayload = previousJob?.payload as VideoPayload | undefined;
-    // Only a run that was cut short is carried on: a hard cut is started with the render, and a shot the take before it did not
-    // name as its next one was never asked for. Without this, every start made any shot without a clip, without its layout.
-    if (previousPayload?.quality !== "final" && shot.cut !== "continue") continue;
-    if (previousPayload && previousPayload.thenShotId !== shot.id) continue;
-    if (jobs.some(job => shotIdOf(job) === shot.id && (job.payload as VideoPayload).quality === (previousPayload?.quality ?? "draft"))) continue;
-    const gen = await opts.repository.getGeneration(prev.latestGenerationId);
-    if (!gen) continue;
-    const params = gen.params as { lastAssetId?: string | null };
-    const lastAssetId = typeof params.lastAssetId === "string" ? params.lastAssetId : null;
-    const prevJob = jobs.find((job) => shotIdOf(job) === prev.id);
-    const groupId = opts.groupId || prevJob?.groupId || `chain:${project.id}`;
-    const generateAudio = (prevJob?.payload as { generateAudio?: boolean } | undefined)?.generateAudio === true;
-    const job = await enqueueChainedShot({ storage: opts.storage, dataDir: opts.dataDir,
-      ownerId: opts.ownerId,
-      groupId,
-      nextShotId: shot.id,
-      previousGenerationId: prev.latestGenerationId,
-      lastAssetId,
-      generateAudio,
-      quality: previousPayload?.quality,
-      hdRun: previousPayload?.hdRun,
-      queue: opts.queue,
-      settings: opts.settings,
-      secrets: opts.secrets,
-      repository: opts.repository,
-      gates: opts.gates,
-      hash: opts.hash,
-      log: opts.log,
-    });
-    if (job) n += 1;
+    const shots = await allShots(opts.repository, project.id);
+    for (let i = 1; i < shots.length; i++) {
+      const prev = shots[i - 1];
+      const shot = shots[i];
+      if (!prev?.latestGenerationId || !shot) continue;
+      const previousJob = jobs.find(job => job.result && (job.result as { generationId?: string }).generationId === prev.latestGenerationId);
+      const previousPayload = previousJob?.payload as VideoPayload | undefined;
+      if (previousPayload?.quality !== "final" && shot.cut !== "continue") continue;
+      if (previousPayload && previousPayload.thenShotId !== shot.id) continue;
+      if (jobs.some(job => shotIdOf(job) === shot.id && (job.payload as VideoPayload).quality === (previousPayload?.quality ?? "draft"))) continue;
+      if (!(await opts.repository.getGeneration(prev.latestGenerationId))) continue;
+      waiting.push({ projectId: project.id, projectTitle: project.title, shotId: shot.id, index: i });
+    }
   }
-  }
-  return n;
+  return waiting;
 }

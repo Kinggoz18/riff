@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { isRiffError, picksForTier, resolveRole } from "@riff/core";
+import { LOCAL, ONLINE, isRiffError, picksForTier, resolveRole } from "@riff/core";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
 import { createVideoHandler } from "../worker/handlers/video.js";
 import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
-import { enqueueChainedShot, enqueueResumeShot, sweepPlannerChain } from "./chain-api.js";
+import { cutShortChains, enqueueChainedShot, enqueueResumeShot } from "./chain-api.js";
 import { enqueueReshootShot } from "./plan-api.js";
 
 const dirs: string[] = [];
@@ -385,7 +385,7 @@ describe("chain", () => {
     s.db.close();
   }, 45_000);
 
-  it("sweep enqueues a missing child and skips an existing one", async () => {
+  it("a cut-short run waits for the person: nothing is queued until Resume, which queues it once", async () => {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });
     s.secrets.set("fal", Buffer.from("fake-token"));
@@ -427,37 +427,19 @@ describe("chain", () => {
       createdAt: NOW,
     });
     await s.repository.updateShot("sht_a", { latestGenerationId: "gen_prev", updatedAt: NOW });
-    const first = await sweepPlannerChain({
-      ownerId: "local",
-      queue: s.jobQueue,
-      settings: s.settings,
-      secrets: s.secrets,
-      repository: s.repository,
-      gates: s.gates,
-      hash: nodeSha256,
-      log: s.log,
-    });
-    expect(first).toBe(1);
-    const listed = await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 });
-    expect(listed.items).toHaveLength(1);
-    const second = await sweepPlannerChain({
-      ownerId: "local",
-      queue: s.jobQueue,
-      settings: s.settings,
-      secrets: s.secrets,
-      repository: s.repository,
-      gates: s.gates,
-      hash: nodeSha256,
-      log: s.log,
-    });
-    expect(second).toBe(0);
-    const again = await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 });
-    expect(again.items).toHaveLength(1);
+    const waiting = await cutShortChains({ ownerId: "local", queue: s.jobQueue, repository: s.repository });
+    expect(waiting.map(row => row.shotId)).toEqual(["sht_b"]);
+    expect((await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 })).items).toHaveLength(0);
+    // Resume in the Planner is the person's request: it queues the shot, on the last frame of the shot before it.
+    const resumed = await enqueueResumeShot({ ownerId: "local", groupId: "group_test", shotId: "sht_b", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256, log: s.log });
+    expect((resumed.payload as { startImageAssetId?: string | null }).startImageAssetId).toBe("ast_last");
+    expect((await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 })).items).toHaveLength(1);
+    expect(await cutShortChains({ ownerId: "local", queue: s.jobQueue, repository: s.repository })).toEqual([]);
     s.db.close();
   });
 
-  it("sweep never starts a hard cut, or a shot the take before it did not carry on into", async () => {
-    const sweep = (s: ReturnType<typeof openLocal>) => sweepPlannerChain({ ownerId: "local", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256, log: s.log });
+  it("a hard cut, or a shot the take before it did not carry on into, is never listed as waiting", async () => {
+    const sweep = async (s: ReturnType<typeof openLocal>) => (await cutShortChains({ ownerId: "local", queue: s.jobQueue, repository: s.repository })).length;
     for (const shot2Cut of ["hard", "continue"] as const) {
       const s = openLocal({ dataDir: tmp(), start: false });
       s.secrets.set("fal", Buffer.from("fake-token"));
@@ -591,4 +573,38 @@ describe("manual reshoot", () => {
     expect(job.payload.qaTake).toBeNull();
     s.db.close();
   });
+});
+
+describe("a restart queues no paid work", () => {
+  // A run cut short by a restart: shot 1 has its clip and last frame, shot 2 continues from it and has no take.
+  async function cutShort(dataDir: string) {
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
+    s.settings.set("modelRoles", picksForTier("medium"));
+    await twoShots(s);
+    await s.getStorage().put("assets/local/ast_last/original.png", (async function* () { yield new Uint8Array([1, 2, 3]); })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id: "ast_last", ownerId: "local", kind: "image", source: "frame", storageKey: "assets/local/ast_last/original.png", contentType: "image/png", bytes: 3, width: null, height: null, durationSec: null, posterKey: null, createdAt: NOW });
+    await s.repository.saveGeneration({ id: "gen_prev", ownerId: "local", kind: "video", prompt: "walk", model: "fake", params: { lastAssetId: "ast_last" }, references: [], jobId: null, outputAssetId: null, seed: null, createdAt: NOW });
+    await s.repository.updateShot("sht_a", { latestGenerationId: "gen_prev", updatedAt: NOW });
+    expect(await cutShortChains({ ownerId: "local", queue: s.jobQueue, repository: s.repository })).toHaveLength(1);
+    s.db.close();
+  }
+
+  for (const deployment of [LOCAL, ONLINE]) it(`starting the ${deployment === LOCAL ? "free app" : "online worker"} again leaves the cut-short shot waiting`, async () => {
+    const dataDir = tmp();
+    await cutShort(dataDir);
+    const s = openLocal({ dataDir, start: true, deployment });
+    try {
+      // Upkeep runs in the background once the worker starts; give it time to do anything it would do.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const videos = await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 });
+      expect(videos.items).toHaveLength(0);
+      expect(await cutShortChains({ ownerId: "local", queue: s.jobQueue, repository: s.repository })).toEqual([expect.objectContaining({ shotId: "sht_b", index: 1 })]);
+      const notes = (s.db.prepare("SELECT detail_json FROM agent_log WHERE action = 'note'").all() as Array<{ detail_json: string }>).map(row => (JSON.parse(row.detail_json) as { message?: string }).message ?? "");
+      if (deployment === LOCAL) expect(notes.some(note => /Shot 2 of Short waits for you/.test(note))).toBe(true);
+    } finally {
+      await s.worker.stop();
+      s.db.close();
+    }
+  }, 30_000);
 });

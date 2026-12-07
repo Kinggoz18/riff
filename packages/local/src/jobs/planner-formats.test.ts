@@ -14,7 +14,7 @@ import { addPlannerShot } from "./shot-authoring.js";
 import { approvePlannerFilm, enqueueShotOne, setApproveFilm, setPlannerSound } from "./plan-api.js";
 import { endPicturesDue, endStateOf, enqueueEndPicture, setEndPictures, continueAfterCastSheets, continueAfterPlaceLeads, enqueueMissingPictures, enqueueShotPicture, enqueueShotPreview, SAME_PLACE } from "./shot-pictures.js";
 import { bindCastSheet, castSheetPrompt, enqueueCastSheets } from "./cast-sheets.js";
-import { endCardStart, END_CARD_MIN_MS, effectsStatus, enqueuePlannerEffects, enqueuePlannerLipSync, enqueuePlannerVoices, lipSyncChosen, lipSyncSources, lipSyncStatus, lipSyncedClips, plannerTracks, voiceLines, voiceStatus, withPlannerText, EFFECTS_VOLUME, SPLIT_LEAD_MS } from "./planner-sound.js";
+import { endCardStart, END_CARD_MIN_MS, effectsStatus, enqueuePlannerEffects, enqueuePlannerLipSync, enqueuePlannerVoices, lipSyncChosen, lipSyncSources, lipSyncStatus, lipSyncedClips, plannerTracks, voiceLines, voiceStatus, withPlannerText, EFFECTS_VOLUME, SPLIT_LEAD_MS, lipSyncWouldRun } from "./planner-sound.js";
 import { duckUnderVoices } from "../ffmpeg/stitch.js";
 import { enqueueFinalStitch, enqueueStitchJob, rejoinAfterLipSync } from "./stitch-api.js";
 
@@ -349,6 +349,36 @@ describe("formats: voice track and mix", () => {
     expect(finalCut.payload as { quality: string; clips: StitchFrozenClip[] }).toMatchObject({ quality: "final", clips: [{ assetId: syncedHd }] });
     // While Riff syncs new HD clips, the final cut waits for them.
     expect(await enqueueFinalStitch({ ownerId: "local", groupId: "formats", projectId: project.id, queue: s.jobQueue, repository: s.repository, hash: nodeSha256, resync: async () => true })).toBeNull();
+    s.db.close();
+  }, 30_000);
+
+  it("upkeep never starts lip sync: an HD clip that needs syncing again waits for the person, and the final cut waits with it", async () => {
+    const { s, opts, media, withCast, speak, finish } = setup();
+    const shot = await addPlannerShot({ ownerId: "local", repository: s.repository, prompt: "Maya talks to camera" });
+    await withCast(shot.projectId, [person("cast_maya", "Maya")]);
+    await speak(shot.id, [{ who: "Maya", line: "Hello there." }]);
+    let project = (await s.repository.getProject(shot.projectId))!;
+    await enqueuePlannerVoices({ ...opts, project, consent: true });
+    await finish("edit", { assetId: await media("ast_V", "audio", 1), kind: "audio", durationMs: 1000, model: "fake", op: "speech" });
+    const draft = await media("ast_DRAFT", "video", 4);
+    await s.repository.saveGeneration({ id: "gen_d", ownerId: "local", kind: "video", prompt: "x", model: "fake", params: { quality: "draft" }, references: [], jobId: null, outputAssetId: draft, seed: null, createdAt: NOW });
+    await s.repository.updateShot(shot.id, { latestGenerationId: "gen_d" } as never);
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "formats", payload: { projectId: shot.projectId, shotId: shot.id, quality: "draft" } as never, idempotencyKey: "draft-test", timeoutMs: 1000, maxAttempts: 1 });
+    await finish("video", { assetId: draft, generationId: "gen_d" });
+    // Nothing chosen yet: upkeep has nothing to hold back.
+    expect(await lipSyncWouldRun({ ownerId: "local", projectId: project.id, queue: s.jobQueue, repository: s.repository })).toBe(false);
+    await enqueuePlannerLipSync({ ...opts, project, consent: true });
+    await finish("edit", { assetId: await media("ast_SYNC_D", "video", 4), kind: "video", durationMs: 4000, model: "fake", op: "lipsync", audioStartMs: LINE_BREATH_MS });
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "formats", payload: { projectId: shot.projectId, shotId: shot.id, quality: "final" } as never, idempotencyKey: "hd-test", timeoutMs: 1000, maxAttempts: 1 });
+    await finish("video", { assetId: await media("ast_HD", "video", 4) });
+    project = (await s.repository.getProject(shot.projectId))!;
+    const edits = async () => (await s.jobQueue.list({ ownerId: "local", kind: ["edit"] }, { limit: 50 })).items.length;
+    const before = await edits();
+    // The new HD clip needs syncing again: upkeep sees that, starts nothing, and the final cut waits for the person.
+    expect(await lipSyncWouldRun({ ownerId: "local", projectId: project.id, queue: s.jobQueue, repository: s.repository })).toBe(true);
+    const upkeep = async ({ ownerId, projectId }: { ownerId: string; projectId: string }) => lipSyncWouldRun({ ownerId, projectId, queue: s.jobQueue, repository: s.repository });
+    expect(await enqueueFinalStitch({ ownerId: "local", groupId: "formats", projectId: project.id, queue: s.jobQueue, repository: s.repository, hash: nodeSha256, resync: upkeep })).toBeNull();
+    expect(await edits()).toBe(before);
     s.db.close();
   }, 30_000);
 

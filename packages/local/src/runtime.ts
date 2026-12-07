@@ -26,13 +26,13 @@ import { SqliteQaStore, type QaStore } from "./qa/store.js";
 import { SqliteTagStore, type TagStore } from "./qa/tags.js";
 import { SqliteRecipeStore, type RecipeStore } from "./jobs/recipes.js";
 import { joinPlannerDrafts, reconcilePlannerFinals, rejoinAfterLipSync, type ResyncLipSync } from "./jobs/stitch-api.js";
-import { enqueuePlannerLipSync, lipSyncChosen } from "./jobs/planner-sound.js";
+import { enqueuePlannerLipSync, lipSyncChosen, lipSyncWouldRun } from "./jobs/planner-sound.js";
 import { remakeFaultyStill } from "./jobs/image-api.js";
 import { bindCastSheet, remakeFaultySheet } from "./jobs/cast-sheets.js";
 import { continueAfterCastSheets, continueAfterPlaceLeads, continueToSetPicture, remakeFaultyPicture } from "./jobs/shot-pictures.js";
 export { useShotClip } from "./jobs/shot-pictures.js";
 export { enqueueImproveTake, enqueuePromptImprove, withImprovedTakes, asImprovedTake } from "./jobs/improve-api.js";
-import { sweepPlannerChain } from "./jobs/chain-api.js";
+import { cutShortChains } from "./jobs/chain-api.js";
 import { openDatabase, walCheckpoint, type AppDatabase } from "./db/database.js";
 import { migrate } from "./db/migrate.js";
 import { SqliteJobQueue } from "./jobs/sqlite-job-queue.js";
@@ -401,6 +401,10 @@ export function openRuntime(opts: {
     if (!project || project.ownerId !== ownerId) return false;
     try { return (await enqueuePlannerLipSync({ ownerId, project, groupId, consent: true, auto: true, queue: jobQueue, repository, settings, secrets, hash: nodeSha256 })).length > 0; } catch { return false; }
   };
+  // Upkeep (start, recovery, the hourly round) never queues paid work: money moves only on a person's request. A lip-synced
+  // short whose new HD clips would need syncing again is left for the person, so its final cut is not made with unsynced
+  // mouths and no lip sync is started because the app started. The steps of a run that a finishing job hands on keep `resync`.
+  const upkeepResync: ResyncLipSync = async ({ ownerId, projectId }) => lipSyncWouldRun({ ownerId, projectId, queue: jobQueue, repository });
   const worker =
     !opts.start
       ? { stop: async () => undefined }
@@ -412,7 +416,7 @@ export function openRuntime(opts: {
             if (upkeepOwner) void backfillVideoPosters(repository, getStorage(), upkeepOwner).catch(() => undefined);
             void runRetention({ queue: jobQueue, repository, settings, dataDir, clock });
             void sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir }).catch(() => undefined);
-            if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync });
+            if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync });
           },
           onShutdown: () => opts.onShutdown?.(),
           onJobTerminal: async (job) => {
@@ -433,7 +437,7 @@ export function openRuntime(opts: {
           onRecover: async () => {
             if (upkeepOwner) void backfillVideoPosters(repository, getStorage(), upkeepOwner).catch(() => undefined);
             await sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir });
-            if (upkeepOwner) await reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync });
+            if (upkeepOwner) await reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync });
           },
           // A call's actual cost comes later, on the provider's bill: settling costs are looked up on their schedule.
           periodic: [...(opts.periodic ?? []), {
@@ -486,17 +490,11 @@ export function openRuntime(opts: {
     });
     void verifyPinnedPresets({ getKey: (kind) => services.secrets.getText(kind) });
     void loadRates(dataDir);
-    if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync });
-    if (upkeepOwner) void sweepPlannerChain({ storage: getStorage(), dataDir,
-      ownerId: upkeepOwner,
-      queue: jobQueue,
-      settings,
-      secrets,
-      repository,
-      gates,
-      hash: nodeSha256,
-      log,
-    });
+    if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync });
+    // A Planner run cut short by a restart is not carried on here: its next shot waits for the person's Resume in the Planner.
+    if (upkeepOwner) void cutShortChains({ ownerId: upkeepOwner, queue: jobQueue, repository }).then(waiting => {
+      for (const shot of waiting) log.append({ actor: "runner", action: "note", projectId: shot.projectId, detail: { message: `Shot ${shot.index + 1} of ${shot.projectTitle} waits for you: choose Resume on it in Planner to make it.`, shotId: shot.shotId } });
+    }).catch(() => undefined);
   }
   return services;
 }
@@ -593,7 +591,7 @@ export {
 } from "./jobs/plan-api.js";
 export { addPlannerShot, duplicatePlannerProject, renamePlannerProject, duplicatePlannerShot, removePlannerShot, movePlannerShot, setPlannerDefaults, checkShotPatch } from "./jobs/shot-authoring.js";
 export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, endPicturesDue, draftTakesLastFrame, setEndPictures } from "./jobs/shot-pictures.js";
-export { enqueueChainedShot, enqueueResumeShot, sweepPlannerChain } from "./jobs/chain-api.js";
+export { cutShortChains, enqueueChainedShot, enqueueResumeShot, type WaitingShot } from "./jobs/chain-api.js";
 export { enqueueStitchJob, enqueuePlannerHd, enqueueFinalStitch, reconcilePlannerFinals } from "./jobs/stitch-api.js";
 export { enqueueCastSheets, bindCastSheet, remakeFaultySheet, castSheetPrompt, castWithoutPictures } from "./jobs/cast-sheets.js";
 export { saveCastVoice, castVoice, castVoices, syncVoiceWords, keepApprovedVoices, setCastVoice } from "./jobs/cast-voice.js";

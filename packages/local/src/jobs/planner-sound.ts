@@ -469,6 +469,18 @@ export async function lipSyncChosen(queue: JobQueue, ownerId: string, projectId:
 }
 
 /** One lip sync job per talking shot whose current clip is not synced yet: one person on screen saying one line. */
+/**
+ * Whether Riff syncing a short's clips on its own would start any lip sync now, worked out the same way and without starting
+ * it: the short was lip synced, and a talking shot has a clip that is not synced and was never tried.
+ */
+export async function lipSyncWouldRun(opts: { ownerId: string; projectId: string; queue: JobQueue; repository: Repository }): Promise<boolean> {
+  if (!(await lipSyncChosen(opts.queue, opts.ownerId, opts.projectId))) return false;
+  const project = await opts.repository.getProject(opts.projectId);
+  if (!project || project.ownerId !== opts.ownerId) return false;
+  const status = await lipSyncStatus({ ownerId: opts.ownerId, project, shots: await allShotsOf(opts.repository, project.id), queue: opts.queue });
+  return status.missing.some((row) => !row.tried);
+}
+
 export async function enqueuePlannerLipSync(opts: SoundOpts & { /** Riff syncing a new clip on its own: never one that already failed. */ auto?: boolean }): Promise<Job<EditPayload>[]> {
   if (!opts.consent) throw invalidInput("Confirm the faces and voices are yours or used with permission.", VOICE_CONSENT_LINE);
   const status = await lipSyncStatus({ ownerId: opts.ownerId, project: opts.project, shots: await allShotsOf(opts.repository, opts.project.id), queue: opts.queue });
