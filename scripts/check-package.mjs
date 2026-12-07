@@ -74,14 +74,20 @@ try {
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage();
     await page.goto("http://127.0.0.1:3138/onboarding");
-    await page.getByRole("heading", { name: /Make videos from text, images and references/i }).waitFor();
-    await page.getByText("Three steps and you are rolling.", { exact: true }).waitFor();
+    // The first setup question, as the packaged app draws it (apps/web/src/ui/onboarding-form.tsx).
+    await page.getByRole("heading", { name: "Which keys will you use?" }).waitFor();
   }
   const image = await readFile("packages/local/src/face-track/fixtures/synthetic-face.png");
   const uploaded = await requests.post("http://127.0.0.1:3138/api/uploads", { multipart: { file: { name: "synthetic.png", mimeType: "image/png", buffer: image } } });
   if (!uploaded.ok()) throw new Error(`The packaged media probe failed: ${await uploaded.text()}`);
   const { assetId } = await uploaded.json();
   const media = await requests.get(`http://127.0.0.1:3138/api/media/${encodeURIComponent(assetId)}?download=1`);
+  // Explore's clips ship with the free app and are served from it, never from the media host.
+  for (const file of (await readdir("apps/web/public/explore")).filter(f => f.endsWith(".mp4"))) {
+    const expected = await readFile(`apps/web/public/explore/${file}`);
+    const served = await requests.get(`http://127.0.0.1:3138/explore/${file}`);
+    if (!served.ok() || !expected.equals(await served.body())) throw new Error(`The packaged Explore clip ${file} changed or is missing.`);
+  }
   for (const id of ["cel", "watercolor", "clay", "comic", "pixel", "painterly", "caricature", "realistic-3d", "realistic"]) {
     const expected = await readFile(`apps/web/public/styles/${id}.webp`);
     const bundled = await readFile(join(app, `apps/web/public/styles/${id}.webp`));
