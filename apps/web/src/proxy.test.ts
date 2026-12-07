@@ -222,3 +222,15 @@ describe("rewrites stay inside the server", () => {
     expect(routePath("/generate")).toBe("/generate");
   });
 });
+
+describe("providers' reports", () => {
+  it("answer as if they never existed where calls poll", () => {
+    state.deployment = LOCAL;
+    expect(proxy(new NextRequest("http://localhost/api/provider-events/fal", { method: "POST" })).status).toBe(404);
+  });
+
+  it("are taken online without a session; the route checks the provider's signature", () => {
+    state.deployment = ONLINE;
+    expect(proxy(new NextRequest("http://localhost/api/provider-events/fal", { method: "POST" })).status).toBe(200);
+  });
+});

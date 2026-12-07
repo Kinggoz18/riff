@@ -103,6 +103,13 @@ export type Deployment = {
    */
   uploads: UploadRoute;
   /**
+   * How a paid call learns that its provider has finished. `poll`: it asks the provider every few seconds (the free app,
+   * which no provider can reach). `webhook`: the provider calls the service's own address when a request finishes, the
+   * service checks the provider's signature and wakes the waiting call, which then reads the result as always; a slow
+   * safety poll covers an event that never comes. Only a service with a public address can use it.
+   */
+  providerEvents: ProviderEventMode;
+  /**
    * Pages anyone may open without signing in or setting Riff up, by path prefix: Explore and its tool and feature pages, so
    * the works can be seen and shared. Every other page keeps its usual gate. API routes are never public.
    */
@@ -157,6 +164,7 @@ export type UploadRoute = "server" | "direct";
 export type ServicePages = "none" | "own-host";
 export type HistoryDetail = "full" | "charges";
 export type McpHttp = "off" | "on";
+export type ProviderEventMode = "poll" | "webhook";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -176,6 +184,7 @@ export const LOCAL: Deployment = {
   recastNaming: "model",
   indexing: "default",
   uploads: "server",
+  providerEvents: "poll",
   publicPages: [],
   engagement: "off",
   servicePages: "none",
@@ -202,6 +211,7 @@ export const ONLINE: Deployment = {
   recastNaming: "plain",
   indexing: "noindex",
   uploads: "direct",
+  providerEvents: "webhook",
   publicPages: ["/explore", "/tools", "/features"],
   engagement: "on",
   servicePages: "own-host",
@@ -298,6 +308,17 @@ export const BILLING_ROUTES = ["/settings/plan", "/api/billing"] as const;
  */
 export const PAYMENT_EVENT_ROUTE = "/api/billing/events";
 
+/**
+ * Where a provider reports that a request has finished (`/api/provider-events/<provider>`). It sends no session: the route
+ * checks the provider's signature, and a verified report only wakes the call waiting on that request.
+ */
+export const PROVIDER_EVENT_ROUTE = "/api/provider-events";
+
+/** True for the provider report route in a deployment that polls, which answers as if it never existed. */
+export function providerEventRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.providerEvents !== "webhook" && under(pathname, PROVIDER_EVENT_ROUTE);
+}
+
 /** True for a plans or payments route in a deployment without credits, which answers as if it never existed. */
 export function billingRouteHidden(deployment: Deployment, pathname: string): boolean {
   return deployment.credits !== "prepaid" && BILLING_ROUTES.some((prefix) => under(pathname, prefix));
@@ -363,7 +384,7 @@ export function mcpRouteHidden(deployment: Deployment, pathname: string): boolea
 
 /**
  * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
- * account API, a payment processor's reports, the release check, the deployment's public pages, Next's own files or the
+ * account API, a payment processor's reports, a provider's reports, the release check, the deployment's public pages, Next's own files or the
  * app's static files (a last segment with a file extension: art, fonts, icons, `robots.txt`).
  */
 export function signInRequired(deployment: Deployment, pathname: string): boolean {
@@ -371,6 +392,7 @@ export function signInRequired(deployment: Deployment, pathname: string): boolea
   if (ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (deployment.credits === "prepaid" && under(pathname, PAYMENT_EVENT_ROUTE)) return false;
   if (deployment.engagement === "on" && EMAIL_LINK_ROUTES.some((prefix) => under(pathname, prefix))) return false;
+  if (deployment.providerEvents === "webhook" && under(pathname, PROVIDER_EVENT_ROUTE)) return false;
   if (pathname === HEALTH_ROUTE) return false;
   if (deployment.mcpHttp === "on" && MCP_TOKEN_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (pagePublic(deployment, pathname)) return false;

@@ -22,6 +22,7 @@ import {
   splitJobId,
 } from "./parse.js";
 import type { PredictionUrls } from "../models.js";
+import { expectProviderEvent, providerWebhook } from "../events.js";
 
 export const FAL_QUEUE = "https://queue.fal.run";
 export const FAL_CATALOG = "https://api.fal.ai/v1";
@@ -171,9 +172,16 @@ export function createFalAdapter(opts: {
       // The listed schema is cached from the earlier load. If it cannot be read the request still goes out and the provider decides.
       assertHttpsMediaInputs(body.input, await openApiFor(endpoint, signal).catch(() => null));
       const extra = body.idempotencyKey ? { "Idempotency-Key": body.idempotencyKey } : undefined;
-      const pred = parseFalSubmit(await req("POST", `${FAL_QUEUE}/${endpoint}`, signal, body.input, extra), endpoint);
+      // Where a webhook is registered, fal calls it when the request finishes, and the waiting call looks at once.
+      const hook = providerWebhook("fal");
+      const url = hook ? `${FAL_QUEUE}/${endpoint}?fal_webhook=${encodeURIComponent(hook)}` : `${FAL_QUEUE}/${endpoint}`;
+      const pred = parseFalSubmit(await req("POST", url, signal, body.input, extra), endpoint);
       if (!pred) throw invalidInput("The model did not start.", "Reshoot.");
       remembered.set(pred.id, pred.urls);
+      if (hook) {
+        const sent = splitJobId(pred.id);
+        if (sent) expectProviderEvent(pred.id, sent.requestId);
+      }
       return pred;
     },
     getPrediction: async (predictionId, signal, urls) => {

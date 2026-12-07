@@ -7,7 +7,7 @@ import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, recordProviderNames, SINGLE_USER, systemClock, toolShown } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordProviderNames, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
 import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
@@ -59,6 +59,7 @@ import { bindFakeJobStore } from "./provider/fake-store.js";
 import { syncProviderExtensions } from "./extensions/provider-extensions.js";
 import { SqliteExtensionStore, type ExtensionStore } from "./extensions/store.js";
 import { bundledExtensionIds, installBundledExtensions, removeExtensionFolder } from "./extensions/bundled-install.js";
+import { providerEvents, type ProviderEvents } from "./provider/provider-events.js";
 
 /** Every store the runtime reads and writes. The free app keeps them in its SQLite file; another build may keep them elsewhere. */
 export type RuntimeStores = {
@@ -97,6 +98,8 @@ export type RuntimeServices = RuntimeStores & {
   engagement: EngagementService | null;
   /** Riff's tools for AI apps over HTTP, with their keys and sign-in (`deployment.mcpHttp` is "on"); null in the free app. */
   mcp: McpHttpServices | null;
+  /** Providers' reports that a request has finished, where they send them (`deployment.providerEvents` is "webhook"); null in the free app. */
+  providerEvents: ProviderEvents | null;
 };
 
 export type LocalServices = RuntimeServices & { db: AppDatabase };
@@ -203,6 +206,13 @@ export function openRuntime(opts: {
   billing?: BillingService | null;
   engagement?: EngagementService | null;
   mcp?: McpHttpServices | null;
+  /**
+   * The public address providers report to, such as `https://app.example.com`, where `deployment.providerEvents` is
+   * "webhook". Requests this process sends carry `<address>/api/provider-events/<provider>`; without one, they poll.
+   */
+  publicUrl?: string | null;
+  /** How a verified report reaches the waiting call where the worker runs in another process. Default: this process. */
+  announceProviderEvent?: (requestId: string) => Promise<void> | void;
   /** Called every hour by the worker, after the shared upkeep. */
   onHour?: () => void;
   onShutdown?: () => void;
@@ -451,7 +461,11 @@ export function openRuntime(opts: {
     billing: opts.billing ?? null,
     engagement: opts.engagement ?? null,
     mcp: opts.mcp ?? null,
+    providerEvents: deployment.providerEvents === "webhook" ? providerEvents({ announce: opts.announceProviderEvent }) : null,
   };
+  // Where providers report back, requests carry the address; Fal is the provider that sends reports.
+  const publicUrl = deployment.providerEvents === "webhook" ? (opts.publicUrl ?? "").replace(/\/+$/, "") : "";
+  setProviderWebhook("fal", /^https:\/\//.test(publicUrl) ? `${publicUrl}${PROVIDER_EVENT_ROUTE}/fal` : null);
   // Runs in every deployment: the bundled providers and themes are how Riff reaches its providers and draws its default theme.
   // An deployment that hides extensions starts only the providers that ship with Riff, so nothing added by hand ever runs there.
   installBundledExtensions(dataDir);

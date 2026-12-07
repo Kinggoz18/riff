@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -249,6 +249,17 @@ describe("who pays the model providers", () => {
     expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/stripe`)).toBe(false);
     expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/paystack`)).toBe(false);
     for (const path of ["/api/billing/summary", "/api/billing/load", "/settings/plan", "/api/billing/eventsx"]) expect(signInRequired(ONLINE, path), path).toBe(true);
+  });
+
+  it("takes providers' reports only where calls wait for them, without a session", () => {
+    expect(LOCAL.providerEvents).toBe("poll");
+    expect(ONLINE.providerEvents).toBe("webhook");
+    expect(providerEventRouteHidden(LOCAL, `${PROVIDER_EVENT_ROUTE}/fal`)).toBe(true);
+    expect(providerEventRouteHidden(ONLINE, `${PROVIDER_EVENT_ROUTE}/fal`)).toBe(false);
+    expect(signInRequired(ONLINE, `${PROVIDER_EVENT_ROUTE}/fal`)).toBe(false);
+    expect(signInRequired(ONLINE, "/api/provider-eventsx")).toBe(true);
+    // A service that polls and has accounts still asks for a session there, as the route does not exist.
+    expect(signInRequired({ ...ONLINE, providerEvents: "poll" }, `${PROVIDER_EVENT_ROUTE}/fal`)).toBe(true);
   });
 });
 

@@ -2823,3 +2823,13 @@ export async function emailClicked(token: string, link: number): Promise<EmailCl
 export async function receiveMailEvent(body: string, headers: { get(name: string): string | null }): Promise<{ status: number }> {
   return (await engagementService()).mailEvent(body, headers);
 }
+
+/**
+ * A provider's report that a request has finished, passed on exactly as it came: the service checks its signature and
+ * wakes the call waiting on it. A build whose calls poll has none: its proxy answers 404 first.
+ */
+export async function receiveProviderEvent(provider: string, body: Uint8Array, headers: { get(name: string): string | null }): Promise<{ status: number }> {
+  const events = (await getServices()).providerEvents;
+  if (!events) return { status: 404 };
+  return events.receive(provider, body, headers);
+}

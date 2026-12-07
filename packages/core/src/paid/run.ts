@@ -7,6 +7,7 @@ import { outputUrls, type Prediction, type PredictionUrls } from "../provider/mo
 import { isLikenessReject, likenessRejectedError, sanitizeProviderText } from "../provider/http.js";
 import { nextPollDelay } from "../provider/poll.js";
 import type { ModelRole } from "../provider/roles.js";
+import { WEBHOOK_FIRST_POLL_MS, WEBHOOK_SAFETY_POLL_MS, forgetProviderEvent, providerEventFor, waitForProviderEvent } from "../provider/events.js";
 
 export type PaidCheckpoint = {
   predictionId: string;
@@ -201,6 +202,23 @@ async function collect(
   urls: PredictionUrls | null,
   opts: { charged: boolean; requestId: string | null },
 ): Promise<PaidResult> {
+  try {
+    return await pollUntilDone(predictionId, callId, ctx, signal, urls, opts);
+  } finally {
+    forgetProviderEvent(predictionId);
+  }
+}
+
+async function pollUntilDone(
+  predictionId: string,
+  callId: string | null,
+  ctx: PaidCtx,
+  signal: AbortSignal | undefined,
+  urls: PredictionUrls | null,
+  opts: { charged: boolean; requestId: string | null },
+): Promise<PaidResult> {
+  // Sent with a webhook: the provider's report wakes the wait, and the poll is only a safety net.
+  const eventId = providerEventFor(predictionId);
   let pollIndex = 0;
   let charged = opts.charged;
   for (;;) {
@@ -214,7 +232,8 @@ async function collect(
       await ctx.saveCheckpoint(FRESH_CHECKPOINT);
       throw new RiffError("timeout", "The job took too long.", "Reshoot, or try a shorter clip.");
     }
-    await ctx.sleep(nextPollDelay(pollIndex), signal);
+    if (eventId) await waitForProviderEvent(eventId, pollIndex === 0 ? WEBHOOK_FIRST_POLL_MS : WEBHOOK_SAFETY_POLL_MS, ctx.sleep, signal);
+    else await ctx.sleep(nextPollDelay(pollIndex), signal);
     pollIndex += 1;
     let pred;
     try {
