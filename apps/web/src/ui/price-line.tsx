@@ -1,10 +1,10 @@
 "use client";
 
-import { formatCost, formatUsd, paidAmount, type CostSource, type Estimate } from "@riff/core";
+import { formatCost, formatPrice, paidAmount, type CostSource, type Estimate } from "@riff/core";
 
 /** What was paid. `free`: a free generation paid for some of it, so it reads "Free generation" (with any rest after it). */
 export function PriceAmount({ microUsd, estimated = false, unreported = false, free = false }: { microUsd: number; estimated?: boolean; unreported?: boolean; free?: boolean }) {
-  const paid = `${formatUsd(microUsd)}${estimated ? " est." : ""}`;
+  const paid = `${formatPrice(microUsd)}${estimated ? " est." : ""}`;
   if (free) return <span className="font-mono" data-price-amount data-free-generation="">{microUsd > 0 ? `Free generation + ${paid}` : "Free generation"}</span>;
   return <span className="font-mono" data-price-amount title={unreported ? "Some costs were not reported." : undefined}>
     {unreported && microUsd === 0 ? "Not reported" : paid}
@@ -34,7 +34,7 @@ export function pricedPart(estimate: Estimate): { microUsd: number; unpriced: st
 }
 
 /** The lines behind a price, for its tooltip: a later step is named as one. */
-const lineTitle = (estimate: Estimate) => estimate.lines.map((line) => `${line.later ? "Later, " : ""}${line.label}: ${line.microUsd === null ? "No price listed" : formatUsd(line.microUsd)}`).join("\n");
+const lineTitle = (estimate: Estimate) => estimate.lines.map((line) => `${line.later ? "Later, " : ""}${line.label}: ${line.microUsd === null ? "No price listed" : formatPrice(line.microUsd)}`).join("\n");
 
 const NO_PRICE_HINT = "This model has no listed price, so Riff cannot estimate this take. What it costs is still recorded under Spent.";
 
@@ -48,8 +48,8 @@ export function freeGenerationWords(estimate: Estimate | null, left: number, com
   const main = own.find((line) => line.label === "Still") ?? own[0];
   const rest = own.filter((line) => line !== main).reduce((sum, line) => sum + (line.microUsd ?? 0), 0);
   return {
-    text: rest > 0 ? `Uses 1 free generation + ${compact ? "~" : "about "}${formatUsd(rest)}` : `Uses 1 free generation · ${left} left`,
-    title: `You have ${left} free ${left === 1 ? "generation" : "generations"} left.${rest > 0 ? ` The rest is about ${formatUsd(rest)}.` : ""}`,
+    text: rest > 0 ? `Uses 1 free generation + ${compact ? "~" : "about "}${formatPrice(rest)}` : `Uses 1 free generation · ${left} left`,
+    title: `You have ${left} free ${left === 1 ? "generation" : "generations"} left.${rest > 0 ? ` The rest is about ${formatPrice(rest)}.` : ""}`,
   };
 }
 
@@ -79,8 +79,8 @@ export function PriceLine({ estimate, className = "", quietUnpriced = false, com
   if (part) {
     const left = `${part.unpriced.join(", ")} (not listed)`;
     const title = lineTitle(estimate!);
-    if (compact) return <span className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={`About ${formatUsd(part.microUsd)} + ${left}\n${title}`}>~{formatUsd(part.microUsd)}+</span>;
-    return <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={title}>{lead}{formatUsd(part.microUsd)} + {left}{tail}</p>;
+    if (compact) return <span className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={`About ${formatPrice(part.microUsd)} + ${left}\n${title}`}>~{formatPrice(part.microUsd)}+</span>;
+    return <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={title}>{lead}{formatPrice(part.microUsd)} + {left}{tail}</p>;
   }
   if (!estimate || estimate.oneTake === null) {
     if (quietUnpriced) return <span className="sr-only" data-price-line>{unknownReason ? "Full price unknown" : "No price listed"}</span>;
@@ -90,8 +90,8 @@ export function PriceLine({ estimate, className = "", quietUnpriced = false, com
       </p>
     );
   }
-  const about = formatUsd(estimate.oneTake);
-  const up = estimate.upTo === null || estimate.upTo === estimate.oneTake ? null : formatUsd(estimate.upTo);
+  const about = formatPrice(estimate.oneTake);
+  const up = estimate.upTo === null || estimate.upTo === estimate.oneTake ? null : formatPrice(estimate.upTo);
   const title = lineTitle(estimate);
   if (compact) return <span className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={`About ${about}${up ? ` · up to ${up}` : ""}\n${title}`}>~{about}</span>;
   return (

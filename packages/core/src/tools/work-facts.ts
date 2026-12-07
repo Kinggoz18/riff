@@ -4,7 +4,7 @@
  */
 
 import type { Deployment } from "../deployment.js";
-import { formatUsd } from "../money.js";
+import { formatPrice } from "../money.js";
 import { modelLabel } from "../provider/model-label.js";
 import { madeLabel, type Work } from "./works.js";
 
@@ -15,7 +15,7 @@ import { madeLabel, type Work } from "./works.js";
 export function workFacts(work: Work, madeWith: string, deployment: Pick<Deployment, "providerNames">): Array<[string, string]> {
   const facts: Array<[string, string]> = [["Made with", madeWith], ["Model", work.model ? modelLabel(deployment, work.model) : "Test data"]];
   if (work.settings.length) facts.push(["Settings", work.settings.join(" · ")]);
-  if (work.costUsd !== undefined) facts.push(["Cost", formatUsd(Math.round(work.costUsd * 1_000_000))]);
+  if (work.costUsd !== undefined) facts.push(["Cost", formatPrice(Math.round(work.costUsd * 1_000_000))]);
   if (work.made) facts.push(["Made in Riff", madeLabel(work.made)]);
   return facts;
 }

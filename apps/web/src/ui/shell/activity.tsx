@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { formatCredits } from "@riff/core";
+import { deployment } from "@/brand";
+import { refreshFreeGenerations, useBalance } from "@/ui/model-access";
 import { Dialog } from "@/ui/dialog";
 import { PriceAmount } from "@/ui/price-line";
 import { getJson } from "@/settings/api";
@@ -32,19 +35,31 @@ function connectedCount(keys: { fal: boolean; replicate: boolean } | null): numb
 export function ActivityButton() {
   const [open, setOpen] = useState(false);
   const usage = useUsageTotal();
-  const keys = useProviderKeys();
+  // Where people pay from a balance, the button shows what they have left, read again as work starts and settles; the
+  // service holds the provider keys, so there is no key health to show.
+  const prepaid = deployment.credits === "prepaid";
+  const balance = useBalance();
+  useEffect(() => { if (prepaid) refreshFreeGenerations(); }, [prepaid, usage?.microUsd, usage?.running]);
+  const keys = useProviderKeys(!prepaid);
   const running = usage?.running === true;
   const connected = connectedCount(keys);
   const health = keys === null ? "idle" : connected > 0 ? "on" : "off";
   const connection = keys === null ? "" : connected === 0 ? " No provider connected." : connected === 1 ? " Provider connected." : " Providers connected.";
-  const name = `Activity. ${running ? "Working. " : ""}${connected} · ${usageTotalText(usage)} spent.${connection}`;
+  const name = prepaid
+    ? `Activity. ${running ? "Working. " : ""}Balance ${balance === null ? "loading" : formatCredits(balance)}.`
+    : `Activity. ${running ? "Working. " : ""}${connected} · ${usageTotalText(usage)} spent.${connection}`;
   return (
     <>
       <button type="button" className="activity-button" aria-label={name} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <span aria-hidden="true" className={`status-dot status-dot-${health === "on" ? "ready" : health === "off" ? "failed" : "idle"}`} data-provider-health={health} />
-        <span className="activity-count font-mono" data-activity-count data-health={health}>{connected}</span>
-        <span aria-hidden="true" className="text-muted">·</span>
-        <span className="activity-spent"><UsageHeaderTotal /></span>
+        {prepaid ? <>
+          {running ? <span aria-hidden="true" className="status-dot status-dot-working" data-activity-working="" /> : null}
+          <span className="activity-spent font-mono text-xs" data-balance=""><span className="text-text">{balance === null ? "…" : formatCredits(balance)}</span></span>
+        </> : <>
+          <span aria-hidden="true" className={`status-dot status-dot-${health === "on" ? "ready" : health === "off" ? "failed" : "idle"}`} data-provider-health={health} />
+          <span className="activity-count font-mono" data-activity-count data-health={health}>{connected}</span>
+          <span aria-hidden="true" className="text-muted">·</span>
+          <span className="activity-spent"><UsageHeaderTotal /></span>
+        </>}
       </button>
       {open ? <ActivityTray onClose={() => setOpen(false)} /> : null}
     </>
@@ -52,6 +67,7 @@ export function ActivityButton() {
 }
 
 function ActivityTray({ onClose }: { onClose: () => void }) {
+  const balance = useBalance();
   const [data, setData] = useState<Activity | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const running = useUsageTotal()?.running === true;
@@ -90,7 +106,7 @@ function ActivityTray({ onClose }: { onClose: () => void }) {
         ) : null}
         {state === "ready" && data ? <p className="activity-note activity-spent-line" data-activity-spent>Today <PriceAmount microUsd={data.spent.todayMicroUsd} /> · This week <PriceAmount microUsd={data.spent.weekMicroUsd} /></p> : null}
         <footer className="activity-foot">
-          <UsageHeaderTotal />
+          {deployment.credits === "prepaid" ? <Link href="/settings/plan" className="font-mono text-xs text-muted" data-balance="" onClick={onClose}>Balance <span className="text-text">{balance === null ? "…" : formatCredits(balance)}</span></Link> : <UsageHeaderTotal />}
           <Link href="/usage" className="activity-link" onClick={onClose}>All history →</Link>
         </footer>
       </div>

@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatUsd, jobModel, paidAmount, type Statement, type StatementLine, type StorageDetail } from "@riff/core";
+import { formatCredits, formatPrice, jobModel, paidAmount, type Statement, type StatementLine, type StorageDetail } from "@riff/core";
 import { deployment } from "@/brand";
 import { historyKindLabel } from "@/history-target";
 import { getJson } from "@/settings/api";
 import { EmptyState } from "@/ui/kit";
 import { PageControls, useCursorPages } from "@/ui/page-controls";
+import { money } from "@/ui/pay-money";
 import { PriceAmount } from "@/ui/price-line";
 
 /**
  * History where people pay from a balance (`deployment.history` "charges"): what a take cost and why, the person's statement
- * (Balance) and what fills their storage (Storage). Every figure is in dollars, as the rest of the app prices work.
+ * (Balance) and what fills their storage (Storage). Work is priced as everywhere else (`formatPrice`: credits online), and
+ * money the person paid is in their own currency.
  */
 
 type Charge = { id: string; model: string; units?: number; unit?: string; costMicroUsd: number; costSource: "reported" | "settling" | "not_reported"; estimateMicroUsd: number | null; freeMicroUsd?: number };
@@ -39,7 +41,7 @@ export function ChargeLines({ charges, refund, cancelled = false }: { charges: C
       return <li key={charge.id}>
         <span className="history-cost-what">
           <span>{jobModel(deployment, charge.model)}</span>
-          {charge.units && charge.unit && each !== null && charge.units !== 1 ? <span className="text-muted">{unitWords(charge.units, charge.unit)} × {formatUsd(Math.round(each))}</span> : charge.units && charge.unit ? <span className="text-muted">{unitWords(charge.units, charge.unit)}</span> : null}
+          {charge.units && charge.unit && each !== null && charge.units !== 1 ? <span className="text-muted">{unitWords(charge.units, charge.unit)} × {formatPrice(Math.round(each))}</span> : charge.units && charge.unit ? <span className="text-muted">{unitWords(charge.units, charge.unit)}</span> : null}
         </span>
         <PriceAmount microUsd={paid.microUsd} estimated={paid.estimated} free={paid.free} />
       </li>;
@@ -66,8 +68,8 @@ function lineTitle(line: StatementLine): string {
   return LINE_WORDS[line.kind];
 }
 
-function signedUsd(microUsd: number): string {
-  return `${microUsd > 0 ? "+" : "−"}${formatUsd(Math.abs(microUsd))}`;
+function signedCredits(microUsd: number): string {
+  return `${microUsd > 0 ? "+" : "−"}${formatCredits(Math.abs(microUsd))}`;
 }
 
 const dayOf = (at: string) => new Date(at).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
@@ -104,7 +106,8 @@ export function HistoryBalance() {
           {line.note ? <span className="text-sm text-muted">{line.note}</span> : null}
         </span>
         <span className="history-line-amount font-mono">
-          {line.paidMicroUsd !== null ? <span className="text-muted">{formatUsd(Math.abs(line.paidMicroUsd))} paid</span> : <span data-sign={line.creditMicroUsd < 0 ? "minus" : "plus"}>{signedUsd(line.creditMicroUsd)}{line.estimated ? " est." : ""}</span>}
+          {line.creditMicroUsd !== 0 ? <span data-sign={line.creditMicroUsd < 0 ? "minus" : "plus"}>{signedCredits(line.creditMicroUsd)}{line.estimated ? " est." : ""}</span> : null}
+          {line.paid ? <span className="text-muted" data-paid="">{money(line.paid.minor, line.paid.currency)} paid</span> : null}
         </span>
       </li>)}</ul>
     </section>)}

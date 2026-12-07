@@ -145,6 +145,12 @@ export type Deployment = {
    * app sends back after the person has seen the price. Null: anything within the app's own limit starts at once.
    */
   mcpConfirmAboveMicroUsd: MicroUsd | null;
+  /**
+   * How the price of work reads. `dollars`: what the provider charges the person's own key ("$0.04"). `credits`: what comes
+   * off the person's balance, 100 credits to the dollar ("4 credits"). Money people pay (loads, fees, plans) is always in
+   * their own currency. Every screen formats a job's price with `formatPrice`, never by itself.
+   */
+  prices: PriceUnit;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -165,6 +171,7 @@ export type ServicePages = "none" | "own-host";
 export type HistoryDetail = "full" | "charges";
 export type McpHttp = "off" | "on";
 export type ProviderEventMode = "poll" | "webhook";
+export type PriceUnit = "dollars" | "credits";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -191,6 +198,7 @@ export const LOCAL: Deployment = {
   history: "full",
   mcpHttp: "off",
   mcpConfirmAboveMicroUsd: null,
+  prices: "dollars",
 };
 
 export const ONLINE: Deployment = {
@@ -218,6 +226,7 @@ export const ONLINE: Deployment = {
   history: "charges",
   mcpHttp: "on",
   mcpConfirmAboveMicroUsd: 2_000_000,
+  prices: "credits",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };

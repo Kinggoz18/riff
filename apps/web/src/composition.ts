@@ -2,7 +2,7 @@ import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, Em
 import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
-import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
+import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_KIND_FILTERS, type HistoryKind, type HistoryStatus } from "@/history-target";
@@ -2509,12 +2509,12 @@ export async function statementCsv(): Promise<ReadableStream<Uint8Array>> {
   };
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      controller.enqueue(encoder.encode("date_utc,entry,job,credit_usd,paid_usd,estimated,note\r\n"));
+      controller.enqueue(encoder.encode("date_utc,entry,job,credits,paid,currency,estimated,note\r\n"));
       let cursor: string | null = null;
       do {
         const page = await billing.statement(user.id, { cursor, limit: 200 });
         for (const line of page.lines) {
-          const row = [line.at, line.kind, line.job ? `${line.job.kind} ${line.job.id}` : null, line.creditMicroUsd === 0 ? null : line.creditMicroUsd / 1e6, line.paidMicroUsd === null ? null : line.paidMicroUsd / 1e6, line.estimated ? "yes" : null, line.note];
+          const row = [line.at, line.kind, line.job ? `${line.job.kind} ${line.job.id}` : null, line.creditMicroUsd === 0 ? null : line.creditMicroUsd / MICRO_USD_PER_CREDIT, line.paid ? line.paid.minor / 100 : null, line.paid ? line.paid.currency.toUpperCase() : null, line.estimated ? "yes" : null, line.note];
           controller.enqueue(encoder.encode(`${row.map(cell).join(",")}\r\n`));
         }
         cursor = page.nextCursor;

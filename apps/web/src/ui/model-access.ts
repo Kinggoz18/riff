@@ -15,7 +15,7 @@ export type FreeGenerations = { left: number; total: number; models: ReadonlySet
 /** What Create may offer while the person has no credit: only the free generations' models, and only for pictures. */
 export type ModelLock = { allowed: ReadonlySet<string>; freeLeft: number };
 
-type Known = { free: FreeGenerations | null; locked: boolean };
+type Known = { free: FreeGenerations | null; locked: boolean; availableMicroUsd: number };
 
 let known: { at: number; value: Known } | null = null;
 let loading: Promise<void> | null = null;
@@ -31,6 +31,7 @@ function load(): Promise<void> {
     const value: Known = {
       free: freeImages ? { left: freeImages.left, total: freeImages.total, models: new Set(freeImages.models), locked } : null,
       locked,
+      availableMicroUsd: credits.availableMicroUsd,
     };
     known = { at: Date.now(), value };
     for (const listener of listeners) listener(value);
@@ -72,6 +73,11 @@ export function useModelLock(): ModelLock | null {
     // No credit of one's own: only the free generations' models stay open (none where they aren't offered, or are used).
     return { allowed: left > 0 && value.free ? value.free.models : new Set<string>(), freeLeft: left };
   }, [value]);
+}
+
+/** What the person can spend now, where they pay from a balance; null in the free app and until it is read. */
+export function useBalance(): number | null {
+  return useKnown()?.availableMicroUsd ?? null;
 }
 
 /** Whether a take on this model (`provider:id`) uses a free generation instead of credit. */

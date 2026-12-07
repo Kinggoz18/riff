@@ -140,8 +140,9 @@ export type LoadQuote = {
 export type LoadAmount = { creditMicroUsd: MicroUsd } | { creditMinor: number };
 
 /**
- * One line of a person's statement, newest first: credit added or taken (`creditMicroUsd`, signed), or money paid that adds
- * no credit (a fee, a plan payment: `creditMicroUsd` 0 and `paid` set). A job's charges are one line, and so are its refunds.
+ * One line of a person's statement, newest first: credit added or taken (`creditMicroUsd`, signed), and what was paid for it
+ * where it was a payment (`paid`). A payment is one line with its fees; a plan payment adds no credit. A job's charges are
+ * one line, and so are its refunds.
  */
 export type StatementLine = {
   id: string;
@@ -150,8 +151,11 @@ export type StatementLine = {
   /** The job a charge or refund was for, and its kind ("image", "video", "edit", "recast", "export"). */
   job: { id: string; kind: string } | null;
   creditMicroUsd: MicroUsd;
-  /** What the person paid for this line, in dollars, when it is money rather than credit. */
-  paidMicroUsd: MicroUsd | null;
+  /**
+   * What the person paid on this line, in their own currency's smallest unit: a payment's whole total (its credit and
+   * every fee together) on the payment's one line. Null for a line that moves credit only.
+   */
+  paid: { minor: number; currency: PayCurrency } | null;
   /** The charge is the listed-price estimate, because the provider's bill never came. */
   estimated: boolean;
   /** A short note an admin gave for a correction. */

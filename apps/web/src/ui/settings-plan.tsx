@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { BillingSummary, CreditWorth, LoadQuote, PayCurrency, PlanInterval, PlanOffer } from "@riff/core";
+import { money } from "./pay-money";
 import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
 import { Select } from "./select";
@@ -17,18 +18,6 @@ const dollars = (microUsd: number) => money(Math.round(microUsd / 10_000), "usd"
 
 /** A yearly price's month, in whole naira where kobo would only clutter it (₦22,867, not ₦22,866.67); cents elsewhere. */
 const monthly = (minor: number, currency: PayCurrency) => (currency === "ngn" ? Math.round(minor / 100) * 100 : Math.round(minor));
-
-/** "$5", "$4.25", "CA$7.13", "₦15,000": whole amounts without cents, as the website writes them. */
-function money(minor: number, currency: PayCurrency): string {
-  const whole = minor % 100 === 0;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: currency.toUpperCase(),
-    currencyDisplay: currency === "cad" ? "symbol" : "narrowSymbol",
-    minimumFractionDigits: whole ? 0 : 2,
-    maximumFractionDigits: whole ? 0 : 2,
-  }).format(minor / 100);
-}
 
 function day(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) : "";

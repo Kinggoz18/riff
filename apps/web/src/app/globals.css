@@ -1001,7 +1001,7 @@ a.history-row-cells:hover { background: var(--hover); }
 .history-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding-inline: 8px 12px; border-bottom: 1px solid var(--edge); }
 .history-day li:last-child.history-line { border-bottom: 0; }
 .history-line-what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.history-line-amount { flex: none; text-align: right; white-space: nowrap; }
+.history-line-amount { flex: none; display: grid; justify-items: end; gap: 2px; text-align: right; white-space: nowrap; }
 .history-line-amount [data-sign=minus] { color: var(--muted); }
 .history-line-link { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .history-line-link:hover { text-decoration-color: var(--text); }

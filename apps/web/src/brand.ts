@@ -1,10 +1,12 @@
 import type { Brand, Capabilities } from "@riff/core";
-import { deploymentFor, recordProviderNames } from "@riff/core";
+import { deploymentFor, recordPriceUnit, recordProviderNames } from "@riff/core";
 
 /** Which build this is, fixed at build time (`next.config.ts`). Screens read its fields, never its name. */
 export const deployment = deploymentFor(process.env.RIFF_DEPLOYMENT);
 // Errors raised on the server name a provider only where this build does (`deployment.providerNames`).
 recordProviderNames(deployment);
+// Work is priced in its unit (`deployment.prices`): dollars in the free app, credits online.
+recordPriceUnit(deployment);
 
 export const capabilities: Capabilities = {
   storageKinds: ["local", "s3"],

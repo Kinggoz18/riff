@@ -32,7 +32,7 @@ import {
   recastDirectionRoom,
   recastRoomIssue,
   type ReferenceUse,
-  formatUsd,
+  formatPrice,
   recastUsesLine,
   recastModelOf,
   recastModesOf,
@@ -787,7 +787,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
         <ConfirmDialog title="Are you sure?" action="Continue anyway" onCancel={() => setKeepAsk(false)} onConfirm={() => { setKeepAsk(false); void enqueue({ reshoot: job.id, acceptHeld: true }); }}>
           <p>Piece {heldChoice.piece} of {heldChoice.of}: {result.qualityHold.message}</p>
           <p>{heldChoice.leftPieces > 0 ? `This keeps that piece as it is and makes the remaining ${heldChoice.leftPieces === 1 ? "piece" : `${heldChoice.leftPieces} pieces`} (${heldChoice.leftSec} s).` : "This keeps that piece as it is and joins the take. Nothing more is made."} The kept piece may show the wrong person or look. You can reshoot it later.</p>
-          {heldChoice.leftPieces > 0 ? <p className="font-mono text-xs text-muted" data-price-line="">{heldChoice.microUsd === null ? "No price listed for the remaining pieces." : `About ${formatUsd(heldChoice.microUsd)} for the remaining pieces, plus their checks.`}</p> : null}
+          {heldChoice.leftPieces > 0 ? <p className="font-mono text-xs text-muted" data-price-line="">{heldChoice.microUsd === null ? "No price listed for the remaining pieces." : `About ${formatPrice(heldChoice.microUsd)} for the remaining pieces, plus their checks.`}</p> : null}
         </ConfirmDialog>
       ) : null}
       {pairingAsk && flight ? (

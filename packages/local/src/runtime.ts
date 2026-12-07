@@ -7,7 +7,7 @@ import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordProviderNames, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
 import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
@@ -225,6 +225,7 @@ export function openRuntime(opts: {
   const { dataDir, clock, deployment } = opts;
   // Errors raised inside jobs name a provider only where this deployment does (`deployment.providerNames`).
   recordProviderNames(deployment);
+  recordPriceUnit(deployment);
   const { jobQueue, repository, settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
   bindFakeJobStore(dataDir);
   mkdirSync(join(dataDir, "tmp"), { recursive: true });
