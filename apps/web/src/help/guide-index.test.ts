@@ -105,6 +105,28 @@ describe("the online Guide", () => {
     expect(sections.some((id) => id.endsWith("#refunds"))).toBe(true);
     expect(local.some((id) => id.endsWith("#refunds"))).toBe(false);
   });
+  it("leaves out choosing where files go and setting up R2, and the formats Planner opens, with every link to them", () => {
+    const sections = online.flatMap((topic) => topic.sections.map((section) => `${topic.id}#${section.id}`));
+    expect(online.map((topic) => topic.id)).not.toContain("r2");
+    for (const gone of ["start#files", "explore#formats", "recast#video-model"]) expect(sections).not.toContain(gone);
+    const links = online.flatMap((topic) => topic.sections.flatMap((section) => (section.related ?? []).map((link) => link.href)));
+    expect(links.filter((href) => /^\/guide\/(r2|planner)\b/.test(href))).toEqual([]);
+    // Every Guide link online opens a topic that is there.
+    const ids = new Set(online.map((topic) => topic.id));
+    for (const href of links) {
+      const topic = /^\/guide\/([^/?#]+)/.exec(href)?.[1];
+      if (topic) expect(ids.has(topic), href).toBe(true);
+    }
+    // The free app keeps them all, the formats as their own section.
+    const local = guideTopicsFor(LOCAL);
+    const localSections = local.flatMap((topic) => topic.sections.map((section) => `${topic.id}#${section.id}`));
+    for (const kept of ["start#files", "explore#formats", "recast#video-model"]) expect(localSections).toContain(kept);
+    expect(local.map((topic) => topic.id)).toContain("r2");
+    // The Home summary and the tour picture's words hold in both apps: no formats in them.
+    const home = online.find((topic) => topic.id === "explore")!.sections.find((section) => section.id === "home")!;
+    expect(home.summary).not.toMatch(/format/i);
+    expect(online.find((topic) => topic.id === "start")!.sections.find((section) => section.id === "tour")!.image?.alt).not.toMatch(/format/i);
+  });
   it("still explains every entry Explore shows online", () => {
     for (const row of CATALOG.filter((entry) => catalogShown(entry, ONLINE))) {
       const [topicId, sectionId] = row.guide.split("#");

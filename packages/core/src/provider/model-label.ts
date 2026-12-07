@@ -1,8 +1,10 @@
 import type { Deployment } from "../deployment.js";
+import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
 import { providerLabel, type ProviderKind } from "./models.js";
 import { listedPresetId, presetDisplayName, providerPresets } from "./presets.js";
 
-type Names = Pick<Deployment, "providerNames">;
+/** What naming a model depends on. `recastNaming` absent reads as "model", as before it existed. */
+type Names = Pick<Deployment, "providerNames"> & Partial<Pick<Deployment, "recastNaming">>;
 
 // The running deployment's choice, for errors raised deep in jobs that are not handed the deployment. Set once at start
 // by the runtime and the web app (`recordProviderNames`); shared across the server's route bundles like the provider list.
@@ -10,9 +12,10 @@ const NAMES = Symbol.for("riff.providerNames");
 const shared = globalThis as typeof globalThis & { [NAMES]?: { providerNames: Deployment["providerNames"] } };
 const running: Names = (shared[NAMES] ??= { providerNames: "shown" });
 
-/** Records whether this process names providers, from its deployment record. */
+/** Records whether this process names providers, and how it names Recast, from its deployment record. */
 export function recordProviderNames(deployment: Names): void {
   running.providerNames = deployment.providerNames;
+  running.recastNaming = deployment.recastNaming ?? "model";
 }
 
 /** The running deployment's choice, as `recordProviderNames` recorded it ("shown" until then). */
@@ -30,11 +33,22 @@ function pinnedName(provider: ProviderKind | null | undefined, id: string): stri
   return row ? presetDisplayName(row) : null;
 }
 
+/** Models only Recast runs (none is a listed model), which a plain-named Recast never names. */
+const RECAST_ONLY = new Set(RECAST_ONLY_MODELS);
+
+/** "Recast" for a model only Recast runs, where Recast is named plainly; null otherwise. */
+function plainRecast(deployment: Names, id: string): string | null {
+  return deployment.recastNaming === "plain" && RECAST_ONLY.has(id.split(":")[0] ?? id) ? "Recast" : null;
+}
+
 /**
  * A model as screens name it, with no provider: the pinned name when Riff lists the model, else its id. Where provider
  * names are hidden, an id that starts with a provider's own namespace loses it ("fal-ai/birefnet/v2" reads "birefnet/v2").
+ * Where Recast is named plainly, a model only Recast runs reads "Recast".
  */
 export function modelName(deployment: Names, model: { provider?: ProviderKind | null; id: string }): string {
+  const recast = plainRecast(deployment, model.id);
+  if (recast) return recast;
   const pinned = pinnedName(model.provider, model.id);
   if (pinned) return pinned;
   return deployment.providerNames === "hidden" ? model.id.replace(PROVIDER_PREFIX, "") : model.id;
@@ -45,8 +59,9 @@ export function modelName(deployment: Names, model: { provider?: ProviderKind | 
  * there choose models by id), and its name where they are not.
  */
 export function jobModel(deployment: Names, id: string): string {
-  return deployment.providerNames === "hidden" ? modelName(deployment, { id }) : id;
+  return plainRecast(deployment, id) ?? (deployment.providerNames === "hidden" ? modelName(deployment, { id }) : id);
 }
+
 
 /**
  * The one label every screen, email and agent answer uses for a model. Where people pick between providers (the free

@@ -3,7 +3,7 @@ import { freezePiecePlan } from "../person-track/cuts.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { styleProfile, recastPick, recastModelLabel, outputCapabilities, requireNativeOutput, invalidInput, assertVideoModel, encodeRolePick, recastAspectFromSize, videoInputSecondsBilled, hasPhotorealFace, hasVeoReferenceImages, modelIdKey, resolveVideoModel, pickResolutions, loadRoleModel, resolveRole, videoSettingsForModel, type ProviderKind, type ModelRole, type ReferenceUse, type Repository, type Storage } from "@riff/core";
+import { styleProfile, recastPick, recastModelName, recastUsesLine, runningProviderNames, outputCapabilities, requireNativeOutput, invalidInput, assertVideoModel, encodeRolePick, recastAspectFromSize, videoInputSecondsBilled, hasPhotorealFace, hasVeoReferenceImages, modelIdKey, resolveVideoModel, pickResolutions, loadRoleModel, resolveRole, videoSettingsForModel, type ProviderKind, type ModelRole, type ReferenceUse, type Repository, type Storage } from "@riff/core";
 import { clientForRole } from "../provider/for-role.js";
 import { freezeReferenceUses } from "./library-api.js";
 import { mediaHaveFaces } from "../face-track/inputs.js";
@@ -59,7 +59,7 @@ export async function reviewVideoInputs(opts: {
   }
   // Recast runs on the model it started on, else the one Settings name, for this quality (draft or HD); never a role's pick.
   const initial = input.recast ? recastPick({ setting: input.recastModel, started: input.faceModel, quality: input.quality === "final" ? "final" : "draft" }) : input.faceModel ?? { ...pick, ...(input.model ? { id: modelIdKey(input.model) } : {}) };
-  if (input.recast && input.rejectedFaceModels?.includes(initial.id)) throw invalidInput(`${recastModelLabel(initial)} could not accept this take.`, "Change the inputs before reshooting. Recast does not switch to another video model on its own.");
+  if (input.recast && input.rejectedFaceModels?.includes(initial.id)) throw invalidInput(`${recastModelName(runningProviderNames(), initial)} could not accept this take.`, "Change the inputs before reshooting. Recast does not switch to another video model on its own.");
   const { client } = clientForRole({ roles: { ...opts.roles, [role]: encodeRolePick(initial.provider, initial.version ? `${initial.id}:${initial.version}` : initial.id) }, role, getKey: opts.getKey ?? (() => null) });
   const current = await loadRoleModel(client, initial);
   const references = await freezeReferenceUses({ repository: opts.repository, uses: input.references ?? [], cap: 10000 });
@@ -75,7 +75,7 @@ export async function reviewVideoInputs(opts: {
   const need = { allowSplit: opts.allowSplit, requireSeed: input.recast !== true, quality: input.quality === "final" ? "final" as const : "draft" as const, resolution: input.resolution, durationSec: input.durationSec, sources,
     visual: { identity, hasPhotorealFace: faces, ...(drawnCast ? { drawnCast } : {}), ...(input.startImageAssetId ? { startUrl: "https://input.invalid/start" } : {}), ...(input.lastImageAssetId ? { lastUrl: "https://input.invalid/end" } : {}), ...(input.sourceAssetId && input.recast !== true ? { sourceUrl: "https://input.invalid/source" } : {}), ...(input.recast === true ? { guideUrl: "https://input.invalid/guide" } : {}), ...(guideId && input.recast !== true ? { guideUrl: "https://input.invalid/guide" } : {}) } };
   const route = input.recast
-    ? (assertVideoModel(current, initial, need, `Recast uses ${recastModelLabel(initial)}. Change the source clip or cast inputs before trying again.`), { pick: initial, model: current, note: `Recast uses ${recastModelLabel(initial)}.` })
+    ? (assertVideoModel(current, initial, need, `${recastUsesLine(runningProviderNames(), initial)}Change the source clip or cast inputs before trying again.`), { pick: initial, model: current, note: recastUsesLine(runningProviderNames(), initial).trim() })
     : await resolveVideoModel({ client, pick: initial, model: current, need, rejectedIds: input.rejectedFaceModels, fitLength: opts.fitLength === true });
   const fittedSec = "durationSec" in route && opts.fitLength ? route.durationSec : undefined;
   const model = route.model;

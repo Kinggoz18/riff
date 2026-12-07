@@ -1,5 +1,7 @@
 import type { ProviderKind } from "../provider/models.js";
 import type { RolePick } from "../router/role.js";
+import type { Deployment } from "../deployment.js";
+import { FAL_ONE_STEP_RECAST, FAL_RECAST_EDIT_DRAFT, FAL_RECAST_EDIT_FINAL } from "./recast-ids.js";
 import { RECAST_VIDEO_MODEL, type RecastMode } from "./recast.js";
 
 /**
@@ -40,12 +42,12 @@ export type RecastModel = {
 export const RECAST_MODELS: readonly RecastModel[] = [
   { key: "replicate-omni", label: "Riff's Recast (Kling Omni on Replicate)", name: "Kling Omni", provider: "replicate", draft: RECAST_VIDEO_MODEL, final: RECAST_VIDEO_MODEL,
     says: "Riff builds a motion guide from your clip, then replaces the people piece by piece and checks every shot. This is the tested way." },
-  { key: "fal-o3-edit", label: "Riff's Recast (Kling O3 edit on fal)", name: "Kling O3 edit on fal", provider: "fal", draft: "fal-ai/kling-video/o3/standard/video-to-video/edit", final: "fal-ai/kling-video/o3/pro/video-to-video/edit",
+  { key: "fal-o3-edit", label: "Riff's Recast (Kling O3 edit on fal)", name: "Kling O3 edit on fal", provider: "fal", draft: FAL_RECAST_EDIT_DRAFT, final: FAL_RECAST_EDIT_FINAL,
     says: "The same steps as Riff's Recast, on fal's version of the model. Not tested live yet: quality and the minimum score of 50 are unproven on it." },
   // https://fal.ai/models/minimax/h3-max/recast and its API page, fetched 2026-11-18: "Recast the people in a video using
   // reference photos ... while preserving the source motion, camera, cuts, and audio." One endpoint; its size field makes
   // the draft (768P) and the HD (1080P).
-  { key: "fal-one-step", label: "One-step recast (new, untested)", name: "the one-step recast", provider: "fal", draft: "minimax/h3-max/recast", final: "minimax/h3-max/recast", direct: true, modes: ["transfer"],
+  { key: "fal-one-step", label: "One-step recast (new, untested)", name: "the one-step recast", provider: "fal", draft: FAL_ONE_STEP_RECAST, final: FAL_ONE_STEP_RECAST, direct: true, modes: ["transfer"],
     says: "The model takes your clip and one photo for each person and does the whole replacement itself, so Riff skips its motion guide, masks and scene description. Not tested by Riff yet: quality, real faces, who is who across cuts, and whether people you did not pick are left alone are all unproven. What changes for you: each person is matched to a photo by where they stand (left to right) and by what your direction says, so say who becomes whom; only one photo of each person is used; the model sees your clip itself, not a guide. What stays: the sound and the voice-only export, the check on every shot with its minimum of 50, and splitting only clips over the model's own limit." },
 ];
 
@@ -80,4 +82,19 @@ export function recastPick(opts: { setting?: RecastModelKey | null; started?: Pi
 /** The name Recast's notes and errors use for the model a take runs on. The default reads as before: "Kling Omni". */
 export function recastModelLabel(pick: Pick<RolePick, "provider" | "id"> | null | undefined): string {
   return recastModelOf(pick)?.name ?? RECAST_MODELS[0]!.name;
+}
+
+type RecastNames = Partial<Pick<Deployment, "recastNaming">>;
+
+/**
+ * The sentence that says which model Recast runs on, ending in a space, for lines like "Recast uses Kling Omni. Change
+ * the cast stills…". Empty where Recast is named plainly (`recastNaming`), so the line names no model underneath.
+ */
+export function recastUsesLine(deployment: RecastNames, pick: Pick<RolePick, "provider" | "id"> | null | undefined): string {
+  return deployment.recastNaming === "plain" ? "" : `Recast uses ${recastModelLabel(pick)}. `;
+}
+
+/** The name of the model a Recast take runs on: the model's own where people choose it, else just "Recast". */
+export function recastModelName(deployment: RecastNames, pick: Pick<RolePick, "provider" | "id"> | null | undefined): string {
+  return deployment.recastNaming === "plain" ? "Recast" : recastModelLabel(pick);
 }

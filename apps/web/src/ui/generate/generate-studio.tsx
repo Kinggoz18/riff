@@ -72,6 +72,7 @@ import type { StylePackTile } from "@/ui/styles/style-row";
 import { isPlainKey } from "@/ui/hotkeys";
 import { getJson } from "@/settings/api";
 import { fetchAllPages } from "@/settings/fetch-pages";
+import { postUpload } from "@/ui/upload-file";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
 import type { ImproveTarget } from "@/ui/improve/improve-take";
@@ -312,8 +313,7 @@ export function GenerateStudio({
     const file = startFile;
     setStartAsset(null);
     setUploading(`Uploading start frame · ${file.name}`);
-    const form = new FormData(); form.set("file", file);
-    void fetch("/api/uploads", { method: "POST", body: form, signal: controller.signal }).then(async response => {
+    void postUpload(file, { signal: controller.signal }).then(async response => {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (!response.ok || !result.assetId) throw new Error("upload");
@@ -331,9 +331,8 @@ export function GenerateStudio({
   useEffect(() => {
     if (!motionFile) { setUploading(current => current?.startsWith("Uploading motion clip") ? null : current); return; }
     const controller = new AbortController(), file = motionFile;
-    const form = new FormData(); form.set("file", file);
     setUploading(`Uploading motion clip · ${file.name}`);
-    void fetch("/api/uploads", { method: "POST", body: form, signal: controller.signal }).then(async response => {
+    void postUpload(file, { signal: controller.signal }).then(async response => {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (!response.ok || !result.assetId) throw new Error("upload");
@@ -1201,7 +1200,7 @@ export function GenerateStudio({
     if (!file) { setEndFrame(null); return; }
     if (!isStartFrameType(file.type) || file.size > START_FRAME_MAX_BYTES) { setDropError("Use a PNG, JPEG, or WebP under 20 MB."); return; }
     setUploading(`Uploading end frame · ${file.name}`);
-    try { const form = new FormData(); form.set("file", file); const res = await fetch("/api/uploads", { method: "POST", body: form }); const body = await res.json(); if (!res.ok || !body.assetId) throw new Error(); setEndFrame({ id: body.assetId, name: file.name }); }
+    try { const res = await postUpload(file); const body = await res.json(); if (!res.ok || !body.assetId) throw new Error(); setEndFrame({ id: body.assetId, name: file.name }); }
     catch { setDropError("The end frame could not be saved. Choose it again."); }
     finally { setUploading(null); }
   }

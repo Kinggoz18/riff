@@ -98,9 +98,27 @@ export function matteVideoField(schema: OpenApiSchema | null | undefined): strin
 export function buildMatteInput(schema: OpenApiSchema | null | undefined, videoUrl: string): Json {
   const field = matteVideoField(schema);
   if (!field) throw invalidInput("This model does not list a video input.", "Try again later; the model may have changed.");
+  const props = inputProps(schema);
   const input: { [key: string]: Json } = { [field]: videoUrl };
-  const outputType = inputProps(schema).output_type;
+  const outputType = props.output_type;
   const wanted = outputType?.enum?.find(value => typeof value === "string" && /alpha|matte/i.test(value));
   if (typeof wanted === "string") input.output_type = wanted;
+  // A model that paints the background a colour is asked for a transparent one, in a container that keeps transparency
+  // (WebM VP9, else ProRes 4444), when it lists both; a colour would be cut out as if it were the subject.
+  const clear = props.background_color?.enum?.find(value => typeof value === "string" && /^transparent$/i.test(value));
+  const containers = props.output_container_and_codec?.enum?.filter((value): value is string => typeof value === "string") ?? [];
+  const keeps = containers.find(value => /webm.*vp9/i.test(value)) ?? containers.find(value => /prores/i.test(value));
+  if (typeof clear === "string" && (keeps || containers.length === 0)) {
+    input.background_color = clear;
+    if (keeps) input.output_container_and_codec = keeps;
+  }
   return input;
+}
+
+/** The file name a matte result is saved under, by its real container, so its transparency is decoded and kept. */
+export function matteResultName(contentType: string | null | undefined, storageKey: string): string {
+  const type = (contentType ?? "").toLowerCase();
+  if (type.includes("webm") || /\.webm$/i.test(storageKey)) return "result.webm";
+  if (type.includes("quicktime") || /\.mov$/i.test(storageKey)) return "result.mov";
+  return "result.mp4";
 }

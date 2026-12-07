@@ -538,8 +538,8 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode, type EngagementMode, ENGAGEMENT_ROUTES, EMAIL_LINK_ROUTES, engagementRouteHidden } from "./deployment.js";
-export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
+export { ONLINE, ACCOUNT_ROUTES, HEALTH_ROUTE, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, type RecastNaming, type Indexing, type UploadRoute, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode, type EngagementMode, ENGAGEMENT_ROUTES, EMAIL_LINK_ROUTES, engagementRouteHidden } from "./deployment.js";
+export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelName, recastUsesLine, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 
 export { applySequenceEdit, sequenceView, validateSequenceClips, validateTrackLinks, validateSequenceLinks, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip } from "./editor/sequence.js";
@@ -554,8 +554,9 @@ export type { DeliveryCanvas, SequenceSnapshot } from "./editor/sequence.js";
 
 export { MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX, SPEED_MIN, TEXT_MAX_CHARS, TRANSITION_KINDS, TRANSITION_MAX_MS, TRANSITION_MIN_MS, VOLUME_MAX, mergeClipEffects, outputMs, parseClipEffects, parseCrop, parseSpeed, parseTexts, parseTransition, parseVolume, validateMusic, validateOverlay } from "./editor/effects.js";
 export type { ClipCrop, ClipEffects, ClipText, ClipTransition, MusicClip, OverlayClip, TransitionKind } from "./editor/effects.js";
+export { INCOMING_UPLOADS_PREFIX, INCOMING_UPLOAD_MAX_AGE_MS, incomingUploadKey, isOwnIncomingUpload, isStaleIncomingUpload } from "./incoming-uploads.js";
 export { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterPicks, type ModelRoster } from "./provider/roster.js";
-export { CUTOUT_MODELS, MATTE_MODELS, cutoutPickIn, buildMatteInput, matteVideoField, assertCutoutPayload, buildCutoutInput, cutoutIdempotencyKey, cutoutImageField, cutoutModelFor, emptyCutoutPayload } from "./jobs/cutout.js";
+export { CUTOUT_MODELS, MATTE_MODELS, cutoutPickIn, buildMatteInput, matteResultName, matteVideoField, assertCutoutPayload, buildCutoutInput, cutoutIdempotencyKey, cutoutImageField, cutoutModelFor, emptyCutoutPayload } from "./jobs/cutout.js";
 export type { CutoutMedia, CutoutPayload, CutoutResult } from "./jobs/cutout.js";
 
 export { effectiveOverride, overrideRoleValue, parseModelOverride, withModelOverride, type ModelOverride } from "./router/override.js";
@@ -653,7 +654,7 @@ export { BEAT_SEC, beatSeconds, orderedMotion, crowdedNote } from "./planner/bea
 export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stores.js";
 export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";
 export { SESSION_COOKIE, SINGLE_USER, BOT_PASS_COOKIE, BOT_CHECK_ACTION } from "./accounts.js";
-export type { AccountService, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";
+export type { AccountProof, AccountService, AccountSettings, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";
 export { BROWSER_EVENT_KINDS, EVENT_KINDS, EVENT_TOOLS, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, START_STEPS, TIP_KEYS, eventTime, parseBrowserEvent } from "./engagement.js";
 export type { BrowserEvent, BrowserEventKind, EmailChoices, EmailClick, EngagementService, EngagementState, EventKind, EventTool, Question, QuestionAnswer, QuestionForm, QuestionKey, StartStep, Tip, TipKey, Unsubscribed } from "./engagement.js";
 export type { AutoReload, AutoReloadInput, AutoReloadPause, BillingMeta, BillingService, BillingSummary, CreditWorth, CurrentPlan, LoadAmount, LoadQuote, PayCurrency, PlanInterval, PlanOffer, PlanStatus, QuoteLine } from "./billing.js";

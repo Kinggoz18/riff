@@ -13,6 +13,7 @@ import { ensureProviderCatalog } from "@/settings/provider-catalog";
 import { useSettingsSnapshot } from "./settings-state";
 import { AddToolsForm } from "@/ui/extensions/add-tools-form";
 import { LocalModelsForm, type LocalProvider } from "@/ui/extensions/local-models-form";
+import { postUpload } from "@/ui/upload-file";
 
 type Tool = { id: string; label: string; tool: string; produces: "image" | "video" | "audio" | "text"; inputs: Record<string, ExtensionInput>; cost: ExtensionCost };
 type Listed = { items: Tool[]; warnings: string[] };
@@ -238,9 +239,7 @@ export function SettingsExtensions() {
     setUploadingFor(name);
     setError(null);
     try {
-      const form = new FormData();
-      form.set("file", file);
-      const res = await fetch(kind === "image" ? "/api/uploads?reference=1" : "/api/uploads", { method: "POST", body: form });
+      const res = await postUpload(file, { reference: kind === "image" });
       const body = (await res.json().catch(() => ({}))) as { assetId?: string; id?: string; message?: string; hint?: string };
       const assetId = body.assetId ?? body.id;
       if (!res.ok || !assetId) { setError({ message: body.message ?? "The file could not be added.", hint: body.hint ?? "Try another file." }); return; }

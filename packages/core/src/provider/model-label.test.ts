@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { LOCAL, ONLINE } from "../deployment.js";
-import { jobModel, missingKeyLine, modelLabel, modelLabelParts, modelName, recordProviderNames } from "./model-label.js";
+import { jobModel, missingKeyLine, modelLabel, modelLabelParts, modelName, recordProviderNames, runningProviderNames } from "./model-label.js";
+import { recastModelName, recastUsesLine } from "../jobs/recast-models.js";
+import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
+import { presetByPick } from "./presets.js";
 import { missingProviderMessage } from "../router/role.js";
 
 const NAMES = /\b(fal|replicate)\b|fal\.ai|fal-ai/i;
@@ -36,5 +39,31 @@ describe("a model's name on screen", () => {
     expect(missingProviderMessage("replicate").message).toBe("No Replicate key is saved.");
     recordProviderNames(ONLINE);
     expect(missingProviderMessage("replicate").message).toBe("This model isn't available right now.");
+  });
+
+  it("calls Recast just Recast online, naming no model underneath, and keeps the free app's model names", () => {
+    const oneStep = { provider: "fal" as const, id: "minimax/h3-max/recast" };
+    const lines = [
+      jobModel(ONLINE, oneStep.id),
+      modelName(ONLINE, oneStep),
+      modelLabel(ONLINE, oneStep),
+      recastModelName(ONLINE, oneStep),
+      `${recastUsesLine(ONLINE, oneStep)}Change the cast stills or the direction before another take.`,
+    ];
+    expect(lines.slice(0, 4)).toEqual(["Recast", "Recast", "Recast", "Recast"]);
+    expect(lines[4]).toBe("Change the cast stills or the direction before another take.");
+    for (const line of lines) expect(line, line).not.toMatch(/h3|minimax|hailuo|kling|omni/i);
+    // Only models no screen lists are renamed: a model Create runs keeps its name.
+    for (const id of RECAST_ONLY_MODELS) for (const role of ["videoPreview", "videoFinal"] as const) expect(presetByPick(role, "fal", id), id).toBeUndefined();
+    // A listed model Recast also runs keeps its own name, since Create runs it too.
+    expect(jobModel(ONLINE, "kwaivgi/kling-v3-omni-video")).toBe("Kling 3 Omni");
+    // The free app names the model, as before.
+    expect(jobModel(LOCAL, oneStep.id)).toBe("minimax/h3-max/recast");
+    expect(recastUsesLine(LOCAL, { provider: "replicate", id: "kwaivgi/kling-v3-omni-video" })).toBe("Recast uses Kling Omni. ");
+    expect(recastModelName(LOCAL, oneStep)).toBe("the one-step recast");
+    // Errors raised inside a job follow the running deployment.
+    recordProviderNames(ONLINE);
+    expect(recastUsesLine(runningProviderNames(), oneStep)).toBe("");
+    recordProviderNames(LOCAL);
   });
 });

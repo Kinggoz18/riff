@@ -85,6 +85,24 @@ export type Deployment = {
    */
   providerNames: ProviderNames;
   /**
+   * How Recast is named. `model`: with the model it runs on ("Recast uses Kling Omni"), where people choose that model.
+   * `plain`: just "Recast"; no screen, error, email or agent answer names the model underneath, because the service runs
+   * Recast as its own tool. Every screen gets the name from `modelName`, `jobModel` or `recastUsesLine`.
+   */
+  recastNaming: RecastNaming;
+  /**
+   * What search engines are told. `default`: nothing; the free app runs on the person's own computer and serves no
+   * `robots.txt`. `noindex`: every page carries `noindex, nofollow`, and `robots.txt` keeps crawlers out of the API.
+   */
+  indexing: Indexing;
+  /**
+   * How a file the person adds reaches storage. `server`: the browser sends it to the app, which stores it (the free app,
+   * whose files are usually on this computer). `direct`: the browser sends it straight to the storage on a short-lived
+   * signed link, so a large clip never passes through the app or its proxy, and the app then checks it as if it had
+   * received it. A storage that cannot sign an upload link, such as a local folder, always goes through the app.
+   */
+  uploads: UploadRoute;
+  /**
    * Pages anyone may open without signing in or setting Riff up, by path prefix: Explore and its tool and feature pages, so
    * the works can be seen and shared. Every other page keeps its usual gate. API routes are never public.
    */
@@ -108,6 +126,9 @@ export type CreditMode = "own-keys" | "prepaid";
 export type ModelAccess = "all" | "by-credit";
 export type ProviderNames = "shown" | "hidden";
 export type EngagementMode = "off" | "on";
+export type RecastNaming = "model" | "plain";
+export type Indexing = "default" | "noindex";
+export type UploadRoute = "server" | "direct";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -124,6 +145,9 @@ export const LOCAL: Deployment = {
   credits: "own-keys",
   modelAccess: "all",
   providerNames: "shown",
+  recastNaming: "model",
+  indexing: "default",
+  uploads: "server",
   publicPages: [],
   engagement: "off",
 };
@@ -143,6 +167,9 @@ export const ONLINE: Deployment = {
   credits: "prepaid",
   modelAccess: "by-credit",
   providerNames: "hidden",
+  recastNaming: "plain",
+  indexing: "noindex",
+  uploads: "direct",
   publicPages: ["/explore", "/tools", "/features"],
   engagement: "on",
 };
@@ -210,6 +237,9 @@ export function pagePublic(deployment: Deployment, pathname: string): boolean {
 /** The sign-in page and the account API. Only a deployment where people sign in serves them; the free app answers 404. */
 export const ACCOUNT_ROUTES = ["/sign-in", "/api/account"] as const;
 
+/** The release check a deploy reads (`GET /api/health`): no sign-in, no database, only "ok" and the version. */
+export const HEALTH_ROUTE = "/api/health";
+
 /** True for the sign-in page or the account API in a deployment without sign-in, which answer as if they never existed. */
 export function accountRouteHidden(deployment: Deployment, pathname: string): boolean {
   return deployment.identity !== "accounts" && ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix));
@@ -253,14 +283,15 @@ export function engagementRouteHidden(deployment: Deployment, pathname: string):
 
 /**
  * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
- * account API, a payment processor's reports, the deployment's public pages, Next's own files or the app's static files
- * (a last segment with a file extension: art, fonts, icons).
+ * account API, a payment processor's reports, the release check, the deployment's public pages, Next's own files or the
+ * app's static files (a last segment with a file extension: art, fonts, icons, `robots.txt`).
  */
 export function signInRequired(deployment: Deployment, pathname: string): boolean {
   if (deployment.identity !== "accounts") return false;
   if (ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (deployment.credits === "prepaid" && under(pathname, PAYMENT_EVENT_ROUTE)) return false;
   if (deployment.engagement === "on" && EMAIL_LINK_ROUTES.some((prefix) => under(pathname, prefix))) return false;
+  if (pathname === HEALTH_ROUTE) return false;
   if (pagePublic(deployment, pathname)) return false;
   if (pathname.startsWith("/_next/")) return false;
   if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;

@@ -13,6 +13,7 @@ import { AssetActionsMenu } from "./asset-actions";
 import { AssetDuration, AssetUses } from "./asset-details";
 import { assetsHref } from "./filters";
 import { ASSET_PRIMARY, LibraryWorkspace } from "./library-workspace";
+import { postUpload } from "@/ui/upload-file";
 
 type AudioRow = { id: string; name: string; durationSec: number | null; bytes: number; contentType: string; createdAt: string };
 
@@ -77,9 +78,7 @@ export function AudioStudio({ initialId, initialQuery }: { initialId: string | n
     setUploading(`Uploading ${file.name}…`);
     setError(null);
     try {
-      const form = new FormData();
-      form.set("file", file);
-      const res = await fetch("/api/uploads", { method: "POST", body: form });
+      const res = await postUpload(file);
       const body = await res.json() as { message?: string; hint?: string };
       if (!res.ok) setError({ message: body.message ?? "The sound could not be saved.", hint: body.hint });
       else await load();

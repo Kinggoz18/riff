@@ -39,6 +39,9 @@ export type StorageTestResult = { ok: true; latencyMs: number } | { ok: false; m
  * - signedUrl and presignGet return a URL a third party can GET without credentials until `ttlSec` passes, or null when
  *   the key is missing or the backend cannot make one (local disk). `ttlSec` must be > 0. Default TTL is
  *   `DEFAULT_PRESIGN_TTL_SEC`.
+ * - presignPut, where a backend has it, returns a URL a browser can PUT exactly `contentLength` bytes of `contentType`
+ *   to, at `key`, until `ttlSec` passes; the type and length are signed, so the store refuses any other. Null where the
+ *   backend cannot make one (local disk): the upload then goes through the app.
  * - usage reports bytes stored by this backend, and free bytes when knowable (null otherwise).
  * - test writes, reads back and deletes a probe object under "riff-probe/" and never throws; failures come back as
  *   { ok: false, message, hint }.
@@ -53,6 +56,7 @@ export interface Storage {
   list(prefix: string, page?: PageRequest): Promise<Page<ObjectInfo>>;
   signedUrl(key: string, ttlSec: number): Promise<string | null>;
   presignGet(key: string, ttlSec?: number): Promise<string | null>;
+  presignPut?(key: string, opts: { contentType: string; contentLength: number; ttlSec?: number }): Promise<string | null>;
   usage(): Promise<{ bytesUsed: number; bytesFree: number | null }>;
   test(): Promise<StorageTestResult>;
 }

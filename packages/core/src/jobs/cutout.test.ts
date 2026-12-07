@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertCutoutPayload, buildCutoutInput, buildMatteInput, cutoutImageField, cutoutModelFor, matteVideoField } from "./cutout.js";
+import { assertCutoutPayload, buildCutoutInput, buildMatteInput, cutoutImageField, cutoutModelFor, matteResultName, matteVideoField } from "./cutout.js";
 
 const schema = (props: Record<string, unknown>) => ({ components: { schemas: { Input: { properties: props } } } });
 
@@ -31,5 +31,25 @@ describe("video matting", () => {
     expect(buildMatteInput(schema({ video_url: { type: "string" } }) as never, "u")).toEqual({ video_url: "u" });
     expect(() => buildMatteInput(schema({ prompt: { type: "string" } }) as never, "u")).toThrow(/video input/);
   });
-});
 
+  it("asks a clip model that paints its background for a transparent one, in a container that keeps it", () => {
+    const schema = (props: Record<string, unknown>) => ({ components: { schemas: { Input: { properties: props } } } }) as never;
+    const bria = schema({ video_url: { type: "string" }, background_color: { type: "string", enum: ["Transparent", "Black", "Green"] }, output_container_and_codec: { type: "string", enum: ["mp4_h264", "mov_proresks", "webm_vp9"] } });
+    expect(buildMatteInput(bria, "https://x/clip.mp4")).toEqual({ video_url: "https://x/clip.mp4", background_color: "Transparent", output_container_and_codec: "webm_vp9" });
+    const proresOnly = schema({ video_url: { type: "string" }, background_color: { type: "string", enum: ["Transparent"] }, output_container_and_codec: { type: "string", enum: ["mp4_h264", "mov_proresks"] } });
+    expect(buildMatteInput(proresOnly, "u")).toMatchObject({ background_color: "Transparent", output_container_and_codec: "mov_proresks" });
+    // A container list with nothing that keeps transparency: leave the model's defaults alone.
+    expect(buildMatteInput(schema({ video_url: { type: "string" }, background_color: { type: "string", enum: ["Transparent"] }, output_container_and_codec: { type: "string", enum: ["mp4_h264"] } }), "u")).toEqual({ video_url: "u" });
+    // No transparent choice, or no colour field at all: as before.
+    expect(buildMatteInput(schema({ video_url: { type: "string" }, background_color: { type: "string", enum: ["Black", "Green"] } }), "u")).toEqual({ video_url: "u" });
+    expect(buildMatteInput(schema({ video_url: { type: "string" } }), "u")).toEqual({ video_url: "u" });
+  });
+
+  it("saves a clip result under its real container, so its transparency is read back", () => {
+    expect(matteResultName("video/webm", "jobs/x/out")).toBe("result.webm");
+    expect(matteResultName(null, "jobs/x/out.webm")).toBe("result.webm");
+    expect(matteResultName("video/quicktime", "jobs/x/out")).toBe("result.mov");
+    expect(matteResultName("video/mp4", "jobs/x/out.mp4")).toBe("result.mp4");
+    expect(matteResultName(undefined, "jobs/x/out")).toBe("result.mp4");
+  });
+});

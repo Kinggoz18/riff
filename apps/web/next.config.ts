@@ -22,7 +22,7 @@ const config: NextConfig = {
   output: "standalone",
   outputFileTracingIncludes: { "/**": ["../../node_modules/ffmpeg-static/**", "../../node_modules/ffprobe-static/**", "../../node_modules/@mediapipe/tasks-vision/**", "../../node_modules/three/build/**", "../../node_modules/three/package.json"] },
   // The deployment is fixed when the app is built, so the pages, the proxy and the server always agree on it (`brand.ts`).
-  env: { RIFF_BUILD_FIXTURES: process.env.RIFF_E2E === "1" ? "1" : "0", RIFF_DEPLOYMENT: process.env.RIFF_DEPLOYMENT ?? "" },
+  env: { RIFF_BUILD_FIXTURES: process.env.RIFF_E2E === "1" ? "1" : "0", RIFF_DEPLOYMENT: process.env.RIFF_DEPLOYMENT ?? "", RIFF_RELEASE: process.env.RIFF_RELEASE ?? "" },
   transpilePackages: ["@riff/core", "@riff/local", ...(servicesPackage ? [servicesPackage] : [])],
   serverExternalPackages: ["better-sqlite3", "ffmpeg-static", "ffprobe-static", "playwright", "playwright-core", "@mediapipe/tasks-vision", "three", "onnxruntime-node", ...servicesExternal],
   // Workspace sources import `.js` paths that are `.ts` files.

@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
+import { deployment } from "@/brand";
 import { readActiveTheme, readSignedIn } from "@/composition";
 import { UsageEventsProvider } from "@/ui/usage/usage-events";
 
 export const metadata: Metadata = { title: "Riff", description: "AI video studio",
   icons: { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/art/favicon-32.png", sizes: "32x32" }, { url: "/art/favicon-512.png", sizes: "512x512" }], apple: "/art/favicon-180.png" },
+  // Where the deployment asks (`deployment.indexing`), no page of the app is listed by search engines.
+  ...(deployment.indexing === "noindex" ? { robots: { index: false, follow: false } } : {}),
 };
 
 export const dynamic = "force-dynamic";

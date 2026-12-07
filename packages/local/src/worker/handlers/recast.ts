@@ -13,7 +13,8 @@ import { join } from "node:path";
 import {
   assertInputFits,
   RECAST_VIDEO_MODEL,
-  recastModelLabel,
+  recastUsesLine,
+  runningProviderNames,
   recastModelOf,
   assertRecastPayload,
   parseScore, pieceShots, recastReplacementReview, recastReplacementPrompt, scoreObject, worstShotReview,
@@ -348,7 +349,7 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
             fps: probe.fps,
           }],
         };
-        if (payload.faceModel) assertVideoModel(model, chosen, need, `Recast uses ${recastModelLabel(payload.faceModel)}. Change the source clip or cast inputs before trying again.`);
+        if (payload.faceModel) assertVideoModel(model, chosen, need, `${recastUsesLine(runningProviderNames(), payload.faceModel)}Change the source clip or cast inputs before trying again.`);
         else {
           const route = await resolveVideoModel({ client, pick: chosen, model, need, rejectedIds: payload.rejectedFaceModels });
           payload.faceModel = route.pick;

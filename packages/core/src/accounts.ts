@@ -21,6 +21,9 @@ export type BotCheckWidget = { provider: "turnstile"; siteKey: string; action: s
 /** A passed check to remember in the browser, until `expiresAt`. */
 export type BotPass = { value: string; expiresAt: IsoTime };
 
+/** The signed-in person's account as Settings shows it: the address, and the ways in. */
+export type AccountSettings = { email: string | null; google: boolean; password: boolean; twoStep: boolean };
+
 /** What an email code is for. */
 export type CodePurpose = "sign-in" | "reset";
 
@@ -61,6 +64,9 @@ export type RequestMeta = {
  *   an account that is disabled or being deleted.
  * - resetPassword sets a new password after a code and signs out every other session.
  */
+/** How a signed-in person proves a change to how they sign in: the current password, or a code emailed to them. */
+export type AccountProof = { currentPassword: string } | { code: string };
+
 export interface AccountService {
   requestCode(input: { email: string; purpose: CodePurpose; ip: string }): Promise<void>;
   /** With `restore`, an account that is being deleted is kept (while it still can be) and signed in. */
@@ -71,8 +77,23 @@ export interface AccountService {
   /** `renewed` is set when this use moved the session's end later: send the cookie again with the new expiry. */
   userForSession(token: string): Promise<{ user: User; sessionId: string; renewed: SessionGrant | null } | null>;
   signOut(token: string, ip: string): Promise<void>;
+  /** What Settings, Account shows for the signed-in person; null when the session is not valid. */
+  accountSettings(token: string): Promise<AccountSettings | null>;
   /** Emails the signed-in person a code that confirms deleting their account. */
   requestDeletionCode(token: string, ip: string): Promise<void>;
+  /** Emails the signed-in person a code that confirms a change to how they sign in (adding a password). */
+  requestChangeCode(token: string, ip: string): Promise<void>;
+  /**
+   * Sets or changes the signed-in person's password, proved by the current password or a code from `requestChangeCode`.
+   * Every other session ends; this one stays. Returns how many ended.
+   */
+  setPassword(input: { token: string; newPassword: string; proof: AccountProof; ip: string }): Promise<{ signedOut: number }>;
+  /** Turns the email code after a password sign-in on or off, proved like `setPassword`. Turning it on needs a password. */
+  setTwoStep(input: { token: string; on: boolean; proof: AccountProof; ip: string }): Promise<void>;
+  /** Ends every other session of the signed-in person; this one stays. Returns how many ended. */
+  signOutEverywhere(input: { token: string; ip: string }): Promise<{ signedOut: number }>;
+  /** Removes Google as a way in. Refused while Google is the only one (no verified email to send a code to). */
+  unlinkGoogle(input: { token: string; ip: string }): Promise<void>;
   /**
    * Deletes the signed-in person's account after a correct code: every session ends, running work stops, and everything
    * is removed once the restore window passes. Returns when it can still be restored.

@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { invalidInput } from "@riff/core";
 
 export const UPLOAD_MAX_BYTES = 200 * 1024 * 1024;
+/** Pictures are smaller: 20 MB. */
+export const UPLOAD_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 const bad = () => invalidInput("Use an image under 20 MB or a clip under 200 MB.", "Try another file.");
 
 /** Bound every chunk before giving it to the multipart parser; never buffer the file. */
@@ -28,7 +30,7 @@ export async function readUpload(req: Request) {
     parser.on("file", (name, file, info) => {
       type = info.mimeType;
       filename = (info.filename ?? "Upload").replace(/^.*[\\/]/, "").slice(0, 160) || "Upload";
-      const limit = type.startsWith("image/") ? 20 * 1024 * 1024 : UPLOAD_MAX_BYTES;
+      const limit = type.startsWith("image/") ? UPLOAD_IMAGE_MAX_BYTES : UPLOAD_MAX_BYTES;
       let bytes = 0;
       if (name !== "file") rejected = true;
       file.on("limit", () => { rejected = true; });

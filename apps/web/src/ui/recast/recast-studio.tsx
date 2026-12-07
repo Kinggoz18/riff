@@ -33,12 +33,13 @@ import {
   recastRoomIssue,
   type ReferenceUse,
   formatUsd,
-  recastModelLabel,
+  recastUsesLine,
   recastModelOf,
   recastModesOf,
   missingKeyLine,
 } from "@riff/core";
 import { deployment } from "@/brand";
+import { postUpload } from "@/ui/upload-file";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, CanvasHeader, Dock, Inspector, InspectorSection, Workspace, useAppFrame } from "@/ui/kit";
 import { Menu } from "@/ui/kit/menu";
@@ -534,8 +535,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     const request = new AbortController(); sourceUpload.current = request;
     setUploading(`Uploading and checking one source clip · ${file.name}`); setDropError(null);
     try {
-      const form = new FormData(); form.set("file", file);
-      const res = await fetch("/api/recast/source", { method: "POST", body: form, signal: request.signal });
+      const res = await postUpload(file, { recastSource: true, signal: request.signal });
       const data = (await res.json().catch(() => ({}))) as { assetId?: string; durationSec?: number; hasAudio?: boolean; guide?: RecastMotionGuide; message?: string };
       if (request.signal.aborted) return;
       if (!res.ok || !data.assetId) { setDropError(data.message ?? "The source clip could not be saved. Try again."); return; }
@@ -692,7 +692,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
         {pairedDraft ? <MediaRange partial={preview.partial} startSec={preview.startSec} durationSec={preview.durationSec} /> : null}
         <div className="recast-notes">
           {[...new Set([working ? null : draftEstimate?.review?.faceNote ?? faceRoute?.note, job?.faceNote].filter((note): note is string => Boolean(note)))].map(note => <p key={note} className="font-mono text-xs text-muted" data-recast-model-note="">{note}</p>)}
-          {job?.status === "failed" && job.error?.code === "likeness_rejected" ? <p className="text-muted">Recast uses {recastModelLabel(facePick)}. Change the cast stills or the direction before another take. <button type="button" className="text-link" onClick={() => { document.getElementById("recast-prompt")?.focus(); }}>Edit inputs</button></p> : null}
+          {job?.status === "failed" && job.error?.code === "likeness_rejected" ? <p className="text-muted">{recastUsesLine(deployment, facePick)}Change the cast stills or the direction before another take. <button type="button" className="text-link" onClick={() => { document.getElementById("recast-prompt")?.focus(); }}>Edit inputs</button></p> : null}
           {needsYou && result?.qualityHold ? (
             <div className="flex flex-col gap-3" role="status">
               <p><span>{result.qualityHold.message}</span> <span className="text-muted">{result.qualityHold.hint} This preview is the finished piece, not a complete draft.</span></p>

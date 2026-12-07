@@ -37,6 +37,8 @@ const PUT_IDLE_MS = 60_000;
 const PROBE_MS = 10_000;
 const SIGN_MIN = 60;
 const SIGN_MAX = 86_400;
+/** How long a browser has to start sending a file straight to the store. */
+const DIRECT_UPLOAD_TTL_SEC = 15 * 60;
 
 export type S3ClientLike = { send: (command: unknown) => Promise<unknown> };
 
@@ -317,6 +319,19 @@ export class S3Storage implements Storage {
 
   async signedUrl(key: string, ttlSec: number): Promise<string | null> {
     return this.presignGet(key, ttlSec);
+  }
+
+  async presignPut(key: string, opts: { contentType: string; contentLength: number; ttlSec?: number }): Promise<string | null> {
+    assertStorageKey(key);
+    assertContentType(opts.contentType);
+    if (!(Number.isSafeInteger(opts.contentLength) && opts.contentLength > 0)) throw invalidInput("The file size is not valid.", "Choose the file again.");
+    const expiresIn = Math.min(SIGN_MAX, Math.max(SIGN_MIN, Math.trunc(opts.ttlSec ?? DIRECT_UPLOAD_TTL_SEC)));
+    if (!this.native) return `https://example.test/${this.bucket}/${key}?put=1&ttl=${expiresIn}`;
+    // The type and the exact length are part of the signature, so the store refuses a different file.
+    return getSignedUrl(this.native, new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: opts.contentType, ContentLength: opts.contentLength }), {
+      expiresIn,
+      signableHeaders: new Set(["content-type", "content-length"]),
+    });
   }
 
   async presignGet(key: string, ttlSec = DEFAULT_PRESIGN_TTL_SEC): Promise<string | null> {

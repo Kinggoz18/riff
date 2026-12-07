@@ -183,6 +183,27 @@ describe("the bot check", () => {
   });
 });
 
+describe("search engines and the release check", () => {
+  it("keeps the online app out of search engines and leaves the free app alone", () => {
+    expect(ONLINE.indexing).toBe("noindex");
+    expect(LOCAL.indexing).toBe("default");
+  });
+
+  it("answers the release check and robots.txt without a sign-in, and nothing else under /api/health", () => {
+    expect(signInRequired(ONLINE, "/api/health")).toBe(false);
+    expect(signInRequired(ONLINE, "/robots.txt")).toBe(false);
+    expect(signInRequired(ONLINE, "/api/health/more")).toBe(true);
+    expect(signInRequired(ONLINE, "/api/healthz")).toBe(true);
+  });
+});
+
+describe("Recast's name", () => {
+  it("names the model underneath in the free app, and is just Recast online", () => {
+    expect(LOCAL.recastNaming).toBe("model");
+    expect(ONLINE.recastNaming).toBe("plain");
+  });
+});
+
 describe("provider names", () => {
   it("are shown in the free app and hidden online, where the service also holds the keys and serves no Keys page", () => {
     expect(LOCAL.providerNames).toBe("shown");

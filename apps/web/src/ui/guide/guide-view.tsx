@@ -143,7 +143,8 @@ export function GuideView({ topic }: { topic: GuideTopic }) {
 
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id === "bucket" && topic.id === "start") router.replace("/guide/r2#bucket");
+    // An old link to the bucket steps opens their own topic, where this deployment has it.
+    if (id === "bucket" && topic.id === "start" && GUIDE_TOPICS.some(row => row.id === "r2")) router.replace("/guide/r2#bucket");
     else if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
     else reading.current?.closest(".kit-canvas")?.scrollTo({ top: 0 });
   }, [topic.id, router]);

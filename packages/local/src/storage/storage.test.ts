@@ -110,6 +110,16 @@ function recordingS3() {
 }
 
 describe("S3Storage extras", () => {
+  it("signs an upload link for exactly one file's type and size, for 15 minutes, and nothing for a local folder", async () => {
+    const s = new S3Storage({ bucket: "b", region: "auto", endpoint: "https://store.example.test", pathStyle: true, accessKeyId: "id", secretAccessKey: "secret" });
+    const url = new URL((await s.presignPut("incoming/acc_1/1765065600000-0123456789abcdef01234567", { contentType: "video/mp4", contentLength: 1234 }))!);
+    expect(url.pathname).toBe("/b/incoming/acc_1/1765065600000-0123456789abcdef01234567");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("900");
+    expect(url.searchParams.get("X-Amz-SignedHeaders")?.split(";")).toEqual(expect.arrayContaining(["content-length", "content-type", "host"]));
+    await expect(s.presignPut("incoming/x", { contentType: "video/mp4", contentLength: 0 })).rejects.toMatchObject({ code: "invalid_input" });
+    expect("presignPut" in new LocalStorage(mkdtempSync(join(tmpdir(), "riff-put-")))).toBe(false);
+  });
+
   it("s3 error map returns storage_unavailable", async () => {
     const s = new S3Storage({
       bucket: "b",

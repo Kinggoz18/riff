@@ -13,4 +13,6 @@ export interface Capabilities {
 export interface Brand {
   name: string;
   logo: { src: string; src2x: string; width: number; height: number; alt: string };
+  /** The service's Terms and Privacy Policy, which people accept where they make an account. */
+  legal: { terms: string; privacy: string };
 }

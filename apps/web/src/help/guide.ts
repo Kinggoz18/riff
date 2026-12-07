@@ -39,6 +39,8 @@ export type GuideTopic = {
   sections: GuideSection[];
   /** The tool this topic explains, when a deployment may leave it out (`deployment.ts`). */
   part?: DeploymentTool;
+  /** About running Riff yourself, as for a section: the whole topic is left out where the service sets Riff up. */
+  ownSetup?: true;
 };
 
 const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
@@ -59,7 +61,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
           "Create, Recast, Planner and Editor share one layout: the work in the middle, the project pane on the left and the inspector on the right. Open or close a pane with the button at its top corner of the canvas, or with the [ and ] keys. Each tool remembers what you chose. On a narrow screen the panes open as sheets.",
         ],
         related: [{ href: "/", label: "Open Home" }, { href: "/explore", label: "Open Explore" }],
-        image: { src: "/guide/home.webp", alt: "Home with the prompt box, the starting formats and recent projects." },
+        image: { src: "/guide/home.webp", alt: "Home with the prompt box and recent projects." },
       },
       {
         id: "keys",
@@ -80,6 +82,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
         id: "files",
         title: "Where files are stored",
         summary: "On this computer, or in a bucket you set.",
+        ownSetup: true,
         body: [
           "Open Settings, then Storage. Local is the default: files stay in the data folder on this computer.",
           "Making pictures and clips with a provider needs a bucket, because a model loads your pictures from a link and a folder on this computer cannot make one. We recommend Cloudflare R2; other S3-compatible buckets also work. Test the bucket before you save.",
@@ -98,15 +101,24 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
       {
         id: "home",
         title: "Home",
-        summary: "One prompt box, six starting formats and your recent projects.",
+        summary: "One prompt box and your recent projects.",
         body: [
           "Describe what you want and press Let it rip. Create opens and starts the take, with the same checks as in Create. The price shows beside the button first.",
           "The chip under the prompt opens the output options: Video, Still or Sequence, then the shape, the length and the model your Settings use. Shape and length list only what that model makes. Sequence opens Planner with your brief instead of making one take.",
           "The paperclip attaches pictures or cast to this take. Block the shot with a 3D layout, in the output options, opens Create with stand-ins and a camera to place.",
-          "Start from lists the formats: UGC ad, Influencer, Explainer, Music video, Product demo and Short story. Each opens Planner with its shape, a starting idea and what it needs, such as a product picture or a track.",
           "Recent shows your latest projects. All projects opens the project menu, where you can search, switch and start a new one.",
         ],
         related: [{ href: "/", label: "Open Home" }],
+      },
+      {
+        id: "formats",
+        title: "Start from a format",
+        summary: "Six shapes of film, each opening Planner.",
+        part: "planner",
+        body: [
+          "Start from, on Home, lists the formats: UGC ad, Influencer, Explainer, Music video, Product demo and Short story. Each opens Planner with its shape, a starting idea and what it needs, such as a product picture or a track.",
+        ],
+        related: [{ href: "/planner", label: "Open Planner" }],
       },
       {
         id: "search",
@@ -496,11 +508,21 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
           "Let it rip prepares the guide and makes a draft in one run. Use this take approves a held draft and opens Make it HD.",
           "Finished drafts appear in Assets. Interrupted work resumes from saved files and predictions. Reshoot is an explicit new take of a failed piece.",
           "A partial take shows its source time range and compares against that range, with one audio mix. Partial takes are named as partial in Assets. Missing source timing leaves the partial player independent. New splits prefer detected source cuts within the model's length limits; continuous shots keep their action order.",
-          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default, and the tested one), the same steps on Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person and Riff skips its motion guide (new and untested), for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on. It accepts sources and makes drafts up to 30 seconds, splitting only into windows the model supports. Each cast piece is checked before continuing: below 50 out of 100, or an unreadable replacement check, stops with the paid piece and its chosen source audio. A recognizable but imperfect replacement can finish the draft with a QA warning. Use this take accepts a completed warned draft before HD.",
+          "Recast accepts sources and makes drafts up to 30 seconds, splitting only into windows the model supports. Each cast piece is checked before continuing: below 50 out of 100, or an unreadable replacement check, stops with the paid piece and its chosen source audio. A recognizable but imperfect replacement can finish the draft with a QA warning. Use this take accepts a completed warned draft before HD.",
           "Replacement checks use the QA model and count toward the call cap. A plan that needs more calls than the configured cap stops before provider work. Nothing is remade for you unless Careful is chosen in Settings, Quality. New clips have cover images; older missing covers are repaired in bounded background passes when the app starts.",
           "After identity is accepted, QA scores the whole look. Make it HD waits for a passing appearance score or Use this take.",
         ],
         related: [{ href: "/recast", label: "Open Recast" }, { href: "/guide/pricing", label: "Open Pricing" }],
+      },
+      {
+        id: "video-model",
+        title: "Recast's video model",
+        summary: "Chosen in Settings, Models.",
+        ownSetup: true,
+        body: [
+          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default, and the tested one), the same steps on Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person and Riff skips its motion guide (new and untested), for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on.",
+        ],
+        related: [{ href: "/settings/models", label: "Open Models" }],
       },
     ],
   },
@@ -1231,7 +1253,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
     ],
   },
   {
-    id: "r2", title: "Set up Cloudflare R2", summary: "A bucket for live generation.",
+    id: "r2", title: "Set up Cloudflare R2", summary: "A bucket for live generation.", ownSetup: true,
     sections: [
       { id: "bucket", title: "Create a bucket and key", summary: "Keep your bucket private; Riff signs temporary links.", body: [
         "In the Cloudflare dashboard, open R2 Object Storage and create a bucket. Copy its name.",
@@ -1336,6 +1358,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
         id: "setup-card",
         title: "Storage setup card",
         summary: "Making pictures and clips needs a bucket.",
+        ownSetup: true,
         body: [
           "The storage card replaces the prompt on Home and Create while files are kept on this computer only.",
           "Local keeps media on this computer. A model loads your pictures from a link, which needs an S3-compatible bucket.",
@@ -1379,14 +1402,17 @@ function linkShown(ed: Deployment, href: string): boolean {
  * the service runs Riff, the sections on running it yourself (keys, the data folder) are dropped too.
  */
 export function guideTopicsFor(ed: Deployment): readonly GuideTopic[] {
-  return ALL_GUIDE_TOPICS
-    .filter(topic => !topic.part || toolShown(ed, topic.part))
-    .map(topic => ({
-      ...topic,
-      sections: topic.sections
-        .filter(section => (!section.part || toolShown(ed, section.part)) && !(section.ownSetup && (ed.secrets !== "saved" || ed.settings !== "person")) && !(section.balance && ed.credits !== "prepaid"))
-        .map(section => (section.related ? { ...section, related: section.related.filter(link => linkShown(ed, link.href)) } : section)),
-    }));
+  const ownSetup = ed.secrets === "saved" && ed.settings === "person";
+  const topics = ALL_GUIDE_TOPICS.filter(topic => (!topic.part || toolShown(ed, topic.part)) && !(topic.ownSetup && !ownSetup));
+  const shown = new Set(topics.map(topic => topic.id));
+  // A link to a Guide topic this deployment leaves out goes too.
+  const guideLinkShown = (href: string) => { const topic = /^\/guide\/([^/?#]+)/.exec(href)?.[1]; return !topic || shown.has(topic); };
+  return topics.map(topic => ({
+    ...topic,
+    sections: topic.sections
+      .filter(section => (!section.part || toolShown(ed, section.part)) && !(section.ownSetup && !ownSetup) && !(section.balance && ed.credits !== "prepaid"))
+      .map(section => (section.related ? { ...section, related: section.related.filter(link => linkShown(ed, link.href) && guideLinkShown(link.href)) } : section)),
+  }));
 }
 
 export const GUIDE_TOPICS: readonly GuideTopic[] = guideTopicsFor(deployment);

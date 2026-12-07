@@ -273,6 +273,12 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null 
             ) : null}
             {step === "two-step" ? <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={restart}>Start again</button> : null}
           </div>
+          {/* Accepted once, when the account is made (Terms 1.2); making it starts from this step, by code or by Google. */}
+          {step === "email" ? (
+            <p className="text-xs text-muted">
+              By continuing you agree to the <a className="text-link" href={brand.legal.terms} target="_blank" rel="noopener noreferrer">Terms</a> and <a className="text-link" href={brand.legal.privacy} target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+            </p>
+          ) : null}
         </form>
       )}
       {google ? (

@@ -38,6 +38,7 @@ import { CloseIcon } from "@/ui/nav-icons";
 import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
 import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode, type HdMode } from "@/ui/hd-request";
 import type { EditorData, EditorJobView, EditorShotView } from "./types";
+import { postUpload } from "@/ui/upload-file";
 
 const CAN_PLAN = toolShown(deployment, "planner");
 const CAN_BLOCK = toolShown(deployment, "blocking");
@@ -482,9 +483,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   async function uploadFrame(blob: Blob, name: string, line: string, failed: string): Promise<string | null> {
     uploadLock.current = true; setUploading(line);
     try {
-      const form = new FormData();
-      form.set("file", new File([blob], name, { type: "image/png" }));
-      const up = await fetch("/api/uploads", { method: "POST", body: form });
+      const up = await postUpload(new File([blob], name, { type: "image/png" }));
       const upData = (await up.json().catch(() => ({}))) as { assetId?: string };
       if (up.ok && upData.assetId) return upData.assetId;
       setError({ message: failed, hint: "Try again." });
@@ -725,8 +724,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     const controller = new AbortController(); importAbort.current = controller; setImporting(true); setError(null);
     try {
       for (const file of Array.from(files)) {
-        const form = new FormData(); form.set("file", file);
-        const upload = await fetch("/api/uploads", { method: "POST", body: form, signal: controller.signal });
+        const upload = await postUpload(file, { signal: controller.signal });
         const result = await upload.json() as { assetId?: string; message?: string; hint?: string };
         if (!upload.ok || !result.assetId) throw new Error(result.message ?? "The clip could not be imported.");
         if (controller.signal.aborted) break;

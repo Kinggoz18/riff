@@ -22,6 +22,7 @@ import { AssetActionsMenu, CutoutDialog, ExportDialog, type AssetTile } from "./
 import { AssetDuration, AssetPicture, AssetUses, ProjectAssetActions } from "./asset-details";
 import { assetsHref, type AssetFilter } from "./filters";
 import { ASSET_PRIMARY, LibraryWorkspace } from "./library-workspace";
+import { postUpload } from "@/ui/upload-file";
 
 export type LibraryRow = {
   id: string;
@@ -211,10 +212,8 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     uploadLock.current = true;
     setError(null);
     setUploading(`Uploading ${file.name}…`);
-    const body = new FormData();
-    body.append("file", file);
     try {
-      const response = await fetch("/api/uploads", { method: "POST", body });
+      const response = await postUpload(file);
       const result = await response.json() as { assetId?: string; message?: string; hint?: string };
       if (!response.ok || !result.assetId) { setError({ message: result.message ?? "The file could not be uploaded.", hint: result.hint }); return; }
       const kind = file.type.startsWith("audio/") ? "audio" : file.type.startsWith("video/") ? "video" : "stills";

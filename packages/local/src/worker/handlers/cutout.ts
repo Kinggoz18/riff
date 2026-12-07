@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertCutoutPayload,
+  matteResultName,
   buildCutoutInput,
   buildMatteInput,
   createProviderClient,
@@ -133,7 +134,7 @@ export function createCutoutHandler(getDeps: () => CutoutHandlerDeps): JobHandle
       const assetId = newId("asset", deps.clock);
       if (video) {
         const name = `${payload.name || source.name || "Clip"} cutout`.slice(0, 80);
-        const sourcePath = join(tmp, "source.mp4"), resultPath = join(tmp, "result.mp4"), webm = join(tmp, "cutout.webm");
+        const sourcePath = join(tmp, "source.mp4"), resultPath = join(tmp, matteResultName(art.contentType, art.storageKey)), webm = join(tmp, "cutout.webm");
         await writeObjectFile(deps.storage, source.storageKey, sourcePath);
         await writeObjectFile(deps.storage, art.storageKey, resultPath);
         await beat({ progress: { fraction: 0.95, label: "Removing the background", etaSec: null } });

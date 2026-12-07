@@ -21,6 +21,7 @@ import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
 import { fetchAllPages } from "@/settings/fetch-pages";
 import { getJson } from "@/settings/api";
+import { postUpload } from "@/ui/upload-file";
 
 const PAGE = 50;
 type RefPage = { items: LibraryRow[]; nextCursor: string | null };
@@ -242,8 +243,7 @@ export function Picker({
     try {
       for (const [index, file] of files.entries()) {
         setUploading(`Uploading ${index + 1} of ${files.length} · ${file.name}`);
-        const form = new FormData(); form.set("file", file);
-        const res = await fetch("/api/uploads?reference=1", { method: "POST", body: form, signal: request.signal });
+        const res = await postUpload(file, { reference: true, signal: request.signal });
         const data = (await res.json().catch(() => ({}))) as { assetId?: string; message?: string };
         if (request.signal.aborted) return;
         if (!res.ok || !data.assetId) { setFileErr(data.message ?? "The image could not be uploaded. Try again."); return; }

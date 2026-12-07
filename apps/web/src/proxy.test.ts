@@ -94,7 +94,7 @@ describe("sign-in, where people sign in", () => {
   });
 
   it("serves the sign-in page, the account API and static files without a session", () => {
-    for (const path of ["/sign-in", "/api/account/code", "/art/logo-riff.webp", "/styles/cel.webp"]) {
+    for (const path of ["/sign-in", "/api/account/code", "/api/health", "/robots.txt", "/art/logo-riff.webp", "/styles/cel.webp"]) {
       expect(proxy(new NextRequest(`http://localhost${path}`, { method: path.startsWith("/api/") ? "POST" : "GET" })).status, path).toBe(200);
     }
   });

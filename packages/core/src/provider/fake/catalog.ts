@@ -147,25 +147,35 @@ export function fakeCatalog(kind: ProviderKind): CatalogModel[] {
   return out;
 }
 
+/**
+ * Background-removal models a service's roster names in place of the fixed ones (pictures, then clips), scripted so
+ * those cutouts run offline too. The clip one paints its background a colour unless asked for a transparent one.
+ */
+const FAKE_ROSTER_REMOVAL = { image: ["bria/rmbg-3"], video: ["bria/video/background-removal/v3"] } as const;
+
 /** The fixed background-removal models, scripted so cutout runs offline. */
-function fakeCutoutModel(kind: ProviderKind): CatalogModel {
-  const cut = cutoutModelFor(kind);
+function fakeCutoutModel(kind: ProviderKind, named?: string): CatalogModel {
+  const cut = named ? { id: named, label: named } : cutoutModelFor(kind);
   const id = cut.id;
   const field = kind === "fal" ? "image_url" : "image";
   const schema: OpenApiSchema = {
     components: { schemas: { Input: { properties: { [field]: { type: "string", format: "uri" } }, required: [field] }, Output: { type: "string", format: "uri" } } },
   };
-  return { id, name: cut.label, description: "image-cutout", versionId: kind === "replicate" ? "fake-cutout-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_image: kind === "fal" ? "0.003" : "0.01" }, provider: kind };
+  return { id, name: cut.label, description: "image-cutout", versionId: kind === "replicate" ? "fake-cutout-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_image: named ? "0.018" : kind === "fal" ? "0.003" : "0.01" }, provider: kind };
 }
 
-function fakeMatteModel(kind: ProviderKind): CatalogModel {
-  const matte = cutoutModelFor(kind, "video");
+function fakeMatteModel(kind: ProviderKind, named?: string): CatalogModel {
+  const matte = named ? { id: named, label: named } : cutoutModelFor(kind, "video");
   const id = matte.id;
   const field = kind === "fal" ? "video_url" : "input_video";
   const props: Record<string, unknown> = { [field]: { type: "string", format: "uri" } };
   if (kind === "replicate") props.output_type = { type: "string", enum: ["green-screen", "alpha-mask", "foreground-mask"], default: "green-screen" };
+  if (named) {
+    props.background_color = { type: "string", enum: ["Transparent", "Black", "Green"], default: "Black" };
+    props.output_container_and_codec = { type: "string", enum: ["mp4_h264", "webm_vp9", "mov_proresks"], default: "webm_vp9" };
+  }
   const schema: OpenApiSchema = { components: { schemas: { Input: { properties: props, required: [field] }, Output: { type: "string", format: "uri" } } } } as OpenApiSchema;
-  return { id, name: matte.label, description: "video-matte", versionId: kind === "replicate" ? "fake-matte-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_second: kind === "fal" ? "0.02" : "0.04" }, provider: kind };
+  return { id, name: matte.label, description: "video-matte", versionId: kind === "replicate" ? "fake-matte-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_second: named ? "0.05" : kind === "fal" ? "0.02" : "0.04" }, provider: kind };
 }
 
 /** Pins that exist only in the routing policy. They are findable but never listed, so Settings and Recast do not see them. */
@@ -246,6 +256,8 @@ export function fakeFind(kind: ProviderKind, id: string): CatalogModel | null {
   if (routerPin) return routerPin;
   if (id === cutoutModelFor(kind).id) return fakeCutoutModel(kind);
   if (id === cutoutModelFor(kind, "video").id) return fakeMatteModel(kind);
+  if (kind === "fal" && (FAKE_ROSTER_REMOVAL.image as readonly string[]).includes(id)) return fakeCutoutModel(kind, id);
+  if (kind === "fal" && (FAKE_ROSTER_REMOVAL.video as readonly string[]).includes(id)) return fakeMatteModel(kind, id);
   return fakeCatalog(kind).find((m) => m.id === id) ?? null;
 }
 

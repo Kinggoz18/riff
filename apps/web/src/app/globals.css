@@ -1390,16 +1390,20 @@ a.history-row-cells:hover { background: var(--hover); }
  * Settings, Plan: sections 24 apart, 12 within. Credit is the one big figure; the plans are cards like the website's,
  * with the best value lifted by a pink edge and the only pink button.
  */
-.settings-plan { display: grid; gap: var(--space-6); }
-.settings-plan-back { padding-inline: 0; }
-.settings-plan-section { display: grid; gap: var(--space-3); justify-items: start; }
-.settings-plan-section > * { max-width: 100%; }
-.settings-plan-section > .settings-plan-note { max-width: 460px; }
+/* Plan and Account share one page pattern: labelled sections, a figure or name, short notes, a row of actions. */
+.settings-plan, .settings-page { display: grid; gap: var(--space-6); }
+/* A quiet button alone on its line sits flush with the text above it. */
+.settings-plan-back, .settings-page-lone { padding-inline: 0; }
+/* Disclosures listed together stack at their own height, without the section's gap between them. */
+.settings-page-list { display: grid; width: 100%; }
+.settings-plan-section, .settings-page-section { display: grid; gap: var(--space-3); justify-items: start; }
+.settings-plan-section > *, .settings-page-section > * { max-width: 100%; }
+.settings-plan-section > .settings-plan-note, .settings-page-section > .settings-page-note { max-width: 460px; }
 .settings-plan-total { padding-top: var(--space-1); }
 .settings-plan-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 .settings-plan-figure > .font-mono { font-size: var(--fs-heading); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
-.settings-plan-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-body); font-weight: 600; }
-.settings-plan-name > .text-muted { font-weight: 400; }
+.settings-plan-name, .settings-page-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-body); font-weight: 600; }
+.settings-plan-name > .text-muted, .settings-page-name > .text-muted { font-weight: 400; }
 .settings-plan-meter { width: min(360px, 100%); height: 6px; border-radius: var(--r-pill); background: var(--press); overflow: hidden; }
 .settings-plan-meter > span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--text); }
 .settings-plan-meter[data-full] > span { background: var(--blood-text); }

@@ -1,6 +1,7 @@
-import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass } from "@riff/core";
-import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount } from "@riff/core";
+import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass, AccountProof } from "@riff/core";
+import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
+import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
@@ -55,6 +56,12 @@ export function startAppWorker(): void {
 
 export async function getJobQueue(): Promise<JobQueue> {
   return (await getServices()).jobQueue;
+}
+
+/** The signed-in person's account, for Settings, Account; null where nobody signs in or the session has ended. */
+export async function readAccountSettings(token: string | null) {
+  const accounts = (await getServices()).accounts;
+  return accounts && token ? accounts.accountSettings(token) : null;
 }
 
 /** The models this service offers, where it chooses them; null in the free app. */
@@ -862,6 +869,60 @@ export async function saveGenerateStartFrame(file: { type: string; size: number;
 async function assertUploadRoom(bytes: number): Promise<void> {
   const billing = (await getServices()).billing;
   if (billing) await billing.assertRoom((await identity.currentUser()).id, bytes);
+}
+
+const tooBig = () => invalidInput("Use an image under 20 MB or a clip under 200 MB.", "Try another file.");
+
+function directUploadFits(type: string, bytes: number): boolean {
+  return /^(image|video|audio)\/[a-z0-9.+-]{1,60}$/.test(type) && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= (type.startsWith("image/") ? UPLOAD_IMAGE_MAX_BYTES : UPLOAD_MAX_BYTES);
+}
+
+/**
+ * Starts an upload straight to storage, where the deployment sends them that way (`deployment.uploads`) and the storage
+ * can sign the link. The link takes exactly this file's type and size, for 15 minutes. `{ direct: false }` tells the
+ * browser to send the file to the app instead. A file too big, or over the person's storage, is refused here, before
+ * anything is sent.
+ */
+export async function startDirectUpload(body: { type?: unknown; size?: unknown }): Promise<{ direct: false } | { direct: true; key: string; url: string; headers: Record<string, string> }> {
+  if (deployment.uploads !== "direct") return { direct: false };
+  const storage = (await getServices()).getStorage();
+  if (!storage.presignPut) return { direct: false };
+  const type = typeof body.type === "string" ? body.type.trim().toLowerCase() : "";
+  const size = typeof body.size === "number" ? body.size : Number.NaN;
+  if (!directUploadFits(type, size)) throw tooBig();
+  await assertUploadRoom(size);
+  const user = await identity.currentUser();
+  const { randomBytes } = await import("node:crypto");
+  const key = incomingUploadKey(user.id, Date.now(), randomBytes(12).toString("hex"));
+  const url = await storage.presignPut(key, { contentType: type, contentLength: size });
+  return url ? { direct: true, key, url, headers: { "Content-Type": type } } : { direct: false };
+}
+
+/**
+ * Finishes an upload the browser sent straight to storage: the same checks and saving as a file sent to the app
+ * (`saveGenerateUpload`), read back from storage, then the waiting copy is deleted. Only the signed-in person's own
+ * waiting files can be finished.
+ */
+export async function finishDirectUpload(body: { key?: unknown; name?: unknown; reference?: unknown; recastSource?: unknown }) {
+  const user = await identity.currentUser();
+  const key = typeof body.key === "string" ? body.key : "";
+  if (!isOwnIncomingUpload(key, user.id)) throw invalidInput("That upload was not found.", "Add the file again.");
+  const storage = (await getServices()).getStorage();
+  const info = await storage.head(key);
+  if (!info) throw invalidInput("That upload did not arrive.", "Add the file again.");
+  try {
+    if (!directUploadFits(info.contentType.toLowerCase(), info.bytes)) throw tooBig();
+    const name = typeof body.name === "string" ? body.name.replace(/^.*[\\/]/, "").slice(0, 160) || "Upload" : "Upload";
+    const stream = async function* () {
+      const got = await storage.get(key);
+      if (!got) throw invalidInput("That upload did not arrive.", "Add the file again.");
+      yield* got.body;
+    };
+    const file = { name, type: info.contentType.toLowerCase(), size: info.bytes, stream };
+    return body.recastSource === true ? await saveRecastSource(file) : await saveGenerateUpload(file, body.reference === true);
+  } finally {
+    await storage.delete(key).catch(() => undefined);
+  }
 }
 
 export async function saveGenerateUpload(file: { name?: string; type: string; size: number; stream: () => AsyncIterable<Uint8Array> }, asReference = false) {
@@ -2298,9 +2359,41 @@ export async function runAccountAction(action: string, body: unknown, meta: Requ
     case "sign-out":
       if (meta.token) await accounts.signOut(meta.token, meta.ip);
       return { body: { ok: true }, session: null };
+    case "change-code":
+      await accounts.requestChangeCode(signedInToken(meta), meta.ip);
+      return { body: { ok: true } };
+    case "set-password":
+      await accounts.setPassword({ token: signedInToken(meta), newPassword: field(body, "newPassword", 256), proof: accountProof(body), ip: meta.ip });
+      return { body: { ok: true } };
+    case "set-two-step": {
+      const on = body && typeof body === "object" ? (body as { on?: unknown }).on : undefined;
+      if (typeof on !== "boolean") throw invalidInput("Choose whether to ask for a code.", "Turn it on or off and try again.");
+      await accounts.setTwoStep({ token: signedInToken(meta), on, proof: accountProof(body), ip: meta.ip });
+      return { body: { ok: true } };
+    }
+    case "sign-out-everywhere":
+      await accounts.signOutEverywhere({ token: signedInToken(meta), ip: meta.ip });
+      return { body: { ok: true } };
+    case "unlink-google":
+      await accounts.unlinkGoogle({ token: signedInToken(meta), ip: meta.ip });
+      return { body: { ok: true } };
     default:
       throw new RiffError("not_found", "That account action does not exist.", "Reload the page.");
   }
+}
+
+/** The session token of a request that changes the signed-in person's account. */
+function signedInToken(meta: { token: string | null }): string {
+  if (!meta.token) throw new RiffError("unauthorized", "Sign in to continue.", "Sign in with your email, then try again.");
+  return meta.token;
+}
+
+/** The current password or an emailed code, whichever the form sends, proving a change to how someone signs in. */
+function accountProof(body: unknown): AccountProof {
+  const row = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  if (typeof row.code === "string" && row.code.length > 0) return { code: field(body, "code", 12) };
+  if (typeof row.currentPassword === "string" && row.currentPassword.length > 0) return { currentPassword: field(body, "currentPassword", 256) };
+  throw invalidInput("Confirm it's you first.", "Enter your current password, or the code we emailed you.");
 }
 
 /** Plans, credits and payments, where people pay from a balance. A build without credits has none: its proxy answers 404 first. */
