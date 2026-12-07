@@ -648,6 +648,7 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
           payload.prompt.trim() || vision.text,
           looks,
           recastModeLine(payload.mode, payload.replaceRole, { otherForm: recastHasOtherForm(payload.identityMap) }),
+          { vocals: Boolean(vocalsSha256) },
         );
         return [{ sha256: scene.sha256 }];
       };

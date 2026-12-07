@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   }
 }
 
-/** A saved clip's length and whether it has a soundtrack, for a source chosen from Editor or Assets. */
+/** A saved clip's length, whether it has a soundtrack and its suggested motion guide, for a source chosen from Editor or Assets. */
 export async function GET(req: Request) {
   try {
     const assetId = new URL(req.url).searchParams.get("assetId") ?? "";

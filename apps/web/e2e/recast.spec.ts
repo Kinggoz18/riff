@@ -131,6 +131,25 @@ test("recast keeps the source after reload", async ({ page }) => {
   await expect(page.getByText("Add a source clip.")).toHaveCount(0);
 });
 
+test("a clip chosen from the project gets the motion guide an uploaded one would", async ({ page }) => {
+  test.setTimeout(60_000);
+  await seed(page);
+  await page.goto("/recast");
+  const fileInput = page.locator('input[type="file"][accept*="video/mp4"]');
+  await page.getByRole("button", { name: /add a source clip/i }).click();
+  await fileInput.setInputFiles(makeClip());
+  await expect(page.getByText("Suggested")).toBeVisible({ timeout: 20_000 });
+  const uploaded = await page.getByRole("button", { name: /^Motion guide/ }).getAttribute("aria-label");
+  const form = await page.evaluate(() => sessionStorage.getItem("riff.recast.form"));
+  const assetId = /"assetId":"(ast_[0-9A-Za-z]+)"/.exec(form ?? "")?.[1];
+  expect(assetId).toBeTruthy();
+  // The same clip sent from Editor or Assets: before, it got no suggestion and stayed on Fast, which keeps no scene.
+  await page.evaluate(() => sessionStorage.removeItem("riff.recast.form"));
+  await page.goto(`/recast?clip=${assetId}&dur=4&name=Clip`);
+  await expect(page.getByText("Suggested")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /^Motion guide/ })).toHaveAttribute("aria-label", uploaded!);
+});
+
 test("Recast exposes a contextual prompt and submits it only on request", async ({ page }, info) => {
   test.setTimeout(180_000);
   await seed(page);

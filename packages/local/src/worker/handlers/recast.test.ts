@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeOpenApi, picksForTier, resolveRole, type OpenApiSchema } from "@riff/core";
+import { normalizeOpenApi, picksForTier, RECAST_VOCALS_LINE, resolveRole, type OpenApiSchema } from "@riff/core";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
@@ -218,6 +218,8 @@ describe("recast handler", () => {
     expect(result.originalAudioSha256).toBeTruthy();
     expect(result.vocalsSha256).toBeTruthy();
     expect(result.vocalsSha256).not.toBe(result.originalAudioSha256);
+    // A source with a voice tells the model to lip-sync to it (the Fast draft returns the words it sent).
+    if (motionGuide === "fast") expect((result as { prompt?: string }).prompt).toContain(RECAST_VOCALS_LINE);
     const original = await s.getArtifacts().get(result.originalAudioSha256!);
     const vocals = await s.getArtifacts().get(result.vocalsSha256!);
     expect(original?.kind).toBe("audio");
@@ -292,6 +294,9 @@ describe("recast handler", () => {
     expect(draft.result.draftSha256).toBeTruthy();
     expect(draft.result.originalAudioSha256).toBeNull();
     expect(draft.result.vocalsSha256).toBeNull();
+    // No vocals are sent, so the model is never told to lip-sync to them.
+    expect((draft.result as { prompt?: string }).prompt).not.toContain("embedded vocals");
+    expect((draft.result as { prompt?: string }).prompt).toContain("Add no speech or music.");
     const usage = await s.usage.list("local", { jobId: draft.id });
     expect(usage.items.filter((row) => row.kind === "stem")).toEqual([]);
     const guide = await s.getArtifacts().get(draft.result.guideSha256!);

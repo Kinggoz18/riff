@@ -7,6 +7,9 @@ import {
   RECAST_DESCRIBE_PROMPT,
   RECAST_OTHER_FORM_LINE,
   buildRecastPrompt,
+  recastAddedLines,
+  recastAlwaysText,
+  RECAST_VOCALS_LINE,
   recastCastLock,
   recastCastMapFromSlots,
   recastGuideKind,
@@ -61,6 +64,18 @@ describe("recast prompt layers", () => {
   it("lip-syncs only when a mapped subject has a mouth", () => {
     expect(RECAST_ALWAYS_LINES.join(" ")).toMatch(/If a mapped subject has a mouth/);
     expect(RECAST_ALWAYS_LINES.join(" ")).not.toMatch(/Lip-sync existing mouths/);
+  });
+
+  it("tells the model to lip-sync only when the source's voice is sent", () => {
+    const withVoice = buildRecastPrompt("Keep the gag.", [], recastModeLine("transfer", null));
+    const silent = buildRecastPrompt("Keep the gag.", [], recastModeLine("transfer", null), { vocals: false });
+    expect(withVoice).toContain(RECAST_VOCALS_LINE);
+    expect(silent).not.toContain("embedded vocals");
+    expect(silent).toContain("Match guide action, timing, camera and blocking. Add no speech or music. Remove depth colours and mesh lines.");
+    expect(recastAlwaysText(true)).toBe(RECAST_ALWAYS_LINES.join(" "));
+    // The last-resort fitting keeps whichever of the two the prompt holds.
+    expect(recastAddedLines({ prompt: silent })[0]!.text).toBe(recastAlwaysText(false));
+    expect(recastAddedLines({ prompt: withVoice })[0]!.text).toBe(recastAlwaysText(true));
   });
 
   it("assembles user text, mode, and always-on lines in that order", () => {

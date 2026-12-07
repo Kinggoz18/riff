@@ -113,10 +113,22 @@ export function recastCastLock(opts: {
     .join("\n");
 }
 
-export function buildRecastPrompt(scene: string, lookLines: string[] = [], modeLine = ""): string {
+export const RECAST_VOCALS_LINE = "If a mapped subject has a mouth, lip-sync to the embedded vocals.";
+
+/**
+ * Riff's standing lines for a Recast. The line about lip-syncing to the embedded vocals goes only with a source that has
+ * sound: a silent source sends no vocals, so the model is never told to follow ones that are not there.
+ */
+export function recastAlwaysText(vocals: boolean): string {
+  const text = RECAST_ALWAYS_LINES.join(" ");
+  return vocals ? text : text.replace(`${RECAST_VOCALS_LINE} `, "");
+}
+
+/** `vocals`: whether the source's voice is sent with the guide; room estimates made before the clip is read keep the line. */
+export function buildRecastPrompt(scene: string, lookLines: string[] = [], modeLine = "", opts: { vocals?: boolean } = {}): string {
   const look = lookLines.filter((line) => line.trim()).join(" ");
   const user = [scene.trim(), look].filter(Boolean).join(" ");
-  return [user, modeLine, RECAST_ALWAYS_LINES.join(" ")].filter(Boolean).join("\n\n");
+  return [user, modeLine, recastAlwaysText(opts.vocals ?? true)].filter(Boolean).join("\n\n");
 }
 
 function videoToken(schema: OpenApiSchema | null | undefined, n: number, modelId?: string): string {
@@ -274,8 +286,9 @@ export function recastAddedLines(opts: { prompt: string; thisSlice?: string; unb
   // With no direction from the person, the scene words are Riff's own description of the clip: they come before the mode line.
   const modeAt = opts.sceneIsRiffs ? Math.min(...["Replace only mapped", "Use stills for style only."].map((start) => opts.prompt.indexOf(`\n\n${start}`)).filter((at) => at > 0), Infinity) : Infinity;
   const scene = Number.isFinite(modeAt) ? opts.prompt.slice(0, modeAt).trim() : "";
+  const always = [recastAlwaysText(true), recastAlwaysText(false)].find((text) => opts.prompt.includes(text)) ?? recastAlwaysText(true);
   return [
-    { text: RECAST_ALWAYS_LINES.join(" ") },
+    { text: always },
     { text: here ? `Here: ${here}` : "" },
     { text: timing },
     { text: opts.unboundMap?.trim() ?? "" },

@@ -230,6 +230,8 @@ export {
   buildRecastPrompt,
   RECAST_DESCRIBE_PROMPT,
   RECAST_ALWAYS_LINES,
+  RECAST_VOCALS_LINE,
+  recastAlwaysText,
   RECAST_CONFLICT_RULES,
   RECAST_OTHER_FORM_LINE,
   recastGuideFingerprint,

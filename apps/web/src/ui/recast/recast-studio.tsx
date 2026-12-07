@@ -307,10 +307,12 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     if (!sourceId || sourceSoundKnown) return;
     let live = true;
     void fetch(`/api/recast/source?assetId=${encodeURIComponent(sourceId)}`)
-      .then(async res => (res.ok ? (await res.json()) as { assetId?: string; hasAudio?: boolean } : null))
+      .then(async res => (res.ok ? (await res.json()) as { assetId?: string; hasAudio?: boolean; guide?: RecastMotionGuide } : null))
       .then(facts => {
         if (!live || typeof facts?.hasAudio !== "boolean") return;
         setSource(current => (current && current.assetId === sourceId && current.hasAudio === undefined ? { ...current, hasAudio: facts.hasAudio } : current));
+        // A clip chosen from Editor or Assets gets the motion guide an uploaded one would, so it is not left on Fast.
+        if (facts.guide) { setMotionGuide(facts.guide); setSuggested(facts.guide); }
       })
       .catch(() => { /* The price keeps the voice split. */ });
     return () => { live = false; };

@@ -1617,16 +1617,24 @@ export async function saveRecastSource(file: { type: string; size: number; strea
     repository: s.repository,
     storage: s.getStorage(),
   });
-  const suggestion = suggestMotionGuide({ faceCount: null, durationSec: saved.durationSec });
-  return { ...saved, ...suggestion };
+  return { ...saved, ...recastSourceGuide(saved.durationSec) };
 }
 
-/** Whether one of this person's saved clips has a soundtrack, for a Recast source chosen from Editor or Assets. */
+/**
+ * Whether one of this person's saved clips has a soundtrack, for a Recast source chosen from Editor or Assets, and the
+ * motion guide suggested for it, read the same way as for an uploaded source.
+ */
 export async function readRecastSourceFacts(assetId: string) {
   const rt = await runtime();
   const s = await getServices();
   const user = await identity.currentUser();
-  return rt.sourceClipFacts({ ownerId: user.id, assetId, repository: s.repository, storage: s.getStorage() });
+  const facts = await rt.sourceClipFacts({ ownerId: user.id, assetId, repository: s.repository, storage: s.getStorage() });
+  return { ...facts, ...recastSourceGuide(facts.durationSec ?? 0) };
+}
+
+/** The motion guide Recast suggests for a source clip, wherever the clip came from. */
+function recastSourceGuide(durationSec: number) {
+  return suggestMotionGuide({ faceCount: null, durationSec });
 }
 
 
