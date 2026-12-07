@@ -48,7 +48,9 @@ async function editor(page: Page, fail = false) {
     if (body.action === "export") exported = true;
     await route.fulfill({ json: { ok: true, revision } });
   });
-  await page.goto("/editor");
+  // The page renders its first view from the server's own data. Naming a project the server does not have leaves the first read to
+  // the Editor, which is the read this test serves.
+  await page.goto("/editor?project=project-a");
   await openEditorControls(page, "Clip");
   await expect(page.getByLabel("In", { exact: true })).toBeVisible();
   return { posts, advanceRemote: (value: number) => { trimInMs = value; revision++; }, holdRead: () => { holdRead = true; }, readHeld: () => Boolean(releaseRead), releaseRead: () => releaseRead?.(), release: () => release?.(), recover: () => { fail = false; } };

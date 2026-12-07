@@ -1,6 +1,5 @@
 "use client";
 
-import { OutputControls } from "@/ui/output-controls";
 import { useEstimate } from "@/ui/use-estimate";
 import { pacingIssue } from "./pacing";
 import { LayoutRedraft } from "@/ui/blocking/layout-redraft";
@@ -11,9 +10,7 @@ import { watchJobs } from "../job-polling";
 import {
   addsLine,
   pictureFaultNote,
-  takeRuleLines,
   cameraPhrase,
-  freezeCompile,
   parseMemory,
   defaultNativeOutput,
   outputIssue,
@@ -54,20 +51,18 @@ import type { GenerateMode } from "./steps";
 import { PROMPT_LIMIT } from "./prompt-limits";
 import { Composer } from "./composer";
 import { ImproveButton, HARNESS_DEFAULT, type HarnessState } from "./harness-bar";
-import { CompareDialog } from "./summary-chip";
 import { Workspace, CanvasHeader, Canvas, Dock, Inspector, SummaryChip, TakeSent, TakeReview, useAppFrame } from "@/ui/kit";
-import { CreateSettings } from "./create-settings";
+import { savedPanes } from "@/ui/kit/pane-state";
 import { useProject } from "@/ui/use-project";
 import { Sheet } from "@/ui/dialog";
 import { Select } from "@/ui/select";
 import { PriceLine } from "@/ui/price-line";
 import { refreshFreeGenerations, useFreeGenerations, useModelLock, usesFreeGeneration } from "@/ui/model-access";
 import { AddToEdit } from "@/ui/add-to-edit";
-import { MediaActions } from "@/ui/media-actions";
-import { compileShot, parseShotSpec, parseSceneSpec, type AspectRatio } from "@riff/core";
-import { BLOCKING_OFF, type BlockingState } from "@/ui/blocking/blocking-section";
+import { parseSceneSpec, type AspectRatio } from "@riff/core";
+import { BLOCKING_OFF, type BlockingState } from "@/ui/blocking/blocking-switch";
 import { BlockingSwitch, draftScene, readPendingDraft, waitForScene, writePendingDraft } from "@/ui/blocking/blocking-switch";
-import { lazyModule } from "@/ui/lazy-module";
+import { lazyModule, useIdlePreload } from "@/ui/lazy-module";
 import { combineEstimates } from "@riff/core";
 import { ModelControls, useOpenModels, type OverrideRole } from "./model-controls";
 import { TakeStrip } from "./take-strip";
@@ -75,12 +70,11 @@ import { startStillFresh, takeGenerateStart, takeTryThis } from "./handoff";
 import { canChooseView, visibleGenerateStep, parseGenerateMode, parseGenerateStep, parseImageUse, writeGenerateQuery, type GenerateStep } from "./steps";
 import type { StylePackTile } from "@/ui/styles/style-row";
 import { isPlainKey } from "@/ui/hotkeys";
-import { Picker } from "@/ui/references/picker";
 import { getJson } from "@/settings/api";
 import { fetchAllPages } from "@/settings/fetch-pages";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
-import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
+import type { ImproveTarget } from "@/ui/improve/improve-take";
 import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 
@@ -89,6 +83,12 @@ const CAN_BLOCK = toolShown(deployment, "blocking");
 // The 3D layout editor is the largest part of Create and shows only once a shot is blocked, so it is downloaded then.
 const layoutParts = lazyModule(() => import("@/ui/blocking/layout-parts"));
 type LayoutParts = typeof import("@/ui/blocking/layout-parts");
+// The sheets and dialogs a click opens load after the page, and once it is idle, so a first click does not wait for them.
+const createSheets = lazyModule(() => import("./create-sheets"));
+// The inspector's settings show only while the inspector is open, and it starts closed. Where it was left open it opens as soon as
+// the page is drawn, so its settings start loading with the page there; elsewhere they load once the page is idle.
+const createSettings = lazyModule(() => import("./create-settings"));
+if (typeof window !== "undefined" && savedPanes("generate").inspector) createSettings.load().catch(() => {});
 
 const SESSION_KEY = "riff.session";
 const FORM_KEY = "riff.generate.form";
@@ -143,6 +143,11 @@ function readForm(): Partial<FormSnap> {
     return {};
   }
 }
+
+// The preview of what is sent compiles the words, so its code loads once there are words: with the page when a draft comes back,
+// when the words are first focused, or once the page is idle.
+const promptParts = lazyModule(() => import("./prompt-parts"));
+if (typeof window !== "undefined" && readForm().prompt?.trim()) promptParts.load().catch(() => {});
 
 function sessionId(): string {
   const existing = sessionStorage.getItem(SESSION_KEY);
@@ -898,9 +903,16 @@ export function GenerateStudio({
     ...(forceNew ? { newTake: true } : {}),
     ...(projectData.project ? { projectId: projectData.project.id, memoryProjectId: projectData.project.id } : {}),
   }), [harness, forceNew, overrideLook, cameraPresetId, viewpoint, lens, projectData.cast, selectedCast]);
-  const compiled = useMemo(() => prompt.trim() ? compileShot({
+  const prompter = promptParts.use(prompt.trim() !== "");
+  useIdlePreload(promptParts);
+  useEffect(() => {
+    const onFocus = (event: FocusEvent) => { if ((event.target as HTMLElement | null)?.id === "generate-prompt") promptParts.load().catch(() => {}); };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
+  const compiled = useMemo(() => prompter && prompt.trim() ? prompter.compileShot({
     userText: prompt,
-    spec: parseShotSpec(harnessBody.spec),
+    spec: prompter.parseShotSpec(harnessBody.spec),
     memory: projectData.memory,
     modelId: output === "video" ? previewParsed.id || null : null,
     photoreal: effectivePhotoreal,
@@ -908,11 +920,11 @@ export function GenerateStudio({
     scope: harness.useProject ? "tied" : "own",
     projectLook: !overrideLook,
     // The same picture rules the server adds: every still; a clip only when pictures are attached.
-    rules: output === "still" || refs.length > 0 ? takeRuleLines({ words: prompt, full: output === "still" ? projectData.cast.filter(item => selectedCast.includes(item.id) && item.kind !== "product").length : 0, backs: [], object: refs.some(row => row.use.role === "object"), identity: refs.some(row => row.use.role === "identity"), still: output === "still", attached: refs.length > 0 }) : [],
+    rules: output === "still" || refs.length > 0 ? prompter.takeRuleLines({ words: prompt, full: output === "still" ? projectData.cast.filter(item => selectedCast.includes(item.id) && item.kind !== "product").length : 0, backs: [], object: refs.some(row => row.use.role === "object"), identity: refs.some(row => row.use.role === "identity"), still: output === "still", attached: refs.length > 0 }) : [],
     sendAsWritten: harness.sendAsWritten,
     hasStartFrame: mode === "image",
     room: Math.max(0, promptLimit - prompt.length - 200),
-  }) : null, [prompt, harness, output, previewParsed.id, mode, harnessBody, projectData.memory, effectivePhotoreal, overrideLook, refs, selectedCast, projectData.cast]);
+  }) : null, [prompter, prompt, harness, output, previewParsed.id, mode, harnessBody, projectData.memory, effectivePhotoreal, overrideLook, refs, selectedCast, projectData.cast]);
   const finalPrompt = (() => {
     const base = compiled?.prompt ?? prompt;
     try { return output === "still" ? applyStyle(base, stylePhraseText, promptLimit) : applyLook(base, cameraPresetId, stylePhraseText, promptLimit, effectiveLook); } catch { return base; }
@@ -1233,6 +1245,10 @@ export function GenerateStudio({
   const frozen = selectedJob?.payload.compile;
   const blocked = output === "video" && blocking.mode !== "off";
   const layout = layoutParts.use(blocked);
+  const sheets = createSheets.use(pickerOpen || summaryOpen || compareOpen || moreOpen || improveTarget !== null);
+  useIdlePreload(createSheets);
+  const settingsPart = createSettings.use(frame.inspector);
+  useIdlePreload(createSettings);
   const showLayout = blocked && canvasView === "layout";
   const layoutStale = Boolean(blocking.scene) && draftedFrom !== null && draftedFrom !== prompt && !staleKept && !drafting;
   const lengths = outputCaps && "duration" in outputCaps && outputCaps.duration?.kind === "choices" ? outputCaps.duration.values : null;
@@ -1255,7 +1271,7 @@ export function GenerateStudio({
         </Dock>
         {showLayout && !visibleJobs.length && !loading ? null : <Dock variant="takes"><TakeStrip jobs={jobs} selectedId={selectedId} loading={loading} error={error} onSelect={id => { setSelectedId(id); setSentPreview(false); }} onStartFrom={startFromTake} /></Dock>}
       </div>
-      <Inspector name={takeName} onTab={tab => replaceQuery({ sent: tab === "sent", step: tab === "review" ? "review" : "shot" })} settings={<CreateSettings defaultSection={initialStep === "look" || initialMode === "style" ? "look" : initialStep === "motion" ? "frames" : "shot"} blocking={blocking} layout={blocked && blocking.scene ? layout ? <layout.LayoutSections /> : <></> : undefined} blockingNote={reviewEstimate?.review?.faceNote ?? null} sentLength={finalPrompt.length} output={output} busy={locked} harness={{ ...harness, photoreal: effectivePhotoreal }} onHarness={patchHarness} camera={cameraPresetId} onCamera={setCameraPresetId} lens={lens} viewpoint={viewpoint} onLens={setLens} onViewpoint={setViewpoint}
+      <Inspector name={takeName} onTab={tab => replaceQuery({ sent: tab === "sent", step: tab === "review" ? "review" : "shot" })} settings={settingsPart ? <settingsPart.CreateSettings defaultSection={initialStep === "look" || initialMode === "style" ? "look" : initialStep === "motion" ? "frames" : "shot"} blocking={blocking} layout={blocked && blocking.scene ? layout ? <layout.LayoutSections /> : <></> : undefined} blockingNote={reviewEstimate?.review?.faceNote ?? null} sentLength={finalPrompt.length} output={output} busy={locked} harness={{ ...harness, photoreal: effectivePhotoreal }} onHarness={patchHarness} camera={cameraPresetId} onCamera={setCameraPresetId} lens={lens} viewpoint={viewpoint} onLens={setLens} onViewpoint={setViewpoint}
         cast={projectData.cast} selectedCast={selectedCast} onCast={(id, selected) => setSelectedCast(current => selected ? [...current, id] : current.filter(item => item !== id))} references={refs} projectReferences={projectReferences} onOpenRefs={openRefs} onRemoveRef={index => {
           const next = refs.filter((_, i) => i !== index);
           setRefs(next);
@@ -1268,8 +1284,8 @@ export function GenerateStudio({
         motion={motionClip} motionClips={motionClips} onMotionFile={setMotionFile} onMotion={clip => { setMotionClip(clip); setMotionFile(null); }} motionMode={motionMode} onMotionMode={setMotionMode} nativeAudio={nativeAudio} audio={generateAudio} onAudio={setGenerateAudio}
         overrideLook={overrideLook} onOverrideLook={on => { if (on) { setStylePresetId(effectiveStyle); setLookPresetId(effectiveLook); patchHarness({ photoreal: effectivePhotoreal }); } setOverrideLook(on); }} lookLabel={currentLookLabel} lookPresetId={effectiveLook} onLook={setLookPresetId}
         style={effectiveStyle} packs={stylePacks} onStyle={setStylePresetId} previewing={new Set([...pendingPacks, ...jobs.filter(job => job.payload.stylePackId && ["queued", "running"].includes(job.status)).map(job => job.payload.stylePackId!)])} canPreview={canImage && !locked && !loading} onPreview={pack => ask({ kind: "style", pack })} packImagesLeftOut={packImagesLeftOut}
-        seed={seed} onSeed={setSeed} pickBest={pickBest} onPickBest={setPickBest} imageCountMax={imageCountMax} useAs={useAs} onUseAs={value => { setUseAs(value); if (value !== "edit") setViewAngleId(null); replaceQuery({ use: value, output: "still", view: value === "edit" ? sentViewAngleId : null }); }} angle={sentViewAngleId} onAngle={id => { setViewAngleId(id); replaceQuery({ view: id, output: "still" }); }} promptOnly={stillPromptOnly} frontOnly={false} />}
-        sent={<TakeSent words={!sentPreview && selectedJob ? selectedJob.payload.userText ?? selectedJob.payload.prompt : prompt} prompt={!sentPreview && selectedJob ? selectedJob.payload.prompt : finalPrompt} model={!sentPreview && selectedJob ? selectedJob.payload.model : previewParsed.id} compile={!sentPreview && selectedJob ? frozen : compiled ? freezeCompile(compiled) : undefined} references={!sentPreview && selectedJob ? selectedJob.payload.references : refs.map(row => row.use)} />}
+        seed={seed} onSeed={setSeed} pickBest={pickBest} onPickBest={setPickBest} imageCountMax={imageCountMax} useAs={useAs} onUseAs={value => { setUseAs(value); if (value !== "edit") setViewAngleId(null); replaceQuery({ use: value, output: "still", view: value === "edit" ? sentViewAngleId : null }); }} angle={sentViewAngleId} onAngle={id => { setViewAngleId(id); replaceQuery({ view: id, output: "still" }); }} promptOnly={stillPromptOnly} frontOnly={false} /> : <></>}
+        sent={<TakeSent words={!sentPreview && selectedJob ? selectedJob.payload.userText ?? selectedJob.payload.prompt : prompt} prompt={!sentPreview && selectedJob ? selectedJob.payload.prompt : finalPrompt} model={!sentPreview && selectedJob ? selectedJob.payload.model : previewParsed.id} compile={!sentPreview && selectedJob ? frozen : compiled && prompter ? prompter.freezeCompile(compiled) : undefined} references={!sentPreview && selectedJob ? selectedJob.payload.references : refs.map(row => row.use)} />}
         review={selectedJob ? <><TakeReview jobId={selectedJob.id} status={selectedJob.status} qa={selectedJob.qa} approved={selectedJob.approved} canApprove={selectedJob.kind === "video"} disabled={locked} onChange={async () => { await refresh(); }} onReshoot={() => ask({ kind: "reshoot", job: selectedJob })} onScore={() => ask({ kind: "score", job: selectedJob })} onHd={selectedJob.kind !== "image" && selectedJob.payload.quality !== "final" && !selectedJob.payload.improvedFrom ? () => ask({ kind: "hd", job: selectedJob }) : undefined} onImprove={selectedAsset && (selectedJob.kind === "image" || selectedJob.kind === "video") ? () => openImprove(selectedJob, selectedAsset) : undefined} />
           {selectedJob.error?.code === "likeness_rejected" && selectedJob.recovery ? <button type="button" className="btn-quiet min-h-11" onClick={() => ask({ kind: "recover", job: selectedJob })}>Try {selectedJob.recovery.label}</button> : null}
           {selectedJob.faceNote || selectedJob.result?.note ? <p className="text-muted">{selectedJob.faceNote ?? selectedJob.result?.note}</p> : null}
@@ -1277,21 +1293,21 @@ export function GenerateStudio({
           {selectedJob.result?.pick ? <p data-pick-line>{selectedJob.result.pick.index ? `Picked still ${selectedJob.result.pick.index} of 2. ` : ""}{selectedJob.result.pick.reason}{selectedJob.result.assetIds?.[1] ? <> <a href={`/api/media/${selectedJob.result.assetIds[1]}`} target="_blank" rel="noreferrer">See the other</a></> : null}</p> : null}
         </> : undefined} />
     </Workspace>
-    {summaryOpen ? <Sheet title="Output settings" size="sm" dismiss="light" onClose={() => setSummaryOpen(false)} footer={<button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" data-dialog-initial="" onClick={() => setSummaryOpen(false)}>Done</button>}>
+    {summaryOpen && sheets ? <Sheet title="Output settings" size="sm" dismiss="light" onClose={() => setSummaryOpen(false)} footer={<button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" data-dialog-initial="" onClick={() => setSummaryOpen(false)}>Done</button>}>
       <Select id="create-output" ariaLabel="Output" value={output} options={[{ value: "video", label: "Video" }, { value: "still", label: "Image" }]} onChange={value => goOutput(value as GenerateOutput)} disabled={locked} />
       <ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />
-      {outputCaps ? <OutputControls compact caps={outputCaps} value={format} onChange={value => setFormats(current => ({ ...current, [output]: value }))} hasReferences={hasReferences} disabled={locked} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
+      {outputCaps ? <sheets.OutputControls compact caps={outputCaps} value={format} onChange={value => setFormats(current => ({ ...current, [output]: value }))} hasReferences={hasReferences} disabled={locked} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
     </Sheet> : null}
-    <CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} freeLeft={freeLeft} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} />
-    {improveTarget ? <ImproveTake target={improveTarget} groupId={groupRef.current ?? "group_improve"} onClose={() => setImproveTarget(null)} onStarted={id => { setNotice("Improving. The new take appears here when it is ready."); setSelectedId(id); void refresh(); }} /> : null}
-    {moreOpen ? <Sheet title={takeName} label="Take menu" size="sm" dismiss="light" onClose={() => setMoreOpen(false)}>
+    {sheets ? <sheets.CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} freeLeft={freeLeft} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} /> : null}
+    {improveTarget && sheets ? <sheets.ImproveTake target={improveTarget} groupId={groupRef.current ?? "group_improve"} onClose={() => setImproveTarget(null)} onStarted={id => { setNotice("Improving. The new take appears here when it is ready."); setSelectedId(id); void refresh(); }} /> : null}
+    {moreOpen && sheets ? <Sheet title={takeName} label="Take menu" size="sm" dismiss="light" onClose={() => setMoreOpen(false)}>
       {selectedJob ? <div className="create-menu-actions"><button type="button" className="btn-quiet min-h-11" onClick={() => { setMoreOpen(false); startFromTake(selectedJob, { newSeed: true }); setForceNew(true); setNotice("Ready for another take. Review the estimate, then Let it rip."); }}>More like this</button>
         <button type="button" className="btn-quiet min-h-11" disabled={locked || !selectedAsset || selectedJob.status !== "succeeded"} onClick={() => { setMoreOpen(false); if (selectedAsset) openImprove(selectedJob, selectedAsset); }}>Improve this take</button>
         <button type="button" className="btn-quiet min-h-11" disabled={locked || selectedJob.kind === "image"} onClick={() => { setMoreOpen(false); startFromTake(selectedJob); setCompareOpen(true); }}>Compare models</button>
         <button type="button" className="btn-quiet min-h-11" onClick={() => { setMoreOpen(false); startFromTake(selectedJob); }}>Edit inputs</button>
         {selectedAsset && selectedJob.status === "succeeded" ? <><button type="button" className="btn-quiet min-h-11" disabled={!projectData.project} onClick={() => void useProjectValue("look")}>Use as project look</button>
           {selectedJob.kind === "image" ? <><button type="button" className="btn-quiet min-h-11" disabled={!projectData.project} onClick={() => void useProjectValue("cast")}>Add to cast</button><button type="button" className="btn-quiet min-h-11" disabled={!projectData.project} onClick={() => void useProjectValue("scene")}>Use as scene</button></> : <AddToEdit jobId={selectedJob.id} disabled={locked} openAfter />}
-          <MediaActions assetId={selectedAsset} kind={selectedJob.kind === "image" ? "image" : "video"} initialName={takeName} onRenamed={name => setJobs(current => current.map(job => job.id === selectedJob.id ? { ...job, displayName: name } : job))} /><a className="btn-quiet min-h-11" href={`/api/media/${selectedAsset}?download=1`}>Download</a>
+          <sheets.MediaActions assetId={selectedAsset} kind={selectedJob.kind === "image" ? "image" : "video"} initialName={takeName} onRenamed={name => setJobs(current => current.map(job => job.id === selectedJob.id ? { ...job, displayName: name } : job))} /><a className="btn-quiet min-h-11" href={`/api/media/${selectedAsset}?download=1`}>Download</a>
         </> : null}</div> : <p className="text-muted">Make a take to see its actions.</p>}
     </Sheet> : null}
     {paid ? <Sheet title={paidLabels[paid.kind]} label="Confirm generation" size="sm" onClose={() => setPaid(null)} footer={<><button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPaid(null)}>Cancel</button><button type="button" className="btn-primary cut label min-h-11 px-6" disabled={locked || !paidEstimate || Boolean(paidEstimate.reviewError)} onClick={confirmPaid}>Let it rip</button></>}>
@@ -1299,7 +1315,7 @@ export function GenerateStudio({
       {paid.kind === "hd" ? <p className="text-muted">{hdModeSays(hdMode)}</p> : null}<PriceLine estimate={paidEstimate} />{paidEstimate?.reviewError ? <p role="alert">{paidEstimate.reviewError}</p> : null}
     </Sheet> : null}
     {compareTakes ? <Sheet title="Compare takes" size="lg" dismiss="light" onClose={() => setCompareTakes(false)}><div className="create-compare-grid">{visibleJobs.filter(job => job.status === "succeeded").slice(0, 2).map(job => <TakeStage key={job.id} jobs={[job]} selectedId={job.id} />)}</div></Sheet> : null}
-    <Picker
+    {sheets ? <sheets.Picker
       open={pickerOpen}
       modelCap={output === "still" ? stillRefMax : videoReferenceMax}
       initial={refs.map((row) => row.use)}
@@ -1341,7 +1357,7 @@ export function GenerateStudio({
         });
       }}
       onClose={() => setPickerOpen(false)}
-    />
+    /> : null}
     </>;
   // The canvas layout view and the inspector's layout sections share one editing state.
   return blocked && blocking.scene && layout ? <layout.LayoutEditorProvider scene={blocking.scene} onChange={scene => setBlocking(current => ({ ...current, scene }))} onReset={() => buildScene(layout)} disabled={locked}>{workspace}</layout.LayoutEditorProvider> : workspace;

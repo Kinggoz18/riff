@@ -26,6 +26,10 @@ const pid = flag("pid") ? Number(flag("pid")) : null;
 const runs = Number(flag("runs", "3"));
 const cpu = Number(flag("cpu", "2"));
 const channel = flag("channel");
+// `--insecure`: the URL is a local HTTPS proxy with a certificate of its own, as when measuring through HTTP/2 the way a CDN serves.
+const insecure = has("insecure");
+// `--screens Editor,Create`: measure only these screens.
+const only = flag("screens")?.split(",").map((name) => name.trim().toLowerCase()) ?? null;
 const label = flag("label", "run");
 const today = new Date().toISOString().slice(0, 10);
 const out = resolve(flag("out", join(repoRoot, ".artifacts", "perf", today)));
@@ -115,9 +119,10 @@ async function throttle(page) {
   const inflight = new Set();
   let lastChange = Date.now();
   cdp.on("Network.requestWillBeSent", (e) => { types.set(e.requestId, e.type ?? "Other"); if (e.type !== "EventSource" && e.type !== "Media") { inflight.add(e.requestId); lastChange = Date.now(); } });
-  // Bytes are counted as they travel, compressed, without the HTTP headers.
+  // Bytes are counted as they travel, compressed and without the HTTP/1.1 headers. HTTP/2 headers are compressed to a few bytes
+  // and Chrome reports them inside the total, so there the total is the body.
   const headers = new Map();
-  cdp.on("Network.responseReceived", (e) => { types.set(e.requestId, e.type ?? types.get(e.requestId) ?? "Other"); headers.set(e.requestId, e.response.encodedDataLength ?? 0); });
+  cdp.on("Network.responseReceived", (e) => { types.set(e.requestId, e.type ?? types.get(e.requestId) ?? "Other"); headers.set(e.requestId, /^h[23]/.test(e.response.protocol ?? "") ? 0 : e.response.encodedDataLength ?? 0); });
   const done = (e) => { if (inflight.delete(e.requestId)) lastChange = Date.now(); };
   cdp.on("Network.loadingFinished", (e) => {
     const type = types.get(e.requestId) ?? "Other";
@@ -179,7 +184,7 @@ async function seed(request) {
 }
 
 const browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: true });
-const setup = await browser.newContext();
+const setup = await browser.newContext({ ignoreHTTPSErrors: insecure });
 let project = null;
 if (has("seed")) project = await seed(setup.request);
 else {
@@ -190,7 +195,7 @@ await setup.close();
 const rssIdle = rssKb(pid);
 
 async function newPage() {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: insecure });
   if (project) await context.addInitScript((id) => { try { sessionStorage.setItem("riff.project", id); } catch {} }, project);
   await context.addInitScript(OBSERVE);
   const page = await context.newPage();
@@ -200,7 +205,7 @@ async function newPage() {
 const median = (xs) => { const s = xs.filter((x) => typeof x === "number").sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
 
 const cold = [];
-for (const screen of SCREENS) {
+for (const screen of SCREENS.filter((s) => !only || only.includes(s.name.toLowerCase()))) {
   const samples = [];
   for (let run = 0; run < runs; run++) {
     const { context, page } = await newPage();
@@ -234,7 +239,8 @@ const rssAfterCold = rssKb(pid);
 // Moving between screens in one tab, the way people use the rail. Timed from the click to the first frame where the new screen
 // has its heading and no skeleton, then to the moment its requests settle.
 const navs = [];
-for (let round = 0; round < runs; round++) {
+// With `--screens`, only those screens' cold loads are measured.
+for (let round = 0; round < (only ? 0 : runs); round++) {
   const { context, page } = await newPage();
   const net = await throttle(page);
   await page.goto(`${base}/`, { waitUntil: "load" });
@@ -255,7 +261,7 @@ for (let round = 0; round < runs; round++) {
   await context.close();
 }
 const navRows = SCREENS.map((s) => ({ to: s.name, shownMs: median(navs.filter((n) => n.to === s.name).map((n) => n.shownMs)), settledMs: median(navs.filter((n) => n.to === s.name).map((n) => n.settledMs)) }));
-for (const n of navRows) console.log(`to ${n.to.padEnd(9)} shown ${String(Math.round(n.shownMs ?? -1)).padStart(5)} ms  settled ${String(Math.round(n.settledMs)).padStart(5)} ms`);
+if (!only) for (const n of navRows) console.log(`to ${n.to.padEnd(9)} shown ${String(Math.round(n.shownMs ?? -1)).padStart(5)} ms  settled ${String(Math.round(n.settledMs)).padStart(5)} ms`);
 
 if (sampler) clearInterval(sampler);
 const rssEnd = rssKb(pid);

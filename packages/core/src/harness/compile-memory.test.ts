@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compileShot, looksNonEnglish, namedCast } from "./compile.js";
-import { emptyMemory, type CastItem } from "./memory.js";
+import { compileShot, looksNonEnglish } from "./compile.js";
+import { emptyMemory, namedCast, type CastItem } from "./memory.js";
 
 const cast = (over: Partial<CastItem>): CastItem => ({ id: "c1", name: "Maya", kind: "person", sourceId: null, sheetAssetId: "ast_1", viewAssetIds: [], description: "braids and a leather jacket", pin: "named", references: [{ source: { type: "asset", id: "ast_1" }, role: "identity", strength: 1 }], identityAssets: [], ...over });
 const memory = (c: CastItem[], rules: Array<{ id: string; text: string; pin: "always" | "named" }> = []) => ({ ...emptyMemory(), cast: c, rules });

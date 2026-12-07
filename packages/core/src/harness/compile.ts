@@ -6,7 +6,7 @@ import { notAPerson } from "../blocking/body-plan.js";
 import { voiceWordsFor } from "./voice-words.js";
 import { lookWithoutDevice } from "../planner/filmed-by.js";
 import { placeOnly } from "../planner/picture-rules.js";
-import type { ProjectMemory } from "./memory.js";
+import { namedCast, type ProjectMemory } from "./memory.js";
 import { layoutClause, layoutPerformance, playbookOf, resolveProfile, type LayoutCast, type ModelProfile, type SchemaFeatures } from "./profiles/index.js";
 import { SHOT_TYPES, type ShotSpec, type ShotType } from "./spec.js";
 import { CAST_AVOID, CAST_LINE, HOLD_AVOID, HOLD_LOOK, HOLD_LOOK_BEFORE } from "../planner/names.js";
@@ -124,19 +124,6 @@ export interface CompileResult {
   excludedCast: string[];
   /** Set when a person named in the words cannot fit. The caller stops before spending. */
   blocked?: string;
-}
-
-/** Cast whose name appears in the words, whole-word and case-insensitive. */
-export function namedCast(text: string, memory: ProjectMemory | null | undefined): string[] {
-  if (!memory) return [];
-  const out: string[] = [];
-  for (const c of memory.cast) {
-    const name = c.name.trim();
-    if (!name) continue;
-    const re = new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu");
-    if (re.test(text)) out.push(c.name);
-  }
-  return out;
 }
 
 const SPANISH_ETC = /\b(?:el|la|los|las|una|para|con|pero|donde|est[aá]|le|des|une|avec|dans|est|ich|der|die|das|und|nicht|mit|uma|não|você|che|della|sono)\b/gi;

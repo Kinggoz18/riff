@@ -97,12 +97,16 @@ function nearestAspect(canvas: { width: number; height: number } | null | undefi
   return [...ASPECT_RATIOS].sort((a, b) => Math.abs((aspectValue(a) ?? 1) - want) - Math.abs((aspectValue(b) ?? 1) - want))[0] ?? "16:9";
 }
 
-export function EditorStudio({ initialProjectId = null, initialShotId, initialJobId = null, review }: { initialProjectId?: string | null; initialShotId: string | null; initialJobId?: string | null; review: "side" | null }) {
+/** The shots as the Editor shows them: speed and transition read from their effects. */
+const shotView = (row: EditorShotView) => ({ ...row, speed: row.effects?.speed, transitionMs: row.effects?.transitionIn?.durationMs });
+
+/** `initialData`: the first view, read by the page on the server. */
+export function EditorStudio({ initialProjectId = null, initialShotId, initialJobId = null, review, initialData = null }: { initialProjectId?: string | null; initialShotId: string | null; initialJobId?: string | null; review: "side" | null; initialData?: EditorData | null }) {
   const frame = useAppFrame();
-  const [data, setData] = useState<EditorData | null>(null);
+  const [data, setData] = useState<EditorData | null>(() => initialData ? { ...initialData, shots: initialData.shots.map(shotView) } : null);
   const [error, setError] = useState<{ message: string; hint: string } | null>(null);
   const [layoutLine, setLayoutLine] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(initialShotId);
+  const [selectedId, setSelectedId] = useState<string | null>(initialShotId ?? initialData?.shots[0]?.id ?? null);
   const [linkedJobId, setLinkedJobId] = useState(initialJobId);
   const [trimDraft, setTrimDraft] = useState<TrimDraft | null>(null);
   const [gesturing, setGesturing] = useState(false);
@@ -148,7 +152,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const [shortcuts, setShortcuts] = useState(false);
   // What the saved sequence can undo or redo, as the server last said. Undo may be pressed while an edit is still saving:
   // the edit lands first, then this is read again, so an undo never goes out with nothing to undo.
-  const history = useRef({ canUndo: false, canRedo: false });
+  const history = useRef({ canUndo: initialData?.canUndo === true, canRedo: initialData?.canRedo === true });
   const lock = useRef(false);
   const groupRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -157,8 +161,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const quiet = useRef<Promise<void>>(Promise.resolve());
   const quietCount = useRef(0);
   const projectRef = useRef(initialProjectId);
-  const sequenceRevision = useRef(0);
-  const shotSources = useRef(new Map<string, string | null>());
+  const sequenceRevision = useRef(typeof initialData?.sequenceRevision === "number" ? initialData.sequenceRevision : 0);
+  const shotSources = useRef(new Map<string, string | null>((initialData?.shots ?? []).map(shot => [shot.id, shot.sourceShotId ?? shot.id])));
   const [edits] = useState(() => new OrderedSave<Record<string, unknown>>(async (key, patch) => {
     const slash = key.indexOf("/");
     const projectId = slash >= 0 ? key.slice(0, slash) : key;
@@ -199,7 +203,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     projectRef.current ??= got.data.project?.id ?? null;
     if (got.data.project) rememberProject(got.data.project.id);
     setError(null);
-    setData({ ...got.data, shots: got.data.shots.map(row => ({ ...row, speed: row.effects?.speed, transitionMs: row.effects?.transitionIn?.durationMs, ...edits.overlay(`${got.data.project?.id}/shot:${authoredShotId(row)}`), ...edits.overlay(`${got.data.project?.id}/${row.id}`), ...(previewTrim.current?.id === row.id ? previewTrim.current : {}) })) });
+    setData({ ...got.data, shots: got.data.shots.map(row => ({ ...shotView(row), ...edits.overlay(`${got.data.project?.id}/shot:${authoredShotId(row)}`), ...edits.overlay(`${got.data.project?.id}/${row.id}`), ...(previewTrim.current?.id === row.id ? previewTrim.current : {}) })) });
     setSelectedId((prev) => prev ?? got.data.shots[0]?.id ?? null);
     return got.data.jobs;
   }, [edits]);
@@ -209,8 +213,17 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
 
   useEffect(() => {
     projectRef.current ??= selectedProject();
+    // The page read the first view on the server. It stands when it is the project this tab is on; another tab may have moved the
+    // server's current project, and then this tab reads its own, as it does without a first view.
+    const first = initialData?.project?.id ?? null;
+    if (first && (projectRef.current === null || projectRef.current === first)) {
+      projectRef.current = first;
+      rememberProject(first);
+      return;
+    }
+    if (first) setSelectedId(initialShotId);
     void load();
-  }, [load]);
+  }, [load, initialData, initialShotId]);
 
   useEffect(() => {
     const onProject = () => {

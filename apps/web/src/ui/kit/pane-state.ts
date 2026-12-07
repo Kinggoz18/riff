@@ -33,6 +33,11 @@ function read(tool: string, fallback: PaneState): PaneState {
 /** Panes start closed; a person's own toggles (button, `[`, `]`) are what is remembered, per tool. */
 export const PANE_DEFAULTS: PaneState = { project: false, inspector: false, tab: "settings" };
 
+/** The panes a tool was left with, before the page has drawn: a part a pane shows can start loading with the page when it was left open. */
+export function savedPanes(tool: string): PaneState {
+  return read(tool, PANE_DEFAULTS);
+}
+
 /**
  * Each tool remembers which panes it left open. Storage can be blocked, so a read or write that throws leaves the defaults.
  * Keys are handled by the frame, which also knows when the screen is narrow and the panes are sheets.

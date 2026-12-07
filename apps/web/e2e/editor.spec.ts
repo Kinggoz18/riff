@@ -101,7 +101,9 @@ test("Editor keeps the frame while the edit loads or fails to load", async ({ pa
     await blocked;
     await route.fulfill({ status: 503, json: { message: "Edit unavailable" } });
   });
-  await page.goto("/editor");
+  // The page renders its first view from the server when it can read one; a project it cannot read leaves the read to the Editor,
+  // which is where loading and failing show.
+  await page.goto("/editor?project=prj_unread");
   try {
     await expect(page.getByText("Loading edit…", { exact: true })).toBeVisible();
     await expect(page.locator(".kit-canvas-header")).toHaveCount(1);

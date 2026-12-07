@@ -30,3 +30,22 @@ export function lazyModule<T>(load: () => Promise<T>) {
   }
   return { load: get, use };
 }
+
+/**
+ * Starts a part's download once the page has loaded and gone quiet, so the first click on it does not wait for the network.
+ * The page's own first download stays without it.
+ */
+export function useIdlePreload(part: { load: () => Promise<unknown> }, delayMs = 2000) {
+  useEffect(() => {
+    let idle: number | null = null;
+    const timer = setTimeout(() => {
+      const run = () => { part.load().catch(() => {}); };
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 4000 });
+      else run();
+    }, delayMs);
+    return () => {
+      clearTimeout(timer);
+      if (idle !== null && typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idle);
+    };
+  }, [part, delayMs]);
+}

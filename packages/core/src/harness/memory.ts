@@ -246,3 +246,16 @@ export function parseScene(raw: unknown): ProjectScene | null {
   const r = rec(raw);
   return { setting: s(r.setting), lighting: s(r.lighting), props: s(r.props), colours: s(r.colours), camera: s(r.camera) };
 }
+
+/** Cast whose name appears in the words, whole-word and case-insensitive. */
+export function namedCast(text: string, memory: ProjectMemory | null | undefined): string[] {
+  if (!memory) return [];
+  const out: string[] = [];
+  for (const c of memory.cast) {
+    const name = c.name.trim();
+    if (!name) continue;
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu");
+    if (re.test(text)) out.push(c.name);
+  }
+  return out;
+}
