@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { httpError, readBilling, runBillingAction } from "@/composition";
+import { httpError, readBilling, readStatement, readStorageDetail, runBillingAction, statementCsv } from "@/composition";
 import { clientCountry, clientIp } from "@/security/client-ip";
 
 export const runtime = "nodejs";
@@ -14,11 +14,22 @@ function failed(e: unknown) {
   return NextResponse.json({ message: err.message, hint: err.hint }, { status: err.status, headers: NO_STORE });
 }
 
-/** `/api/billing/summary`: the person's plan, credit, storage and the plans they can choose. */
+/**
+ * `/api/billing/summary`: the person's plan, credit, storage and the plans they can choose. `statement` (`?cursor=`, or
+ * `?format=csv` for the whole of it as a file) and `storage`: History's Balance and Storage tabs.
+ */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ action: string }> }) {
   const { action } = await ctx.params;
-  if (action !== "summary") return NextResponse.json({ message: "That billing action does not exist.", hint: "Reload the page." }, { status: 404, headers: NO_STORE });
   try {
+    if (action === "statement") {
+      if (req.nextUrl.searchParams.get("format") === "csv") {
+        const name = `riff-statement-${new Date().toISOString().slice(0, 10)}.csv`;
+        return new NextResponse(await statementCsv(), { headers: { ...NO_STORE, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` } });
+      }
+      return NextResponse.json(await readStatement(req.nextUrl.searchParams.get("cursor")), { headers: NO_STORE });
+    }
+    if (action === "storage") return NextResponse.json(await readStorageDetail(), { headers: NO_STORE });
+    if (action !== "summary") return NextResponse.json({ message: "That billing action does not exist.", hint: "Reload the page." }, { status: 404, headers: NO_STORE });
     return NextResponse.json(await readBilling({ ip: clientIp(req.headers), country: clientCountry(req.headers) }), { headers: NO_STORE });
   } catch (e) {
     return failed(e);

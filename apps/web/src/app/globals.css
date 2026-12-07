@@ -833,6 +833,7 @@ body:has(.kit-frame) { overflow: hidden; }
 .kit-status[data-status=Working] i { background: var(--amber); }
 .kit-status[data-status=Queued] i, .kit-status[data-status='Needs you'] i { background: var(--steel-text); }
 .kit-status[data-status=Failed] i { background: var(--blood-text); }
+.kit-status[data-status=Cancelled] i { background: var(--line); }
 .kit-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: 100%; max-height: 85dvh; margin: 0; padding: 0; background: var(--surface); border: 0; border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--elev-3); overflow: hidden; }
 .kit-sheet > aside { height: min(720px, 80dvh); }
 @media (max-width: 899px) {
@@ -976,6 +977,37 @@ a.history-row-cells:hover { background: var(--hover); }
 .history-charges > summary { min-height: 32px; cursor: pointer; }
 .history-charges > ul { display: grid; gap: 8px; padding-top: 8px; }
 .history-charges li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+/* Where people pay from a balance: History's tabs, a take's cost lines, and the Balance and Storage lists, set like the takes. */
+.history-tabs { margin-left: -3px; }
+/* The kind and status filters sit in the header on wide screens and above the takes on narrow ones. */
+.history-filters-narrow { display: none; gap: 8px; padding: 0 8px 16px; }
+.history-download-short { display: none; }
+@media (max-width: 699px) {
+  .history-filters-wide { display: none; }
+  .history-filters-narrow { display: flex; }
+  .history-download-long { display: none; }
+  .history-download-short { display: inline; }
+}
+.history-download { display: inline-flex; align-items: center; min-height: 44px; }
+.history-column > .history-summary { padding: 0 8px 24px; }
+.history-asked { display: grid; gap: 4px; }
+.history-asked .field-label { margin-bottom: 0; }
+.history-cost-lines { display: grid; gap: 8px; }
+.history-cost-lines .field-label { margin-bottom: 0; }
+.history-cost-lines > ul { display: grid; gap: 8px; }
+.history-cost-lines li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.history-cost-what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.history-cost-lines li > [data-price-amount] { flex: none; white-space: nowrap; }
+.history-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding-inline: 8px 12px; border-bottom: 1px solid var(--edge); }
+.history-day li:last-child.history-line { border-bottom: 0; }
+.history-line-what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.history-line-amount { flex: none; text-align: right; white-space: nowrap; }
+.history-line-amount [data-sign=minus] { color: var(--muted); }
+.history-line-link { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.history-line-link:hover { text-decoration-color: var(--text); }
+.history-storage { display: grid; gap: 48px; }
+.history-storage .settings-plan-section { padding-inline: 8px; }
+.history-storage-note { padding: 12px 8px 0; }
 .history-chart { display: grid; gap: 16px; }
 .history-chart > header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .history-chart th, .history-chart td { padding-inline-end: 16px; }

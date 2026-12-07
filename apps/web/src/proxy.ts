@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accountRouteHidden, billingRouteHidden, engagementRouteHidden, hiddenRouteTool, keyRouteHidden, SESSION_COOKIE, signInRequired } from "@riff/core";
+import { accountRouteHidden, billingRouteHidden, engagementRouteHidden, hiddenRouteTool, keyRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, SESSION_COOKIE, signInRequired } from "@riff/core";
 import { deployment } from "@/brand";
 import { crossSiteWrite, unsafeMethod } from "@/security/same-origin";
 
@@ -10,14 +10,53 @@ export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)
 
 const NOT_HERE = { message: "This is not part of this version of Riff.", hint: "Use the tools shown in the menu." };
 
+/**
+ * A rewrite that Next serves itself. Next compares a rewrite's origin with the address the server was started on
+ * (`__NEXT_PRIVATE_ORIGIN`, set by `next start` and the standalone server) and fetches any other origin as an outside
+ * site, but the URL it hands the proxy always says `localhost` for a server on 127.0.0.1. So the rewrite takes the
+ * server's own origin, and `skipProxyUrlNormalize` (next.config.ts) keeps Next from turning it back into `localhost`.
+ */
+function internalUrl(req: NextRequest, pathname: string): URL {
+  const url = req.nextUrl.clone();
+  url.pathname = pathname;
+  const own = process.env.__NEXT_PRIVATE_ORIGIN;
+  if (!own) return url;
+  try {
+    const origin = new URL(own);
+    return new URL(`${url.pathname}${url.search}`, origin.origin);
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The page or route a request is for. The proxy sees the request's own URL (`skipProxyUrlNormalize`), so a client
+ * navigation may name a page with Next's RSC suffixes; every rule below reads the page without them.
+ */
+export function routePath(pathname: string): string {
+  const bare = pathname.replace(/\.segments\/.*$/, "").replace(/\.(?:prefetch\.)?rsc$/, "");
+  return bare === "/index" ? "/" : bare || "/";
+}
+
 export function proxy(req: NextRequest) {
-  const path = req.nextUrl.pathname;
+  const path = routePath(req.nextUrl.pathname);
+  // The services module's own pages (`servicePages`) have a host of their own, named when the server starts. Every request
+  // there goes to them, after the same cross-site check; they do their own sign-in. Elsewhere their route does not exist.
+  const service = servicePagesRoute(deployment, req.headers.get("host"), process.env.RIFF_SERVICE_PAGES_HOST?.trim() || null, path);
+  if (service === "pass") return NextResponse.next();
+  if (service === "serve") {
+    if (crossSiteWrite(req.method, req.headers)) return NextResponse.json({ message: "This request came from another site." }, { status: 403 });
+    const asked = req.nextUrl.pathname;
+    return NextResponse.rewrite(internalUrl(req, `${SERVICE_PAGES_ROUTE}${asked === "/" ? "" : asked}`));
+  }
   // A tool this build leaves out answers as if it never existed, whatever link or saved page led here. So do the
-  // sign-in page in a build where nobody signs in, plans and payments in a build where nobody pays Riff, and the
-  // getting-started list, tips, questions and email links in a build without them.
-  if (hiddenRouteTool(deployment, path) || accountRouteHidden(deployment, path) || billingRouteHidden(deployment, path) || keyRouteHidden(deployment, path) || engagementRouteHidden(deployment, path)) {
+  // sign-in page in a build where nobody signs in, plans and payments in a build where nobody pays Riff, the
+  // getting-started list, tips, questions and email links in a build without them, and the service pages off their host.
+  if (service === "hide" || hiddenRouteTool(deployment, path) || accountRouteHidden(deployment, path) || billingRouteHidden(deployment, path) || keyRouteHidden(deployment, path) || engagementRouteHidden(deployment, path)) {
     if (path.startsWith("/api/")) return NextResponse.json(NOT_HERE, { status: 404 });
-    return NextResponse.rewrite(new URL("/not-in-this-version", req.url), { status: 404 });
+    const hidden = internalUrl(req, "/not-in-this-version");
+    hidden.search = "";
+    return NextResponse.rewrite(hidden, { status: 404 });
   }
   if (crossSiteWrite(req.method, req.headers)) {
     return NextResponse.json({ message: "This request came from another site.", hint: "Use Riff from its own window." }, { status: 403 });

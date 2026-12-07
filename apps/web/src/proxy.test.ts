@@ -9,7 +9,7 @@ vi.mock("@/brand", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { config, proxy } from "./proxy";
+import { config, proxy, routePath } from "./proxy";
 
 /** The matcher is one path pattern with a regular expression group, as Next reads it: `/(<regex>)`. */
 function covered(pathname: string): boolean {
@@ -157,5 +157,68 @@ describe("plans and payments", () => {
     expect(proxy(new NextRequest("http://localhost/api/billing/summary")).status).toBe(401);
     expect(proxy(new NextRequest("http://localhost/settings/plan")).status).toBe(307);
     expect(proxy(signedIn("/api/billing/load", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
+  });
+});
+
+describe("the services module's own pages", () => {
+  const host = (path: string, name: string, init: { method?: string; headers?: Record<string, string> } = {}) =>
+    new NextRequest(`http://${name}${path}`, { ...init, headers: { host: name, ...init.headers } });
+
+  beforeEach(() => {
+    vi.stubEnv("RIFF_SERVICE_PAGES_HOST", "admin.example.com");
+  });
+
+  it("send every request on their host to them online, signed in or not, and nothing of the app", () => {
+    state.deployment = ONLINE;
+    for (const path of ["/", "/users", "/users/acc_1", "/api/sign-in", "/generate", "/settings/plan"]) {
+      const res = proxy(host(path, "admin.example.com"));
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("x-middleware-rewrite"), path).toBe(`http://admin.example.com/service-pages${path === "/" ? "" : path}`);
+    }
+    // The port does not matter, and Next's own files and the app's static files are served as they are.
+    expect(proxy(host("/ledger", "admin.example.com:3100")).headers.get("x-middleware-rewrite")).toContain("/service-pages/ledger");
+    for (const path of ["/_next/static/x.js", "/fonts/saira.woff2", "/art/logo-riff.webp"]) expect(proxy(host(path, "admin.example.com")).headers.get("x-middleware-rewrite"), path).toBeNull();
+  });
+
+  it("refuse a write from another site on their host", () => {
+    state.deployment = ONLINE;
+    expect(proxy(host("/api/sign-in", "admin.example.com", { method: "POST", headers: { origin: "https://evil.example" } })).status).toBe(403);
+  });
+
+  it("do not exist on any other host, or in the free app", () => {
+    state.deployment = ONLINE;
+    for (const path of ["/service-pages", "/service-pages/users", "/service-pages/api/sign-in"]) {
+      const res = proxy(host(path, "app.example.com"));
+      expect(res.status, path).toBe(404);
+    }
+    state.deployment = LOCAL;
+    const res = proxy(host("/users", "admin.example.com"));
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(proxy(host("/service-pages", "admin.example.com")).status).toBe(404);
+  });
+
+  it("are off everywhere while no host is named", () => {
+    vi.stubEnv("RIFF_SERVICE_PAGES_HOST", "");
+    state.deployment = ONLINE;
+    expect(proxy(host("/service-pages/users", "admin.example.com")).status).toBe(404);
+  });
+});
+
+describe("rewrites stay inside the server", () => {
+  it("name the address the server was started on, with the request's path and query", () => {
+    vi.stubEnv("__NEXT_PRIVATE_ORIGIN", "http://127.0.0.1:3100");
+    vi.stubEnv("RIFF_SERVICE_PAGES_HOST", "admin.example.com");
+    state.deployment = ONLINE;
+    expect(proxy(new NextRequest("http://localhost:3100/planner?view=board")).headers.get("x-middleware-rewrite")).toBe("http://127.0.0.1:3100/not-in-this-version");
+    expect(proxy(new NextRequest("http://localhost:3100/users?q=ada", { headers: { host: "admin.example.com" } })).headers.get("x-middleware-rewrite")).toBe("http://127.0.0.1:3100/service-pages/users?q=ada");
+  });
+
+  it("read a page named with Next's RSC suffixes as the page itself", () => {
+    state.deployment = ONLINE;
+    for (const path of ["/planner.rsc", "/planner.prefetch.rsc", "/planner.segments/_tree.segment.rsc"]) {
+      expect(proxy(signedIn(path)).status, path).toBe(404);
+    }
+    expect(routePath("/index.rsc")).toBe("/");
+    expect(routePath("/generate")).toBe("/generate");
   });
 });

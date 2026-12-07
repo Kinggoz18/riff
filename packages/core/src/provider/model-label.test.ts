@@ -26,11 +26,15 @@ describe("a model's name on screen", () => {
       modelName(ONLINE, { provider: "fal", id: "fal-ai/birefnet/v2" }),
       jobModel(ONLINE, "fal-ai/kling-video/o3/pro/video-to-video/edit"),
       jobModel(ONLINE, "alibaba/qwen-image-3/edit"),
+      jobModel(ONLINE, "fal:alibaba/wan-3.0/reference-to-video"),
+      jobModel(ONLINE, "fal:fal-ai/birefnet/v2"),
+      jobModel(ONLINE, "replicate:owner/some-model"),
       missingKeyLine(ONLINE, "fal").message,
       missingKeyLine(ONLINE, "replicate").hint,
     ];
     expect(shown.slice(0, 2)).toEqual(["Qwen Image 3", "Some Model"]);
     expect(shown[2]).toBe("birefnet/v2");
+    expect(shown[6]).toBe("birefnet/v2");
     for (const line of shown) expect(line, line).not.toMatch(NAMES);
     expect(modelLabelParts(ONLINE, { provider: "fal", id: "alibaba/qwen-image-3/edit" }).provider).toBeNull();
   });

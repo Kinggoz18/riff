@@ -5,7 +5,7 @@ import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
-import { sceneDraftOf, takeDestination, takePayload, type HistoryRange } from "@/history-target";
+import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_KIND_FILTERS, type HistoryKind, type HistoryStatus } from "@/history-target";
 import type { EngagementView } from "@/ui/engagement/view";
 
 export { brand, capabilities };
@@ -1977,6 +1977,14 @@ function takeOutcome(job: Job, qa: Awaited<ReturnType<typeof takeReviewData>>) {
   return outcomeOf(job.status, jobNeedsYou(job) || Boolean(qa && ["fail", "held", "unreadable", "capped"].includes(qa.status)));
 }
 
+/** A finished job as History's status filter reads it. Queued and running jobs are none of the three. */
+function historyStatusOf(job: Job): HistoryStatus | null {
+  if (job.status === "succeeded") return "done";
+  if (job.status === "failed") return "failed";
+  if (job.status === "cancelled") return "cancelled";
+  return null;
+}
+
 async function historyItem(job: Job, rows: HistoryCharge[], s: HistoryServices, rt: LocalRuntime) {
   const assetId = takeAssetId(job);
   const payload = takePayload(job);
@@ -1989,10 +1997,21 @@ async function historyItem(job: Job, rows: HistoryCharge[], s: HistoryServices, 
   const preview = asset?.ownerId === job.ownerId && asset.kind !== "audio" ? { id: asset.id, video: asset.kind === "video", hasPoster: asset.kind === "image" || Boolean(asset.posterKey) } : null;
   const title = (asset?.ownerId === job.ownerId ? asset.name : null) || (project?.ownerId === job.ownerId ? project.title : null) || payload.userText || payload.short || payload.prompt || workLine(job.kind, payload.quality);
   const model = rows[0]?.model ?? payload.model ?? null;
-  return { id: job.id, jobId: job.id, at: job.createdAt, title, model, preview, outcome: takeOutcome(job, qa), cost: chargeTotal(rows), qa };
+  const cost = chargeTotal(rows);
+  // Where people pay from a balance, a failed job's charges were all given back.
+  // A cancelled take keeps what it was charged; one that had cost nothing yet says so.
+  const refund = deployment.history !== "charges" ? null
+    : job.status === "failed" ? (cost.microUsd > 0 || cost.unreported ? "refunded" as const : "not-charged" as const)
+    : job.status === "cancelled" && cost.microUsd === 0 && !cost.unreported && !cost.free ? "not-charged" as const : null;
+  return { id: job.id, jobId: job.id, at: job.createdAt, kind: job.kind, status: job.status, title, model, preview, outcome: takeOutcome(job, qa), cost, refund, qa };
 }
 
-export async function readHistory(range: HistoryRange, cursor?: string) {
+/**
+ * History, newest first. Where History shows only what was paid for (`deployment.history` "charges"), `filter` narrows it
+ * to a kind and a status, cancelled takes are listed too, and a failed take reads as refunded or not charged: a failed
+ * job's charges always go back to the balance.
+ */
+export async function readHistory(range: HistoryRange, cursor?: string, filter: { kind?: HistoryKind | null; status?: HistoryStatus | null } = {}) {
   const rt = await runtime();
   const s = await getServices();
   const { id: ownerId } = await identity.currentUser();
@@ -2018,11 +2037,14 @@ export async function readHistory(range: HistoryRange, cursor?: string) {
     list.push(row);
     byJob.set(row.jobId, list);
   }
-  const listed = jobs.filter(job => byJob.has(job.id) || (job.status !== "cancelled" && HISTORY_KINDS.includes(job.kind) && (!since || job.createdAt >= since)));
+  const charged = deployment.history === "charges";
+  const kinds = filter.kind ? (HISTORY_KIND_FILTERS.find(k => k.id === filter.kind)?.kinds ?? []) as readonly Job["kind"][] : null;
+  const wanted = (job: Job) => (!kinds || kinds.includes(job.kind)) && (!filter.status || historyStatusOf(job) === filter.status);
+  const listed = jobs.filter(job => (byJob.has(job.id) || ((charged || job.status !== "cancelled") && HISTORY_KINDS.includes(job.kind) && (!since || job.createdAt >= since))) && (!charged || wanted(job)));
   const matched = new Set(listed.map(job => job.id));
   const rows = [
     ...listed.map(job => ({ id: job.id, at: job.createdAt, job, charge: null })),
-    ...charges.filter(row => !row.jobId || !matched.has(row.jobId)).map(charge => ({ id: charge.id, at: charge.at, job: null, charge })),
+    ...(charged && (filter.kind || filter.status) ? [] : charges.filter(row => !row.jobId || !matched.has(row.jobId)).map(charge => ({ id: charge.id, at: charge.at, job: null, charge }))),
   ];
   const newest = (a: Array<string | number>, b: Array<string | number>) => compareKeys(b, a);
   const key = (row: typeof rows[number]) => [row.at, row.id];
@@ -2030,7 +2052,7 @@ export async function readHistory(range: HistoryRange, cursor?: string) {
   const items = await Promise.all(page.items.map(async row => {
     if (row.job) return historyItem(row.job, byJob.get(row.job.id) ?? [], s, rt);
     const charge = row.charge!;
-    return { id: row.id, jobId: null, at: row.at, title: workLine(charge.kind), model: charge.model, preview: null, outcome: "ready" as const, cost: chargeTotal([charge]), qa: null };
+    return { id: row.id, jobId: null, at: row.at, kind: null, status: null, title: workLine(charge.kind), model: charge.model, preview: null, outcome: "ready" as const, cost: chargeTotal([charge]), refund: null, qa: null };
   }));
   const failed = listed.filter(job => job.status === "failed");
   return { items, nextCursor: page.nextCursor, daily: ledger.daily, accuracy: ledger.accuracy, summary: {
@@ -2458,6 +2480,47 @@ export async function readBilling(meta: BillingMeta): Promise<{ summary: Billing
   const summary = await billing.summary(user.id, meta);
   const [plans, worth] = await Promise.all([billing.plans(user.id), creditWorth()]);
   return { summary, plans, worth };
+}
+
+/** History's Balance tab: the signed-in person's statement, a page at a time. */
+export async function readStatement(cursor: string | null) {
+  const billing = await billingService();
+  const user = await identity.currentUser();
+  return billing.statement(user.id, { cursor, limit: 50 });
+}
+
+/** The whole statement as CSV, read a page at a time as it is sent. Text that a spreadsheet would run is quoted inert. */
+export async function statementCsv(): Promise<ReadableStream<Uint8Array>> {
+  const billing = await billingService();
+  const user = await identity.currentUser();
+  const encoder = new TextEncoder();
+  const cell = (value: string | number | null) => {
+    if (value === null) return "";
+    const text = typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${value}` : String(value);
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode("date_utc,entry,job,credit_usd,paid_usd,estimated,note\r\n"));
+      let cursor: string | null = null;
+      do {
+        const page = await billing.statement(user.id, { cursor, limit: 200 });
+        for (const line of page.lines) {
+          const row = [line.at, line.kind, line.job ? `${line.job.kind} ${line.job.id}` : null, line.creditMicroUsd === 0 ? null : line.creditMicroUsd / 1e6, line.paidMicroUsd === null ? null : line.paidMicroUsd / 1e6, line.estimated ? "yes" : null, line.note];
+          controller.enqueue(encoder.encode(`${row.map(cell).join(",")}\r\n`));
+        }
+        cursor = page.nextCursor;
+      } while (cursor);
+      controller.close();
+    },
+  });
+}
+
+/** History's Storage tab: what the signed-in person stores against their plan's room, largest files first. */
+export async function readStorageDetail() {
+  const billing = await billingService();
+  const user = await identity.currentUser();
+  return billing.storageDetail(user.id, 12);
 }
 
 /**

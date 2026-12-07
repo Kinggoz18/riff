@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -234,5 +234,31 @@ describe("who pays the model providers", () => {
     expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/stripe`)).toBe(false);
     expect(signInRequired(ONLINE, `${PAYMENT_EVENT_ROUTE}/paystack`)).toBe(false);
     for (const path of ["/api/billing/summary", "/api/billing/load", "/settings/plan", "/api/billing/eventsx"]) expect(signInRequired(ONLINE, path), path).toBe(true);
+  });
+});
+
+describe("servicePages", () => {
+  it("are none in the free app and on a host of their own online", () => {
+    expect(LOCAL.servicePages).toBe("none");
+    expect(ONLINE.servicePages).toBe("own-host");
+  });
+  it("serve every path of their host, pass Next's and static files, and hide their route elsewhere", () => {
+    expect(servicePagesRoute(ONLINE, "Admin.Example.com:443", "admin.example.com", "/users")).toBe("serve");
+    expect(servicePagesRoute(ONLINE, "admin.example.com", "admin.example.com", "/api/sign-in")).toBe("serve");
+    expect(servicePagesRoute(ONLINE, "admin.example.com", "admin.example.com", "/_next/static/a.js")).toBe("pass");
+    expect(servicePagesRoute(ONLINE, "admin.example.com", "admin.example.com", "/art/logo.webp")).toBe("pass");
+    expect(servicePagesRoute(ONLINE, "app.example.com", "admin.example.com", "/users")).toBeNull();
+    expect(servicePagesRoute(ONLINE, "app.example.com", "admin.example.com", SERVICE_PAGES_ROUTE)).toBe("hide");
+    expect(servicePagesRoute(ONLINE, "app.example.com", "admin.example.com", `${SERVICE_PAGES_ROUTE}/users`)).toBe("hide");
+    expect(servicePagesRoute(ONLINE, "admin.example.com", null, "/users")).toBeNull();
+    expect(servicePagesRoute(LOCAL, "admin.example.com", "admin.example.com", "/users")).toBeNull();
+    expect(servicePagesRoute(LOCAL, "admin.example.com", "admin.example.com", `${SERVICE_PAGES_ROUTE}/users`)).toBe("hide");
+  });
+});
+
+describe("history", () => {
+  it("shows everything in the free app and only what was paid for online", () => {
+    expect(LOCAL.history).toBe("full");
+    expect(ONLINE.history).toBe("charges");
   });
 });

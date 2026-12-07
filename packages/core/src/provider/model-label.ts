@@ -1,6 +1,6 @@
 import type { Deployment } from "../deployment.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
-import { providerLabel, type ProviderKind } from "./models.js";
+import { parseRolePick, PROVIDER_KINDS, providerLabel, type ProviderKind } from "./models.js";
 import { listedPresetId, presetDisplayName, providerPresets } from "./presets.js";
 
 /** What naming a model depends on. `recastNaming` absent reads as "model", as before it existed. */
@@ -59,7 +59,12 @@ export function modelName(deployment: Names, model: { provider?: ProviderKind | 
  * there choose models by id), and its name where they are not.
  */
 export function jobModel(deployment: Names, id: string): string {
-  return plainRecast(deployment, id) ?? (deployment.providerNames === "hidden" ? modelName(deployment, { id }) : id);
+  const recast = plainRecast(deployment, id);
+  if (recast) return recast;
+  if (deployment.providerNames !== "hidden") return id;
+  // A job saved before its first call keeps the pick it was asked with ("fal:alibaba/…"), which names the provider.
+  const pick = PROVIDER_KINDS.some((kind) => id.toLowerCase().startsWith(`${kind}:`)) ? parseRolePick(id) : null;
+  return modelName(deployment, pick ?? { id });
 }
 
 

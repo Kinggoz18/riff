@@ -113,6 +113,20 @@ export type Deployment = {
    * be turned off, and how often it appears changed, without a new build.
    */
   engagement: EngagementMode;
+  /**
+   * Pages the services module serves itself, on a host of their own, such as the service's own operator screens.
+   * `none`: there are none, and their route answers 404 on every host. `own-host`: every request to the host named at run
+   * time (`RIFF_SERVICE_PAGES_HOST`) goes to the services module's pages and nothing of the app is served there; their
+   * route answers 404 on every other host. Their screens, sign-in and permissions are the services module's own.
+   */
+  servicePages: ServicePages;
+  /**
+   * How much of a take History shows. `full`: everything recorded, including what was sent to the model, each call and how
+   * close the listed estimate came. `charges`: what the person asked for, the model's name, the result and what it cost
+   * them, with filters by kind and status, and their balance and storage beside it; no request bodies, call records or
+   * estimate checks.
+   */
+  history: HistoryDetail;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -129,6 +143,8 @@ export type EngagementMode = "off" | "on";
 export type RecastNaming = "model" | "plain";
 export type Indexing = "default" | "noindex";
 export type UploadRoute = "server" | "direct";
+export type ServicePages = "none" | "own-host";
+export type HistoryDetail = "full" | "charges";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -150,6 +166,8 @@ export const LOCAL: Deployment = {
   uploads: "server",
   publicPages: [],
   engagement: "off",
+  servicePages: "none",
+  history: "full",
 };
 
 export const ONLINE: Deployment = {
@@ -172,6 +190,8 @@ export const ONLINE: Deployment = {
   uploads: "direct",
   publicPages: ["/explore", "/tools", "/features"],
   engagement: "on",
+  servicePages: "own-host",
+  history: "charges",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -279,6 +299,33 @@ export const EMAIL_LINK_ROUTES = ["/api/email", "/email"] as const;
 /** True for an engagement route in a deployment without engagement, which answers as if it never existed. */
 export function engagementRouteHidden(deployment: Deployment, pathname: string): boolean {
   return deployment.engagement !== "on" && ENGAGEMENT_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+/**
+ * Where the services module's own pages are served inside the app (`servicePages`). Nobody links here: on the service
+ * pages' host every request is sent here, and on any other host the route answers as if it never existed.
+ */
+export const SERVICE_PAGES_ROUTE = "/service-pages";
+
+/**
+ * What the app does with a request because of the services module's pages. `serve`: it is for the service pages' host,
+ * so it goes to their route (`SERVICE_PAGES_ROUTE`), whatever its path; `pass`: Next's own files and the app's static
+ * files, which every host serves; `hide`: the service pages' route asked for on another host, or in a deployment without
+ * them; null: an ordinary request for the app. `host` is the request's host name; `pagesHost` the one named at run time.
+ */
+export function servicePagesRoute(deployment: Deployment, host: string | null, pagesHost: string | null, pathname: string): "serve" | "pass" | "hide" | null {
+  const own = deployment.servicePages === "own-host" && !!pagesHost && !!host && hostName(host) === hostName(pagesHost);
+  if (own) {
+    if (pathname.startsWith("/_next/") || pathname === "/favicon.ico") return "pass";
+    if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return "pass";
+    return "serve";
+  }
+  return under(pathname, SERVICE_PAGES_ROUTE) ? "hide" : null;
+}
+
+/** A host header or name without its port, in lower case. */
+function hostName(host: string): string {
+  return host.trim().toLowerCase().replace(/:\d+$/, "");
 }
 
 /**

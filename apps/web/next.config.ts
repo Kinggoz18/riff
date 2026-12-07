@@ -12,14 +12,22 @@ const nodeInstrumentation = join(root, "src/instrumentation.node.ts");
 const servicesModule = process.env.RIFF_SERVICES_MODULE?.trim() || null;
 const servicesPackage = servicesModule ? servicesModule.split("/").slice(0, servicesModule.startsWith("@") ? 2 : 1).join("/") : null;
 const servicesExternal = (process.env.RIFF_SERVICES_EXTERNAL ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+// The services module's own pages (`deployment.servicePages`), as a package specifier (`RIFF_SERVICE_PAGES_MODULE`), in place
+// of `src/service-pages.ts`, which has none. They are compiled like the app's own pages and may use its components through
+// `@riff/web/...`, this app's `src`, as the app's own routes import them.
+const servicePagesModule = process.env.RIFF_SERVICE_PAGES_MODULE?.trim() || null;
 // Next keys its build cache on its own settings, not on what the webpack function below changes. Without this, building the
 // free app and then the online service in one checkout reused the free app's compiled services in the online build.
-const buildVariant = JSON.stringify({ services: servicesModule, external: servicesExternal, fixtures: process.env.RIFF_E2E === "1" });
+const buildVariant = JSON.stringify({ services: servicesModule, pages: servicePagesModule, external: servicesExternal, fixtures: process.env.RIFF_E2E === "1" });
 
 const PUBLIC_FILES = ["/fonts/:path*", "/art/:path*", "/styles/:path*", "/guide/:path*", "/layout/:path*", "/favicon.ico"];
 
 const config: NextConfig = {
   output: "standalone",
+  // The proxy's rewrites (a hidden tool's 404, the service pages' host) name the address the server was started on, and
+  // this keeps Next from turning that back into `localhost`: Next compares rewrites with the started address (127.0.0.1
+  // online) and fetched every other one again as an outside site (`proxy.ts`, `internalUrl`).
+  skipProxyUrlNormalize: true,
   outputFileTracingIncludes: { "/**": ["../../node_modules/ffmpeg-static/**", "../../node_modules/ffprobe-static/**", "../../node_modules/@mediapipe/tasks-vision/**", "../../node_modules/three/build/**", "../../node_modules/three/package.json"] },
   // The deployment is fixed when the app is built, so the pages, the proxy and the server always agree on it (`brand.ts`).
   env: { RIFF_BUILD_FIXTURES: process.env.RIFF_E2E === "1" ? "1" : "0", RIFF_DEPLOYMENT: process.env.RIFF_DEPLOYMENT ?? "", RIFF_RELEASE: process.env.RIFF_RELEASE ?? "" },
@@ -41,6 +49,13 @@ const config: NextConfig = {
       cfg.resolve.alias = { ...cfg.resolve.alias, "@riff/local/services$": servicesModule };
       // The services module lives outside this repository; its own imports of Riff's packages resolve from here.
       cfg.resolve.modules = [...(cfg.resolve.modules ?? ["node_modules"]), join(root, "../../node_modules")];
+    }
+    cfg.resolve.alias = { ...cfg.resolve.alias, "@riff/web": join(root, "src") };
+    // Swapped before resolving: `@riff/web/*` is also a tsconfig path, which Next resolves ahead of any alias.
+    if (servicePagesModule) {
+      cfg.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@riff\/web\/service-pages$/, (resource: { request: string }) => { resource.request = servicePagesModule; }));
+      // The pages live outside this repository; `next` and React resolve from this app's own packages.
+      cfg.resolve.modules = [...(cfg.resolve.modules ?? ["node_modules"]), join(root, "node_modules"), join(root, "../../node_modules")];
     }
     if (process.env.RIFF_E2E !== "1" && process.env.NODE_ENV === "production") {
       cfg.plugins.push(new webpack.NormalModuleReplacementPlugin(/(?:^|[\\/])(?:fixture-provider|fake-store)\.[jt]s$/, (resource: { request: string }) => {

@@ -22,6 +22,9 @@ export type PublicUsageRow = {
   at: string;
   kind: UsageEntry["kind"];
   model: string;
+  /** How much of the model's unit the call used (1 image, 5 seconds), for a take's charge breakdown. */
+  units: UsageEntry["units"];
+  unit: UsageEntry["unit"];
   costMicroUsd: MicroUsd;
   costSource: UsageEntry["costSource"];
   estimateMicroUsd: MicroUsd | null;
@@ -46,6 +49,8 @@ export function publicUsageRow(row: UsageEntry): PublicUsageRow {
     at: row.at,
     kind: row.kind,
     model: row.model,
+    units: row.units,
+    unit: row.unit,
     costMicroUsd: row.costMicroUsd,
     costSource: row.costSource,
     estimateMicroUsd: row.estimateMicroUsd,

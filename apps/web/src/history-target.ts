@@ -5,6 +5,34 @@ import { deployment as thisDeployment } from "@/brand";
 export type HistoryRange = "7" | "30" | "all";
 export const historyRange = (raw: string | null | undefined): HistoryRange => raw === "30" || raw === "all" ? raw : "7";
 
+/**
+ * The kinds History filters by where it shows only what was paid for (`deployment.history` "charges"), and the job kinds
+ * each covers. A job of any other kind is under none of them.
+ */
+export const HISTORY_KIND_FILTERS = [
+  { id: "image", label: "Image", kinds: ["image"] },
+  { id: "video", label: "Video", kinds: ["video"] },
+  { id: "edit", label: "Edit", kinds: ["edit", "cutout"] },
+  { id: "recast", label: "Recast", kinds: ["recast"] },
+  { id: "export", label: "Export", kinds: ["export", "stitch", "trim"] },
+] as const satisfies ReadonlyArray<{ id: string; label: string; kinds: readonly Job["kind"][] }>;
+export type HistoryKind = (typeof HISTORY_KIND_FILTERS)[number]["id"];
+
+/** Done, failed or cancelled; null for every take. */
+export type HistoryStatus = "done" | "failed" | "cancelled";
+
+export const historyKind = (raw: string | null | undefined): HistoryKind | null => HISTORY_KIND_FILTERS.find((k) => k.id === raw)?.id ?? null;
+export const historyStatus = (raw: string | null | undefined): HistoryStatus | null => (raw === "done" || raw === "failed" || raw === "cancelled" ? raw : null);
+
+/** The History word for a job's kind ("Image", "Export"), or null for a kind History does not name. */
+export function historyKindLabel(kind: Job["kind"]): string | null {
+  return HISTORY_KIND_FILTERS.find((k) => (k.kinds as readonly string[]).includes(kind))?.label ?? null;
+}
+
+/** History's tabs where people pay from a balance: their takes, their statement and their storage. */
+export type HistoryTab = "takes" | "balance" | "storage";
+export const historyTab = (raw: string | null | undefined): HistoryTab => (raw === "balance" || raw === "storage" ? raw : "takes");
+
 type TakePayload = {
   projectId?: string;
   memoryProjectId?: string;

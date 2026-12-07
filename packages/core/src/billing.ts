@@ -139,6 +139,34 @@ export type LoadQuote = {
  */
 export type LoadAmount = { creditMicroUsd: MicroUsd } | { creditMinor: number };
 
+/**
+ * One line of a person's statement, newest first: credit added or taken (`creditMicroUsd`, signed), or money paid that adds
+ * no credit (a fee, a plan payment: `creditMicroUsd` 0 and `paid` set). A job's charges are one line, and so are its refunds.
+ */
+export type StatementLine = {
+  id: string;
+  at: IsoTime;
+  kind: "load" | "fee" | "plan" | "plan-credit" | "charge" | "refund" | "correction" | "lapsed";
+  /** The job a charge or refund was for, and its kind ("image", "video", "edit", "recast", "export"). */
+  job: { id: string; kind: string } | null;
+  creditMicroUsd: MicroUsd;
+  /** What the person paid for this line, in dollars, when it is money rather than credit. */
+  paidMicroUsd: MicroUsd | null;
+  /** The charge is the listed-price estimate, because the provider's bill never came. */
+  estimated: boolean;
+  /** A short note an admin gave for a correction. */
+  note: string | null;
+};
+
+export type Statement = { lines: StatementLine[]; nextCursor: string | null };
+
+/** What fills the person's storage: the total against their plan's room, and their largest files first. */
+export type StorageDetail = {
+  usedBytes: number;
+  quotaBytes: number;
+  largest: Array<{ assetId: string; name: string | null; kind: string; bytes: number; createdAt: IsoTime }>;
+};
+
 /** Where a request came from: its address, and the country the network says it is in (null when unknown). */
 export type BillingMeta = { ip: string; country: string | null };
 
@@ -181,6 +209,10 @@ export interface BillingService {
   /** Someone came back from a payment page with its reference: their own open payment is read back from the processor now. */
   confirmPayment(userId: string, reference: string): Promise<BillingSummary>;
   assertRoom(userId: string, bytes: number): Promise<void>;
+  /** The person's statement (History's Balance tab and its download), a page at a time. */
+  statement(userId: string, page?: { cursor?: string | null; limit?: number }): Promise<Statement>;
+  /** Storage used, the plan's room and the largest files (History's Storage tab). */
+  storageDetail(userId: string, limit?: number): Promise<StorageDetail>;
   /** A processor's report: its name in the route, the body exactly as sent, and the request's headers. */
   event(processor: string, body: string, headers: { get(name: string): string | null }): Promise<{ status: number }>;
 }
