@@ -166,10 +166,12 @@ export function useEstimate(query: EstimateQuery | null): Estimate | null {
   const hasGuide = query?.hasGuide;
   const hasAudio = query?.hasAudio;
   const describe = query?.describe;
+  // Which generative edit: sound effects, a voice or a lip sync each have their own model and price.
+  const op = query?.op;
   const params = useMemo(() => {
     if (!kind) return "";
-    return estimateParams({ ...JSON.parse(mediaKey), kind, durationSec, durationsSec: durationsKey?.split(",").map(Number), shots, count, packs, motionGuide, upscale, missing, hasReferences, hasGuide, hasAudio, describe });
-  }, [mediaKey, kind, durationSec, durationsKey, shots, count, packs, motionGuide, upscale, missing, hasReferences, hasGuide, hasAudio, describe]);
+    return estimateParams({ ...JSON.parse(mediaKey), kind, durationSec, durationsSec: durationsKey?.split(",").map(Number), shots, count, packs, motionGuide, upscale, missing, hasReferences, hasGuide, hasAudio, describe, op });
+  }, [mediaKey, kind, durationSec, durationsKey, shots, count, packs, motionGuide, upscale, missing, hasReferences, hasGuide, hasAudio, describe, op]);
 
   useEffect(() => {
     if (!params) {

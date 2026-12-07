@@ -74,3 +74,19 @@ it("a strict-mode remount with the same inputs still gets a price", async () => 
   await act(async () => { pending.at(-1)!(Response.json({ oneTake: 500000, upTo: 500000, lines: [] })); });
   expect(latest?.oneTake).toBe(500000);
 });
+
+it("asks for each generative edit's own price, not the price of an area fix", async () => {
+  const pending: Array<(response: Response) => void> = [];
+  const fetcher = vi.fn((_url: string) => new Promise<Response>(resolve => pending.push(resolve)));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { view = create(createElement(Probe, { query: { kind: "edit", op: "extend", durationSec: 5 } })); });
+  expect(new URL(fetcher.mock.calls[0]![0], "http://localhost").searchParams.get("op")).toBe("extend");
+  await act(async () => { pending[0]!(Response.json({ oneTake: 1_120_000, upTo: 1_120_000, lines: [] })); });
+  expect(latest?.oneTake).toBe(1_120_000);
+  // Sound effects on the same five seconds is its own quote: the extend's price is never shown for it.
+  await act(async () => { view!.update(createElement(Probe, { query: { kind: "edit", op: "sfx", durationSec: 5 } })); });
+  expect(latest).toBeNull();
+  expect(new URL(fetcher.mock.calls[1]![0], "http://localhost").searchParams.get("op")).toBe("sfx");
+  await act(async () => { pending[1]!(Response.json({ oneTake: 75_000, upTo: 75_000, lines: [] })); });
+  expect(latest?.oneTake).toBe(75_000);
+});

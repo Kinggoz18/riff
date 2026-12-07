@@ -48,6 +48,10 @@ export const FAL_LISTED_RATES: Record<string, Record<string, string>> = {
   "fal-ai/stable-audio-25/text-to-audio": { usd_per_run: "0.20" },
   // https://fal.ai/models/fal-ai/elevenlabs/music fetched 2026-11-12: $0.60 for each minute of output, in whole minutes.
   "fal-ai/elevenlabs/music": { usd_per_second: "0.01", billed_step_seconds: "60" },
+  // https://fal.ai/models/mirelo-ai/sfx2.0/video-to-audio fetched 2026-12-07: $0.015 for each second of sound, for each sample
+  // (the page also shows a lower introductory price for a time). Riff asks for one sample. The listed price is kept, so an
+  // estimate never under-reports.
+  "mirelo-ai/sfx2.0/video-to-audio": { usd_per_second: "0.015" },
   // https://fal.ai/models/fal-ai/sync-lipsync/v2 fetched 2026-11-12: $3 for each minute of video.
   "fal-ai/sync-lipsync/v2": { usd_per_second: "0.05" },
   // https://fal.ai/models/fal-ai/sam-3/video fetched 2026-11-16: $0.005 for each 16 frames of the clip sent. The estimate does

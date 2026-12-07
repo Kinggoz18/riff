@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { falListedRates, FAL_LISTED_RATES, REPLICATE_LISTED_RATES, replicateListedRates } from "./listed-prices.js";
 import { estimateVideoCall, requestExtras } from "./rates.js";
-import { listedRateFromRaw, priceCallPlan } from "../usage/estimate.js";
+import { estimate, listedRateFromRaw, priceCallPlan } from "../usage/estimate.js";
 import { providerPresets } from "./presets.js";
 
 const call = (endpoint: string, durationSec: number, resolution = "model default", generateAudio = false) =>
@@ -33,6 +33,13 @@ describe("every paid step has a price: from the provider, else a named source", 
     expect(falListedRates("someone/unknown")).toEqual({});
     expect(falListedRates("minimax/h3-max/3d-to-video", { usd_per_second_480p: "0.06" })).toMatchObject({ usd_per_second_480p: "0.06", usd_per_request: "0.50" });
   });
+  it("sound effects on Mirelo SFX 2.0 are priced by the clip's seconds, not as a clip edit", () => {
+    const id = "mirelo-ai/sfx2.0/video-to-audio";
+    const quote = estimate({ kind: "edit", model: id, durationSec: 5 }, { [id]: listedRateFromRaw(id, falListedRates(id)) });
+    expect(quote.oneTake).toBe(75_000);
+    expect(quote.lines[0]).toMatchObject({ model: id, units: 5, unit: "second" });
+  });
+
   it("an estimate's line for such a model carries the fee, once for each call", () => {
     const [line] = priceCallPlan([{ label: "Draft", model: "minimax/h3-max/3d-to-video", calls: 2, durationSec: 4, resolution: "480p" }], { "minimax/h3-max/3d-to-video": { model: "minimax/h3-max/3d-to-video", unit: "second", microUsd: 50_000, tariffs: FAL_LISTED_RATES["minimax/h3-max/3d-to-video"] } } as never);
     expect(line!.microUsd).toBe(1_500_000);
