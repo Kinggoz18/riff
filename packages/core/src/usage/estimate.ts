@@ -145,7 +145,9 @@ export function listedRateFromRaw(id: string, rates: Record<string, string>, res
   }
   // Billed by the token, and the provider reports no count for a call. One call is priced at a named upper bound of what
   // Riff sends and asks back, so a planner call or a check has a figure, not "no price listed".
-  const tokenIn = Number(rates.usd_per_million_input_tokens), tokenOut = Number(rates.usd_per_million_output_tokens);
+  // A model priced only by what goes in (a speech model bills the words it reads) has no price for what comes back.
+  const listed = (raw: string | undefined) => (raw === undefined ? 0 : Number(raw));
+  const tokenIn = listed(rates.usd_per_million_input_tokens), tokenOut = listed(rates.usd_per_million_output_tokens);
   if (Number.isFinite(tokenIn) && Number.isFinite(tokenOut) && tokenIn + tokenOut > 0) {
     return { model: id, unit: "run", microUsd: usdToMicros((tokenIn * TOKEN_CALL_BOUND.input + tokenOut * TOKEN_CALL_BOUND.output) / 1_000_000) };
   }
