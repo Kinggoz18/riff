@@ -264,17 +264,16 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
           ) : null}
           {checkBox}
           {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
-          <div className="setup-actions">
-            <button type="submit" className="btn-primary cut label min-h-11 text-sm" disabled={busy}>
-              {busy ? "Working…" : step === "email" ? "Email me a code" : step === "reset" ? "Set password and sign in" : step === "restore" ? "Restore and sign in" : "Sign in"}
-            </button>
-          </div>
-          <div className="setup-actions">
+          {/* The main action spans the field's width, right under it; any other way on sits centred beneath, quiet. */}
+          <button type="submit" className="btn-primary cut label min-h-11 w-full text-sm" disabled={busy}>
+            {busy ? "Working…" : step === "email" ? "Email me a code" : step === "reset" ? "Set password and sign in" : step === "restore" ? "Restore and sign in" : "Sign in"}
+          </button>
+          <div className="sign-in-alt">
             {step === "email" ? <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={() => { setError(null); setStep("password"); }}>Use a password instead</button> : null}
             {step === "password" ? (
               <>
                 <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy || !email} onClick={() => void askCode("reset", "reset")}>Forgot password?</button>
-                <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={restart}>Use a code instead</button>
+                <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={restart}>Email me a code instead</button>
               </>
             ) : null}
             {step === "code" || step === "reset" || step === "restore" ? (
