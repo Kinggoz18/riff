@@ -1130,6 +1130,10 @@ a.history-row-cells:hover { background: var(--hover); }
 
 .kit-take-sent, .kit-take-review { display: flex; flex-direction: column; gap: 16px; font-size: var(--fs-body); }
 .kit-take-sent .label { font-size: var(--fs-label); }
+/* What Riff added: each reason once, small and muted, over the lines it added. */
+.kit-take-sent [data-added-why], .kit-take-sent [data-added-why] > li { display: grid; gap: 8px; font-size: var(--fs-small); line-height: 1.5; }
+.kit-take-sent [data-added-why] { gap: 16px; }
+.kit-take-sent [data-added-why] ul { display: grid; gap: 8px; }
 
 .kit-workspace .label { font-size: var(--fs-label); }
 .kit-workspace .font-mono { font-size: var(--fs-mono); }

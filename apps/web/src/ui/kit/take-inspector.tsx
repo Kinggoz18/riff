@@ -11,16 +11,45 @@ function pictureName(use: ReferenceUse, index: number): string {
   return use.character || (pack ? `${pack.label} style picture` : `Picture ${index + 1}`);
 }
 
+const plainNote = (text: string) => text.trim().replace(/[.\s]+$/, "").toLowerCase();
+
+/**
+ * The notes under what was sent, each once. A note that only repeats the reason already shown beside a line Riff added is
+ * left out: the compiler records that reason in both places, and every added rule would otherwise print it again.
+ */
+export function sentNotes(compile?: Pick<FrozenCompile, "notes" | "flags" | "why">): string[] {
+  const shown = new Set((compile?.why ?? []).map(plainNote));
+  const seen = new Set<string>();
+  return [...(compile?.notes ?? []), ...(compile?.flags ?? [])].filter((note) => {
+    const key = plainNote(note);
+    if (!key || shown.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The lines Riff added, in runs that share a reason, so each reason is said once, above its lines. */
+export function addedByReason(added: readonly string[], why?: readonly string[]): Array<{ reason: string | null; lines: string[] }> {
+  const groups: Array<{ reason: string | null; lines: string[] }> = [];
+  added.forEach((text, index) => {
+    const reason = why?.[index] || null;
+    const last = groups[groups.length - 1];
+    if (last && last.reason === reason) last.lines.push(text);
+    else groups.push({ reason, lines: [text] });
+  });
+  return groups;
+}
+
 /** The saved take is the authority here; later project edits cannot change this view. */
 export function TakeSent({ words = "", prompt = "", model, compile, references = [] }: { words?: string; prompt?: string; model?: string; compile?: FrozenCompile; references?: ReferenceUse[] }) {
   return <div className="kit-take-sent" data-sent-panel>
     <p className="label">What was sent</p>
     <p className="harness-diff" data-diff>{sentDiff(words, prompt || words).map((part, index) => part.kind === "added" ? <ins key={index}>{part.text}</ins> : part.kind === "removed" ? <del key={index}>{part.text}</del> : <span key={index}>{part.text}</span>)}</p>
-    {compile?.added?.length ? <><p className="label">What Riff added, and why</p><ul aria-label="What Riff added, and why" data-added-why>{compile.added.map((text, index) => <li key={`${index}-${text.slice(0, 24)}`}><span>{text}</span>{compile.why?.[index] ? <span className="text-muted"> · {compile.why[index]}</span> : null}</li>)}</ul></> : null}
+    {compile?.added?.length ? <><p className="label">What Riff added, and why</p><ul aria-label="What Riff added, and why" data-added-why>{addedByReason(compile.added, compile.why).map((group, index) => <li key={`${index}-${group.reason ?? ""}`}>{group.reason ? <p className="text-muted">{group.reason}</p> : null}<ul>{group.lines.map((text, line) => <li key={line}>{text}</li>)}</ul></li>)}</ul></> : null}
     {model ? <p className="font-mono">{jobModel(deployment, model)}</p> : null}
     {references.length ? <ul aria-label="Pictures sent">{references.map((use, index) => <li key={`${use.source.id}-${index}`}><span>{pictureName(use, index)}</span><span className="text-muted"> · {use.role}</span></li>)}</ul> : null}
     {compile?.negative ? <><p className="label">Avoid</p><p>{compile.negative}</p></> : null}
-    {[...(compile?.notes ?? []), ...(compile?.flags ?? [])].map((note, i) => <p key={i} className="text-muted">{note}</p>)}
+    {sentNotes(compile).map((note) => <p key={note} className="text-muted">{note}</p>)}
     {compile?.excludedCast?.length ? <p className="text-muted">Left out: {compile.excludedCast.join(", ")}.</p> : null}
   </div>;
 }
