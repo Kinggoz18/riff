@@ -167,7 +167,7 @@ export function Select({
           if (!disabled) { if (open) setOpen(false); else openList(); }
         }}
       >
-        {onInputChange ? null : <span className="min-w-0 flex-1 truncate">{display}</span>}
+        {onInputChange ? null : <span className="min-w-0 flex-1 truncate" title={typeof display === "string" ? display : undefined}>{display}</span>}
         <ChevronIcon className="shrink-0 text-muted" />
       </button>
       {open && pos

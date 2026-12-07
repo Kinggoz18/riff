@@ -780,7 +780,7 @@ body:has(.kit-frame) { overflow: hidden; }
  * can change the layout it measures.
  */
 @media (max-width: 899px) {
-  .kit-header-actions [data-save-state=saved] .kit-saved { font-size: 0; letter-spacing: 0; gap: 0; }
+  .kit-header-actions [data-save-state=saved] .kit-saved, .kit-header-views [data-save-state=saved] .kit-saved { font-size: 0; letter-spacing: 0; gap: 0; }
 }
 @media (max-width: 1719px) {
   /* Both panes open. */
@@ -868,6 +868,16 @@ body:has(.kit-frame) { overflow: hidden; }
 @keyframes kit-pane-in { from { opacity: 0; } to { opacity: 1; } }
 .kit-inspector-section > summary { position: sticky; top: -16px; z-index: 1; background: var(--pane-bg, var(--surface)); }
 @media (prefers-reduced-motion: reduce) { .kit-project, .kit-inspector { animation: none; } }
+/*
+ * Nothing inside a panel runs past its edge (the Project pane, the Inspector, a sheet or dialog, and the workspaces Settings,
+ * Assets and Planner lay out). A grid's own columns may shrink to the panel, a box may shrink below its content's natural
+ * width so long words wrap, a field never outgrows its container, and hints and descriptions wrap rather than push out.
+ * A long name keeps its own one-line ellipsis (`truncate`), with its full text in a title.
+ */
+:is(.kit-project, .kit-inspector, .kit-sheet, dialog, .kit-workspace) :where(*) { grid-auto-columns: minmax(0, 1fr); }
+:is(.kit-project, .kit-inspector, .kit-sheet, dialog, .kit-workspace) :where(div, section, article, details, summary, fieldset, form, label, p, span, ul, ol, li, dl, dt, dd, header, footer, nav) { min-width: 0; }
+:is(.kit-project, .kit-inspector, .kit-sheet, dialog, .kit-workspace) :where(input, select, textarea, .field) { max-width: 100%; }
+:is(.kit-project, .kit-inspector, .kit-sheet, dialog, .kit-workspace) :where(p, li, dd, dt, label) { overflow-wrap: anywhere; }
 .kit-legacy { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding: 16px 24px 24px; overflow: auto; scrollbar-gutter: stable; }
 .kit-default-header { flex: none; height: var(--canvas-header); }
 .kit-default-header .kit-canvas-header { padding-inline: 12px 28px; }
