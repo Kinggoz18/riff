@@ -1248,6 +1248,13 @@ a.history-row-cells:hover { background: var(--hover); }
   .create-compare-grid { grid-template-columns: minmax(0, 1fr); height: auto; }
   .create-compare-grid .create-take-stage { height: 28dvh; }
 }
+@media (max-width: 767px) {
+  /* On a phone the price and the button have a row of their own, so the price stays on one line. "Videos need credit ·
+     Add credit" is a sentence, not a price: it takes its own line above the button. */
+  .create-compose-action .price-line { max-width: none; white-space: nowrap; }
+  .create-compose-action:has([data-needs-credit]) { flex: 1 1 100%; justify-content: flex-end; }
+  .create-compose-action [data-needs-credit] { flex: 1 1 100%; line-height: 16px; white-space: normal; text-align: left; }
+}
 
 /* Blocking view: place stand-ins and a camera, then use the layout as the shot's guide. Existing tokens only. */
 .blocking-error { border: 1px solid var(--blood); color: var(--blood-text); padding: 8px 12px; margin: 0; border-radius: var(--r-md); }
