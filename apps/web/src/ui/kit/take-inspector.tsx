@@ -5,15 +5,6 @@ import { jobModel, sentDiff, stylePack, type FrozenCompile, type ReferenceUse } 
 import { deployment } from "@/brand";
 import { QaBlock, type QaView } from "../qa/qa-block";
 
-/**
- * The pictures a take sent: the list its job saved as the request went out, a style's built-in cover included, or, for a take
- * saved before that list was kept, the pictures that were attached.
- */
-export function picturesSent(job: { payload?: { references?: ReferenceUse[] }; result?: unknown } | null | undefined): ReferenceUse[] | undefined {
-  const saved = (job?.result as { referenceSnapshot?: { references?: unknown } } | null | undefined)?.referenceSnapshot?.references;
-  return Array.isArray(saved) ? (saved as ReferenceUse[]) : job?.payload?.references;
-}
-
 /** A style's built-in cover is named as that style's picture; every other picture keeps its cast name or its number. */
 function pictureName(use: ReferenceUse, index: number): string {
   const pack = use.source.type === "reference" && use.source.id.startsWith("builtin-style:") ? stylePack(use.source.id.slice("builtin-style:".length)) : null;

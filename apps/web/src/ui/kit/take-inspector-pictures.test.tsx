@@ -4,7 +4,8 @@ import type { ReferenceUse } from "@riff/core";
 
 vi.mock("@/brand", () => ({ deployment: { providerNames: "shown" } }));
 
-import { TakeSent, picturesSent } from "./take-inspector";
+import { TakeSent } from "./take-inspector";
+import { picturesSent } from "../pictures-sent";
 
 const wren: ReferenceUse = { source: { type: "asset", id: "ast_wren" }, role: "identity", strength: 0.8, character: "Wren" };
 const comic: ReferenceUse = { source: { type: "reference", id: "builtin-style:comic" }, role: "style", strength: 0.7 };
