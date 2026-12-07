@@ -64,6 +64,7 @@ import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
 import { assertVideoOutput } from "../../ffmpeg/validate.js";
 import { jobTmpDir, putObjectFile, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
 import { enqueueChainedShot } from "../../jobs/chain-api.js";
+import { staleRun } from "../../jobs/stale-run.js";
 import { enqueueQaJob } from "../../jobs/qa-api.js";
 import { enqueueTagJob } from "../../jobs/tag-api.js";
 import { mergeStylePackUse, resolveStylePhrase, stylePackReferenceUse } from "../../jobs/style-api.js";
@@ -773,7 +774,10 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
           groupId: job.groupId,
         });
       }
-      if (payload.thenShotId && job.groupId) {
+      // A run asked for long ago does not carry on by itself: its next shot waits for the person's Resume in Planner.
+      if (payload.thenShotId && job.groupId && staleRun(job, deps.clock.now())) {
+        deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: "This run was asked for over six hours ago, so it stops here. Choose Resume on the next shot in Planner to carry on.", shotId: payload.thenShotId } });
+      } else if (payload.thenShotId && job.groupId) {
         await enqueueChainedShot({ storage: deps.storage, dataDir: deps.dataDir,
           ownerId: job.ownerId,
           groupId: job.groupId,

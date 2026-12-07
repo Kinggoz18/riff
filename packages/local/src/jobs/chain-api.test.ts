@@ -202,6 +202,34 @@ describe("chain", () => {
     s.db.close();
   }, 45_000);
 
+  it("a step of a run asked for over six hours ago finishes, but queues no next shot: it waits for Resume", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("fal", Buffer.from("fake-token"));
+    const roles = picksForTier("medium");
+    s.settings.set("modelRoles", roles);
+    const pick = resolveRole(roles, "videoPreview");
+    await twoShots(s);
+    const handler = createVideoHandler(() => ({
+      sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(),
+      repository: s.repository, usage: s.usage, gates: s.gates, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256,
+    }));
+    const old = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "group_chain", payload: payload(pick.id) });
+    // Queued seven hours ago and resumed after a restart.
+    s.db.prepare("UPDATE jobs SET created_at = ? WHERE id = ?").run(new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString(), old.id);
+    const claimed = await s.jobQueue.claim({ kinds: ["video"] });
+    const ctx = { queue: s.jobQueue, heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update) };
+    await handler(claimed!, ctx, new AbortController().signal);
+    const listed = await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 });
+    expect(listed.items).toHaveLength(1);
+    expect((await s.log.list(old.id)).some((row) => /stops here/.test((row.detail as { message?: string }).message ?? ""))).toBe(true);
+    // The person's Resume still carries it on.
+    await s.jobQueue.complete(claimed!.id, claimed!.claimToken, (await s.jobQueue.get(claimed!.id))!.result as never).catch(() => undefined);
+    const resumed = await enqueueResumeShot({ ownerId: "local", groupId: "group_chain", shotId: "sht_b", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256, log: s.log });
+    expect((resumed.payload as { shotId?: string }).shotId).toBe("sht_b");
+    s.db.close();
+  }, 45_000);
+
   it("failure enqueues nothing", async () => {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });

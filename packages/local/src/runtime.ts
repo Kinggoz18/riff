@@ -33,6 +33,7 @@ import { continueAfterCastSheets, continueAfterPlaceLeads, continueToSetPicture,
 export { useShotClip } from "./jobs/shot-pictures.js";
 export { enqueueImproveTake, enqueuePromptImprove, withImprovedTakes, asImprovedTake } from "./jobs/improve-api.js";
 import { cutShortChains } from "./jobs/chain-api.js";
+import { staleRun } from "./jobs/stale-run.js";
 import { openDatabase, walCheckpoint, type AppDatabase } from "./db/database.js";
 import { migrate } from "./db/migrate.js";
 import { SqliteJobQueue } from "./jobs/sqlite-job-queue.js";
@@ -422,8 +423,18 @@ export function openRuntime(opts: {
           onJobTerminal: async (job) => {
             await cleanupTerminalJob({ jobId: job.id, ledger, storage: getStorage(), dataDir });
             await cleanupRecastIntermediates({ job, queue: jobQueue, rows: artifactRows, storage: getStorage() }).catch(() => undefined);
-            await reconcilePlannerFinals({ ownerId: job.ownerId, queue: jobQueue, repository, hash: nodeSha256, resync });
+            // A run asked for long ago does not carry on by itself (`STALE_RUN_MS`): no next step that costs money starts, and
+            // the person carries it on from Planner. Joining a cut from clips already made costs nothing and still happens.
+            const stale = staleRun(job, clock.now());
+            const finalsResync = stale ? upkeepResync : resync;
+            await reconcilePlannerFinals({ ownerId: job.ownerId, queue: jobQueue, repository, hash: nodeSha256, resync: finalsResync });
             await joinPlannerDrafts({ job, queue: jobQueue, repository, hash: nodeSha256 }).catch(() => null);
+            if (stale) {
+              log.append({ jobId: job.id, actor: "runner", action: "note", detail: { message: "This run was asked for over six hours ago, so it stops here. Carry it on from Planner." } });
+              await bindCastSheet({ job, repository }).catch(() => false);
+              await rejoinAfterLipSync({ job, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync }).catch(() => null);
+              return;
+            }
             // A cast picture with a fault is made once more before anyone is bound to it; the better of the two is bound.
             const sheetAgain = await remakeFaultySheet({ job, ownerId: job.ownerId, groupId: job.groupId ?? "", queue: jobQueue, settings, secrets, repository, hash: nodeSha256 }).catch(() => false);
             if (!sheetAgain) await bindCastSheet({ job, repository }).catch(() => false);
