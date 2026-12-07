@@ -16,7 +16,7 @@ export { MAX_JSON_CHARS, assertJson, type Json } from "./json.js";
 export { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, compareKeys, decodeCursor, encodeCursor, pageLimit, pageSorted } from "./page.js";
 export { ID_PREFIXES, isId, newId, type IdKind } from "./ids.js";
 export { MICRO, MICRO_USD_PER_CREDIT, creditsToMicroUsd, formatUsd, formatCost, microUsdToCredits, usdToMicros, formatCredits, formatPrice, recordPriceUnit } from "./money.js";
-export { MCP_KEY_NAME_MAX, MCP_SCOPES, type McpAccess, type McpApp, type McpAuthServer, type McpCaller, type McpHttpServices, type McpKey, type McpScope, type McpSpendClaim, type OAuthAnswer, type OAuthClientView, type OAuthPending } from "./mcp-access.js";
+export { MCP_KEY_NAME_MAX, MCP_SCOPES, type McpAccess, type McpApp, type McpAuditEvent, type McpAuthServer, type McpCaller, type McpHttpServices, type McpKey, type McpRateAnswer, type McpRateLimit, type McpRateScope, type McpScope, type McpSpendClaim, type OAuthAnswer, type OAuthClientView, type OAuthPending } from "./mcp-access.js";
 export { formatBytes } from "./bytes.js";
 export {
   assertLibraryImages,

@@ -138,7 +138,7 @@ The app names are `claude-code`, `claude-desktop`, `cursor`, `codex` and `vscode
 
 The app's Settings, Extensions, Connect apps shows the same entries, with a Copy button for each app.
 
-To check the connection, ask the user to call the `estimate` tool from their AI app. Reading the library and prices always works. Starting paid jobs (`create_job`) stays off until the user turns it on in Settings, Advanced. Never turn it on for them. Every paid job needs `maxUsd` and an idempotency key. Jobs started from another app render while Riff is running (`npm start`).
+To check the connection, ask the user to call the `estimate` tool from their AI app. Reading the library and prices always works. Starting paid jobs (`create_job`, `edit_clip`, `recast_video`) stays off until the user turns it on in Settings, Advanced. Never turn it on for them. Every paid job needs `maxUsd` and an idempotency key. Jobs started from another app render while Riff is running (`npm start`).
 
 ## Done
 

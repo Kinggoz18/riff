@@ -129,4 +129,36 @@ export type McpHttpServices = {
   confirmSecret: Uint8Array;
   /** Origins a browser page may call the endpoint from: the app's own. */
   allowedOrigins: readonly string[];
+  /** Request limits in front of app registration and the MCP endpoint. None where only this computer can reach them. */
+  rateLimit?: McpRateLimit;
+  /** Writes a change to a person's keys or connected apps to the service's security log. */
+  audit?: (event: McpAuditEvent) => Promise<void>;
+};
+
+/**
+ * What a request is counted against: app registrations from one address, calls to the endpoint from one address (before
+ * the caller is known), and calls from one key or app.
+ */
+export type McpRateScope = "register" | "mcp_ip" | "mcp_caller";
+export type McpRateAnswer = { ok: true } | { ok: false; retryAfterSec: number };
+
+/**
+ * Counts one request and refuses it when a limit is full. How many requests, over how long, is the service's own setting.
+ * A refusal is logged where the service logs refused requests.
+ */
+export interface McpRateLimit {
+  take(scope: McpRateScope, from: { ip: string; caller?: McpCaller | null }): Promise<McpRateAnswer>;
+}
+
+/**
+ * A change a person made to their keys or connected apps. Only ids, kinds and limits: never a key, a token or a prompt.
+ * `id` is the key's or app's id; for a newly connected app, its client id, since its grant is made when it signs in.
+ */
+export type McpAuditEvent = {
+  kind: "key_created" | "key_revoked" | "app_connected" | "app_revoked" | "limit_changed";
+  userId: Id;
+  id: string;
+  ip: string | null;
+  scopes?: readonly McpScope[];
+  dailyCapMicroUsd?: MicroUsd | null;
 };

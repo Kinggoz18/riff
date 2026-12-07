@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { httpError, oauthDecide, runMcpAction } from "@/composition";
+import { clientIp } from "@/security/client-ip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,11 +14,11 @@ function failed(e: unknown) {
 }
 
 /** `/api/mcp/list`: the person's keys and the apps they let use Riff. */
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ action: string }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ action: string }> }) {
   const { action } = await ctx.params;
   if (action !== "list") return NextResponse.json({ message: "That action does not exist.", hint: "Reload the page." }, { status: 404, headers: NO_STORE });
   try {
-    return NextResponse.json(await runMcpAction("list", {}), { headers: NO_STORE });
+    return NextResponse.json(await runMcpAction("list", {}, { ip: clientIp(req.headers) }), { headers: NO_STORE });
   } catch (e) {
     return failed(e);
   }
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
     } catch {
       return NextResponse.json({ message: "The form could not be read.", hint: "Reload the page." }, { status: 400, headers: NO_STORE });
     }
-    return NextResponse.json(action === "decide" ? await oauthDecide(body) : await runMcpAction(action, body), { headers: NO_STORE });
+    return NextResponse.json(action === "decide" ? await oauthDecide(body, { ip: clientIp(req.headers) }) : await runMcpAction(action, body, { ip: clientIp(req.headers) }), { headers: NO_STORE });
   } catch (e) {
     return failed(e);
   }

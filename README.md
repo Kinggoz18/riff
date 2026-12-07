@@ -196,7 +196,7 @@ Add this to `~/.copilot/mcp-config.json`, the Copilot user file. For one workspa
 }
 ```
 
-The tools: `list_assets`, `get_asset`, `estimate`, `job_status`, and, when paid jobs are on, `create_job` and `cancel_job`.
+The tools: `list_assets`, `get_asset`, `estimate`, `job_status`, and, when paid jobs are on, `create_job` (pictures and clips), `edit_clip` (the Editor's generative edits, except Voiceover and Lip sync, which need the person's own consent), `recast_video` (on the one-step Recast model) and `cancel_job`.
 
 ## Extensions and local models
 

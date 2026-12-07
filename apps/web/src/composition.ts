@@ -2679,6 +2679,11 @@ export function protectedResourceMetadataUrl(resource: string): string {
   return `${url.origin}/.well-known/oauth-protected-resource${url.pathname === "/" ? "" : url.pathname}`;
 }
 
+/** A request refused by a rate limit: how long to wait, in the header and in words. */
+function tooManyRequests(retryAfterSec: number): Response {
+  return Response.json({ error: "rate_limited", error_description: `Too many requests. Try again in ${retryAfterSec} seconds.` }, { status: 429, headers: { "retry-after": String(retryAfterSec), "cache-control": "no-store" } });
+}
+
 function bearerOf(req: Request): string | null {
   const match = /^Bearer\s+([A-Za-z0-9._~+/=-]{8,512})$/i.exec(req.headers.get("authorization")?.trim() ?? "");
   return match ? match[1]! : null;
@@ -2689,7 +2694,7 @@ function bearerOf(req: Request): string | null {
  * only, start work only when the token may spend, and keep within the key's or app's own daily limit. Without a token, or
  * with one that is not good here, the answer points the app at the metadata it signs in with.
  */
-export async function mcpHttpRequest(req: Request): Promise<Response> {
+export async function mcpHttpRequest(req: Request, meta: { ip: string }): Promise<Response> {
   const s = await getServices();
   const mcp = s.mcp;
   if (!mcp) return Response.json(MCP_NOT_HERE, { status: 404 });
@@ -2697,6 +2702,9 @@ export async function mcpHttpRequest(req: Request): Promise<Response> {
   const metadata = protectedResourceMetadataUrl(mcp.auth.resource);
   const challenge = (extra = "") => ({ "www-authenticate": `Bearer resource_metadata="${metadata}", scope="riff.read riff.spend"${extra}`, "cache-control": "no-store" });
   if (req.method !== "POST") return rt.serveMcpHttp(req, { allowedOrigins: mcp.allowedOrigins, serverInfo: { name: "riff", version: "1" }, handle: async () => null });
+  // Counted by address before the token is checked, so guessing tokens is slow too; then by the key or app itself.
+  const fromAddress = await mcp.rateLimit?.take("mcp_ip", { ip: meta.ip });
+  if (fromAddress && !fromAddress.ok) return tooManyRequests(fromAddress.retryAfterSec);
   const token = bearerOf(req);
   if (!token) return Response.json({ error: "invalid_request", error_description: "Sign in to Riff, or use one of your Riff keys." }, { status: 401, headers: challenge() });
   const caller = await mcp.access.authenticate(token, mcp.auth.resource);
@@ -2704,6 +2712,8 @@ export async function mcpHttpRequest(req: Request): Promise<Response> {
   if (!caller.scopes.includes("riff.read")) {
     return Response.json({ error: "insufficient_scope" }, { status: 403, headers: { "www-authenticate": `Bearer error="insufficient_scope", scope="riff.read", resource_metadata="${metadata}"`, "cache-control": "no-store" } });
   }
+  const fromCaller = await mcp.rateLimit?.take("mcp_caller", { ip: meta.ip, caller });
+  if (fromCaller && !fromCaller.ok) return tooManyRequests(fromCaller.retryAfterSec);
   const above = s.deployment.mcpConfirmAboveMicroUsd;
   const handle = rt.createMcpHandler({
     ownerId: caller.userId,
@@ -2740,9 +2750,14 @@ function clientAuthOf(req: Request, form: URLSearchParams): { id: string; secret
 }
 
 /** The token, revocation and registration endpoints. Each reads a small body and answers exactly as the server says. */
-export async function oauthEndpoint(endpoint: "token" | "revoke" | "register", req: Request): Promise<Response> {
+export async function oauthEndpoint(endpoint: "token" | "revoke" | "register", req: Request, meta: { ip: string }): Promise<Response> {
   const mcp = (await getServices()).mcp;
   if (!mcp) return Response.json(MCP_NOT_HERE, { status: 404 });
+  // Anyone may register an app, so registrations are counted by address.
+  if (endpoint === "register") {
+    const room = await mcp.rateLimit?.take("register", { ip: meta.ip });
+    if (room && !room.ok) return tooManyRequests(room.retryAfterSec);
+  }
   const text = await req.text();
   if (text.length > 16 * 1024) return Response.json({ error: "invalid_request", error_description: "The request is too large." }, { status: 413 });
   let answer: import("@riff/core").OAuthAnswer;
@@ -2770,14 +2785,18 @@ export async function oauthPending(query: URLSearchParams) {
 }
 
 /** The person's answer on the consent page. Allowing makes a code for the app; either way the browser goes back to the app. */
-export async function oauthDecide(body: unknown) {
-  const { auth } = await mcpServices();
+export async function oauthDecide(body: unknown, meta: { ip: string }) {
+  const { auth, audit } = await mcpServices();
   const user = await identity.currentUser();
   const fields = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   const query = new URLSearchParams(typeof fields.query === "string" ? fields.query.slice(0, 8192) : "");
   const allow = fields.allow === true;
   const scopes = Array.isArray(fields.scopes) ? fields.scopes.filter((v): v is import("@riff/core").McpScope => v === "riff.read" || v === "riff.spend") : ["riff.read" as const];
-  return auth.decide(user.id, query, { allow, scopes, dailyCapMicroUsd: capOf(fields.dailyCapCredits) });
+  const dailyCapMicroUsd = capOf(fields.dailyCapCredits);
+  const answer = await auth.decide(user.id, query, { allow, scopes, dailyCapMicroUsd });
+  // Connected only when a code went back to the app; a refused request goes back with an error instead.
+  if (allow && answer.redirect !== null && new URL(answer.redirect).searchParams.has("code")) await audit?.({ kind: "app_connected", userId: user.id, id: (query.get("client_id") ?? "").slice(0, 200), ip: meta.ip, scopes, dailyCapMicroUsd });
+  return answer;
 }
 
 /** A daily limit from a form, in whole credits; empty means no limit of its own. */
@@ -2789,8 +2808,8 @@ function capOf(value: unknown): number | null {
 }
 
 /** The person's keys and connected apps, and the changes Settings makes to them. */
-export async function runMcpAction(action: string, body: unknown): Promise<unknown> {
-  const { access } = await mcpServices();
+export async function runMcpAction(action: string, body: unknown, meta: { ip: string }): Promise<unknown> {
+  const { access, audit } = await mcpServices();
   const user = await identity.currentUser();
   const fields = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   const id = typeof fields.id === "string" ? fields.id.slice(0, 80) : "";
@@ -2802,14 +2821,26 @@ export async function runMcpAction(action: string, body: unknown): Promise<unkno
     }
     case "create-key": {
       const scopes = fields.spend === true ? (["riff.read", "riff.spend"] as const) : (["riff.read"] as const);
-      return access.createKey(user.id, { name: typeof fields.name === "string" ? fields.name : "", scopes, dailyCapMicroUsd: capOf(fields.dailyCapCredits) });
+      const made = await access.createKey(user.id, { name: typeof fields.name === "string" ? fields.name : "", scopes, dailyCapMicroUsd: capOf(fields.dailyCapCredits) });
+      await audit?.({ kind: "key_created", userId: user.id, id: made.key.id, ip: meta.ip, scopes, dailyCapMicroUsd: made.key.dailyCapMicroUsd });
+      return made;
     }
-    case "revoke-key":
-      return { ok: await access.revokeKey(user.id, id) };
-    case "revoke-app":
-      return { ok: await access.revokeApp(user.id, id) };
-    case "set-cap":
-      return { ok: await access.setDailyCap(user.id, id, capOf(fields.dailyCapCredits)) };
+    case "revoke-key": {
+      const ok = await access.revokeKey(user.id, id);
+      if (ok) await audit?.({ kind: "key_revoked", userId: user.id, id, ip: meta.ip });
+      return { ok };
+    }
+    case "revoke-app": {
+      const ok = await access.revokeApp(user.id, id);
+      if (ok) await audit?.({ kind: "app_revoked", userId: user.id, id, ip: meta.ip });
+      return { ok };
+    }
+    case "set-cap": {
+      const dailyCapMicroUsd = capOf(fields.dailyCapCredits);
+      const ok = await access.setDailyCap(user.id, id, dailyCapMicroUsd);
+      if (ok) await audit?.({ kind: "limit_changed", userId: user.id, id, ip: meta.ip, dailyCapMicroUsd });
+      return { ok };
+    }
     default:
       throw new RiffError("not_found", "That action does not exist.", "Reload the page.");
   }

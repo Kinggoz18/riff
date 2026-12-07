@@ -79,7 +79,7 @@ describe("MCP server", () => {
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
 
     s.settings.set("mcpSpend", true);
-    expect(await names()).toEqual(["list_assets", "get_asset", "estimate", "job_status", "create_job", "cancel_job"]);
+    expect(await names()).toEqual(["list_assets", "get_asset", "estimate", "job_status", "create_job", "edit_clip", "recast_video", "cancel_job"]);
     for (const bad of [{ prompt: "x", maxUsd: 1, idempotencyKey: "k" }, { kind: "video", prompt: "x", idempotencyKey: "k" }, { kind: "video", prompt: "x", maxUsd: 1 }, { kind: "video", prompt: "x", maxUsd: 0, idempotencyKey: "k" }]) {
       expect((await handle(call(3, "create_job", bad)))!.error?.code).toBe(-32602);
     }
@@ -101,11 +101,35 @@ describe("MCP server", () => {
 });
 
 
+describe("MCP server, Editor and Recast in the free app", () => {
+  it("recasts only on the one-step Recast model, and says where to choose it", async () => {
+    const { handle, s } = setup();
+    s.settings.set("mcpSpend", true);
+    const now = new Date().toISOString();
+    await s.repository.saveAsset({ id: "clip", ownerId: "local", kind: "video", source: "generated", storageKey: "assets/local/clip/original.mp4", contentType: "video/mp4", bytes: 10, width: 16, height: 9, durationSec: 2, posterKey: null, createdAt: now });
+    await s.repository.saveAsset({ id: "face", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/face/original.png", contentType: "image/png", bytes: 10, width: 16, height: 16, durationSec: null, posterKey: null, createdAt: now });
+    const guided = await handle(call(1, "recast_video", { sourceAssetId: "clip", people: [{ assetId: "face" }], maxUsd: 5, idempotencyKey: "r1" }));
+    expect(guided!.result).toMatchObject({ isError: true });
+    expect(JSON.stringify(guided!.result)).toMatch(/one-step Recast model/);
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
+    s.db.close();
+  });
+});
+
 describe("MCP server, as the online service answers", () => {
   const secret = new Uint8Array(32).fill(7);
+  const perSecond = (model: string) => ({ [model]: { model, unit: "second" as const, microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
   async function online(opts: { canSpend?: boolean; capMicroUsd?: number | null } = {}) {
     const { s, dataDir } = setup();
-    writeRatesCache(dataDir, { "alibaba/wan-3.0/reference-to-video": { model: "alibaba/wan-3.0/reference-to-video", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
+    writeRatesCache(dataDir, { ...perSecond("alibaba/wan-3.0/reference-to-video"), ...perSecond("luma/modify-video"), ...perSecond("zsxkib/mmaudio"), ...perSecond("minimax/h3-max/recast") });
+    // The online service offers only the one-step Recast model.
+    s.settings.set("recast", { videoModel: "fal-one-step" });
+    const now = new Date().toISOString();
+    const asset = (id: string, ownerId: string, kind: "video" | "image", durationSec: number | null) => s.repository.saveAsset({ id, ownerId, kind, source: "generated", storageKey: `assets/${ownerId}/${id}/original.${kind === "video" ? "mp4" : "png"}`, contentType: kind === "video" ? "video/mp4" : "image/png", bytes: 10, width: 16, height: 9, durationSec, posterKey: null, createdAt: now });
+    await asset("clip", "local", "video", 2);
+    await asset("long", "local", "video", 10);
+    await asset("face", "local", "image", null);
+    await asset("theirs", "u2", "image", null);
     const clock = new ManualClock();
     const access = new MemoryMcpAccess(clock);
     const made = await access.createKey("local", { name: "Agent", scopes: ["riff.read", "riff.spend"], dailyCapMicroUsd: opts.capMicroUsd ?? null });
@@ -181,6 +205,56 @@ describe("MCP server, as the online service answers", () => {
     expect(names).toEqual(["list_assets", "get_asset", "estimate", "job_status"]);
     const refused = await handle(call(2, "create_job", { kind: "image", prompt: "x", maxCredits: 5, idempotencyKey: "r" }));
     expect(JSON.stringify(refused)).toMatch(/may only read/);
+    s.db.close();
+  });
+
+  it("starts the Editor's edits and a recast in credits, replays by key and names no model or provider", async () => {
+    const { s, handle } = await online();
+    const tools = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: Array<{ name: string; description: string; inputSchema: { required: string[]; properties: Record<string, { enum?: string[] }> } }> }).tools;
+    const edit = tools.find((t) => t.name === "edit_clip")!;
+    expect(edit.inputSchema.required).toEqual(["op", "maxCredits", "idempotencyKey"]);
+    // A voice or a lip sync needs the person's own word for the voice or face, which an app cannot give.
+    expect(edit.inputSchema.properties.op!.enum).toEqual(["fix", "extend", "bridge", "reframe", "upscale", "sfx", "music"]);
+    expect(tools.find((t) => t.name === "recast_video")!.inputSchema.required).toEqual(["sourceAssetId", "people", "maxCredits", "idempotencyKey"]);
+
+    const quote = await handle(call(2, "estimate", { kind: "edit", op: "reframe", durationSec: 2 }));
+    expect(text(quote).lines).toEqual([{ label: "Edit", price: { credits: 20 } }]);
+    const args = { op: "reframe", assetId: "clip", aspectRatio: "9:16", maxCredits: 50, idempotencyKey: "e1" };
+    const raw = await handle(call(3, "edit_clip", args));
+    const made = text(raw);
+    expect(made.job).toMatchObject({ kind: "edit", status: "queued" });
+    expect(made.estimate.lines).toEqual([{ label: "Edit", price: { credits: 20 } }]);
+    expect(text(await handle(call(4, "edit_clip", args))).job.id).toBe(made.job.id);
+    expect(text(await handle(call(5, "edit_clip", { ...args, maxCredits: 10, idempotencyKey: "e2" }))).refused).toMatch(/above maxCredits/);
+    const unmarked = await handle(call(6, "edit_clip", { op: "fix", assetId: "clip", prompt: "a red coat", maxCredits: 50, idempotencyKey: "e3" }));
+    expect(JSON.stringify(unmarked)).toMatch(/Mark the area first/);
+    expect((await handle(call(7, "edit_clip", { op: "speech", assetId: "clip", maxCredits: 50, idempotencyKey: "e4" })))!.error?.code).toBe(-32602);
+    expect((await handle(call(8, "edit_clip", { op: "upscale", assetId: "face", maxCredits: 50, idempotencyKey: "e5" })))!.error?.code).toBe(-32602);
+
+    const recast = await handle(call(9, "recast_video", { sourceAssetId: "clip", people: [{ assetId: "face", name: "Ada" }], prompt: "The woman becomes Ada.", maxCredits: 50, idempotencyKey: "r1" }));
+    expect(text(recast).job).toMatchObject({ kind: "recast", status: "queued" });
+    const notTheirs = await handle(call(10, "recast_video", { sourceAssetId: "clip", people: [{ assetId: "theirs" }], maxCredits: 50, idempotencyKey: "r2" }));
+    expect(notTheirs!.result).toMatchObject({ isError: true });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items.map((job) => job.kind).sort()).toEqual(["edit", "recast"]);
+    // A note under the price may say "the model"; a model's or provider's name, or a model field, may not.
+    for (const answer of [quote, raw, recast]) expect(JSON.stringify(answer)).not.toMatch(/model\\?"|luma|minimax|mmaudio|\bfal\b|replicate|microUsd/i);
+    s.db.close();
+  });
+
+  it("holds a large clip edit or recast for confirmation, not a sound, and keeps both within the key's daily limit", async () => {
+    const { s, handle } = await online({ capMicroUsd: 2_100_000 });
+    const reframe = { op: "reframe", assetId: "long", aspectRatio: "1:1", maxCredits: 200, idempotencyKey: "big" };
+    const ask = text(await handle(call(1, "edit_clip", reframe)));
+    expect(ask.needsConfirmation).toMatchObject({ price: { credits: 100 } });
+    expect(ask.needsConfirmation.say).toMatch(/call edit_clip again/);
+    expect((await handle(call(2, "edit_clip", { ...reframe, aspectRatio: "9:16", confirmToken: ask.needsConfirmation.confirmToken })))!.result).toMatchObject({ isError: true });
+    expect(text(await handle(call(3, "edit_clip", { ...reframe, confirmToken: ask.needsConfirmation.confirmToken }))).job.kind).toBe("edit");
+    // A sound for the same clip costs as much and starts at once: only video waits for the person.
+    expect(text(await handle(call(4, "edit_clip", { op: "sfx", assetId: "long", prompt: "rain", maxCredits: 200, idempotencyKey: "rain" }))).job.kind).toBe("edit");
+    const over = text(await handle(call(5, "recast_video", { sourceAssetId: "clip", people: [{ assetId: "face" }], maxCredits: 50, idempotencyKey: "r3" })));
+    expect(over.refused).toMatch(/daily limit/);
+    expect(over.spentToday).toEqual({ credits: 200 });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(2);
     s.db.close();
   });
 });

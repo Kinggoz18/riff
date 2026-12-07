@@ -1,10 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { LOCAL, creditsToMicroUsd, microUsdToCredits, notFound, usdToMicros, type Deployment, type HashFactory, type JobQueue, type MicroUsd, type Repository, type Storage, type UsageMeter } from "@riff/core";
+import { EDIT_RESULT, LOCAL, RECAST_MODELS, assertEditPayload, creditsToMicroUsd, microUsdToCredits, notFound, usdToMicros, type Deployment, type EditOp, type HashFactory, type JobQueue, type MicroUsd, type ReferenceUse, type Repository, type Storage, type UsageMeter } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
 import type { AgentLog } from "../ledger/agent-log.js";
+import { enqueueEditJob } from "../jobs/edit-api.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
+import { enqueueRecastJob, type EnqueueRecastBody } from "../jobs/recast-api.js";
+import { withToolWork } from "../jobs/tool-work.js";
 import { enqueueVideoJob } from "../jobs/video-api.js";
 import type { SettingsStore } from "../settings/settings-store.js";
 import { estimateFromQuery } from "../usage/estimate-job.js";
@@ -105,14 +108,16 @@ function readTools(): Tool[] {
     },
     {
       name: "estimate",
-      description: "The listed price of a job before it runs: one take, and the most it can cost.",
-      inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["video", "image", "hd", "reshoot"] }, durationSec: { type: "number" }, count: { type: "number" } }, required: ["kind"] },
+      description: `The listed price of a job before it runs: one take, and the most it can cost. For an edit, give op (${MCP_EDIT_OPS.join(", ")}) and the clip's length; for a recast, the source clip's length.`,
+      inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["video", "image", "hd", "reshoot", "edit", "recast"] }, op: { type: "string", enum: [...MCP_EDIT_OPS] }, durationSec: { type: "number" }, count: { type: "number" } }, required: ["kind"] },
       async run(args, deps) {
         const kind = str(args.kind);
-        if (kind !== "video" && kind !== "image" && kind !== "hd" && kind !== "reshoot") throw bad("kind must be video, image, hd or reshoot.");
+        if (kind !== "video" && kind !== "image" && kind !== "hd" && kind !== "reshoot" && kind !== "edit" && kind !== "recast") throw bad("kind must be video, image, hd, reshoot, edit or recast.");
+        const op = str(args.op);
+        if (kind === "edit" && !MCP_EDIT_OPS.some((o) => o === op)) throw bad(`op must be one of ${MCP_EDIT_OPS.join(", ")}.`);
         const durationSec = typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 4;
         const count = typeof args.count === "number" && args.count >= 1 ? Math.min(8, Math.floor(args.count)) : 1;
-        const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind, durationSec, shots: 1, count, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+        const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind, durationSec, shots: 1, count: kind === "edit" || kind === "recast" ? 1 : count, packs: 1, motionGuide: "fast", upscale: false, missing: false, ...(kind === "edit" ? { op } : {}), ...(kind === "recast" ? { hasReferences: true, hasGuide: true } : {}) } });
         return quoteOut(deps, quote);
       },
     },
@@ -166,69 +171,219 @@ function confirmationValid(deps: McpDeps, fields: string[], token: string): bool
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
-/** Tools that can spend. They exist only while the caller may spend, and each call must name the most it may cost. */
-function spendingTools(deps: McpDeps): Tool[] {
+/**
+ * The generative edits an AI app may start: the Editor's own, less a voiceover and a lip sync, which need the person's own
+ * word that the voice or face is theirs or used with permission. An app cannot give that word for them.
+ */
+export const MCP_EDIT_OPS = ["fix", "extend", "bridge", "reframe", "upscale", "sfx", "music"] as const satisfies readonly EditOp[];
+type McpEditOp = (typeof MCP_EDIT_OPS)[number];
+
+/** What one spending call would start: its quote, the line that must be priced, whether it makes video, and how to start it. */
+type SpendPlan = {
+  quote: Quote;
+  /** The quote's own line for the main call. Without a listed price there, nothing starts. */
+  main: string;
+  /** Video results above a set price wait for the person's confirmation; sounds and pictures do not. */
+  video: boolean;
+  /** The request a confirmation stands for. The price is added to it. */
+  binds: string[];
+  start: () => Promise<{ id: string; kind: string; status: string }>;
+};
+
+function maySpend(deps: McpDeps): boolean {
+  return (deps.canSpend ?? (() => deps.settings.getMcpSpend()))();
+}
+
+/**
+ * Every spending tool runs through here, in the same order: may this caller spend, the most it may cost, the listed price
+ * (the call and the checks inside it; a later HD is its own job), the person's confirmation for a large video, the
+ * caller's own daily limit, and only then the job. Room claimed under the limit is given back when the job does not start.
+ */
+async function startGuarded(tool: string, args: Record<string, unknown>, deps: McpDeps, prepare: () => Promise<SpendPlan>): Promise<Json> {
+  if (!maySpend(deps) || !deps.spend) throw toolError(offMessage(deps));
+  const credits = prepaid(deps);
+  const limit = credits ? "maxCredits" : "maxUsd";
+  const key = str(args.idempotencyKey);
+  if (!key || key.length > 80) throw bad("idempotencyKey is required (up to 80 characters).");
+  const max = args[limit];
+  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) throw bad(`${limit} must be a number above zero.`);
+  const maxMicro = credits ? creditsToMicroUsd(max) : usdToMicros(max);
+  const plan = await prepare();
+  const estimate = quoteOut(deps, plan.quote);
+  const own = plan.quote.lines.filter((line) => line.label !== "HD" && line.label !== "Upscale");
+  // The main call must be priced; a check with no listed rate is left out of the sum and stays visible in the returned lines.
+  const main = own.find((line) => line.label === plan.main);
+  const price = main && main.microUsd !== null ? own.reduce((sum, line) => sum + (line.microUsd ?? 0), 0) : null;
+  if (price === null) return { refused: "No price listed for this job, so it was not started.", estimate } as Json;
+  if (price > maxMicro) return { refused: `The listed price is above ${limit}, so it was not started.`, estimate } as Json;
+
+  if (deps.confirm && plan.video && price > deps.confirm.aboveMicroUsd) {
+    const fields = [...plan.binds, String(price)];
+    const token = str(args.confirmToken);
+    if (!token) {
+      const expiresAt = deps.confirm.now() + CONFIRM_TTL_MS;
+      return { needsConfirmation: { confirmToken: confirmation(deps, fields, expiresAt), price: priceOut(deps, price), expiresInSec: CONFIRM_TTL_MS / 1000, say: `Show the person this price. If they agree, call ${tool} again with the same arguments and this confirmToken.` }, estimate } as Json;
+    }
+    if (!confirmationValid(deps, fields, token)) throw toolError(`That confirmation is not for this request or has expired. Call ${tool} again without confirmToken to get a new one.`);
+  }
+
+  if (deps.cap) {
+    const room = await deps.cap.claim(key, price);
+    if (!room.ok) return { refused: "This key or app has reached its daily limit, so the job was not started.", spentToday: priceOut(deps, room.spentMicroUsd), dailyLimit: priceOut(deps, deps.cap.dailyCapMicroUsd), estimate } as Json;
+  }
+  try {
+    const job = await plan.start();
+    return { job: { id: job.id, kind: job.kind, status: job.status }, estimate } as Json;
+  } catch (e) {
+    await deps.cap?.release(key);
+    throw e;
+  }
+}
+
+/** A library item of this person's, of the kind a tool needs, or the error that says which argument is wrong. */
+async function ownAsset(deps: McpDeps, id: unknown, kind: "image" | "video" | "audio", arg: string) {
+  const assetId = str(id);
+  if (!assetId) throw bad(`${arg} is required.`);
+  const row = await deps.repository.getAsset(assetId);
+  if (!row || row.ownerId !== deps.ownerId) throw notFound(`The ${kind === "image" ? "picture" : kind === "video" ? "clip" : "sound"} in ${arg}`);
+  if (row.kind !== kind) throw bad(`${arg} must be ${kind === "image" ? "a picture" : kind === "video" ? "a clip" : "a sound"} from the library.`);
+  return row;
+}
+
+const limitProps = (deps: McpDeps): Record<string, Json> => ({
+  [prepaid(deps) ? "maxCredits" : "maxUsd"]: { type: "number" },
+  idempotencyKey: { type: "string" },
+  ...(deps.confirm ? { confirmToken: { type: "string" } } : {}),
+});
+
+/** The lines every spending tool's description shares: the limit, the replay key, the confirmation and the daily limit. */
+function guardWords(deps: McpDeps, tool: string): string[] {
   const credits = prepaid(deps);
   const limit = credits ? "maxCredits" : "maxUsd";
   const unit = credits ? "credits" : "US dollars";
   return [
+    `Give ${limit}, the most this one job may cost in ${unit} including the checks that run inside it (a later HD is its own job), and an idempotencyKey; a repeat with the same key returns the same job.`,
+    `If the listed price is above ${limit}, or there is no listed price, nothing starts and the price is returned.`,
+    deps.confirm ? `A clip above a set price returns needsConfirmation instead of starting: show the person the price, then call ${tool} again with confirmToken.` : "",
+    (deps.cap?.dailyCapMicroUsd ?? null) !== null ? "Jobs started with this key or app count against its own daily limit." : "",
+  ].filter(Boolean);
+}
+
+/** Tools that can spend. They exist only while the caller may spend, and each call must name the most it may cost. */
+function spendingTools(deps: McpDeps): Tool[] {
+  const limit = prepaid(deps) ? "maxCredits" : "maxUsd";
+  return [
     {
       name: "create_job",
-      description: [
-        `Start a video or image job. Give ${limit}, the most this one job may cost in ${unit} including its tagging and scoring calls (a later HD is its own job), and an idempotencyKey; a repeat with the same key returns the same job.`,
-        `If the listed price is above ${limit}, or there is no listed price, nothing starts and the price is returned.`,
-        deps.confirm ? "A clip above a set price returns needsConfirmation instead of starting: show the person the price, then call again with confirmToken." : "",
-        (deps.cap?.dailyCapMicroUsd ?? null) !== null ? "Jobs started with this key or app count against its own daily limit." : "",
-      ].filter(Boolean).join(" "),
-      inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["video", "image"] }, prompt: { type: "string" }, durationSec: { type: "number" }, aspectRatio: { type: "string" }, [limit]: { type: "number" }, idempotencyKey: { type: "string" }, ...(deps.confirm ? { confirmToken: { type: "string" } } : {}) }, required: ["kind", "prompt", limit, "idempotencyKey"] },
+      description: ["Start a video or image job.", ...guardWords(deps, "create_job")].join(" "),
+      inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["video", "image"] }, prompt: { type: "string" }, durationSec: { type: "number" }, aspectRatio: { type: "string" }, ...limitProps(deps) }, required: ["kind", "prompt", limit, "idempotencyKey"] },
       async run(args, deps) {
-        if (!(deps.canSpend ?? (() => deps.settings.getMcpSpend()))() || !deps.spend) throw toolError(offMessage(deps));
-        const kind = str(args.kind);
-        if (kind !== "video" && kind !== "image") throw bad("kind must be video or image.");
-        const prompt = str(args.prompt);
-        const key = str(args.idempotencyKey);
-        if (!prompt) throw bad("prompt is required.");
-        if (!key || key.length > 80) throw bad("idempotencyKey is required (up to 80 characters).");
-        const max = args[limit];
-        if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) throw bad(`${limit} must be a number above zero.`);
-        const maxMicro = credits ? creditsToMicroUsd(max) : usdToMicros(max);
-        const durationSec = typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 4;
-        const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind, durationSec, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
-        const estimate = quoteOut(deps, quote);
-        // The job and the checks that run inside it (tags, scoring) count against the limit. A later HD is a separate job with its own price.
-        const own = quote.lines.filter((line) => line.label !== "HD" && line.label !== "Upscale");
-        // The main call must be priced; a check with no listed rate is left out of the sum and stays visible in the returned lines.
-        const main = own.find((line) => line.label === (kind === "image" ? "Still" : "Draft"));
-        const price = main && main.microUsd !== null ? own.reduce((sum, line) => sum + (line.microUsd ?? 0), 0) : null;
-        if (price === null) return { refused: "No price listed for this job, so it was not started.", estimate } as Json;
-        if (price > maxMicro) return { refused: `The listed price is above ${limit}, so it was not started.`, estimate } as Json;
-
-        const aspectRatio = typeof args.aspectRatio === "string" ? args.aspectRatio : "";
-        if (deps.confirm && kind === "video" && price > deps.confirm.aboveMicroUsd) {
-          const fields = [key, kind, prompt, String(durationSec), aspectRatio, String(price)];
-          const token = str(args.confirmToken);
-          if (!token) {
-            const expiresAt = deps.confirm.now() + CONFIRM_TTL_MS;
-            return { needsConfirmation: { confirmToken: confirmation(deps, fields, expiresAt), price: priceOut(deps, price), expiresInSec: CONFIRM_TTL_MS / 1000, say: "Show the person this price. If they agree, call create_job again with the same arguments and this confirmToken." }, estimate } as Json;
+        return startGuarded("create_job", args, deps, async () => {
+          const kind = str(args.kind);
+          if (kind !== "video" && kind !== "image") throw bad("kind must be video or image.");
+          const prompt = str(args.prompt);
+          if (!prompt) throw bad("prompt is required.");
+          const key = str(args.idempotencyKey)!;
+          const durationSec = typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 4;
+          const aspectRatio = typeof args.aspectRatio === "string" ? args.aspectRatio : "";
+          const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind, durationSec, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+          const spend = deps.spend!;
+          const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
+          const body = { prompt, groupId: "mcp", idempotencyKey: `mcp:${key}`, chainKey: `mcp:${key}`, ...(aspectRatio ? { aspectRatio } : {}), ...(kind === "video" ? { durationSec } : {}) };
+          return {
+            quote, main: kind === "image" ? "Still" : "Draft", video: kind === "video",
+            binds: [key, kind, prompt, String(durationSec), aspectRatio],
+            start: () => kind === "video"
+              ? enqueueVideoJob({ ...common, body, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })
+              : enqueueImageJob({ ...common, body }),
+          };
+        });
+      },
+    },
+    {
+      name: "edit_clip",
+      description: [
+        "Change a clip in the library with one of the Editor's edits; the result is a new library item and the clip stays as it was.",
+        "op: fix changes how a marked area looks (prompt, region as fractions of the frame, startMs and endMs); extend adds seconds (1 or more) to the end; bridge makes a clip from assetId to secondAssetId; reframe changes the shape (aspectRatio); upscale makes it sharper; sfx makes sound effects for it (prompt); music makes an instrumental bed from prompt and durationSec, with no clip.",
+        ...guardWords(deps, "edit_clip"),
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          op: { type: "string", enum: [...MCP_EDIT_OPS] }, assetId: { type: "string" }, secondAssetId: { type: "string" }, prompt: { type: "string" },
+          seconds: { type: "number" }, aspectRatio: { type: "string" },
+          region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+          startMs: { type: "number" }, endMs: { type: "number" }, durationSec: { type: "number" },
+          ...limitProps(deps),
+        },
+        required: ["op", limit, "idempotencyKey"],
+      },
+      async run(args, deps) {
+        return startGuarded("edit_clip", args, deps, async () => {
+          const op = MCP_EDIT_OPS.find((o) => o === str(args.op)) as McpEditOp | undefined;
+          if (!op) throw bad(`op must be one of ${MCP_EDIT_OPS.join(", ")}.`);
+          const source = op === "music" ? null : await ownAsset(deps, args.assetId, "video", "assetId");
+          if (op === "bridge") await ownAsset(deps, args.secondAssetId, "video", "secondAssetId");
+          const durationSec = source ? source.durationSec ?? 4 : typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 30;
+          const body: Record<string, unknown> = {
+            op, assetId: source?.id ?? null, secondAssetId: op === "bridge" ? str(args.secondAssetId) : null, prompt: str(args.prompt) ?? "",
+            seconds: args.seconds, aspectRatio: args.aspectRatio, region: args.region, startMs: args.startMs, endMs: args.endMs, durationSec,
+          };
+          // The edit's own rules (a prompt for a fix, a shape for reframe, and so on) are checked before it is priced.
+          assertEditPayload({ ...body, provider: "check", modelId: "check" });
+          const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: "edit", op, durationSec, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+          const spend = deps.spend!;
+          return {
+            quote, main: "Edit", video: EDIT_RESULT[op] === "video",
+            binds: ["edit_clip", str(args.idempotencyKey)!, JSON.stringify(body)],
+            start: () => enqueueEditJob({ ownerId: deps.ownerId, body, groupId: "mcp", queue: deps.queue, repository: deps.repository, settings: deps.settings, secrets: spend.secrets, hash: spend.hash }),
+          };
+        });
+      },
+    },
+    {
+      name: "recast_video",
+      description: [
+        "Recast a clip from the library: the people in it become the people in the pictures, one picture each, and the motion, camera and sound stay.",
+        "Say who becomes whom in prompt; people are also matched by where they stand, left to right. The source clip may be up to 30 seconds. The draft it makes is a new library item.",
+        ...guardWords(deps, "recast_video"),
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          sourceAssetId: { type: "string" },
+          people: { type: "array", items: { type: "object", properties: { assetId: { type: "string" }, name: { type: "string" } }, required: ["assetId"] } },
+          prompt: { type: "string" },
+          ...limitProps(deps),
+        },
+        required: ["sourceAssetId", "people", limit, "idempotencyKey"],
+      },
+      async run(args, deps) {
+        return startGuarded("recast_video", args, deps, async () => {
+          // An AI app gives one picture for each person and a sentence; that is the one-step route. Riff's own guided route
+          // needs choices made on its screen, so it is not offered here.
+          const model = RECAST_MODELS.find((row) => row.key === deps.settings.getRecast().videoModel);
+          if (!model?.direct) throw toolError("Recast from an AI app runs on the one-step Recast model. Choose it in Settings, or recast this clip in the app.");
+          const source = await ownAsset(deps, args.sourceAssetId, "video", "sourceAssetId");
+          if ((source.durationSec ?? 0) > 30) throw toolError("Clips to recast are limited to 30 seconds. Trim the clip first.");
+          if (!Array.isArray(args.people) || args.people.length === 0) throw bad("people needs one picture for each person.");
+          const references: ReferenceUse[] = [];
+          for (const [i, raw] of args.people.entries()) {
+            const person = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+            const picture = await ownAsset(deps, person.assetId, "image", `people[${i}].assetId`);
+            const name = str(person.name);
+            references.push({ source: { type: "asset", id: picture.id }, role: "identity", strength: 1, ...(name ? { character: name.slice(0, 60) } : {}) });
           }
-          if (!confirmationValid(deps, fields, token)) throw toolError("That confirmation is not for this request or has expired. Call create_job again without confirmToken to get a new one.");
-        }
-
-        if (deps.cap) {
-          const room = await deps.cap.claim(key, price);
-          if (!room.ok) return { refused: "This key or app has reached its daily limit, so the job was not started.", spentToday: priceOut(deps, room.spentMicroUsd), dailyLimit: priceOut(deps, deps.cap.dailyCapMicroUsd), estimate } as Json;
-        }
-        const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: deps.spend.secrets, repository: deps.repository, hash: deps.spend.hash };
-        const body = { prompt, groupId: "mcp", idempotencyKey: `mcp:${key}`, chainKey: `mcp:${key}`, ...(aspectRatio ? { aspectRatio } : {}), ...(kind === "video" ? { durationSec } : {}) };
-        try {
-          const job = kind === "video"
-            ? await enqueueVideoJob({ ...common, body, storage: deps.spend.storage, dataDir: deps.dataDir, gates: deps.spend.gates, ledger: deps.spend.ledger, log: deps.spend.log })
-            : await enqueueImageJob({ ...common, body });
-          return { job: { id: job.id, kind: job.kind, status: job.status }, estimate } as Json;
-        } catch (e) {
-          await deps.cap?.release(key);
-          throw e;
-        }
+          const prompt = str(args.prompt) ?? "";
+          const body: EnqueueRecastBody = { mode: model.modes?.[0] ?? "transfer", motionGuide: "fast", sourceAssetId: source.id, references, prompt, replaceRole: null, quality: "draft", durationSec: source.durationSec ?? undefined, groupId: "mcp" };
+          const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: "recast", durationSec: source.durationSec ?? 4, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false, hasReferences: true, hasGuide: true } });
+          const spend = deps.spend!;
+          return {
+            quote, main: "Draft", video: true,
+            binds: ["recast_video", str(args.idempotencyKey)!, source.id, JSON.stringify(references), prompt],
+            start: () => withToolWork(deps.queue, deps.ownerId, "recast", () => enqueueRecastJob({ ownerId: deps.ownerId, body, queue: deps.queue, hash: spend.hash, gates: spend.gates, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, storage: spend.storage, dataDir: deps.dataDir })),
+          };
+        });
       },
     },
     {
@@ -236,7 +391,7 @@ function spendingTools(deps: McpDeps): Tool[] {
       description: "Cancel a queued job you started. A job already running is left to finish.",
       inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
       async run(args, deps) {
-        if (!(deps.canSpend ?? (() => deps.settings.getMcpSpend()))() || !deps.spend) throw toolError(offMessage(deps));
+        if (!maySpend(deps) || !deps.spend) throw toolError(offMessage(deps));
         const id = str(args.id);
         if (!id) throw bad("id is required.");
         const job = await deps.queue.get(id);
@@ -255,8 +410,7 @@ export function toolNames(): string[] {
 /** The JSON-RPC side of an MCP server: one request in, one response out (null for a notification). */
 export function createMcpHandler(deps: McpDeps, extraTools: Tool[] = []) {
   const spending = spendingTools(deps);
-  const mayspend = deps.canSpend ?? (() => deps.settings.getMcpSpend());
-  const all = (): Tool[] => [...readTools(), ...(mayspend() ? spending : []), ...extraTools];
+  const all = (): Tool[] => [...readTools(), ...(maySpend(deps) ? spending : []), ...extraTools];
   return async function handle(msg: RpcRequest): Promise<RpcResponse | null> {
     const id = msg.id ?? null;
     const ok = (result: Json): RpcResponse => ({ jsonrpc: "2.0", id, result });
