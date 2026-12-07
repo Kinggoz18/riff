@@ -509,6 +509,18 @@ export function schemaNumberInput(prop: JsonSchema | undefined, value: number): 
   return value;
 }
 
+/**
+ * A field listed as optional (`anyOf: [{ type: "integer", minimum, maximum }, { type: "null" }]`) read as the one type it
+ * takes, with its limits, and its own title, description and default kept. Any other field is returned as it is.
+ */
+export function withoutNull(prop: JsonSchema | undefined): JsonSchema | undefined {
+  if (!prop || prop.type !== undefined) return prop;
+  const alts = [...(prop.anyOf ?? []), ...(prop.oneOf ?? [])].filter((alt) => alt.type !== "null");
+  if (alts.length !== 1) return prop;
+  const { anyOf: _anyOf, oneOf: _oneOf, ...own } = prop;
+  return { ...alts[0], ...own } as JsonSchema;
+}
+
 /** A text field's own limit, also when it is listed as optional (`anyOf: [{ type: "string", maxLength }, { type: "null" }]`). */
 export function declaredMaxLength(prop: JsonSchema | undefined): number | null {
   if (!prop) return null;
@@ -674,6 +686,9 @@ export function capabilitiesFromSchema(openapi: OpenApiSchema | null | undefined
   cap.output = limits.output;
   cap.resolutions = limits.output.resolutions === "none" ? [] : [...limits.output.resolutions];
   const dur = [...names].find((n) => DURATION.has(n));
+  // A piece of sound made from words alone, with a length, whose own words say it is audio ("the desired audio", "duration of
+  // generated audio"), is music, though it lists none of the music fields: never a clip because it has a length.
+  if (!cap.musicHints && dur && cap.prompt && !cap.videoIn && !cap.imageIn && !cap.imagesIn && !cap.audioIn && SOUND_WORDS.test(`${props.prompt?.description ?? ""} ${props[dur]?.description ?? ""}`)) cap.musicHints = true;
   cap.durationMin = limits.output.min;
   cap.durationMax = limits.output.max;
   cap.referenceImageMax = maxItemsOf(props, IMAGE_MANY);

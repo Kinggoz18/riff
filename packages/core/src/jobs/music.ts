@@ -1,5 +1,5 @@
 import type { Json } from "../json.js";
-import { inputProps, type JsonSchema, type OpenApiSchema } from "../provider/schema.js";
+import { inputProps, withoutNull, type JsonSchema, type OpenApiSchema } from "../provider/schema.js";
 
 /**
  * What a music model lets a bed be asked for, read from its live schema: the field its words go in, the field its length
@@ -17,7 +17,8 @@ const isNumber = (prop: JsonSchema | undefined) => prop?.type === "number" || pr
 const isText = (prop: JsonSchema | undefined) => Boolean(prop) && (prop!.type === "string" || prop!.type === undefined) && !("enum" in prop!) && (prop as { format?: string }).format !== "uri";
 
 export function musicControls(schema: OpenApiSchema | null | undefined): MusicControls {
-  const props = inputProps(schema);
+  // A length a model lists as optional (an integer or null) is still its length.
+  const props = Object.fromEntries(Object.entries(inputProps(schema)).map(([name, prop]) => [name, withoutNull(prop)!]));
   const names = Object.keys(props);
   const words = ["prompt", "text", "description"].find((name) => isText(props[name])) ?? names.find((name) => /prompt|description/i.test(name) && !/negative/i.test(name) && isText(props[name])) ?? null;
   // A length for the whole piece: never a per-section length inside a plan, a step count or a seed.
