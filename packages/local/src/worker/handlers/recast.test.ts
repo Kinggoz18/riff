@@ -12,6 +12,7 @@ import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
 import { resolveFfmpeg } from "../../ffmpeg/bin.js";
+import { writeObjectFile } from "../../ffmpeg/files.js";
 import { enqueueRecastJob, saveSourceClip } from "../../jobs/recast-api.js";
 import { createRecastHandler } from "./recast.js";
 import { resetWorkerForTests } from "../loop.js";
@@ -50,7 +51,7 @@ function tmp(): string {
   return dir;
 }
 
-function makeClip(path: string): void {
+function makeClip(path: string, { sound = true }: { sound?: boolean } = {}): void {
   const r = spawnSync(
     resolveFfmpeg(),
     [
@@ -59,13 +60,10 @@ function makeClip(path: string): void {
       "lavfi",
       "-i",
       "testsrc=duration=3.2:size=1280x720:rate=30",
-      "-f",
-      "lavfi",
-      "-i",
-      "sine=frequency=440:duration=3.2",
+      ...(sound ? ["-f", "lavfi", "-i", "sine=frequency=440:duration=3.2"] : ["-an"]),
       "-pix_fmt",
       "yuv420p",
-      "-shortest",
+      ...(sound ? ["-shortest"] : []),
       path,
     ],
     { encoding: "utf8" },
@@ -232,6 +230,82 @@ describe("recast handler", () => {
     for (const row of visualCalls) expect(row.providerJobId).toContain("fake:visual:");
     const prepared = await s.getArtifacts().get(result.preparedSha256!);
     expect(prepared?.kind).toBe("video");
+    s.db.close();
+  }, 120_000);
+
+  it.each(["voice", "full"] as const)("a source without sound recasts with %s audio, splits nothing and stays silent", async (audioExport) => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    s.secrets.set("fal", Buffer.from("fake-token"));
+    s.secrets.set("replicate", Buffer.from("fake-token"));
+    s.settings.set("modelRoles", picksForTier("medium"));
+    const clip = join(dataDir, "source.mp4");
+    makeClip(clip, { sound: false });
+    expect((await probeMedia(clip)).hasAudio).toBe(false);
+    const { size } = await import("node:fs/promises").then((fs) => fs.stat(clip));
+    const saved = await saveSourceClip({
+      ownerId: "local",
+      file: { type: "video/mp4", size, stream: () => fromFile(clip) },
+      repository: s.repository,
+      storage: s.getStorage(),
+    });
+    expect(saved.hasAudio).toBe(false);
+    await s.repository.saveReference({
+      id: "ref_01RECAST00000000000000000A",
+      ownerId: "local",
+      kind: "character",
+      name: "Lead",
+      notes: "",
+      assetIds: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    const references = [{ source: { type: "reference" as const, id: "ref_01RECAST00000000000000000A" }, role: "identity" as const, strength: 1 }];
+    const handler = handlerFor(s, dataDir);
+    const run = async () => {
+      const claimed = await s.jobQueue.claim({ kinds: ["recast"] });
+      const ctx = {
+        queue: s.jobQueue,
+        heartbeat: (update?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) =>
+          s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, update),
+      };
+      const result = (await handler(claimed!, ctx, new AbortController().signal)) as {
+        needsYou: boolean;
+        draftSha256: string | null;
+        finalSha256?: string | null;
+        guideSha256: string | null;
+        originalAudioSha256: string | null;
+        vocalsSha256: string | null;
+        assetId: string | null;
+      };
+      return { id: claimed!.id, result };
+    };
+    const sound = async (key: string) => {
+      const path = join(dataDir, "tmp", `probe-${randomBytes(4).toString("hex")}.mp4`);
+      await writeObjectFile(s.getStorage(), key, path);
+      return probeMedia(path);
+    };
+
+    await enqueueRecastJob({ ownerId: "local", body: { sourceAssetId: saved.assetId, references, motionGuide: "fast", audioExport }, queue: s.jobQueue, hash: nodeSha256 });
+    const draft = await run();
+    expect(draft.result.needsYou).toBe(false);
+    expect(draft.result.draftSha256).toBeTruthy();
+    expect(draft.result.originalAudioSha256).toBeNull();
+    expect(draft.result.vocalsSha256).toBeNull();
+    const usage = await s.usage.list("local", { jobId: draft.id });
+    expect(usage.items.filter((row) => row.kind === "stem")).toEqual([]);
+    const guide = await s.getArtifacts().get(draft.result.guideSha256!);
+    const guideProbe = await sound(guide!.storageKey);
+    expect(guideProbe.hasAudio).toBe(false);
+    expect(guideProbe.width).toBeTruthy();
+    const draftAsset = await s.repository.getAsset(draft.result.assetId!);
+    expect((await sound(draftAsset!.storageKey)).hasAudio).toBe(false);
+
+    await enqueueRecastJob({ ownerId: "local", body: { sourceAssetId: saved.assetId, references, quality: "export", draftSha256: draft.result.draftSha256!, audioExport }, queue: s.jobQueue, hash: nodeSha256 });
+    const exported = await run();
+    expect(exported.result.finalSha256).toBeTruthy();
+    const exportAsset = await s.repository.getAsset(exported.result.assetId!);
+    expect((await sound(exportAsset!.storageKey)).hasAudio).toBe(false);
     s.db.close();
   }, 120_000);
 

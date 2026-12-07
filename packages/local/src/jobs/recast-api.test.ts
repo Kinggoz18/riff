@@ -363,3 +363,34 @@ it("requires explicit acceptance of a completed draft with a placement warning e
     expect((await enqueueRecastJob(opts)).payload.quality).toBe("final");
   } finally { s.db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("reads whether a saved clip has sound, only for its owner", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { readFile } = await import("node:fs/promises");
+  const { resolveFfmpeg } = await import("../ffmpeg/bin.js");
+  const { saveSourceClip, sourceClipFacts } = await import("./recast-api.js");
+  const dir = mkdtempSync(join(tmpdir(), "riff-recast-api-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, "files"), { recursive: true });
+  writeFileSync(join(dir, "secret.key"), randomBytes(32));
+  const s = openLocal({ dataDir: dir, start: false });
+  try {
+    const save = async (name: string, sound: boolean) => {
+      const path = join(dir, name);
+      const audio = sound ? ["-f", "lavfi", "-i", "sine=frequency=440:duration=1.5", "-shortest"] : ["-an"];
+      expect(spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "testsrc=duration=1.5:size=160x90:rate=24", ...audio, "-pix_fmt", "yuv420p", path]).status).toBe(0);
+      const bytes = await readFile(path);
+      return saveSourceClip({ ownerId: "local", file: { type: "video/mp4", size: bytes.length, stream: async function* () { yield new Uint8Array(bytes); } }, repository: s.repository, storage: s.getStorage() });
+    };
+    const silent = await save("silent.mp4", false);
+    const voiced = await save("voiced.mp4", true);
+    const facts = (assetId: string, ownerId = "local") => sourceClipFacts({ ownerId, assetId, repository: s.repository, storage: s.getStorage() });
+    expect(await facts(silent.assetId)).toMatchObject({ assetId: silent.assetId, hasAudio: false });
+    expect(await facts(voiced.assetId)).toMatchObject({ assetId: voiced.assetId, hasAudio: true });
+    expect((await facts(silent.assetId)).durationSec).toBeCloseTo(1.5, 1);
+    for (const [assetId, ownerId] of [[silent.assetId, "someone-else"], ["ast_01MISSING0000000000000000", "local"]] as const) {
+      const error = await facts(assetId, ownerId).catch((e: unknown) => e);
+      expect(isRiffError(error) && error.code).toBe("not_found");
+    }
+  } finally { s.db.close(); }
+}, 60_000);

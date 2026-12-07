@@ -4,7 +4,12 @@ import { reviewVideoInputs } from "./input-review.js";
 import { faceRecoveryForJob } from "./face-recovery.js";
 import type { SettingsStore } from "../settings/settings-store.js";
 import type { SecretBox } from "../secrets/secrets.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { probeUpload } from "./intake.js";
+import { writeObjectFile } from "../ffmpeg/files.js";
+import { probeMedia } from "../ffmpeg/poster.js";
 import {
   assertRecastPayload,
   emptyRecastPayload,
@@ -13,6 +18,7 @@ import {
   isRecastSourceType,
   isRiffError,
   newId,
+  notFound,
   recastIdempotencyKey,
   RECAST_JOB_TIMEOUT_MS,
   RECAST_SOURCE_MAX_BYTES,
@@ -267,4 +273,28 @@ export async function saveSourceClip(opts: {
   }
   await intake.cleanup();
   return { assetId: id, durationSec: (intake.probe.videoDurationSec ?? intake.probe.durationSec)!, hasAudio: intake.probe.hasAudio };
+}
+
+/**
+ * Whether a clip already saved for this owner has a soundtrack, read from the file once when it becomes Recast's source.
+ * An upload reports this as it is saved; a clip chosen from Editor or Assets is read here, so the price leaves out the
+ * voice split for a silent clip instead of assuming every clip has sound.
+ */
+export async function sourceClipFacts(opts: {
+  ownerId: string;
+  assetId: string;
+  repository: Repository;
+  storage: Storage;
+}): Promise<{ assetId: string; durationSec: number | null; hasAudio: boolean }> {
+  const asset = await opts.repository.getAsset(opts.assetId);
+  if (!asset || asset.ownerId !== opts.ownerId || asset.kind !== "video") throw notFound("That clip");
+  const dir = await mkdtemp(join(tmpdir(), "riff-recast-source-"));
+  try {
+    const path = join(dir, "source");
+    await writeObjectFile(opts.storage, asset.storageKey, path);
+    const probe = await probeMedia(path);
+    return { assetId: asset.id, durationSec: probe.videoDurationSec ?? probe.durationSec ?? asset.durationSec, hasAudio: probe.hasAudio };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

@@ -1621,6 +1621,14 @@ export async function saveRecastSource(file: { type: string; size: number; strea
   return { ...saved, ...suggestion };
 }
 
+/** Whether one of this person's saved clips has a soundtrack, for a Recast source chosen from Editor or Assets. */
+export async function readRecastSourceFacts(assetId: string) {
+  const rt = await runtime();
+  const s = await getServices();
+  const user = await identity.currentUser();
+  return rt.sourceClipFacts({ ownerId: user.id, assetId, repository: s.repository, storage: s.getStorage() });
+}
+
 
 /** Cut a Recast source to the chosen range as a new clip; the job's result names the new asset. */
 export async function enqueueSourceTrim(body: { assetId?: unknown; name?: unknown; trimInMs?: unknown; trimOutMs?: unknown; groupId?: unknown }) {

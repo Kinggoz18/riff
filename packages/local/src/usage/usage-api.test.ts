@@ -175,6 +175,22 @@ it("prices a cast Recast call plan with QA and explicit unknown input terms", as
   } finally { s.db.close(); }
 });
 
+it("prices no voice split for a Recast source without sound", async () => {
+  const s = openLocal({ dataDir: tmp(), start: false });
+  try {
+    const { picksForTier } = await import("@riff/core");
+    const { estimateFromQuery } = await import("./estimate-job.js");
+    s.settings.set("modelRoles", picksForTier("medium"));
+    s.settings.set("autoTagNewItems", false);
+    const query = { kind: "recast" as const, durationSec: 5, shots: 1, count: 1, packs: 1, motionGuide: "fast" as const, upscale: false, missing: false, hasReferences: true };
+    const sound = await estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, hasAudio: true } });
+    const silent = await estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, hasAudio: false } });
+    expect(sound.lines.map(line => line.label)).toContain("Voice");
+    expect(silent.lines.map(line => line.label)).not.toContain("Voice");
+    expect(silent.lines.find(line => line.label === "Draft")?.microUsd).toBe(sound.lines.find(line => line.label === "Draft")?.microUsd);
+  } finally { s.db.close(); }
+});
+
 it("prices Recast on the model Settings name, and a started take on its own", async () => {
   const s = openLocal({ dataDir: tmp(), start: false });
   try {

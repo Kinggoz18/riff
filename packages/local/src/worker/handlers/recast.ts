@@ -384,7 +384,9 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
       const audio = async (): Promise<Array<{ sha256: string }>> => {
         await label(90, 0.25);
         const probe = await probeMedia(sourcePath);
-        if (!probe.hasAudio) throw new RiffError("invalid_input", "This clip has no audio.", "Use a clip with a soundtrack.");
+        // A clip made without sound has no voice to split or keep: nothing is saved or paid for here, the guide carries the
+        // picture alone, and the draft and export stay silent in either audio choice.
+        if (!probe.hasAudio) return [];
         await extractOriginalAudio(sourcePath, originalPath, signal);
         const original = await deps.artifacts.put(readFileChunks(originalPath), {
           kind: "audio",
@@ -685,10 +687,12 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
         // A one-step model does the replacement itself: its "guide" is the prepared clip, with the same pitched voice in it,
         // so the sound handling and everything after this step are the same as for Riff's own Recast.
         const visual = oneStep ? preparedPath : existsSync(meshPath) ? meshPath : existsSync(compositePath) ? compositePath : depthPath;
-        if (!existsSync(visual) || !existsSync(pitchedPath)) {
+        // A source with sound always has its voice saved by now; a silent source has none, and its guide is the picture alone.
+        if (!existsSync(visual) || (vocalsSha256 && !existsSync(pitchedPath))) {
           throw new RiffError("internal", "The motion guide could not be built.", "Reshoot.");
         }
-        await embedGuideVocals({ videoPath: visual, vocalsPath: pitchedPath, outputPath: guidePath, signal });
+        if (vocalsSha256) await embedGuideVocals({ videoPath: visual, vocalsPath: pitchedPath, outputPath: guidePath, signal });
+        else await copyFile(visual, guidePath);
         const art = await deps.artifacts.put(readFileChunks(guidePath), {
           kind: "video",
           contentType: "video/mp4",

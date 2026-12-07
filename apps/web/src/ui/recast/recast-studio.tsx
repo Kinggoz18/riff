@@ -299,6 +299,23 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     }
   }, []);
 
+  // A clip chosen from Editor or Assets does not say whether it has sound. Read it once, so a silent clip is not priced
+  // with a voice split it will never get. Until the answer comes, the price keeps the split, as an upper bound.
+  const sourceId = source?.assetId ?? null;
+  const sourceSoundKnown = source?.hasAudio !== undefined;
+  useEffect(() => {
+    if (!sourceId || sourceSoundKnown) return;
+    let live = true;
+    void fetch(`/api/recast/source?assetId=${encodeURIComponent(sourceId)}`)
+      .then(async res => (res.ok ? (await res.json()) as { assetId?: string; hasAudio?: boolean } : null))
+      .then(facts => {
+        if (!live || typeof facts?.hasAudio !== "boolean") return;
+        setSource(current => (current && current.assetId === sourceId && current.hasAudio === undefined ? { ...current, hasAudio: facts.hasAudio } : current));
+      })
+      .catch(() => { /* The price keeps the voice split. */ });
+    return () => { live = false; };
+  }, [sourceId, sourceSoundKnown]);
+
   useEffect(() => {
     if (skipFormSave.current) {
       skipFormSave.current = false;
