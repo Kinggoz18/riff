@@ -1,6 +1,7 @@
 "use client";
 
 import { workClipUrl, type Work } from "@riff/core";
+import { deployment } from "@/brand";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useModalLifecycle } from "@/ui/dialog";
@@ -16,7 +17,7 @@ export function WorkViewer({ work, facts, onClose }: { work: Work; facts: Readon
   useModalLifecycle(dialog);
   const tryThis = useTryThis();
   const [failed, setFailed] = useState(false);
-  const clip = failed ? null : workClipUrl(work);
+  const clip = failed ? null : workClipUrl(work, deployment.workMedia);
   useEffect(() => {
     const behind = [...document.querySelectorAll("video")].filter((video) => !video.paused && !dialog.current?.contains(video));
     behind.forEach((video) => video.pause());

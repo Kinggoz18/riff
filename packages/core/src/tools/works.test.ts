@@ -43,15 +43,17 @@ describe("works in Explore", () => {
     }
   });
 
-  it("keep clips within budget: a short mp4 on the media host", () => {
+  it("keep clips within budget: a short mp4 the free app plays from its own copy and the online service from the media host", () => {
     for (const work of WORKS.filter((row) => row.clip)) {
       expect(work.clip!.file, work.id).toMatch(/^[\w-]+\.mp4$/);
       expect(work.clip!.bytes, `${work.id} clip size`).toBeLessThanOrEqual(WORK_BUDGET.clipBytes);
       expect(work.clip!.seconds, `${work.id} clip length`).toBeGreaterThanOrEqual(WORK_BUDGET.clipSeconds.min);
       expect(work.clip!.seconds, `${work.id} clip length`).toBeLessThanOrEqual(WORK_BUDGET.clipSeconds.max);
-      expect(workClipUrl(work)).toMatch(/^https:\/\/media\.riffstudioai\.com\/explore\/[\w-]+\.mp4$/);
+      expect(workClipUrl(work, LOCAL.workMedia), `${work.id} free app`).toBe(`/explore/${work.clip!.file}`);
+      expect(workClipUrl(work, ONLINE.workMedia), `${work.id} online`).toBe(`https://media.riffstudioai.com/explore/${work.clip!.file}`);
     }
-    expect(workClipUrl({ ...WORKS[0]!, clip: undefined })).toBeNull();
+    expect(workClipUrl({ ...WORKS[0]!, clip: undefined }, LOCAL.workMedia)).toBeNull();
+    expect(workClipUrl({ ...WORKS[0]!, clip: undefined }, ONLINE.workMedia)).toBeNull();
   });
 
   it("open Try this on a page the deployment showing them serves, with Create's form only for Create", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { workClipUrl, type Work } from "@riff/core";
+import { deployment } from "@/brand";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 /** One clip plays at a time across the page: starting one stops the last. */
@@ -36,7 +37,7 @@ export const hoverPlay = {
 export function WorkMedia({ work, inView = false }: { work: Work; inView?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
-  const clip = failed ? null : workClipUrl(work);
+  const clip = failed ? null : workClipUrl(work, deployment.workMedia);
   useEffect(() => {
     const video = ref.current;
     if (!video || !(inView || window.matchMedia("(hover: none)").matches)) return;

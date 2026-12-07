@@ -65,6 +65,17 @@ describe("the works Explore shows", () => {
     }
   });
 
+  it("each ship their clip in the app, at the size recorded, for the free app to play without the media host", () => {
+    for (const work of WORKS.filter((row) => row.clip)) {
+      const file = join(process.cwd(), "apps/web/public/explore", work.clip!.file);
+      expect(existsSync(file), `${work.id} clip ${work.clip!.file} is missing`).toBe(true);
+      expect(statSync(file).size, `${work.id} clip size`).toBe(work.clip!.bytes);
+      // A faststart MP4 has its index first, so it starts playing before the whole file has arrived.
+      const head = readFileSync(file).subarray(0, 64_000).toString("latin1");
+      expect(head.indexOf("moov"), `${work.id} clip is not faststart`).toBeGreaterThan(-1);
+    }
+  });
+
   // The manifest that ties each real work to the job and asset it came from is private, like the word lists the hygiene
   // check reads. Where it is present (the maintainer's checkout, or the main checkout of a worktree), every real work needs
   // an entry in it.

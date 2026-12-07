@@ -35,6 +35,11 @@ describe("jobLoader", () => {
 });
 
 describe("media", () => {
+  it("ships Explore's clips in the free app and streams them from the media host online", () => {
+    expect(LOCAL.workMedia).toBe("bundled");
+    expect(ONLINE.workMedia).toBe("host");
+  });
+
   it("streams the free app's files and sends the online service's from the storage's own signed links", () => {
     expect(LOCAL.media).toBe("stream");
     expect(ONLINE.media).toBe("redirect");

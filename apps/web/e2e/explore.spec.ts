@@ -66,6 +66,19 @@ test("a work opens full screen: its prompt, the rest folded under Details, and o
   await expect(viewer).toHaveCount(0);
 });
 
+test("a work's clip plays from the free app's own copy, with the media host out of reach", async ({ page }) => {
+  test.skip(DEPLOYMENT_NAME === "online", "Riff Online streams the clips from the media host.");
+  const hostRequests: string[] = [];
+  await page.route("https://media.riffstudioai.com/**", (route) => { hostRequests.push(route.request().url()); return route.abort(); });
+  const work = worksShown.find((row) => row.clip)!;
+  await page.goto("/explore");
+  await page.locator("main").getByRole("button", { name: work.title, exact: true }).click();
+  const video = page.getByRole("dialog", { name: work.title }).locator("video");
+  await expect(video).toHaveAttribute("src", `/explore/${work.clip!.file}`);
+  await expect.poll(async () => video.evaluate((clip: HTMLVideoElement) => clip.currentTime), { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(hostRequests).toEqual([]);
+});
+
 test("Try this opens Create with the work's prompt filled in and starts nothing", async ({ page }) => {
   const work = worksShown.find((row) => row.try.create?.output === "video")!;
   const activity = async () => JSON.stringify(await (await page.request.get("/api/activity")).json());

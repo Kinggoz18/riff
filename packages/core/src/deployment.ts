@@ -158,6 +158,12 @@ export type Deployment = {
    * their own currency. Every screen formats a job's price with `formatPrice`, never by itself.
    */
   prices: PriceUnit;
+  /**
+   * Where Explore's example clips come from. `bundled`: the free app ships them in its own `public/explore/`, beside the
+   * posters, so Explore plays them offline and never reaches the media host. `host`: the online service streams them from
+   * the media host (`WORK_MEDIA_BASE`).
+   */
+  workMedia: WorkMedia;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -179,6 +185,7 @@ export type HistoryDetail = "full" | "charges";
 export type McpHttp = "off" | "on";
 export type ProviderEventMode = "poll" | "webhook";
 export type PriceUnit = "dollars" | "credits";
+export type WorkMedia = "bundled" | "host";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -207,6 +214,7 @@ export const LOCAL: Deployment = {
   mcpHttp: "off",
   mcpConfirmAboveMicroUsd: null,
   prices: "dollars",
+  workMedia: "bundled",
 };
 
 export const ONLINE: Deployment = {
@@ -236,6 +244,7 @@ export const ONLINE: Deployment = {
   mcpHttp: "on",
   mcpConfirmAboveMicroUsd: 2_000_000,
   prices: "credits",
+  workMedia: "host",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };

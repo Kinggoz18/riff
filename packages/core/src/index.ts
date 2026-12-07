@@ -355,7 +355,7 @@ export {
   usedInLabel,
 } from "./tools/catalog.js";
 export type { CatalogEntry, CatalogKind, FeatureEntry, ToolEntry, ToolStatus } from "./tools/catalog.js";
-export { WORKS, WORK_BUDGET, WORK_MEDIA_BASE, madeLabel, workById, workClipUrl, workCssAspect, workRatio, type Work, type WorkTry } from "./tools/works.js";
+export { WORKS, WORK_BUDGET, WORK_BUNDLED_BASE, WORK_MEDIA_BASE, madeLabel, workById, workClipUrl, workCssAspect, workRatio, type Work, type WorkTry } from "./tools/works.js";
 export { workFacts } from "./tools/work-facts.js";
 export { parseScore, parseSceneScore, overallScore, parseTags, parseBatchTags, parseLikeness, parsePick, overall } from "./qa/parse.js";
 export { qaPictureSplit, qaFrameTimes, qaFrameLabel, QA_FRAME_FALLBACK_FPS, QA_CUT_FRAME_GAP_SEC, type QaPictureSplit } from "./qa/frames.js";
@@ -542,7 +542,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, HEALTH_ROUTE, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, type RecastNaming, type Indexing, type UploadRoute, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode, type EngagementMode, ENGAGEMENT_ROUTES, EMAIL_LINK_ROUTES, engagementRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, type ServicePages, type HistoryDetail, MCP_HTTP_ROUTES, MCP_TOKEN_ROUTES, mcpRouteHidden, type McpHttp, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, type ProviderEventMode, type PriceUnit } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, HEALTH_ROUTE, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, type RecastNaming, type Indexing, type UploadRoute, KEY_ROUTES, keyRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode, type EngagementMode, ENGAGEMENT_ROUTES, EMAIL_LINK_ROUTES, engagementRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, type ServicePages, type HistoryDetail, MCP_HTTP_ROUTES, MCP_TOKEN_ROUTES, mcpRouteHidden, type McpHttp, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, type ProviderEventMode, type PriceUnit, type WorkMedia } from "./deployment.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelName, recastUsesLine, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 
