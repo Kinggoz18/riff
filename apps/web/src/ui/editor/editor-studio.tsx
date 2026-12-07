@@ -17,7 +17,7 @@ import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { isPlainKey } from "@/ui/hotkeys";
-import { Canvas, CanvasHeader, EmptyState, Inspector, ProjectAssets, TakeSent, useAppFrame, Workspace } from "@/ui/kit";
+import { Canvas, CanvasHeader, EmptyState, Inspector, ProjectAssets, TakeSent, picturesSent, useAppFrame, Workspace } from "@/ui/kit";
 import { PriceLine } from "@/ui/price-line";
 import { MediaPreview, MediaPreviewButton } from "@/ui/media-preview";
 import { useEstimate } from "@/ui/use-estimate";
@@ -836,7 +836,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         sound={<TracksPanel overlays={data.overlays ?? []} music={data.music ?? []} media={data.media ?? []} sounds={data.sounds ?? []} playheadMs={playheadMs} disabled={editLocked} onAdd={(track, media) => void addTrackClip(track, media)} onUpdate={updateTrackClip} onRemove={(track, id) => void removeTrackClip(track, id)} />}
         onPrompt={prompt => onAuthoredPatch({ prompt })} onPromptCommit={() => { void edits.flush(); }} onCamera={cameraPresetId => onAuthoredPatch({ cameraPresetId })}
         onBlocking={patch => onAuthoredPatch(patch as never)} onGenerative={setGenScope} /> : undefined}
-      sent={job ? <TakeSent words={job.payload.userText} prompt={job.payload.prompt} model={job.payload.model} references={job.payload.references} compile={job.payload.compile} /> : selected ? <p className="text-muted">This clip has no saved model request.</p> : undefined}
+      sent={job ? <TakeSent words={job.payload.userText} prompt={job.payload.prompt} model={job.payload.model} references={picturesSent(job)} compile={job.payload.compile} /> : selected ? <p className="text-muted">This clip has no saved model request.</p> : undefined}
       review={linkedFile ? <div className="flex flex-col gap-4"><MediaPreviewButton assetId={linkedFile} name="Saved clip" kind="video" /><Link className="btn-quiet" href={`/api/media/${encodeURIComponent(linkedFile)}?download=1`}>Download</Link></div> : selected && data ? <EditorReview shot={selected} job={job} canGenerate={data.canGenerate} disabled={reviewLocked} marking={marking} markupTool={markupTool} noteText={noteText} comparing={comparing}
         onChange={load} onReshoot={() => setPaid("reshoot")} onScore={() => setPaid("score")}
         onHd={hdDraft ? () => { setHdMode(suggestedHdMode(hdDraft)); setPaid("hd"); } : undefined}

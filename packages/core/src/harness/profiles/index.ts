@@ -45,6 +45,11 @@ export interface ModelPlaybook {
   clipSecondsMax: number | null;
   /** How speech is made: by the model in the clip, or on the voice track with lip sync. */
   speech: "native" | "voice-track";
+  /**
+   * How the family reads a reference picture: as a style (its look only) or as content (the people, place and things in it).
+   * Read after the model's own schema and before the named fallback (`referencePictureUse`). Null when nothing is known.
+   */
+  referencePictures: "style" | "content" | null;
 }
 
 /** Today's order: who or what, what it does, where, the mood and light, then the camera. */
@@ -62,6 +67,7 @@ export function playbookOf(profile: ModelProfile): ModelPlaybook {
     clipShotsMax: null,
     clipSecondsMax: null,
     speech: profile.nativeAudio ? "native" : "voice-track",
+    referencePictures: null,
     ...profile.playbook,
   };
 }
@@ -137,6 +143,9 @@ const kling: ModelProfile = {
   id: "kling", version: 2, label: "Kling", nativeAudio: true, negativeField: true,
   rules: ["Duration is a string enum on Fal; integers on Replicate."],
   planningHint: "The video model is strongest at cinematic motion and character acting: give people clear, physical actions.",
+  // Kling takes a reference picture's people and place into the shot: a style cover's scene came into a clip beside a start
+  // frame, with "style only" in the legend.
+  playbook: { referencePictures: "content" },
 };
 const seedance: ModelProfile = {
   id: "seedance", version: 2, label: "Seedance", nativeAudio: true, negativeField: false,

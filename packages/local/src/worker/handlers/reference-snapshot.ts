@@ -1,9 +1,13 @@
-import { invalidInput, fitReferenceSlots, legacyLegend, referenceLegend, referenceHandles, hideCastNames, inputProps, orderReferenceSlots, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
+import { invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, inputProps, orderReferenceSlots, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
 import { freezeReferenceUses, sameFrozenReferences } from "../../jobs/library-api.js";
 import { resolveReferenceSlots } from "./input-urls.js";
 
 export const isBuiltinCover = (use: ReferenceUse) => use.role === "style" && use.source.type === "reference" && use.source.id.startsWith("builtin-style:");
 export const COVER_NOTE = "The built-in style cover was left out for this model. The style phrase is still included.";
+/** The style went as words because the take starts from a picture, which already carries the look. */
+export const COVER_START_NOTE = "The built-in style cover was left out because this take starts from a picture. The style phrase is still included.";
+/** The style went as words because the model takes what is in a reference picture, not only its look. */
+export const COVER_CONTENT_NOTE = "The built-in style cover was left out because this model takes the people and place in a reference picture. The style phrase is still included.";
 
 export function withoutReferenceLegend(prompt: string, legend?: string): string {
   return legend ? prompt.split(legend).join("").trim() : prompt;
@@ -101,6 +105,12 @@ export async function bindPreparedReferences(opts: {
     snapshot.prompt = String((input as Record<string, Json>).prompt ?? base);
     return { input, snapshot, slots };
   };
+  // A style cover goes only where it adds a look and nothing else: never beside a start picture, and only to a model that reads
+  // reference pictures as style. The style's words go either way. A take frozen with its cover keeps it (HD, reshoots).
+  const frozenCover = prepared.snapshot?.references.some(isBuiltinCover) === true;
+  if (prepared.covers.length && !frozenCover && !sendsStyleCover(model, { startsFromPicture: Boolean(opts.need.startUrl) })) {
+    return { ...build(prepared.references, prepared.slots), note: opts.need.startUrl ? COVER_START_NOTE : COVER_CONTENT_NOTE };
+  }
   if (prepared.covers.length) {
     try {
       const dummy = prepared.covers.map(() => ({ url: "https://files.example/style.webp", role: "style" as const, strength: 0.7 }));

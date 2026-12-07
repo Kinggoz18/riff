@@ -153,6 +153,7 @@ export {
   visualRoute,
 } from "./provider/face.js";
 export type { FaceRole, ReferenceSemantics, VisualNeed } from "./provider/face.js";
+export { REFERENCE_PICTURES_FALLBACK, referencePictureUse, schemaPictureUse, sendsStyleCover, type ReferencePictureUse } from "./provider/style-pictures.js";
 export {
   capabilitiesFromSchema,
   declaredMaxLength,

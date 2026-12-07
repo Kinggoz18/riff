@@ -2082,7 +2082,7 @@ export async function readHistoryTake(id: string) {
   const charges = (await readCollectionPages(page => s.usage.list(ownerId, { jobId: id }, page))).map(rt.publicUsageRow);
   const take = await historyItem(job, charges, s, rt);
   const payload = takePayload(job);
-  return { ...take, status: job.status, error: job.error, sent: { words: payload.userText, prompt: payload.prompt ?? payload.short, model: payload.model, compile: payload.compile, references: payload.references }, destination: takeDestination(job), charges };
+  return { ...take, status: job.status, error: job.error, sent: { words: payload.userText, prompt: payload.prompt ?? payload.short, model: payload.model, compile: payload.compile, references: (job.result as { referenceSnapshot?: { references?: import("@riff/core").ReferenceUse[] } } | null)?.referenceSnapshot?.references ?? payload.references }, destination: takeDestination(job), charges };
 }
 
 /** One short list for the Activity tray: work in progress first, then what finished lately. Read only when the tray opens. */

@@ -8,4 +8,4 @@ export { EmptyState } from "./empty-state";
 export { StatusDot, type StatusWord } from "./status-dot";
 export { usePanes, parsePaneState, togglePane, type InspectorTab, type PaneState } from "./pane-state";
 
-export { TakeSent, TakeReview } from "./take-inspector";
+export { TakeSent, TakeReview, picturesSent } from "./take-inspector";

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { STYLE_PACKS, emptyVideoPayload, emptyImagePayload, picksForTier, resolveRole, type ReferenceUse, type VideoPayload, type VideoResult, type Job, type OpenApiSchema } from "@riff/core";
 import { createFakeProvider } from "@riff/core/testing";
 import { openLocal } from "../../runtime.js";
@@ -11,7 +11,7 @@ import { enqueueVideoJob } from "../../jobs/video-api.js";
 import { enqueueChainedShot } from "../../jobs/chain-api.js";
 import { createVideoHandler } from "./video.js";
 import { createImageHandler } from "./image.js";
-import { COVER_NOTE } from "./reference-snapshot.js";
+import { COVER_CONTENT_NOTE, COVER_NOTE, COVER_START_NOTE } from "./reference-snapshot.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -19,7 +19,7 @@ const a: ReferenceUse = { source: { type: "asset", id: "ast_a" }, role: "identit
 const b: ReferenceUse = { source: { type: "asset", id: "ast_b" }, role: "style", strength: 1 };
 const now = "2026-01-01T00:00:00.000Z";
 
-async function harness(shape: "text" | "single" | "many" | "split" = "many") {
+async function harness(shape: "text" | "single" | "many" | "split" = "many", pictures?: string) {
   const dataDir = mkdtempSync(join(tmpdir(), "riff-reference-")); dirs.push(dataDir);
   mkdirSync(join(dataDir, "files")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
   const s = openLocal({ dataDir, start: false });
@@ -30,7 +30,7 @@ async function harness(shape: "text" | "single" | "many" | "split" = "many") {
   const pick = { ...resolveRole(picksForTier("medium"), "videoPreview"), version: null };
   const schema: OpenApiSchema = { components: { schemas: { Input: { properties: {
     prompt: { type: "string", maxLength: 4000 }, duration: { type: "number" }, resolution: { type: "string", enum: ["480p", "1080p"] },
-    ...(shape === "single" ? { image: { type: "string", format: "uri" } } : shape === "many" || shape === "split" ? { image: { type: "string", format: "uri" }, last_frame: { type: "string", format: "uri" }, reference_images: { type: "array" }, image_weights: { type: "array" }, ...(shape === "split" ? { style_reference_images: { type: "array", maxItems: 1 } } : {}) } : {}),
+    ...(shape === "single" ? { image: { type: "string", format: "uri" } } : shape === "many" || shape === "split" ? { image: { type: "string", format: "uri" }, last_frame: { type: "string", format: "uri" }, reference_images: { type: "array", ...(pictures ? { description: pictures } : {}) }, image_weights: { type: "array" }, ...(shape === "split" ? { style_reference_images: { type: "array", maxItems: 1 } } : {}) } : {}),
   } } } } };
   const inputs: Record<string, unknown>[] = [];
   let lists = 0;
@@ -134,3 +134,55 @@ it("drops only the built-in cover when a separate style field is already full", 
   expect((await h.s.log.list(job.id)).some(row => (row.detail as { message?: string }).message === COVER_NOTE)).toBe(true);
   h.close();
 }, 45000);
+
+describe("a style's built-in cover goes only where it adds a look", () => {
+  const cover = (use: ReferenceUse) => use.source.type === "reference" && use.source.id.startsWith("builtin-style:");
+  const notes = async (h: Awaited<ReturnType<typeof harness>>, id: string) => (await h.s.log.list(id)).map(row => (row.detail as { message?: string }).message);
+  // Kling 3 Omni's own words for its reference pictures; Seedream 5 Pro's for its input pictures.
+  const CONTENT = "Reference images for elements, scenes, or styles. Supports .jpg/.jpeg/.png. Max 7 without video, 4 with video.";
+  const IMAGE_TO_IMAGE = "Input image(s). In standard mode, 1-10 reference images for image-to-image generation.";
+
+  it("a take that starts from a picture gets the style as words only, even on a model that reads pictures as style", async () => {
+    const h = await harness("many");
+    const job = await h.s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { ...emptyVideoPayload(), prompt: "The poster comes alive", stylePresetId: "comic", startImageAssetId: "ast_b", references: [] } });
+    const out = await h.run(job);
+    expect(h.inputs[0]?.start_image_url ?? h.inputs[0]?.image).toBe("https://files.example/fake/assets/ast_b");
+    expect(h.inputs[0]?.reference_images).toBeUndefined();
+    expect(h.inputs[0]?.prompt).toContain("printed comic");
+    expect(h.inputs[0]?.prompt).not.toContain("style only");
+    expect(out.referenceSnapshot?.references.some(cover) ?? false).toBe(false);
+    expect(await notes(h, job.id)).toContain(COVER_START_NOTE);
+    h.close();
+  }, 45000);
+
+  it("a take with no start picture on a model that takes a picture's content gets the style as words only", async () => {
+    const h = await harness("many", CONTENT);
+    const job = await h.s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { ...emptyVideoPayload(), prompt: "Walk", stylePresetId: "comic", references: [a] } });
+    const out = await h.run(job);
+    expect(h.inputs[0]?.reference_images).toEqual(["https://files.example/fake/assets/ast_a"]);
+    expect(h.inputs[0]?.prompt).toContain("printed comic");
+    expect(out.referenceSnapshot?.references).toEqual([a]);
+    expect(await notes(h, job.id)).toContain(COVER_CONTENT_NOTE);
+    h.close();
+  }, 45000);
+
+  it("a take with no start picture on a model that reads pictures as style still gets the cover", async () => {
+    const h = await harness("many");
+    const job = await h.s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { ...emptyVideoPayload(), prompt: "Walk", stylePresetId: "comic", references: [a] } });
+    const out = await h.run(job);
+    expect((h.inputs[0]?.reference_images as string[] | undefined)?.length).toBe(2);
+    expect(out.referenceSnapshot?.references.filter(cover)).toHaveLength(1);
+    const said = await notes(h, job.id);
+    for (const note of [COVER_NOTE, COVER_START_NOTE, COVER_CONTENT_NOTE]) expect(said).not.toContain(note);
+    h.close();
+  }, 45000);
+
+  it("an image job with a style pack sends the cover as before where the model reads pictures as style", async () => {
+    const h = await harness("many", IMAGE_TO_IMAGE);
+    const job = await h.s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: { ...emptyImagePayload(), prompt: "A poster", stylePresetId: "comic", references: [a] } });
+    const out = await h.run(job, "image");
+    expect(out.referenceSnapshot?.references.filter(cover)).toHaveLength(1);
+    expect(JSON.stringify(h.inputs[0])).toContain("comic");
+    h.close();
+  }, 45000);
+});
