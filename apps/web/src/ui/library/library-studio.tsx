@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TipLine } from "@/ui/engagement/engagement-ui";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import { assertLibraryImages, isRiffError, REFERENCE_KIND_LABELS, rosterCutout, type ReferenceKind } from "@riff/core";
@@ -293,6 +294,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
         <input type="file" ref={uploadFile} hidden aria-label="Upload media" accept={filter === "video" ? "video/mp4,video/quicktime,video/webm" : filter === "stills" ? "image/png,image/jpeg,image/webp" : "image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,.m4a"} onChange={event => { void uploadMedia(event.target.files?.[0]); event.target.value = ""; }} />
         <UploadStatus message={uploading} />
         {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
+        <TipLine tipKey="storage" className="eng-assets-note" />
         {selecting ? <div className="asset-bulk" role="group" aria-label="Asset selection"><p role="status">{picked.length} selected</p><button type="button" className="btn-quiet" onClick={() => setPicked(current => allPicked ? current.filter(row => !eligible.some(item => item.id === row.id)) : [...current.filter(row => !eligible.some(item => item.id === row.id)), ...eligible])}>{allPicked ? "Clear selection" : "Select page"}</button><button type="button" className="btn-quiet" disabled={!picked.length || busy} onClick={() => setConfirm(picked)}>Delete selected</button><button type="button" className="btn-quiet" onClick={leaveSelection}>Cancel</button></div> : null}
         {loadError ? <EmptyState action={<button type="button" className="btn-quiet" onClick={refresh}>Try again</button>}>Assets could not be loaded.</EmptyState> : loading && !rows.length ? <EmptyState><span role="status">Loading assets…</span></EmptyState> : shown.length ? <ul className="asset-grid" aria-label="Assets">
           {shown.map(row => <li key={row.id} className="min-w-0">

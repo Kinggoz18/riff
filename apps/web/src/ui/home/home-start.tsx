@@ -19,6 +19,7 @@ import type { AvatarRow } from "@/ui/library/avatars-studio";
 import { openProjectMenu, selectProject } from "@/ui/project-context";
 import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
+import { StartList, TipLine } from "@/ui/engagement/engagement-ui";
 
 // Planner and blocking are parts of a deployment: where one is left out, Home offers none of its starts (`deployment.ts`).
 const CAN_PLAN = toolShown(deployment, "planner");
@@ -229,6 +230,8 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
               ) : null}
             </div>
           </section>
+          <TipLine tipKey="monthly-credit" className="eng-home-note" />
+          <StartList />
           {projects === null || projects.length ? (
             <section aria-label="Recent projects" data-page-section="" className="home-recent">
               <header><h2 className="label">Recent</h2><button type="button" className="home-text-link" onClick={openProjectMenu}>All projects <span aria-hidden="true">→</span></button></header>

@@ -89,6 +89,12 @@ export type Deployment = {
    * the works can be seen and shared. Every other page keeps its usual gate. API routes are never public.
    */
   publicPages: readonly string[];
+  /**
+   * The getting-started list, short tips in place, short questions, usage records and email choices. `off`: none of it,
+   * the app records nothing and the routes answer 404. `on`: the build supplies them (`EngagementService`); each one can
+   * be turned off, and how often it appears changed, without a new build.
+   */
+  engagement: EngagementMode;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -101,6 +107,7 @@ export type BotCheckMode = "none" | "turnstile";
 export type CreditMode = "own-keys" | "prepaid";
 export type ModelAccess = "all" | "by-credit";
 export type ProviderNames = "shown" | "hidden";
+export type EngagementMode = "off" | "on";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -118,6 +125,7 @@ export const LOCAL: Deployment = {
   modelAccess: "all",
   providerNames: "shown",
   publicPages: [],
+  engagement: "off",
 };
 
 export const ONLINE: Deployment = {
@@ -136,6 +144,7 @@ export const ONLINE: Deployment = {
   modelAccess: "by-credit",
   providerNames: "hidden",
   publicPages: ["/explore", "/tools", "/features"],
+  engagement: "on",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -228,6 +237,20 @@ export function billingRouteHidden(deployment: Deployment, pathname: string): bo
   return deployment.credits !== "prepaid" && BILLING_ROUTES.some((prefix) => under(pathname, prefix));
 }
 
+/** The engagement API, email choices in Settings, and where email links land (unsubscribe, opens, clicks, reports). */
+export const ENGAGEMENT_ROUTES = ["/api/engagement", "/api/email", "/email", "/settings/email"] as const;
+
+/**
+ * Where an email's links and the email service's reports arrive. They carry no session: an unguessable token in the
+ * link, or the email service's signature, says what they are about.
+ */
+export const EMAIL_LINK_ROUTES = ["/api/email", "/email"] as const;
+
+/** True for an engagement route in a deployment without engagement, which answers as if it never existed. */
+export function engagementRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.engagement !== "on" && ENGAGEMENT_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
 /**
  * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
  * account API, a payment processor's reports, the deployment's public pages, Next's own files or the app's static files
@@ -237,6 +260,7 @@ export function signInRequired(deployment: Deployment, pathname: string): boolea
   if (deployment.identity !== "accounts") return false;
   if (ACCOUNT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (deployment.credits === "prepaid" && under(pathname, PAYMENT_EVENT_ROUTE)) return false;
+  if (deployment.engagement === "on" && EMAIL_LINK_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (pagePublic(deployment, pathname)) return false;
   if (pathname.startsWith("/_next/")) return false;
   if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;

@@ -18,6 +18,24 @@ import { useProject } from "./use-project";
 import { CommandPalette } from "./shell/command-palette";
 import { UndoToast } from "./undo";
 import { SHOWN_SETTINGS_SECTIONS } from "@/settings/sections";
+import type { EventTool } from "@riff/core";
+import { CreditChip } from "./engagement/engagement-ui";
+import { recordDownload, recordToolOpened } from "./engagement/usage-beacon";
+
+/** What a screen counts as in usage records. Create counts as pictures or video by what it is making. */
+function eventTool(current: RailId | undefined, search: string): EventTool | null {
+  switch (current) {
+    case "home": return "home";
+    case "explore": return "explore";
+    case "generate": return new URLSearchParams(search).get("output") === "image" ? "create-image" : "create-video";
+    case "recast": return "recast";
+    case "editor": return "editor";
+    case "library": return "library";
+    case "usage": return "history";
+    case "settings": return "settings";
+    default: return null;
+  }
+}
 
 /** Settings opens on the first section this deployment shows (Keys in the free app, Plan where people pay). */
 const SETTINGS_HOME = SHOWN_SETTINGS_SECTIONS[0]?.href ?? "/settings";
@@ -53,6 +71,24 @@ export function AppShell({ children, current, visitor = false }: { children: Rea
   const pathname = usePathname() ?? "/";
   // No dot while all is well; a blood dot only when no provider key is saved at all.
   const keyProblem = keys !== null && !keys.fal && !keys.replicate;
+  const [tool, setTool] = useState<EventTool | null>(null);
+
+  // Usage records (where the build keeps them): the tool opened, and any download started from it.
+  useEffect(() => {
+    if (visitor) return;
+    const opened = eventTool(current, window.location.search);
+    setTool(opened);
+    if (opened) recordToolOpened(opened);
+  }, [visitor, current, pathname]);
+  useEffect(() => {
+    if (visitor || !tool) return;
+    const onClick = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[download], a[href*='download=1']") : null;
+      if (link) recordDownload(tool);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [visitor, tool]);
 
   useEffect(() => {
     if (visitor) return;
@@ -90,6 +126,7 @@ export function AppShell({ children, current, visitor = false }: { children: Rea
           <kbd className="topbar-kbd" aria-hidden="true">⌘K</kbd>
         </button>
         <div className="topbar-end">
+          <CreditChip tool={tool} />
           <ActivityButton />
           <Link prefetch={false} href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on" : "topbar-icon"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
             <HelpIcon />

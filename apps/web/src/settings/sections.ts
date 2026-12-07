@@ -1,8 +1,9 @@
-import { billingRouteHidden, keyRouteHidden, linkState } from "@riff/core";
+import { billingRouteHidden, engagementRouteHidden, keyRouteHidden, linkState } from "@riff/core";
 import { deployment } from "@/brand";
 
 export const SETTINGS_SECTIONS = [
   { id: "plan", href: "/settings/plan", label: "Plan" },
+  { id: "email", href: "/settings/email", label: "Email" },
   { id: "keys", href: "/settings/keys", label: "Keys" },
   { id: "storage", href: "/settings/storage", label: "Storage" },
   { id: "models", href: "/settings/models", label: "Models" },
@@ -16,9 +17,9 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /**
  * The sections this deployment has: a section whose page belongs to a hidden tool is left out, so is Plan where
- * nobody pays Riff, and so is Keys where the service holds the keys (`deployment.ts`).
+ * nobody pays Riff, Keys where the service holds the keys, and Email where the build sends none of its own (`deployment.ts`).
  */
-export const SHOWN_SETTINGS_SECTIONS = SETTINGS_SECTIONS.filter((section) => linkState(deployment, section.href) !== "hidden" && !billingRouteHidden(deployment, section.href) && !keyRouteHidden(deployment, section.href));
+export const SHOWN_SETTINGS_SECTIONS = SETTINGS_SECTIONS.filter((section) => linkState(deployment, section.href) !== "hidden" && !billingRouteHidden(deployment, section.href) && !keyRouteHidden(deployment, section.href) && !engagementRouteHidden(deployment, section.href));
 
 export function settingsSectionFromPath(path: string): SettingsSection {
   const hit = SETTINGS_SECTIONS.find((s) => path === s.href || path.startsWith(`${s.href}/`));

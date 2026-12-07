@@ -1,10 +1,11 @@
-import type { AccountService, Asset, BillingMeta, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass } from "@riff/core";
-import { DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount } from "@riff/core";
+import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass } from "@riff/core";
+import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, listLocalServerModels } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange } from "@/history-target";
+import type { EngagementView } from "@/ui/engagement/view";
 
 export { brand, capabilities };
 
@@ -2402,4 +2403,114 @@ export async function runBillingAction(action: string, body: unknown, meta: Bill
 /** A payment processor's report, passed on exactly as it came: the billing service checks its signature. */
 export async function receivePaymentEvent(processor: string, body: string, headers: { get(name: string): string | null }): Promise<{ status: number }> {
   return (await billingService()).event(processor, body, headers);
+}
+
+async function engagementService(): Promise<EngagementService> {
+  const engagement = (await getServices()).engagement;
+  if (!engagement) throw new RiffError("not_found", "This is not part of this version of Riff.", "Use the tools shown in the menu.");
+  return engagement;
+}
+
+/** A browser's batch of usage records, for the signed-in person. Anything that is not a record is dropped, never kept. */
+export async function recordUsage(body: unknown): Promise<void> {
+  const engagement = await engagementService();
+  const user = await identity.currentUser();
+  const raw = body && typeof body === "object" ? (body as { events?: unknown }).events : undefined;
+  if (!Array.isArray(raw) || raw.length > MAX_EVENT_BATCH) return;
+  const events = raw.map(parseBrowserEvent).filter((e): e is BrowserEvent => e !== null);
+  if (events.length > 0) await engagement.record(user.id, events);
+}
+
+/**
+ * What the screens show the signed-in person: the getting-started list, tips, questions, the Feedback link, and the
+ * figures the tips depend on (credit, storage, running jobs), in one request.
+ */
+export async function readEngagement(): Promise<EngagementView> {
+  const engagement = await engagementService();
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const [state, summary, worth, running] = await Promise.all([
+    engagement.state(user.id),
+    s.billing ? s.billing.summary(user.id).catch(() => null) : Promise.resolve(null),
+    s.billing ? creditWorth().catch(() => null) : Promise.resolve(null),
+    s.jobQueue.list({ ownerId: user.id, status: ["queued", "running"] }, { limit: 1 }).then((page) => page.items.length > 0).catch(() => false),
+  ]);
+  return {
+    ...state,
+    credit: summary ? { availableMicroUsd: summary.credits.availableMicroUsd, freeImagesLeft: summary.freeImages?.left ?? 0, imageMicroUsd: worth?.imageMicroUsd ?? null, videoMicroUsd: worth?.videoMicroUsd ?? null } : null,
+    storage: summary ? summary.storage : null,
+    busy: running,
+  };
+}
+
+function optionalText(body: unknown, name: string, max: number): string | null {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>)[name] : undefined;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string" || raw.length > max) throw invalidInput("Something in the form is too long.", `Keep it under ${max} characters.`);
+  return raw.trim() || null;
+}
+
+function optionalBool(body: unknown, name: string): boolean | undefined {
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>)[name] : undefined;
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "boolean") throw invalidInput("A choice in the form is not valid.", "Turn it on or off and try again.");
+  return raw;
+}
+
+/** The engagement actions of the signed-in person: put something away, answer a question, change email choices. */
+export async function runEngagementAction(action: string, body: unknown): Promise<unknown> {
+  const engagement = await engagementService();
+  const user = await identity.currentUser();
+  switch (action) {
+    case "dismiss": {
+      const key = field(body, "key", 40);
+      if (key !== "start" && !(TIP_KEYS as readonly string[]).includes(key) && !(QUESTION_KEYS as readonly string[]).includes(key)) throw invalidInput("That is not something to put away.", "Reload the page.");
+      return engagement.dismiss(user.id, { key: key as "start", collapse: optionalBool(body, "collapse") ?? null, jobId: optionalText(body, "jobId", 80), seen: optionalBool(body, "seen") === true });
+    }
+    case "answer": {
+      const key = field(body, "key", 40);
+      if (key !== "feedback" && !(QUESTION_KEYS as readonly string[]).includes(key)) throw invalidInput("That question does not exist.", "Reload the page.");
+      const rawScore = body && typeof body === "object" ? (body as Record<string, unknown>).score : undefined;
+      if (rawScore !== undefined && rawScore !== null && (typeof rawScore !== "number" || !Number.isInteger(rawScore) || rawScore < 1 || rawScore > 5)) throw invalidInput("Choose a number from 1 to 5.", "Pick one and try again.");
+      return engagement.answer(user.id, {
+        key: key as QuestionAnswer["key"],
+        jobId: optionalText(body, "jobId", 80),
+        score: typeof rawScore === "number" ? rawScore : null,
+        choice: optionalText(body, "choice", 40),
+        text: optionalText(body, "text", MAX_ANSWER_TEXT),
+      });
+    }
+    case "email": {
+      const product = optionalBool(body, "product");
+      const marketing = optionalBool(body, "marketing");
+      return engagement.setEmailChoices(user.id, { ...(product === undefined ? {} : { product }), ...(marketing === undefined ? {} : { marketing }) });
+    }
+    default:
+      throw new RiffError("not_found", "That action does not exist.", "Reload the page.");
+  }
+}
+
+/** The signed-in person's email choices, for Settings. */
+export async function readEmailChoices(): Promise<EmailChoices> {
+  const engagement = await engagementService();
+  return engagement.emailChoices((await identity.currentUser()).id);
+}
+
+/** An email's unsubscribe link or the mail client's one-click request. No session: the token says whose and which kind. */
+export async function unsubscribeEmail(token: string): Promise<Unsubscribed | null> {
+  return (await engagementService()).unsubscribe(token);
+}
+
+/** An email was opened, or one of its links followed: recorded, and the link's own address returned. */
+export async function emailOpened(token: string): Promise<void> {
+  await (await engagementService()).opened(token);
+}
+
+export async function emailClicked(token: string, link: number): Promise<EmailClick> {
+  return (await engagementService()).clicked(token, link);
+}
+
+/** The email service's report of a bounce or complaint, passed on exactly as it came: the service checks its signature. */
+export async function receiveMailEvent(body: string, headers: { get(name: string): string | null }): Promise<{ status: number }> {
+  return (await engagementService()).mailEvent(body, headers);
 }

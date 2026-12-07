@@ -6,7 +6,7 @@ import { loadLayoutPacks } from "./blocking/packs.js";
 import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, JobQueue, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
+import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
 import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, recordProviderNames, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
@@ -93,6 +93,8 @@ export type RuntimeServices = RuntimeStores & {
   accounts: AccountService | null;
   /** Plans, credits and payments, where people pay from a balance (`deployment.credits` is "prepaid"); null in the free app. */
   billing: BillingService | null;
+  /** Usage records, the getting-started list, tips, questions and email choices (`deployment.engagement` is "on"); null in the free app. */
+  engagement: EngagementService | null;
 };
 
 export type LocalServices = RuntimeServices & { db: AppDatabase };
@@ -197,6 +199,7 @@ export function openRuntime(opts: {
   getStorage?: () => Storage;
   accounts?: AccountService | null;
   billing?: BillingService | null;
+  engagement?: EngagementService | null;
   /** Called every hour by the worker, after the shared upkeep. */
   onHour?: () => void;
   onShutdown?: () => void;
@@ -443,6 +446,7 @@ export function openRuntime(opts: {
     deployment,
     accounts: opts.accounts ?? null,
     billing: opts.billing ?? null,
+    engagement: opts.engagement ?? null,
   };
   // Runs in every deployment: the bundled providers and themes are how Riff reaches its providers and draws its default theme.
   // An deployment that hides extensions starts only the providers that ship with Riff, so nothing added by hand ever runs there.

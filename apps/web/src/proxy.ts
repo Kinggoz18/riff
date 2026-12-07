@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accountRouteHidden, billingRouteHidden, hiddenRouteTool, keyRouteHidden, SESSION_COOKIE, signInRequired } from "@riff/core";
+import { accountRouteHidden, billingRouteHidden, engagementRouteHidden, hiddenRouteTool, keyRouteHidden, SESSION_COOKIE, signInRequired } from "@riff/core";
 import { deployment } from "@/brand";
 import { crossSiteWrite, unsafeMethod } from "@/security/same-origin";
 
@@ -13,8 +13,9 @@ const NOT_HERE = { message: "This is not part of this version of Riff.", hint: "
 export function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   // A tool this build leaves out answers as if it never existed, whatever link or saved page led here. So do the
-  // sign-in page in a build where nobody signs in, and plans and payments in a build where nobody pays Riff.
-  if (hiddenRouteTool(deployment, path) || accountRouteHidden(deployment, path) || billingRouteHidden(deployment, path) || keyRouteHidden(deployment, path)) {
+  // sign-in page in a build where nobody signs in, plans and payments in a build where nobody pays Riff, and the
+  // getting-started list, tips, questions and email links in a build without them.
+  if (hiddenRouteTool(deployment, path) || accountRouteHidden(deployment, path) || billingRouteHidden(deployment, path) || keyRouteHidden(deployment, path) || engagementRouteHidden(deployment, path)) {
     if (path.startsWith("/api/")) return NextResponse.json(NOT_HERE, { status: 404 });
     return NextResponse.rewrite(new URL("/not-in-this-version", req.url), { status: 404 });
   }
