@@ -455,7 +455,7 @@ export { nextPayload, chainIdempotencyKey, isChainKeyFor, continuityLine } from 
 export type { ChainStart } from "./chain/next.js";
 export { stitchPlan } from "./stitch/plan.js";
 export type { StitchClip, StitchPlan } from "./stitch/plan.js";
-export { clampTrim, clipStartsMs, formatTrimTc, positionInSequence, nextPlayableShotId, shotSpanMs, timelineDuration } from "./editor/timeline.js";
+export { clampTrim, clipStartsMs, formatTrimTc, positionInSequence, nextPlayableShotId, SEQUENCE_FPS, shotSpanMs, snapToFrame, timelineDuration } from "./editor/timeline.js";
 export type { PlayableShot, TimelineShot } from "./editor/timeline.js";
 export { emptyMarkup, markupAsJson, markupNote, parseMarkup } from "./editor/markup.js";
 export type { MarkupArrow, MarkupItem, MarkupNote } from "./editor/markup.js";

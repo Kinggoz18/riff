@@ -513,9 +513,9 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       const id = await uploadFrame(frame, "frame.png", "Uploading the frame…", "The frame could not be saved.");
       if (!id) return;
       startImageAssetId = id;
-    } else if (selected.markup.length > 0 && videoRef.current) {
+    } else if (selected.markup.length > 0 && videoRef.current && selected.assetId) {
       let blob: Blob;
-      try { blob = await compositeMarkupFrame(videoRef.current, selected.markup); }
+      try { blob = await compositeMarkupFrame(videoRef.current, selected.markup, selected.assetId); }
       catch { setError({ message: "The mark-up could not be saved.", hint: "Try again." }); return; }
       const id = await uploadFrame(blob, "markup.png", "Uploading your marked frame…", "The mark-up could not be saved.");
       if (!id) return;
@@ -709,10 +709,10 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   /** Use this frame: a picture of the frame in view, to reshoot from or to make a view of in Create. */
   async function takeFrame(next: "reshoot" | "view") {
     const video = videoRef.current;
-    if (!video || !selected || uploadLock.current) return;
+    if (!video || !selected?.assetId || uploadLock.current) return;
     setPlaying(false);
     let blob: Blob;
-    try { blob = await compositeMarkupFrame(video, []); }
+    try { blob = await compositeMarkupFrame(video, [], selected.assetId); }
     catch { setError({ message: "The frame could not be read.", hint: "Let the clip load, then try again." }); return; }
     if (next === "reshoot") { frameBlob.current = blob; setPaid("frame"); return; }
     const id = await uploadFrame(blob, "frame.png", "Uploading the frame…", "The frame could not be saved.");

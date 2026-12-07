@@ -1,6 +1,6 @@
 "use client";
 
-import { clampTrim, clipStartsMs, formatTrimTc, outputMs, shotSpanMs, timelineDuration, type MusicClip, type OverlayClip } from "@riff/core";
+import { clampTrim, clipStartsMs, formatTrimTc, outputMs, SEQUENCE_FPS, shotSpanMs, snapToFrame, timelineDuration, type MusicClip, type OverlayClip } from "@riff/core";
 import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
 import { VideoThumbnail } from "../video-thumbnail";
 import { Sheet } from "../dialog";
@@ -104,20 +104,51 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
   const [scrubMs, setScrubMs] = useState<number | null>(null);
   const scrubFrame = useRef(0);
   const scrubLast = useRef(0);
+  const scrubbing = useRef(false);
+  const rulerRef = useRef<HTMLDivElement>(null);
   useEffect(() => () => cancelAnimationFrame(scrubFrame.current), []);
   const shownMs = scrubMs ?? playheadMs;
   const playPct = Math.min(100, Math.max(0, shownMs / total * 100));
-  /** The playhead follows the pointer at once; the picture seeks at most once per frame, then settles on the last position. */
+  /** The playhead follows the pointer at once, on the cut's frames; the picture seeks at most once per screen frame. */
   function scrub(ms: number) {
-    const value = Math.min(total, Math.max(0, ms));
-    setScrubMs(value); scrubLast.current = value;
+    const value = Math.min(total, snapToFrame(ms));
+    scrubbing.current = true; setScrubMs(value); scrubLast.current = value;
     if (scrubFrame.current) return;
-    scrubFrame.current = requestAnimationFrame(() => { scrubFrame.current = 0; seek(scrubLast.current); });
+    scrubFrame.current = requestAnimationFrame(() => { scrubFrame.current = 0; seek(scrubLast.current, false); });
   }
+  /** Letting go settles the picture on the last position, then on a clip's edge if one is that close. */
   function endScrub() {
-    if (scrubMs === null) return;
+    if (!scrubbing.current) return;
+    scrubbing.current = false;
     cancelAnimationFrame(scrubFrame.current); scrubFrame.current = 0;
     seek(scrubLast.current); setScrubMs(null);
+  }
+  /** The sequence time under a pointer, read across the ruler, whose width is the whole sequence. */
+  function msAt(clientX: number): number {
+    const box = rulerRef.current?.getBoundingClientRect();
+    if (!box || box.width <= 0) return playheadMs;
+    return Math.min(1, Math.max(0, (clientX - box.left) / box.width)) * total;
+  }
+  /** Press on the ruler or the playhead and drag, with a mouse, a pen or a finger: the frame follows the pointer. */
+  function beginScrub(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    scrub(msAt(event.clientX));
+    const move = (next: globalThis.PointerEvent) => scrub(msAt(next.clientX));
+    const stop = () => {
+      target.removeEventListener("pointermove", move); target.removeEventListener("pointerup", stop); target.removeEventListener("pointercancel", stop);
+      endScrub();
+    };
+    target.addEventListener("pointermove", move); target.addEventListener("pointerup", stop); target.addEventListener("pointercancel", stop);
+  }
+  /** Arrows step one frame of the cut, Shift and an arrow one second. */
+  function stepKey(event: KeyboardEvent<HTMLInputElement>) {
+    const direction = ["ArrowRight", "ArrowUp"].includes(event.key) ? 1 : ["ArrowLeft", "ArrowDown"].includes(event.key) ? -1 : 0;
+    if (!direction) return;
+    event.preventDefault();
+    seek(snapToFrame(playheadMs + direction * (event.shiftKey ? 1000 : 1000 / SEQUENCE_FPS)), false);
   }
   function seek(ms: number, allowSnap = true) {
     const candidates = [...offsets, total];
@@ -188,9 +219,9 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
     </div>
     <div className="timeline-scroll" onDragOver={event => { if (event.dataTransfer.types.includes("application/x-riff-editor-asset")) event.preventDefault(); }} onDrop={event => { const assetId = event.dataTransfer.getData("application/x-riff-editor-asset"); if (assetId) { event.preventDefault(); onDropMedia(assetId); } }}>
       <div className="timeline-track" style={{ minWidth: trackWidth }}>
-        <div className="timeline-ruler relative font-mono text-[11px] text-muted">
+        <div ref={rulerRef} className="timeline-ruler relative font-mono text-[11px] text-muted" data-timeline-ruler onPointerDown={beginScrub}>
           {[0,1,2,3,4].map(tick => <span key={tick}>{formatTrimTc(total * tick / 4)}</span>)}
-          <input type="range" aria-label="Sequence playhead" className="timeline-scrub" min={0} max={total} step={1} value={Math.min(total, shownMs)} aria-valuetext={`${Math.round(playheadMs)} milliseconds of ${total}`} onKeyDown={event => { const direction = ["ArrowRight", "ArrowUp"].includes(event.key) ? 1 : ["ArrowLeft", "ArrowDown"].includes(event.key) ? -1 : 0; if (direction) { event.preventDefault(); seek(playheadMs + direction * (event.shiftKey ? 100 : 10), false); } }} onChange={e => scrub(Number(e.target.value))} onPointerUp={endScrub} onPointerCancel={endScrub} onBlur={endScrub} />
+          <input type="range" aria-label="Sequence playhead" className="timeline-scrub" min={0} max={total} step={1} value={Math.min(total, shownMs)} aria-valuetext={`${formatTrimTc(shownMs)} of ${formatTrimTc(total)}`} onKeyDown={stepKey} onChange={e => { scrub(Number(e.target.value)); endScrub(); }} />
         </div>
         <p className="timeline-track-label label" aria-hidden="true">Video</p>
         <ul className="timeline-row flex" ref={rowRef}>
@@ -217,7 +248,9 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
         {shots.some(shot => shot.effects?.texts?.length) ? <><p className="timeline-track-label label" aria-hidden="true">Text</p><ul className="timeline-lane" aria-label="Text track">{shots.flatMap((shot, i) => (shot.effects?.texts ?? []).map(text => { const length = Math.max(100, text.endMs - text.startMs); const base = offsets[i] ?? 0; return <LaneBar key={text.id} title={text.text} startMs={base + text.startMs} lengthMs={length} total={total} minStart={base} maxStart={base + (spans[i] ?? 0) - length} className="timeline-lane-bar timeline-lane-text" disabled={disabled} onCommit={abs => onTextMove?.(shot.id, text.id, abs - base, abs - base + length)} onClick={() => { onSelect(shot.id); onOpenEffects?.(); }} />; }))}</ul></> : null}
         {overlays.length ? <><p className="timeline-track-label label" aria-hidden="true">Overlay</p><ul className="timeline-lane" aria-label="Overlay track">{overlays.map(clip => { const length = outputMs(clip.trimInMs, clip.trimOutMs, clip.sourceDurationMs); return <LaneBar key={clip.id} title={clip.title} startMs={clip.startMs} lengthMs={length} total={total} maxStart={total - 100} className="timeline-lane-bar" disabled={disabled} onCommit={startMs => onLaneMove?.("overlay", clip.id, startMs)} onClick={() => onOpenTracks?.()} />; })}</ul></> : null}
         {music.length ? <><p className="timeline-track-label label" aria-hidden="true">Sound</p><ul className="timeline-lane" aria-label="Sound track">{music.map(clip => { const length = outputMs(clip.trimInMs, clip.trimOutMs, clip.sourceDurationMs); return <LaneBar key={clip.id} title={clip.title} startMs={clip.startMs} lengthMs={length} total={total} maxStart={total - 100} className="timeline-lane-bar timeline-lane-sound" disabled={disabled} onCommit={startMs => onLaneMove?.("music", clip.id, startMs)} onClick={() => onOpenTracks?.()} />; })}</ul></> : null}
-        <div className={reducedMotion || scrubMs !== null ? "timeline-playhead" : "timeline-playhead timeline-playhead-motion"} style={{ left: `calc(120px + (100% - 120px) * ${playPct / 100})` }} aria-hidden="true" />
+        <div className={reducedMotion || scrubMs !== null ? "timeline-playhead" : "timeline-playhead timeline-playhead-motion"} style={{ left: `calc(120px + (100% - 120px) * ${playPct / 100})` }} aria-hidden="true">
+          <span className="timeline-playhead-grip" data-playhead-grip onPointerDown={beginScrub} />
+        </div>
       </div>
     </div>
     <button type="button" className="editor-track-add btn-quiet min-h-11" onClick={onOpenTracks}>+ Track</button>

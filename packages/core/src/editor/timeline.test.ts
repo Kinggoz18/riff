@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampTrim, formatTrimTc, positionInSequence, nextPlayableShotId, shotSpanMs, timelineDuration } from "./timeline.js";
+import { clampTrim, formatTrimTc, positionInSequence, nextPlayableShotId, SEQUENCE_FPS, shotSpanMs, snapToFrame, timelineDuration } from "./timeline.js";
 
 describe("timelineDuration", () => {
   it("sums trimmed spans and treats a null out as the clip end", () => {
@@ -75,4 +75,16 @@ it("clamps source position to the retained range and rejects an absent clip", ()
   expect(positionInSequence(source, "a", 100)).toEqual({ sourceMs: 1800, timelineMs: 0 });
   expect(positionInSequence(source, "a", 3000)).toEqual({ sourceMs: 2399, timelineMs: 599 });
   expect(positionInSequence(source, "missing", 0)).toBeNull();
+});
+
+describe("the playhead's frames", () => {
+  it("snaps a time to the nearest frame of the cut, never before the start", () => {
+    expect(SEQUENCE_FPS).toBe(30);
+    expect(snapToFrame(0)).toBe(0);
+    expect(snapToFrame(10)).toBe(0);
+    expect(snapToFrame(20)).toBe(33);
+    expect(snapToFrame(1000)).toBe(1000);
+    expect(snapToFrame(3201)).toBe(3200);
+    expect(snapToFrame(-50)).toBe(0);
+  });
 });

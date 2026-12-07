@@ -1,5 +1,6 @@
 "use client";
 
+import { deployment } from "@/brand";
 import { useEffect, useRef, type PointerEvent } from "react";
 import type { MarkupItem } from "@riff/core";
 
@@ -32,7 +33,27 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, items: MarkupItem[], w
   }
 }
 
-export async function compositeMarkupFrame(video: HTMLVideoElement, items: MarkupItem[]): Promise<Blob> {
+/**
+ * The video to read a frame from. The player asks for no CORS, so it plays from a storage link on another origin whatever
+ * that storage's headers are (`deployment.media`). A canvas cannot read such a video, so there the same moment of the same
+ * clip is loaded from this origin (`?stream=1`), only when a frame is wanted.
+ */
+async function readableVideo(video: HTMLVideoElement, assetId: string): Promise<HTMLVideoElement> {
+  if (deployment.media !== "redirect") return video;
+  const copy = document.createElement("video");
+  copy.muted = true; copy.playsInline = true; copy.preload = "auto";
+  const at = video.currentTime;
+  await new Promise<void>((resolve, reject) => {
+    const done = () => { copy.removeEventListener("seeked", done); resolve(); };
+    copy.addEventListener("loadedmetadata", () => { copy.addEventListener("seeked", done); copy.currentTime = at; }, { once: true });
+    copy.addEventListener("error", () => reject(new Error("frame")), { once: true });
+    copy.src = `/api/media/${encodeURIComponent(assetId)}?stream=1`;
+  });
+  return copy;
+}
+
+export async function compositeMarkupFrame(shown: HTMLVideoElement, items: MarkupItem[], assetId: string): Promise<Blob> {
+  const video = await readableVideo(shown, assetId);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, video.videoWidth || 640);
   canvas.height = Math.max(1, video.videoHeight || 360);

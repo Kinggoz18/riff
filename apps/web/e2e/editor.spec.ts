@@ -181,6 +181,61 @@ test("space toggles play", async ({ page }, info) => {
   await snap(page, dir, info, "editor-player");
 });
 
+test("Play advances the picture, a click on the ruler seeks, and dragging the playhead scrubs with the frame following", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  const video = page.locator(".editor-monitor video");
+  const time = () => video.evaluate(el => (el as HTMLVideoElement).currentTime);
+  await page.waitForFunction(() => (document.querySelector(".editor-monitor video") as HTMLVideoElement | null)?.readyState === 4, null, { timeout: 60_000 });
+  // Play: the picture's own clock moves, and Pause stops it.
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(time, { timeout: 10_000 }).toBeGreaterThan(0.4);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const paused = await time(); await page.waitForTimeout(400); expect(await time()).toBeCloseTo(paused, 1);
+  // A click on the ruler seeks there, on a frame of the cut.
+  const slider = page.getByRole("slider", { name: "Sequence playhead", exact: true });
+  const ruler = page.locator("[data-timeline-ruler]"); const box = (await ruler.boundingBox())!;
+  const total = Number(await slider.getAttribute("max"));
+  await ruler.click({ position: { x: box.width * 0.25, y: box.height / 2 } });
+  await expect.poll(async () => Math.abs(Number(await slider.inputValue()) - total * 0.25)).toBeLessThan(total / 50);
+  expect(Number(await slider.inputValue()) % (1000 / 30)).toBeLessThan(1.01);
+  // Press on the playhead and drag: while the button is still down, the playhead and the picture follow the pointer.
+  const grip = page.locator("[data-playhead-grip]"); const at = (await grip.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down();
+  for (let step = 1; step <= 8; step++) await page.mouse.move(at.x + at.width / 2 - box.width * 0.2 * step / 8, at.y + at.height / 2);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(total * 0.1);
+  await expect.poll(time).toBeLessThan(total * 0.1 / 1000 + 0.2);
+  await page.mouse.up();
+  // The keyboard steps one frame at a time.
+  await slider.focus(); const before = Number(await slider.inputValue()); await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Number(await slider.inputValue()) - before).toBeGreaterThan(30);
+  await snap(page, dir, info, "editor-scrub");
+});
+
+test("the clip still plays when its file comes from a storage link on another host that sends no CORS headers", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  // As on Riff Online: the media route answers with a link to the storage, which says nothing about CORS.
+  await page.route("**/api/media/**", async route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has("stream") || url.searchParams.has("poster") || url.searchParams.has("download")) return route.continue();
+    return route.fulfill({ status: 302, headers: { location: `http://storage.test${url.pathname}` } });
+  });
+  await page.route("http://storage.test/**", async route => {
+    const real = new URL(route.request().url()); const origin = new URL(page.url()).origin;
+    const response = await route.fetch({ url: `${origin}${real.pathname}?stream=1` });
+    const headers = Object.fromEntries(Object.entries(response.headers()).filter(([name]) => !name.startsWith("access-control-")));
+    return route.fulfill({ response, headers });
+  });
+  await page.goto("/editor");
+  const video = page.locator(".editor-monitor video");
+  await expect(video).not.toHaveAttribute("crossorigin", /.*/);
+  await page.waitForFunction(() => ((document.querySelector(".editor-monitor video") as HTMLVideoElement | null)?.readyState ?? 0) >= 3, null, { timeout: 60_000 });
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 10_000 }).toBeGreaterThan(0.4);
+});
+
 test("j selects the next shot", async ({ page }, info) => {
   test.setTimeout(120_000);
   await seedPlayable(page);

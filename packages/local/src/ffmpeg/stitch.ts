@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
-import { parseDeliveryCanvas, RiffError, type ClipEffects, type DeliveryCanvas, type MusicClip, type OverlayClip, type StitchPlan, type VideoPiece } from "@riff/core";
+import { parseDeliveryCanvas, RiffError, SEQUENCE_FPS, type ClipEffects, type DeliveryCanvas, type MusicClip, type OverlayClip, type StitchPlan, type VideoPiece } from "@riff/core";
 import { renderTextImage } from "./text-image.js";
 import { resolveFfmpeg } from "./bin.js";
 import { probeMedia, type ProbeInfo } from "./poster.js";
@@ -141,7 +141,7 @@ async function normalizeClip(input: string, output: string, opts: {
     ? `scale=${opts.width}:${opts.height}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${opts.width}:${opts.height}`
     : `scale=${opts.width}:${opts.height}:force_original_aspect_ratio=decrease${fit || effects.crop ? ":force_divisible_by=2" : ""},pad=${opts.width}:${opts.height}:(ow-iw)/2:(oh-ih)/2`;
   const matched = (opts.post ?? []).map((f) => `,${f}`).join("");
-  const timing = `setsar=1,fps=30,settb=1/90000,setpts=PTS-STARTPTS${speed !== 1 ? `,setpts=PTS/${speed}` : ""}${opts.holdSec ? `,tpad=stop_mode=clone:stop_duration=${opts.holdSec}` : ""}`;
+  const timing = `setsar=1,fps=${SEQUENCE_FPS},settb=1/90000,setpts=PTS-STARTPTS${speed !== 1 ? `,setpts=PTS/${speed}` : ""}${opts.holdSec ? `,tpad=stop_mode=clone:stop_duration=${opts.holdSec}` : ""}`;
   const duration = opts.duration / speed;
   if (texts.length) {
     const chain = [`[0:v:0]${cropped}${picture}${matched},${timing}[v0]`];
@@ -237,7 +237,7 @@ export async function stitch(
     for (const file of work) args.push("-i", file);
     const streams = work.map((_, i) => `[${i}:v:0]${keepAudio ? `[${i}:a:0]` : ""}`).join("");
     args.push("-filter_complex", `${streams}concat=n=${work.length}:v=1:a=${keepAudio ? 1 : 0}[v]${keepAudio ? "[a]" : ""}`,
-      "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30", "-video_track_timescale", "90000");
+      "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(SEQUENCE_FPS), "-video_track_timescale", "90000");
     if (keepAudio) args.push("-map", "[a]", "-c:a", "aac", "-ar", "48000", "-ac", "2");
     args.push("-t", String(durationMs / 1000));
     if (opts.faststart) args.push("-movflags", "+faststart");
@@ -270,7 +270,7 @@ async function joinClips(files: string[], lengths: number[], transitions: Array<
     video = nameV; audio = nameA;
   }
   graph.push(`[${video}]format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", "30", "-video_track_timescale", "90000");
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", String(SEQUENCE_FPS), "-video_track_timescale", "90000");
   if (withAudio) args.push("-map", `[${audio}]`, "-c:a", "aac", "-ar", "48000", "-ac", "2");
   else args.push("-an");
   args.push("-t", total.toFixed(3));
@@ -349,7 +349,7 @@ async function composeTracks(base: string, output: string, opts: { width: number
   if (labels.length === 1) audio = `[${labels[0]}]`;
   else if (labels.length > 1) { graph.push(`${labels.map(label => `[${label}]`).join("")}amix=inputs=${labels.length}:normalize=0:duration=longest,alimiter=limit=0.95[aout]`); audio = "[aout]"; }
   graph.push(`${video}format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", "30", "-video_track_timescale", "90000");
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", String(SEQUENCE_FPS), "-video_track_timescale", "90000");
   if (audio) args.push("-map", audio, "-c:a", "aac", "-ar", "48000", "-ac", "2"); else args.push("-an");
   args.push("-t", opts.total.toFixed(3));
   if (opts.faststart) args.push("-movflags", "+faststart");
@@ -395,7 +395,7 @@ async function stitchPieces(inputs: string[], probes: ProbeInfo[], output: strin
     previous = name; duration += pieces[index]!.durationSec - overlap;
   }
   graph.push(`[${previous}]format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", "30", "-video_track_timescale", "90000");
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", String(SEQUENCE_FPS), "-video_track_timescale", "90000");
   if (original?.hasAudio) args.push("-map", `${work.length}:a:0`, "-af", `aresample=48000:first_pts=0,atrim=duration=${duration},asetpts=PTS-STARTPTS`, "-c:a", "aac");
   else args.push("-an");
   args.push("-t", String(duration));

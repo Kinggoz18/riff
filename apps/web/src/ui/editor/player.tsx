@@ -5,11 +5,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AreaBox } from "@/ui/improve/marked-area";
 import { MarkupOverlay } from "./markup";
 import { setPreviewVolume } from "./preview-gain";
-import { deployment } from "@/brand";
-
-// Mark-up reads the shown frame into a canvas. Where media comes from the storage's own link (`deployment.media`), that link is
-// on another origin, so the clip is asked for with CORS and the canvas can still be read.
-const MEDIA_CORS = deployment.media === "redirect" ? "anonymous" : undefined;
 
 export function EditorPlayer({
   assetId,
@@ -163,7 +158,6 @@ export function EditorPlayer({
             <video
               ref={videoRefUsed}
               src={`/api/media/${assetId}`}
-              crossOrigin={MEDIA_CORS}
               className="aspect-video w-full bg-black"
               style={{ objectFit: fit === "crop" ? "cover" : "contain", ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
               playsInline

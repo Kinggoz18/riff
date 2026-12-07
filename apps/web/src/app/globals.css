@@ -355,7 +355,10 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 
 .editor-timeline { padding: .5rem .75rem; }
 .timeline-options { position: relative; }
-.timeline-scrub { position: absolute; inset: 0; width: 100%; height: 44px; opacity: 0; cursor: crosshair; -webkit-appearance: none; appearance: none; touch-action: none; }
+.timeline-scrub { position: absolute; inset: 0; width: 100%; height: 44px; opacity: 0; pointer-events: none; -webkit-appearance: none; appearance: none; }
+/* Pressing on the ruler or the playhead's head and dragging scrubs; the range above is the keyboard's way in. */
+.timeline-ruler { cursor: ew-resize; touch-action: none; user-select: none; }
+.timeline-playhead-grip { position: absolute; top: -12px; left: 50%; width: 24px; height: 28px; transform: translateX(-50%); pointer-events: auto; cursor: ew-resize; touch-action: none; }
 .timeline-scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 0; height: 44px; }
 .timeline-scrub::-moz-range-thumb { width: 0; border: 0; }
 .timeline-ruler:focus-within { outline: 2px solid var(--text); outline-offset: -2px; }

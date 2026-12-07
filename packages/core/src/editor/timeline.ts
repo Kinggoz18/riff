@@ -79,6 +79,15 @@ export function clampTrim(
   return { trimInMs: inMs, trimOutMs: outMs };
 }
 
+/** The frame rate a finished cut is made at (the stitch step's output), so the Editor's playhead steps and snaps by its frames. */
+export const SEQUENCE_FPS = 30;
+
+/** A time on the sequence, moved to the nearest frame of `SEQUENCE_FPS`. */
+export function snapToFrame(ms: number): number {
+  const frame = 1000 / SEQUENCE_FPS;
+  return Math.round(Math.round(Math.max(0, ms) / frame) * frame);
+}
+
 /** In/out labels: `0:00.0`. */
 export function formatTrimTc(ms: number): string {
   const total = Math.max(0, ms) / 1000;

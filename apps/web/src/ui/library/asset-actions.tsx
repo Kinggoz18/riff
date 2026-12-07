@@ -190,8 +190,8 @@ export function ExportDialog({ asset, onClose }: { asset: AssetTile; onClose: ()
     setState({ kind: "working" });
     try {
       const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.src = `/api/media/${asset.assetId}`;
+      // From this origin (`?stream=1`), so the canvas can read it wherever the file is stored.
+      img.src = `/api/media/${asset.assetId}?stream=1`;
       await img.decode();
       const [rw, rh] = chosen.ratio;
       const short = size;

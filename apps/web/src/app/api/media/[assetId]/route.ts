@@ -42,8 +42,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ assetId: string
     if (!key) return new Response(null, { status: 404 });
     // Where the deployment says so, the owner is checked here and the bytes come from the storage's own signed link, so a clip
     // never passes through this server. The browser keeps the link for half its life. A download keeps its file name, and a
-    // storage that cannot sign a link (a local folder) returns null, so both are streamed as before.
-    if (deployment.media === "redirect" && !download) {
+    // storage that cannot sign a link (a local folder) returns null, so both are streamed as before. `?stream=1` also streams:
+    // a frame read into a canvas (Use this frame, mark-up, a sized export) needs the file from this origin, because a storage
+    // link on another origin taints the canvas unless the storage sends CORS headers.
+    const stream = url.searchParams.get("stream") === "1";
+    if (deployment.media === "redirect" && !download && !stream) {
       const link = await got.storage.presignGet(key, DEFAULT_PRESIGN_TTL_SEC);
       if (link) return new Response(null, { status: 302, headers: { Location: link, "Cache-Control": `private, max-age=${Math.floor(DEFAULT_PRESIGN_TTL_SEC / 2)}` } });
     }

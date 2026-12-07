@@ -41,7 +41,7 @@ test("three clips can be finished entirely through the workspace and export the 
     await expect(page.locator(".timeline-block")).toHaveCount(2);
     await page.locator(".timeline-block").first().click();
     await closeEditorControls(page);
-    const ruler = page.getByRole("slider", { name: "Sequence playhead", exact: true }); const box = (await ruler.boundingBox())!;
+    const ruler = page.locator("[data-timeline-ruler]"); const box = (await ruler.boundingBox())!;
     await ruler.click({ position: { x: box.width / 4, y: box.height / 2 } });
     await (await editorClipMenu(page)).getByRole("menuitem", { name: "Split at playhead", exact: true }).click(); await expect(page.locator(".timeline-block")).toHaveCount(3);
     await (await editorClipMenu(page)).getByRole("menuitem", { name: "Duplicate clip", exact: true }).click(); await expect(page.locator(".timeline-block")).toHaveCount(4);
@@ -84,10 +84,11 @@ test("scrubbing, trim gestures, keyboard commands and workspace preferences are 
   try {
     const posts: unknown[] = []; page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/editor") posts.push(request.postDataJSON()); });
     const ruler = page.getByRole("slider", { name: "Sequence playhead", exact: true });
-    await ruler.focus(); await page.keyboard.press("Home"); await page.keyboard.press("ArrowRight"); await expect(ruler).toHaveValue("10");
-    await page.keyboard.press("Shift+ArrowRight"); await expect(ruler).toHaveValue("110");
-    const box = (await ruler.boundingBox())!;
-    await ruler.click({ position: { x: box.width / 4, y: box.height / 2 } });
+    // Arrows step one frame of the cut (30 a second), Shift and an arrow one second.
+    await ruler.focus(); await page.keyboard.press("Home"); await page.keyboard.press("ArrowRight"); await expect(ruler).toHaveValue("33");
+    await page.keyboard.press("Shift+ArrowRight"); await expect(ruler).toHaveValue("1033");
+    const rulerBar = page.locator("[data-timeline-ruler]"); const box = (await rulerBar.boundingBox())!;
+    await rulerBar.click({ position: { x: box.width / 4, y: box.height / 2 } });
     await expect.poll(() => page.locator(".editor-monitor video").evaluate(video => (video as HTMLVideoElement).currentTime)).toBeGreaterThan(0.5);
     const edge = page.getByRole("slider", { name: "Trim in edge", exact: true }); await edge.focus(); await page.keyboard.press("ArrowRight"); await saved(page); await openEditorControls(page, "Clip"); await expect(page.getByLabel("In", { exact: true })).toHaveValue("10"); await closeEditorControls(page);
     await edge.focus(); await page.keyboard.press("End"); await saved(page); const bounded = (await current(page)).shots[0]!; expect(bounded.trimInMs).toBe(bounded.durationMs - 1);
