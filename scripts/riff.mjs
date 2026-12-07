@@ -138,10 +138,11 @@ function removeFromPath() {
     // clearing a variable through .NET tells Windows that the environment changed, so new terminals see the new PATH.
     const script = [
       "$bin = $env:RIFF_BIN.TrimEnd('\\')",
-      "$key = Get-Item -Path 'HKCU:\\Environment'",
-      "$raw = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+      "$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)",
+      "$raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)",
       "$kept = @($raw -split ';' | Where-Object { $_ -and $_.TrimEnd('\\') -ne $bin })",
-      "Set-ItemProperty -Path 'HKCU:\\Environment' -Name Path -Value ($kept -join ';') -Type ExpandString",
+      "$key.SetValue('Path', ($kept -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)",
+      "$key.Close()",
       "[Environment]::SetEnvironmentVariable('RIFF_PATH_CHANGED', '1', 'User')",
       "[Environment]::SetEnvironmentVariable('RIFF_PATH_CHANGED', $null, 'User')",
     ].join("; ");
