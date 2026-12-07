@@ -66,7 +66,9 @@ Use the app's design tokens (`apps/web/src/app/globals.css`) and bundled fonts. 
 
 Install commands live in `docs/install.mjs`. Run `node scripts/readme-install.mjs` after changing them, and `node scripts/readme-install.mjs --check` to find drift.
 
-`npm run check:bundle` checks the built files. `npm run check:package` deletes the previous build, runs a clean `npm run build` without fixture flags, and checks a moved copy that can only reach its own files and temporary data. `npm run release` rebuilds the same way and runs `npm pack` to make a local archive. It does not publish.
+`npm run check:bundle` checks the built files. `npm run check:package` deletes the previous build, runs a clean `npm run build` without fixture flags, and checks a moved copy that can only reach its own files and temporary data.
+
+`npm run release` makes a release from the last commit and refuses uncommitted changes. It rebuilds the same clean way, then writes `release/riff.tar.gz` and `release/riff.zip` (the commit's files, from `git archive`) and `release/SHA256SUMS`. It does not publish. Attach the three files to a GitHub release: `install.sh` and `install.ps1` download them by these names from the latest release, check them against `SHA256SUMS`, and build Riff on the person's computer, so one pair of archives serves every platform. To try a release before publishing it, run an installer with `RIFF_RELEASE_DIR` set to the `release` folder and `RIFF_HOME` set to an empty folder. The `riff` command they add is `scripts/riff.mjs`.
 
 ## Security
 

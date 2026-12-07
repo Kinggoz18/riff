@@ -1,26 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
-import { dataDir, pickPort, PORT_FIRST, repoRoot } from "./lib.mjs";
-
-function busy(port) {
-  return new Promise((resolve) => {
-    const s = createServer();
-    s.unref();
-    s.once("error", () => resolve(true));
-    s.once("listening", () => s.close(() => resolve(false)));
-    s.listen(port, "127.0.0.1");
-  });
-}
-
-function openBrowser(url) {
-  const plat = process.platform;
-  const cmd = plat === "darwin" ? "open" : plat === "win32" ? "cmd" : "xdg-open";
-  const args = plat === "win32" ? ["/c", "start", "", url] : [url];
-  spawnSync(cmd, args, { stdio: "ignore" });
-}
+import { spawn } from "node:child_process";
+import { dataDir, openBrowser, pickPort, portBusy, PORT_FIRST, repoRoot } from "./lib.mjs";
 
 if (process.env.RIFF_FAKE_PROVIDER === "1" || process.env.RIFF_E2E === "1") {
   console.error("Test providers are unavailable under npm start. Use npm run dev for local fixtures.");
@@ -34,7 +16,7 @@ try {
 const preferred = Number(process.env.PORT) || PORT_FIRST;
 let port;
 try {
-  port = await pickPort(preferred, busy);
+  port = await pickPort(preferred, portBusy);
 } catch (e) {
   console.error(e instanceof Error ? e.message : "No free port from 3000 to 3010.");
   process.exit(1);
@@ -49,7 +31,12 @@ const child = spawn(process.execPath, [join(repoRoot, "apps/web/.next/standalone
   stdio: "inherit",
   env: { ...process.env, PORT: String(port), HOSTNAME: "127.0.0.1", RIFF_PUBLIC_DIR: join(repoRoot, "apps/web/.next/standalone/apps/web/public"), RIFF_DATA_DIR: dataDir() },
 });
+// Stopping this process stops the app too, also when the signal reaches this process alone (a stopped background command).
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
 child.on("exit", (code, signal) => {
-  if (signal) process.kill(process.pid, signal);
+  if (signal) {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  }
   process.exit(code ?? 1);
 });

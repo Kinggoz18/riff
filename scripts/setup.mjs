@@ -42,6 +42,5 @@ try {
 if (process.env.RIFF_SKIP_BUILD !== "1") {
   runNpm(["ci"], repoRoot);
   runNpm(["run", "build"], repoRoot);
-}
-
-console.log("Ready. Run: npm start");
+  console.log("Ready. Run: npm start");
+} else console.log("Setup checks passed.");

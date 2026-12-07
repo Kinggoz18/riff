@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import { checkBundle } from "./check-bundle.mjs";
 import { withPublicDir } from "./standalone-server.mjs";
-const build = spawnSync("npm", ["run", "build", "-w", "@riff/web"], { stdio: "inherit", env: process.env });
+// On Windows npm is a .cmd file, which Node starts only through the shell.
+const build = spawnSync("npm", ["run", "build", "-w", "@riff/web"], { stdio: "inherit", env: process.env, shell: process.platform === "win32" });
 if (build.status !== 0) process.exit(build.status ?? 1);
 const fixture = process.env.RIFF_E2E === "1";
 if (!fixture) { await checkBundle("apps/web/.next/server"); await checkBundle("apps/web/.next/static"); }

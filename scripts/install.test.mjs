@@ -87,9 +87,14 @@ describe("doctor", () => {
 });
 
 describe("install scripts", () => {
-  it("install.sh has valid syntax", () => {
-    const r = spawnSync("bash", ["-n", join(repoRoot, "install.sh")]);
-    expect(r.status, r.stderr?.toString()).toBe(0);
+  it("install.sh is POSIX sh and passes shellcheck when it is installed", () => {
+    for (const shell of ["sh", "dash"]) {
+      const r = spawnSync(shell, ["-n", join(repoRoot, "install.sh")]);
+      if (r.error && shell === "dash") continue;
+      expect(r.status, r.stderr?.toString()).toBe(0);
+    }
+    const lint = spawnSync("shellcheck", ["-s", "sh", join(repoRoot, "install.sh")], { encoding: "utf8" });
+    if (!lint.error) expect(lint.status, lint.stdout).toBe(0);
   });
 
   it("parses install.ps1 when pwsh exists", () => {
@@ -98,5 +103,9 @@ describe("install scripts", () => {
     const script = join(repoRoot, "install.ps1");
     const r = spawnSync("pwsh", ["-NoLogo", "-Command", `$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('${script}', [ref]$null, [ref]$e); if ($e) { exit 1 }`]);
     expect(r.status, r.stderr?.toString()).toBe(0);
+  });
+
+  it("keeps both installers ASCII, so PowerShell 5.1 and every terminal read them as written", () => {
+    for (const name of ["install.sh", "install.ps1"]) expect(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(readFileSync(join(repoRoot, name), "utf8")), name).toBe(true);
   });
 });

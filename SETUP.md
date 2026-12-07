@@ -4,7 +4,38 @@ These steps are written for an AI agent (Claude Code, Codex, Cursor or similar) 
 
 Riff is source-available and free for non-commercial use (see `LICENSE` and `COMMERCIAL.md`). If the user plans to use Riff for a business, tell them about `COMMERCIAL.md` before you go on.
 
-Two commands below keep running until they are stopped: `npm run dev` and `npm start`. Start them in the background, read the address they print, and go on. Every other command ends by itself.
+Riff installs one of two ways:
+
+- **The installer**, for using Riff. It needs no Git, adds Node.js 22 when the computer has no suitable Node, and adds a `riff` command. Follow "Install with the installer" just below; steps 1 to 7 are then done for you or have a `riff` command.
+- **A Git checkout**, for changing Riff's code, or when the user already has a checkout or asks for one. Skip to step 1.
+
+If the user has not said which, use the installer.
+
+Some commands keep running until they are stopped: `riff`, `riff demo`, `npm run dev` and `npm start`. Start them in the background, read the address they print, and go on. Every other command ends by itself.
+
+## Install with the installer
+
+Ask the user first: it downloads a few hundred MB, uses about 3.5 GB of disk, takes several minutes (allow 20 before you call it stuck), and adds one line to their shell profile so `riff` is on the PATH (their user PATH on Windows). On macOS or Linux, run:
+
+```sh
+curl -fsSL https://riffstudioai.com/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://riffstudioai.com/install.ps1 | iex
+```
+
+It worked when it ends with `Riff <version> is installed.` If it stops, it prints a `Problem:` line and a `Fix:` line; show both to the user. Running it again is always safe. A new terminal finds `riff`; in the terminal that ran the installer, use the full path it printed (`~/.riff/bin/riff`).
+
+Then, in place of steps 1 to 7:
+
+- **Demo** (no keys, nothing paid): start `riff demo` in the background. It prints `Open http://127.0.0.1:<port>` and opens the browser. In the first-run setup, the user types `fake-token` in both key fields (API key, then Fal key under Optional Fal key), keeps files on this computer, and presses Done. The demo keeps its own data in `~/.riff/demo`, so it never mixes with real work. Stop it before the next step.
+- **Real use:** start `riff` in the background. Setup is already done. It prints `Open http://127.0.0.1:<port>` and opens the browser.
+- **Keys and storage:** step 6, with `riff doctor` in place of `npm run doctor`.
+- **Your AI app (MCP):** step 7, with `riff mcp --check` and `riff mcp --print <app>` in place of `node scripts/mcp.mjs --check` and `--print`.
+- **Later:** `riff update` installs the latest release and keeps the user's projects. `riff uninstall` removes Riff and asks before it deletes their projects.
 
 ## 1. Check the tools
 
@@ -113,14 +144,15 @@ To check the connection, ask the user to call the `estimate` tool from their AI 
 
 Tell the user:
 
-- the address Riff runs at and how to start it again (`npm start` from the checkout);
+- the address Riff runs at and how to start it again (`riff`, or `npm start` from a checkout);
 - that the demo (`npm run dev`) never spends money and live runs show a price before each paid step;
 - that Planner, Riff's own guided Recast modes and scene blocking are still under development (the README lists them);
-- where their files are: the `data` folder in the checkout, unless `RIFF_DATA_DIR` says otherwise;
+- where their files are: `~/.riff/data` with the installer (`%LOCALAPPDATA%\Riff\data` on Windows), or the `data` folder in a checkout, unless `RIFF_DATA_DIR` says otherwise;
 - which AI app is connected, and that paid jobs from it stay off until they turn them on.
 
 ## If something fails
 
+- The installer stops: show the user its `Problem:` and `Fix:` lines. Their projects are untouched, and the release they had keeps working.
 - `npm ci` fails: check the Node version (step 1) and run it again. Do not delete `package-lock.json` or switch to `npm install`.
 - `npm run setup` cannot download the face model: check the internet connection and run it again.
 - Port in use: `npm start` picks the next free port from 3000 to 3010. If all are busy, ask the user to close something on those ports.

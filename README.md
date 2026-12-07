@@ -25,31 +25,56 @@ Paste this into Claude Code, Codex or Cursor:
 
 ## Requirements
 
-- Node.js 22.13 or newer, with npm.
-- Git, 2 GB of free disk space, and a browser.
+- macOS, Windows or Linux, with about 4 GB of free disk space and a browser.
 - Internet access for the first install. Media tools are bundled.
-- For live model calls: a provider key and a reachable bucket. The local demo needs neither.
+- For live model calls: a provider key and a reachable bucket. The demo needs neither.
+- To install by hand: Node.js 22.13 or newer with npm, and Git.
 
-## Install and run the local demo
+## Install
 
 <!-- install:start -->
+macOS and Linux (Terminal):
+
+```sh
+curl -fsSL https://riffstudioai.com/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://riffstudioai.com/install.ps1 | iex
+```
+<!-- install:end -->
+
+The installer puts Riff in `~/.riff` (`%LOCALAPPDATA%\Riff` on Windows) and adds the `riff` command. It uses your Node.js if it is 22.13 or newer, and otherwise downloads Node.js 22 into that folder, with no admin rights. It downloads the latest release from GitHub, checks its SHA-256 checksum, then installs and builds it, which takes several minutes. It sends nothing about you or your computer anywhere. You can read [install.sh](install.sh) and [install.ps1](install.ps1) first.
+
+- `riff` starts Riff and opens it in your browser.
+- `riff demo` starts the local demo, which replays recorded takes: no keys, nothing paid.
+- `riff update` installs the latest release. Your projects and files stay in `~/.riff/data`.
+- `riff uninstall` removes Riff, and asks before it deletes your projects. Download caches that npm and ffmpeg-static share with other Node.js tools stay where they are (`~/.npm`, and `ffmpeg-static-nodejs` in your user cache folder); delete them if nothing else uses them.
+
+## Install by hand and run the local demo
+
+To change Riff's code, or to run it from a Git checkout:
+
+<!-- install-by-hand:start -->
 ```sh
 git clone https://github.com/Kinggoz18/riff.git riff
 cd riff
 npm ci
 npm run dev
 ```
-<!-- install:end -->
+<!-- install-by-hand:end -->
 
 Open the local address the app prints. In the first-run setup, type `fake-token` in both key fields (API key, then Fal key under Optional Fal key), keep files on this computer, and press Done. The demo replays recorded text, image and video results and makes no paid calls. The costs it shows exercise the ledger and spend nothing. `npm run dev`, unit tests and browser tests always use the fake provider, even when a real key is saved.
 
-The install block above comes from `docs/install.mjs`. After changing that file, run `node scripts/readme-install.mjs`.
+The install blocks above come from `docs/install.mjs`. After changing that file, run `node scripts/readme-install.mjs`.
 
 ## Add provider keys
 
 Paste keys in Settings, Keys, and test each connection there. Keys are saved encrypted on this computer. The Test button reads the model list and schemas without making any media.
 
-For live calls, run `npm run setup`, then `npm start`. Setup downloads the face landmark model and builds the app. Set up and test an S3-compatible bucket in Settings, Storage. Automatic reshoots and retries stay off unless you turn them on. Every paid step shows its price first.
+For live calls from a checkout, run `npm run setup`, then `npm start`. Setup downloads the face landmark model and builds the app. The installer has done both, so there `riff` is all you run. Set up and test an S3-compatible bucket in Settings, Storage. Automatic reshoots and retries stay off unless you turn them on. Every paid step shows its price first.
 
 ## Tools
 
@@ -77,7 +102,7 @@ Bug reports for these tools are welcome. Feature pull requests for Planner are c
 
 Riff has a local MCP server. Your AI app starts it with `node scripts/mcp.mjs` and talks to it over stdin and stdout. No port opens. Reading your library and prices is always allowed. Starting paid jobs is off until you turn it on in Settings, Advanced; each paid job then needs a `maxUsd` limit and an idempotency key. Jobs started from another app render while Riff is running.
 
-The quickest way: open Settings, Extensions, Connect apps, pick your app and copy its entry. The paths are already yours. From a terminal, the launcher prints the same entries:
+The quickest way: open Settings, Extensions, Connect apps, pick your app and copy its entry. The paths are already yours. From a terminal, `riff mcp` prints the same entries for an install made by the installer, and in a checkout the launcher does:
 
 ```sh
 node scripts/mcp.mjs --check

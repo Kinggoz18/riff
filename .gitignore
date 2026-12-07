@@ -19,7 +19,7 @@ next-env.d.ts
 *.sqlite
 *.key
 /docs/screens/
-/riff-*.tgz
+/release/
 
 # Written by `next dev`. The agent guide for this repo is the root AGENTS.md.
 apps/web/AGENTS.md

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -47,8 +47,11 @@ it("rejects a no-op build instead of reusing its previous fixture marker", async
   await expect(buildForPackage({ root, run: () => ({ status: 0 }) })).rejects.toThrow("fresh production build");
 });
 
-it.each(["check-package.mjs", "release.mjs"])("%s refuses a rebuilt fixture artifact before copying or packing", async script => {
+it.each(["check-package.mjs", "release.mjs"])("%s refuses a rebuilt fixture artifact before copying or archiving", async script => {
   const { root, next } = await fixtureBuild();
+  // A release is made from a Git commit, so its fixture is a repository with one commit and nothing changed, and the release can run git.
+  expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
+  expect(spawnSync("git", ["-c", "user.name=Riff", "-c", "user.email=riff@localhost", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "fixture"], { cwd: root }).status).toBe(0);
   const bin = join(root, "bin");
   await mkdir(bin);
   const record = join(root, "build.json");
@@ -60,10 +63,12 @@ fs.writeFileSync("build.json", JSON.stringify({args: process.argv.slice(2), oldE
 fs.mkdirSync(next, {recursive:true});
 fs.writeFileSync(path.join(next, "riff-build-mode"), "fixtures");
 `, { mode: 0o755 });
+  const git = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
+  if (!git.error) await symlink(join(git.stdout.trim(), "git"), join(bin, "git"));
   const result = spawnSync(process.execPath, [resolve("scripts", script)], { cwd: root, env: { ...process.env, PATH: bin, RIFF_E2E: "1", RIFF_FAKE_PROVIDER: "1" }, encoding: "utf8" });
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("fixture artifacts cannot be reused");
   expect(JSON.parse(await readFile(record, "utf8"))).toEqual({ args: ["run", "build"], oldExists: false, e2e: null, fake: null });
   expect(existsSync(join(next, "old-fixture.js"))).toBe(false);
-  expect(existsSync(join(root, "riff-0.0.0.tgz"))).toBe(false);
-});
+  expect(existsSync(join(root, "release"))).toBe(false);
+}, 30_000);

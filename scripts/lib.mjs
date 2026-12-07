@@ -2,6 +2,7 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, wri
 import { statfs } from "node:fs/promises";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:net";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,8 +87,10 @@ export function checkDataFolder(dir = dataDir(), opts = { create: false }) {
   }
 }
 
+// The first start of a newly downloaded binary can take ten seconds or more while macOS checks it, so the version probe
+// waits for that; a binary that is broken still fails, it only takes longer to say so.
 function spawnVersion(bin) {
-  const r = spawnSync(bin, ["-version"], { encoding: "utf8", timeout: 4000 });
+  const r = spawnSync(bin, ["-version"], { encoding: "utf8", timeout: 60_000 });
   return !r.error && r.status === 0 ? (r.stdout || r.stderr || "").split("\n")[0] ?? "" : null;
 }
 
@@ -196,6 +199,27 @@ export async function pickPort(preferred, busy) {
   throw new Error("No free port from 3000 to 3010.");
 }
 
+/** On Windows npm is a .cmd file, which Node starts only through the shell. */
+export const npmShell = process.platform === "win32";
+
 export function runNpm(args, cwd = repoRoot) {
-  execFileSync("npm", args, { cwd, stdio: "inherit", env: process.env });
+  execFileSync("npm", args, { cwd, stdio: "inherit", env: process.env, shell: npmShell });
+}
+
+/** Whether something on this computer already listens on the port. */
+export function portBusy(port) {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.unref();
+    s.once("error", () => resolve(true));
+    s.once("listening", () => s.close(() => resolve(false)));
+    s.listen(port, "127.0.0.1");
+  });
+}
+
+export function openBrowser(url) {
+  const plat = process.platform;
+  const cmd = plat === "darwin" ? "open" : plat === "win32" ? "cmd" : "xdg-open";
+  const args = plat === "win32" ? ["/c", "start", "", url] : [url];
+  spawnSync(cmd, args, { stdio: "ignore" });
 }
