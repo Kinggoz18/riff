@@ -2,6 +2,7 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, wri
 import { statfs } from "node:fs/promises";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -133,7 +134,7 @@ export async function checkMediaTools() {
     if (typeof local.resolveFfmpeg === "function" && typeof local.resolveFfprobe === "function") {
       const fv = spawnVersion(local.resolveFfmpeg());
       const pv = spawnVersion(local.resolveFfprobe());
-      if (!fv || !pv) fail("The media tools did not install.", "Run npm ci, then npm run doctor.");
+      if (!fv || !pv) fail("The media tools did not install.", "Run npm run setup, then npm run doctor.");
       const ver = fv.match(/version\s+(\S+)/i);
       if (ver) console.log(ver[1]);
       if (typeof local.vocalPitchKind === "function") {
@@ -162,7 +163,7 @@ export async function checkMediaTools() {
   const ffprobe = pickMediaBin("ffprobe", packedFfprobe);
   const fv = ffmpeg ? spawnVersion(ffmpeg) : null;
   const pv = ffprobe ? spawnVersion(ffprobe) : null;
-  if (!fv || !pv) fail("The media tools did not install.", "Run npm ci, then npm run doctor.");
+  if (!fv || !pv) fail("The media tools did not install.", "Run npm run setup, then npm run doctor.");
   const ver = fv.match(/version\s+(\S+)/i);
   if (ver) console.log(ver[1]);
   const filters = spawnSync(ffmpeg, ["-hide_banner", "-filters"], { encoding: "utf8", timeout: 8000 });
@@ -201,6 +202,31 @@ export async function pickPort(preferred, busy) {
 
 /** On Windows npm is a .cmd file, which Node starts only through the shell. */
 export const npmShell = process.platform === "win32";
+
+/** In a Git checkout, Git runs the repo's own hooks (.githooks), which run the hygiene gate before each commit. */
+export function useRepoHooks(root = repoRoot, run = spawnSync) {
+  if (existsSync(join(root, ".git"))) run("git", ["config", "core.hooksPath", ".githooks"], { cwd: root, stdio: "ignore" });
+}
+
+/**
+ * What package install scripts would have done, now that npm runs none (.npmrc sets ignore-scripts: npm would otherwise
+ * compile better-sqlite3 from source, though it ships ready binaries). It downloads ffmpeg for this computer, as
+ * ffmpeg-static's own install script does, and in a Git checkout sets the repo's hooks. Each step is skipped once done, so
+ * everything that needs them (setup, dev, build and the tests) calls it.
+ */
+export function finishInstall({ root = repoRoot, run = spawnSync } = {}) {
+  useRepoHooks(root, run);
+  let ffmpeg;
+  try {
+    ffmpeg = createRequire(join(root, "package.json"))("ffmpeg-static");
+  } catch {
+    return; // The packages are not installed yet; npm ci comes first.
+  }
+  if (typeof ffmpeg !== "string" || existsSync(ffmpeg)) return;
+  console.log("Downloading ffmpeg for this computer (once)");
+  const result = run("npm", ["rebuild", "ffmpeg-static", "--ignore-scripts=false", "--foreground-scripts"], { cwd: root, stdio: "inherit", env: process.env, shell: npmShell });
+  if (result.error || result.status !== 0 || !existsSync(ffmpeg)) fail("ffmpeg did not download.", "Check your internet connection, then run the command again.");
+}
 
 export function runNpm(args, cwd = repoRoot) {
   execFileSync("npm", args, { cwd, stdio: "inherit", env: process.env, shell: npmShell });

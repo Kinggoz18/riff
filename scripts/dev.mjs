@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { checkDataFolder, dataDir, ensureLayout, npmShell, repoRoot } from "./lib.mjs";
+import { checkDataFolder, dataDir, ensureLayout, finishInstall, npmShell, repoRoot } from "./lib.mjs";
 
+finishInstall();
 checkDataFolder(dataDir(), { create: true });
 ensureLayout(dataDir());
 

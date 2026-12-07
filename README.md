@@ -234,7 +234,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Open an issue before a pull reque
 
 ## Third-party software
 
-Riff installs its dependencies from npm, each under its own license. `ffmpeg-static` (GPL-3.0-or-later) downloads a GPL build of ffmpeg when you install, and `ffprobe-static` carries ffprobe builds in its npm package. Neither binary is part of this repository.
+Riff installs its dependencies from npm, each under its own license. `ffmpeg-static` (GPL-3.0-or-later) downloads a GPL build of ffmpeg the first time setup, `npm run dev`, a build or the tests need it, and `ffprobe-static` carries ffprobe builds in its npm package. Neither binary is part of this repository.
 
 ## License
 

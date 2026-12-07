@@ -64,6 +64,8 @@ Step-by-step recipes for common changes are in [docs/agents](docs/agents): add a
 
 Use the app's design tokens (`apps/web/src/app/globals.css`) and bundled fonts. The guide pictures in `apps/web/public/guide` show how each screen looks today. Check keyboard access, contrast and overflow at 390 and 1440 pixels wide.
 
+`npm ci` runs no package's install script (`.npmrc`): npm would otherwise compile better-sqlite3, which ships ready binaries. What an install script did that Riff needs happens in `finishInstall` (`scripts/lib.mjs`), which setup, `npm run dev`, `npm run build` and the tests call: it downloads ffmpeg and sets the Git hooks. A new dependency that needs its install script gets a named step there.
+
 Install commands live in `docs/install.mjs`. Run `node scripts/readme-install.mjs` after changing them, and `node scripts/readme-install.mjs --check` to find drift.
 
 `npm run check:bundle` checks the built files. `npm run check:package` deletes the previous build, runs a clean `npm run build` without fixture flags, and checks a moved copy that can only reach its own files and temporary data.

@@ -71,13 +71,9 @@ function builtForProduction() {
 function setup() {
   const env = packageEnvironment(riffEnv());
   console.log("Installing Riff's packages");
-  // Packages install without their own scripts: npm would compile SQLite from source, which needs a compiler, though
-  // better-sqlite3 ships a ready binary for every system Riff runs on, and onnxruntime-node would download GPU libraries
-  // Riff does not use. ffmpeg-static's script is the one Riff needs: it downloads ffmpeg for this computer.
-  if (run("npm", ["ci", "--include=dev", "--ignore-scripts"], env) !== 0 || run("npm", ["rebuild", "ffmpeg-static"], env) !== 0) {
-    fail("Riff's packages did not install.", `Check your internet connection, then run the install command again: ${INSTALL}`);
-  }
-  console.log("Checking this computer, and downloading the face model and the browser Riff uses");
+  // The release's .npmrc keeps package install scripts off; setup.mjs then downloads ffmpeg, the one Riff needs.
+  if (run("npm", ["ci", "--include=dev"], env) !== 0) fail("Riff's packages did not install.", `Check your internet connection, then run the install command again: ${INSTALL}`);
+  console.log("Checking this computer, and downloading ffmpeg, the face model and the browser Riff uses");
   if (run(process.execPath, ["scripts/setup.mjs"], { ...env, RIFF_SKIP_BUILD: "1" }) !== 0) process.exit(1);
   console.log("Building Riff");
   if (run("npm", ["run", "build"], env) !== 0 || !builtForProduction()) fail("Riff did not build.", `Run the install command again: ${INSTALL}`);

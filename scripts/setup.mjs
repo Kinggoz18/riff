@@ -17,6 +17,7 @@ const {
   dataDir,
   ensureLayout,
   fail,
+  finishInstall,
   repoRoot,
   runNpm,
 } = await import("./lib.mjs");
@@ -24,6 +25,7 @@ const { ensurePersonModels } = await import("../packages/local/src/person-track/
 const { ensureFaceModel } = await import("../packages/local/src/face-track/meta.mjs");
 
 checkNode();
+finishInstall();
 await checkDisk();
 checkDataFolder(dataDir(), { create: true });
 ensureLayout(dataDir());

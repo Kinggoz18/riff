@@ -96,7 +96,7 @@ Riff is built and reviewed against the [OWASP Top 10:2025](https://top10.owasp.o
 | --- | --- | --- |
 | A01 | Broken Access Control | Every query and every media read is scoped to its owner in the repository layer, not in pages. Media is served only through owner-checked links. Admin screens never ship in the app. |
 | A02 | Security Misconfiguration | Strict security headers. No debug output in production builds. The fake provider refuses to run in production. Extensions that run code are off unless the user turns them on, and always off in the online service. |
-| A03 | Software Supply Chain Failures | `npm audit` stays at 0. Install from the lockfile only (`npm ci`). New dependencies are reviewed and kept to a minimum. |
+| A03 | Software Supply Chain Failures | `npm audit` stays at 0. Install from the lockfile only (`npm ci`). Package install scripts never run (`.npmrc`); a dependency that needs one gets a named step in `finishInstall` (`scripts/lib.mjs`). New dependencies are reviewed and kept to a minimum. |
 | A04 | Cryptographic Failures | Provider keys are stored encrypted, never in plain text, logs or the browser. Passwords, codes and API keys, where Riff has accounts, are stored hashed. |
 | A05 | Injection | Parameterised SQL only. ffmpeg and other tools are called with argument arrays, never a shell string. User file names never reach a path or a command. |
 | A06 | Insecure Design | Money moves only after a verified event, never because a page loaded. Every paid call is priced and held first. Jobs and payments carry idempotency keys. Caps apply at every level. |

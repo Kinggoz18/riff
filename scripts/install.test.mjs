@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { falInputFingerprint } from "./doctor-pipeline.mjs";
-import { ensureLayout, keyPath, pickPort, repoRoot } from "./lib.mjs";
+import { ensureLayout, finishInstall, keyPath, pickPort, repoRoot } from "./lib.mjs";
 
 describe("setup", () => {
   it("setup writes a 32 byte key and a second run keeps it", () => {
@@ -84,6 +84,65 @@ describe("doctor", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe("finishInstall", () => {
+  /** A checkout whose ffmpeg-static names a binary at `bin`, and a stand-in for spawnSync that records each call. */
+  function fakeInstall({ git = false, downloaded = false, writes = true } = {}) {
+    const root = mkdtempSync(join(tmpdir(), "riff-finish-"));
+    const pkg = join(root, "node_modules", "ffmpeg-static");
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "ffmpeg-static", main: "index.js" }));
+    writeFileSync(join(pkg, "index.js"), "module.exports = require('path').join(__dirname, 'ffmpeg');");
+    if (downloaded) writeFileSync(join(pkg, "ffmpeg"), "binary");
+    if (git) mkdirSync(join(root, ".git"));
+    const calls = [];
+    const run = (command, args) => {
+      calls.push([command, ...args].join(" "));
+      if (command === "npm" && writes) writeFileSync(join(pkg, "ffmpeg"), "binary");
+      return { status: 0 };
+    };
+    return { root, calls, run, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  }
+
+  it("downloads ffmpeg with ffmpeg-static's own script, once, when it is missing", () => {
+    const fake = fakeInstall();
+    try {
+      finishInstall({ root: fake.root, run: fake.run });
+      finishInstall({ root: fake.root, run: fake.run });
+      expect(fake.calls).toEqual(["npm rebuild ffmpeg-static --ignore-scripts=false --foreground-scripts"]);
+    } finally {
+      fake.cleanup();
+    }
+  });
+
+  it("sets the repo's hooks in a Git checkout, and leaves a downloaded ffmpeg alone", () => {
+    const fake = fakeInstall({ git: true, downloaded: true });
+    try {
+      finishInstall({ root: fake.root, run: fake.run });
+      expect(fake.calls).toEqual(["git config core.hooksPath .githooks"]);
+    } finally {
+      fake.cleanup();
+    }
+  });
+
+  it("says plainly when the download fails", () => {
+    const fake = fakeInstall({ writes: false });
+    try {
+      const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { finishInstall } from ${JSON.stringify(join(repoRoot, "scripts/lib.mjs"))}; finishInstall({ root: ${JSON.stringify(fake.root)}, run: () => ({ status: 1 }) });`], { encoding: "utf8" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("Problem: ffmpeg did not download.");
+    } finally {
+      fake.cleanup();
+    }
+  });
+
+  it("is set up so npm runs no package's install script, the repo's own included", () => {
+    expect(readFileSync(join(repoRoot, ".npmrc"), "utf8")).toMatch(/^ignore-scripts=true$/m);
+    const { scripts } = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+    for (const name of ["preinstall", "install", "postinstall", "prepare"]) expect(scripts[name], name).toBeUndefined();
+  });
 });
 
 describe("install scripts", () => {

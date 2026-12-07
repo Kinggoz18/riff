@@ -68,7 +68,7 @@ Every command below runs from the checkout's root folder.
 npm ci
 ```
 
-Use `npm ci`, never `npm install`: it installs exactly what the lockfile says. It takes a minute or two and works when it ends with `found 0 vulnerabilities` and no `ERR!` lines.
+Use `npm ci`, never `npm install`: it installs exactly what the lockfile says. It takes a minute or two and works when it ends with `found 0 vulnerabilities` and no `ERR!` lines. It runs no package's install script (the repo's `.npmrc` says so), so it needs no compiler; ffmpeg downloads the first time the demo, setup, a build or the tests run.
 
 ## 4. Try the demo (no keys, nothing paid)
 
