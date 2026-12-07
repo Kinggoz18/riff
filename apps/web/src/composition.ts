@@ -2366,22 +2366,21 @@ async function passBotCheck(accounts: AccountService, check: BotCheckInput, emai
 }
 
 /** Where the browser goes when the person chooses Continue with Google, after the bot check, and any pass to remember. */
-export async function startGoogleSignIn(next: string, check: BotCheckInput): Promise<{ url: string; pass: BotPass | null }> {
-  const accounts = await accountService();
-  const pass = await passBotCheck(accounts, check, null);
-  return { url: (await accounts.startGoogle({ next })).url, pass };
+/** Starts Continue with Google. No bot check: Google's own sign-in already checks for bots. */
+export async function startGoogleSignIn(next: string): Promise<{ url: string }> {
+  return { url: (await (await accountService()).startGoogle({ next })).url };
 }
 
 /**
  * Finishes Continue with Google. Answers where to send the browser, and the session to set when one was made. A refusal
  * goes back to the sign-in page with its reason, which the page words itself.
  */
-export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMeta & { token: string | null; pass?: string | null }): Promise<{ location: string; session: SessionGrant | null }> {
+export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMeta & { token: string | null }): Promise<{ location: string; session: SessionGrant | null }> {
   const code = query.get("code");
   const state = query.get("state");
   if (!code || !state) return { location: "/sign-in?problem=google-failed", session: null };
   try {
-    const out = await (await accountService()).finishGoogle({ code, state, pass: meta.pass ?? null, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token, country: meta.country ?? null });
+    const out = await (await accountService()).finishGoogle({ code, state, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token, country: meta.country ?? null });
     if (out.status === "refused") return { location: `/sign-in?problem=google-${out.reason}`, session: null };
     if (out.result.status === "signed-in") return { location: out.next, session: out.result.session };
     if (out.result.status === "deleted") return { location: `/sign-in?deleted=${encodeURIComponent(out.result.restoreUntil)}`, session: null };

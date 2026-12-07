@@ -53,6 +53,14 @@ export type BotCheck = {
   token: () => Promise<string | null>;
   /** Tells the check how the step went, so a refusal runs it (again) and a pass stops it. */
   after: (outcome: BotCheckOutcome) => void;
+  /**
+   * Where the check stands, for the steps that need it: `ready` (a token is in hand, or none is needed: no check here or a
+   * remembered pass), `waiting` (Cloudflare is still checking), or `failed` (it could not run or did not pass; `retry`).
+   * A step that sends a code stays locked until it is `ready`.
+   */
+  status: "ready" | "waiting" | "failed";
+  /** Runs the check again after it failed. */
+  retry: () => void;
 };
 
 /**
@@ -72,9 +80,11 @@ export function useBotCheck(check: BotCheckWidget | null): BotCheck {
   const failed = useRef(false);
   const waiter = useRef<((token: string | null) => void) | null>(null);
   const used = useRef(false);
+  const [status, setStatus] = useState<BotCheck["status"]>(() => (check !== null && !check.remembered ? "waiting" : "ready"));
 
   const hand = useCallback((token: string | null) => {
     failed.current = token === null;
+    setStatus(token === null ? "failed" : "ready");
     const take = waiter.current;
     waiter.current = null;
     if (take) take(token);
@@ -82,9 +92,11 @@ export function useBotCheck(check: BotCheckWidget | null): BotCheck {
   }, []);
 
   useEffect(() => {
-    if (!check || !needed || !el) return;
+    if (!check || !needed) { setStatus("ready"); return; }
+    if (!el) return;
     let gone = false;
     failed.current = false;
+    setStatus("waiting");
     void loadTurnstile().then((api) => {
       if (gone) return;
       if (!api) return hand(null);
@@ -100,8 +112,9 @@ export function useBotCheck(check: BotCheckWidget | null): BotCheck {
         "after-interactive-callback": () => setShown(false),
         callback: (token: string) => hand(token),
         "expired-callback": () => {
-          // Turnstile fetches a fresh one on its own.
+          // Turnstile fetches a fresh one on its own; until it does, a step waits.
           ready.current = null;
+          setStatus("waiting");
         },
         "error-callback": () => {
           hand(null);
@@ -130,7 +143,8 @@ export function useBotCheck(check: BotCheckWidget | null): BotCheck {
     used.current = true;
     const now = ready.current;
     ready.current = null;
-    if (now) return Promise.resolve(now);
+    // Each token is good once: the next step waits for a fresh one, unless this one earns a pass.
+    if (now) { setStatus("waiting"); return Promise.resolve(now); }
     // The check could not run: the step goes without a token, and the server says so in a plain line.
     if (failed.current) return Promise.resolve(null);
     return new Promise((resolve) => {
@@ -155,5 +169,7 @@ export function useBotCheck(check: BotCheckWidget | null): BotCheck {
     [check, needed],
   );
 
-  return { box: setEl, shown, token, after };
+  const retry = useCallback(() => { setStatus("waiting"); setRound((n) => n + 1); }, []);
+
+  return { box: setEl, shown, token, after, status, retry };
 }

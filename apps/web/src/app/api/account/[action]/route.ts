@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { BOT_PASS_COOKIE, SESSION_COOKIE, isRiffError, type BotPass } from "@riff/core";
+import { BOT_PASS_COOKIE, SESSION_COOKIE, type BotPass } from "@riff/core";
 import { finishGoogleSignIn, httpError, runAccountAction, startGoogleSignIn } from "@/composition";
 import { clientCountry, clientIp } from "@/security/client-ip";
 
@@ -33,18 +33,15 @@ function requestMeta(req: NextRequest) {
 const back = (path: string) => new NextResponse(null, { status: 303, headers: { Location: path, "Cache-Control": "no-store" } });
 
 /**
- * Continue with Google starts here: the sign-in page posts its form (with the bot check's token, when it ran), and the
- * browser goes on to Google. A refused check, or Google not answering, goes back to sign-in, which says so in its words.
+ * Continue with Google starts here: the sign-in page posts its form, and the browser goes on to Google. It needs no bot
+ * check, as Google's own sign-in checks for bots. Google not answering goes back to sign-in, which says so in its words.
  */
-async function startGoogle(req: NextRequest, next: string, token: string | null): Promise<NextResponse> {
-  const meta = requestMeta(req);
+async function startGoogle(next: string): Promise<NextResponse> {
   try {
-    const out = await startGoogleSignIn(next, { token, pass: meta.pass, ip: meta.ip, host: meta.host });
-    const res = NextResponse.redirect(out.url, { status: 303, headers: { "Cache-Control": "no-store" } });
-    rememberPass(res, out.pass);
-    return res;
-  } catch (e) {
-    return back(`/sign-in?problem=${isRiffError(e, "unauthorized") ? "check" : "google-failed"}&next=${encodeURIComponent(next)}`);
+    const out = await startGoogleSignIn(next);
+    return NextResponse.redirect(out.url, { status: 303, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return back(`/sign-in?problem=google-failed&next=${encodeURIComponent(next)}`);
   }
 }
 
@@ -64,8 +61,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
     if (action === "google") {
       const text = await req.text();
       const form = new URLSearchParams(text.length <= MAX_BODY_BYTES ? text : "");
-      const token = form.get("check");
-      return startGoogle(req, form.get("next") ?? "/", token && token.length <= 2048 ? token : null);
+      return startGoogle(form.get("next") ?? "/");
     }
     const reply = await runAccountAction(action, await readBody(req), requestMeta(req));
     const res = NextResponse.json(reply.body, { headers: { "Cache-Control": "no-store" } });
@@ -86,8 +82,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ action: string }> }) {
   const { action } = await ctx.params;
-  // A plain link still works where no check is needed (none set up, or a remembered pass).
-  if (action === "google") return startGoogle(req, req.nextUrl.searchParams.get("next") ?? "/", null);
+  if (action === "google") return startGoogle(req.nextUrl.searchParams.get("next") ?? "/");
   if (action === "google-callback") {
     const out = await finishGoogleSignIn(req.nextUrl.searchParams, requestMeta(req));
     const res = back(out.location);

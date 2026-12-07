@@ -101,13 +101,16 @@ export interface AccountService {
   deleteAccount(input: { token: string; code: string; ip: string }): Promise<{ restoreUntil: IsoTime }>;
   /** Whether "Continue with Google" is offered (the build has a Google client). */
   googleEnabled(): boolean;
-  /** Starts a Google sign-in; returns where to send the browser. `next` is a path of this app to come back to. */
+  /**
+   * Starts a Google sign-in; returns where to send the browser. `next` is a path of this app to come back to. It takes no
+   * bot check: Google's own sign-in checks for bots.
+   */
   startGoogle(input: { next: string }): Promise<{ url: string }>;
   /**
    * Finishes a Google sign-in from the callback's `code` and `state`. A Google account whose email Google has verified
    * makes or links the account with that email. Wrong, used or expired states reject with "unauthorized".
    */
-  finishGoogle(input: { code: string; state: string; pass?: string | null } & RequestMeta): Promise<GoogleOutcome>;
+  finishGoogle(input: { code: string; state: string } & RequestMeta): Promise<GoogleOutcome>;
   /**
    * The bot check the sign-in page runs for this visitor, or null when none is set up. `remembered` says whether the
    * visitor's pass (the `BOT_PASS_COOKIE` value) still counts, so the page need not run it.
@@ -115,7 +118,7 @@ export interface AccountService {
   botCheckFor(pass: string | null): Promise<BotCheckWidget | null>;
   /**
    * Checks a step that may make an account or send email: asking for an email code (to sign in, sign up or reset a
-   * password) and starting Continue with Google. A remembered pass that still counts lets it through. Otherwise the
+   * password). Continue with Google needs none. A remembered pass that still counts lets it through. Otherwise the
    * check's token must pass the provider's verify call, once, for this site's host and `BOT_CHECK_ACTION`, and a new pass
    * comes back to remember. A missing or failed check rejects with "unauthorized" and a plain sentence; nothing is sent.
    * It is the only "unauthorized" these steps answer, so the page knows to run the check.

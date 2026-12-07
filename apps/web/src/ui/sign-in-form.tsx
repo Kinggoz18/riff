@@ -130,13 +130,12 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
     }
   }
 
-  /** Continue with Google: a plain form post, so the browser goes on to Google's page with the check's token. */
-  async function continueWithGoogle(): Promise<void> {
+  /** Continue with Google: a plain form post, so the browser goes on to Google. No bot check: Google runs its own. */
+  function continueWithGoogle(): void {
     const form = googleStart.current;
     if (busy || !form) return;
     setBusy(true);
     setError(null);
-    (form.elements.namedItem("check") as HTMLInputElement).value = (await bot.token()) ?? "";
     form.submit();
   }
 
@@ -186,6 +185,14 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
     setError(null);
   }
 
+  // A step that sends a code waits for the bot check to hand back a token (a remembered pass needs none), so it never
+  // goes out only to be refused. Cloudflare can take a while to load.
+  const checking = bot.status !== "ready";
+  const checkLine = botCheck && bot.status !== "ready" ? (
+    bot.status === "waiting"
+      ? <p className="sign-in-check text-xs text-muted" role="status">Checking you&apos;re human…</p>
+      : <p className="sign-in-check text-xs text-muted" role="status">The human check didn&apos;t finish. <button type="button" className="text-link" onClick={bot.retry}>Try again</button></p>
+  ) : null;
   const { logo } = brand;
   // In the form's flow, never over it. Until Cloudflare asks the person something it sits out of the flow with no size,
   // so the form keeps its spacing while the check runs unseen.
@@ -220,7 +227,7 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
           {checkBox}
           {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
           <div className="setup-actions">
-            <button type="button" className="btn-primary cut label min-h-11 text-sm" disabled={busy || !email} onClick={() => void askCode("sign-in", "restore")}>Restore my account</button>
+            <button type="button" className="btn-primary cut label min-h-11 text-sm" disabled={busy || !email || checking} onClick={() => void askCode("sign-in", "restore")}>Restore my account</button>
           </div>
           <div className="setup-actions">
             <button type="button" className="btn-quiet min-h-11 w-fit" onClick={restart}>Use another email</button>
@@ -230,7 +237,7 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
         <form className="setup-fields" onSubmit={(e) => void onSubmit(e)}>
           {step === "email" && google ? (
             <>
-              <button type="button" className="btn-outline cut label min-h-11 text-sm flex w-full items-center justify-center gap-2.5" disabled={busy} onClick={() => void continueWithGoogle()}>
+              <button type="button" className="btn-outline cut label min-h-11 text-sm flex w-full items-center justify-center gap-2.5" disabled={busy} onClick={continueWithGoogle}>
                 <GoogleMark />
                 Continue with Google
               </button>
@@ -265,20 +272,21 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
           {checkBox}
           {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
           {/* The main action spans the field's width, right under it; any other way on sits centred beneath, quiet. */}
-          <button type="submit" className="btn-primary cut label min-h-11 w-full text-sm" disabled={busy}>
+          <button type="submit" className="btn-primary cut label min-h-11 w-full text-sm" disabled={busy || (step === "email" && checking)}>
             {busy ? "Working…" : step === "email" ? "Email me a code" : step === "reset" ? "Set password and sign in" : step === "restore" ? "Restore and sign in" : "Sign in"}
           </button>
+          {step === "email" ? checkLine : null}
           <div className="sign-in-alt">
             {step === "email" ? <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={() => { setError(null); setStep("password"); }}>Use a password instead</button> : null}
             {step === "password" ? (
               <>
-                <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy || !email} onClick={() => void askCode("reset", "reset")}>Forgot password?</button>
+                <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy || !email || checking} onClick={() => void askCode("reset", "reset")}>Forgot password?</button>
                 <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={restart}>Email me a code instead</button>
               </>
             ) : null}
             {step === "code" || step === "reset" || step === "restore" ? (
               <>
-                <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy || wait > 0} onClick={() => void askCode(step === "reset" ? "reset" : "sign-in", step)}>
+                <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy || wait > 0 || checking} onClick={() => void askCode(step === "reset" ? "reset" : "sign-in", step)}>
                   {wait > 0 ? `Send a new code in ${wait} s` : "Send a new code"}
                 </button>
                 <button type="button" className="btn-quiet min-h-11 w-fit" disabled={busy} onClick={restart}>Use another email</button>
@@ -297,7 +305,6 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
       {google ? (
         <form ref={googleStart} method="post" action="/api/account/google" hidden>
           <input type="hidden" name="next" value={next} />
-          <input type="hidden" name="check" defaultValue="" />
         </form>
       ) : null}
     </>

@@ -1649,6 +1649,8 @@ a.history-row-cells:hover { background: var(--hover); }
 .sign-in-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; margin-top: -16px; }
 /* Its links keep a 44 px touch target; pulled up by the grid gap, their text sits about 14 px under the main action. */
 .sign-in-alt:empty { display: none; }
+/* While the bot check runs, one quiet line under the locked main action. */
+.sign-in-check { margin-top: -8px; text-align: center; }
 .setup-roles { border-block: 1px solid var(--edge); }
 .setup-roles summary { display: flex; align-items: center; cursor: pointer; color: var(--muted); }
 .setup-roles summary::after { content: ""; width: 7px; height: 7px; margin-inline: auto 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
