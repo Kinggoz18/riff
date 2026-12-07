@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertEditPayload, buildEditInput, continueClip, continueClipFor, EDIT_LABELS, EDIT_OPS, editChoices, editPrompt, editUnits, improveOptions, parseEditRegion } from "./edit.js";
+import { assertEditPayload, buildEditInput, continueClip, continueClipFor, EDIT_LABELS, EDIT_OPS, EDIT_REQUEST_SHAPE, editChoices, editIdempotencyKey, editPrompt, editRequestPlan, editUnits, improveOptions, parseEditRegion } from "./edit.js";
 import type { OpenApiSchema } from "../provider/schema.js";
 import { schemaForRole } from "../provider/fake/schemas.js";
 
@@ -154,6 +154,22 @@ describe("Extend and Bridge carry a clip on from its last frame", () => {
   it("says before queueing what the step will send: the last frame alone to Kling 3 Omni, the clip to a clip edit model", () => {
     expect(continueClipFor(klingOmni)).toBe("frame-only");
     expect(continueClipFor(schemaForRole("videoEdit"))).toBe("send");
+  });
+
+  it("keys a finished edit on the request sent: the same one is reused, one built another way is new", () => {
+    // Any stable hash will do: the key only has to differ when what it covers differs.
+    const fresh = () => { let text = ""; return { update: (c: Uint8Array) => { text += new TextDecoder().decode(c); }, digestHex: () => [...text].reduce((n, ch) => (Math.imul(n, 31) + ch.charCodeAt(0)) >>> 0, 7).toString(16).padStart(32, "0") }; };
+    const omni = editRequestPlan("extend", klingOmni);
+    const clipModel = editRequestPlan("extend", schemaForRole("videoEdit"));
+    expect(omni).toBe(`v${EDIT_REQUEST_SHAPE}:frame-only`);
+    expect(clipModel).toBe(`v${EDIT_REQUEST_SHAPE}:send`);
+    expect(editRequestPlan("extend", klingOmni, false)).toBe(`v${EDIT_REQUEST_SHAPE}:unread`);
+    expect(editRequestPlan("reframe", klingOmni)).toBe(`v${EDIT_REQUEST_SHAPE}:send`);
+    const key = editIdempotencyKey(extend, fresh(), "", omni);
+    expect(editIdempotencyKey({ ...extend, name: "Renamed" }, fresh(), "", omni)).toBe(key);
+    expect(editIdempotencyKey(extend, fresh(), "", clipModel)).not.toBe(key);
+    // An edit keyed before the request's plan was part of the key, as the first Extend on Kling 3 Omni was, is not handed back.
+    expect(editIdempotencyKey(extend, fresh())).not.toBe(key);
   });
 
   it("pays for the seconds Extend adds, not the length of the clip it carries on", () => {

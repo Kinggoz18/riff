@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { JOB_CONCURRENCY, picksForTier, type EditResult, type ProviderClient } from "@riff/core";
+import { editIdempotencyKey, JOB_CONCURRENCY, picksForTier, type EditPayload, type EditResult, type ProviderClient } from "@riff/core";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
@@ -134,6 +134,28 @@ describe("generative edits", () => {
     await expect(run({ op: "extend", assetId: "ast_a", seconds: 99 })).rejects.toThrow(/1 to 30 seconds/);
     await expect(run({ op: "bridge", assetId: "ast_a" })).rejects.toThrow(/clip to end on/);
   }, 60_000);
+
+  it("the same Extend asked again is handed back unpaid; one finished before its request was built this way is made anew", async () => {
+    const { s, clip, run } = await setup();
+    await clip("ast_a");
+    const body = { op: "extend", assetId: "ast_a", seconds: 2, prompt: "She lands on the whale's back." };
+    const first = await run(body);
+    const spent = await s.usage.total("local");
+    const again = await enqueueEditJob({ ownerId: "local", body, groupId: "edits", queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: nodeSha256 });
+    expect(again.id).toBe(first.job.id);
+    expect(again.status).toBe("succeeded");
+    expect(await s.usage.total("local")).toBe(spent);
+
+    // The same inputs finished under a key that left out how the request is built, as an Extend made before a fix to it was.
+    const other = await setup();
+    await other.clip("ast_a");
+    const old = await other.s.jobQueue.enqueue({ ownerId: "local", kind: "edit", payload: first.job.payload as EditPayload, groupId: "edits", idempotencyKey: editIdempotencyKey(first.job.payload as EditPayload, nodeSha256()), timeoutMs: 60_000, maxAttempts: 1 });
+    const claimed = (await other.s.jobQueue.claim({ kinds: ["edit"] }))!;
+    await other.s.jobQueue.complete(claimed.id, claimed.claimToken, first.result);
+    const remade = await enqueueEditJob({ ownerId: "local", body, groupId: "edits", queue: other.s.jobQueue, repository: other.s.repository, settings: other.s.settings, secrets: other.s.secrets, hash: nodeSha256 });
+    expect(remade.id).not.toBe(old.id);
+    expect(remade.status).toBe("queued");
+  }, 120_000);
 
   it("allows as many edits at once as the worker runs, and no more", async () => {
     const { s, clip } = await setup();

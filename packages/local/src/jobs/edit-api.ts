@@ -1,5 +1,5 @@
 import {
-  assertEditPayload, conflict, continueClipFor, EDIT_ROLE, editChoices, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
+  assertEditPayload, conflict, continueClipFor, EDIT_ROLE, editChoices, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
   isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
@@ -13,19 +13,27 @@ import type { SettingsStore } from "../settings/settings-store.js";
  * be sent. Null when it fits, when the model publishes no limit, or when the model cannot be read (the step then runs as
  * before). The message names the model, the limit and what was sent.
  */
-export async function editStepProblem(opts: { op: EditOp; pick: { provider: string; id: string }; clip?: { durationSec: number | null; bytes?: number; width?: number | null; height?: number | null } | null; text?: string | null; settings: SettingsStore; secrets: SecretBox }): Promise<string | null> {
+export async function editStepProblem(opts: EditStepCheck): Promise<string | null> {
+  return (await readEditStep(opts)).problem;
+}
+
+type EditStepCheck = { op: EditOp; pick: { provider: string; id: string }; clip?: { durationSec: number | null; bytes?: number; width?: number | null; height?: number | null } | null; text?: string | null; settings: SettingsStore; secrets: SecretBox };
+
+/** The step's problem, if any, and how its request will be built for its model (`editRequestPlan`), from one schema read. */
+async function readEditStep(opts: EditStepCheck): Promise<{ problem: string | null; plan: string }> {
   try {
     const role = EDIT_ROLE[opts.op];
     const { client } = clientForRole({ roles: opts.settings.getModelRoles(), role, getKey: (kind) => opts.secrets.getText(kind) });
     const model = await loadRoleModel(client, { ...opts.pick, version: null } as RolePick);
+    const plan = editRequestPlan(opts.op, model.schema);
     // Extend and Bridge send the clip only where the model takes it as the clip to carry on; otherwise only its last frame
     // goes, so the model's clip limits do not apply, and a model with no way to start from a frame cannot do the step at all.
     const carry = opts.op === "extend" || opts.op === "bridge" ? continueClipFor(model.schema) : "send";
-    if (carry === "cannot") return `${shortModelName(opts.pick.id)} takes a clip only as a reference, so it cannot carry one on.`;
+    if (carry === "cannot") return { problem: `${shortModelName(opts.pick.id)} takes a clip only as a reference, so it cannot carry one on.`, plan };
     const problem = stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text });
-    return problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null;
+    return { problem: problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null, plan };
   } catch {
-    return null;
+    return { problem: null, plan: editRequestPlan(opts.op, null, false) };
   }
 }
 
@@ -82,17 +90,18 @@ export async function enqueueEditJob(opts: {
   const source = await own(draft.assetId);
   await own(draft.secondAssetId);
   // Checked against this step's own model before it is queued: a clip or a line it does not take is refused here.
-  const stuck = local || draft.fixKind === "motion" ? null : await editStepProblem({ op: draft.op, pick, clip: source?.kind === "video" ? source : null, text: draft.op === "speech" ? draft.text : null, settings: opts.settings, secrets: opts.secrets });
-  if (stuck) throw invalidInput(stuck, EDIT_STEP_FIX);
+  const step = local || draft.fixKind === "motion" ? { problem: null, plan: editRequestPlan(draft.op, null) } : await readEditStep({ op: draft.op, pick, clip: source?.kind === "video" ? source : null, text: draft.op === "speech" ? draft.text : null, settings: opts.settings, secrets: opts.secrets });
+  if (step.problem) throw invalidInput(step.problem, EDIT_STEP_FIX);
   // As many edits at once as the worker runs side by side (the Editor shows each on its clip); one more waits its turn.
   const active = await opts.queue.list({ ownerId: opts.ownerId, kind: ["edit"], status: ["queued", "running"] }, { limit: JOB_CONCURRENCY });
   if (active.items.length >= JOB_CONCURRENCY && !opts.batch) throw conflict(`${JOB_CONCURRENCY} edits are already working.`, "Wait for one to finish, or cancel it.");
   const payload = assertEditPayload({ ...opts.body, provider: pick.provider, modelId: pick.id, durationSec: source?.durationSec ?? draft.durationSec, name: draft.name || source?.name || "" });
   return opts.queue.enqueue<EditPayload>({
     ownerId: opts.ownerId, kind: "edit", payload, groupId,
-    idempotencyKey: editIdempotencyKey(payload, opts.hash(), opts.again ? newId("job") : ""),
+    idempotencyKey: editIdempotencyKey(payload, opts.hash(), opts.again ? newId("job") : "", step.plan),
     // The same edit asked for again after it failed or was stopped starts afresh (a voice, a lip sync, an effect); a finished
-    // one is still reused, so nothing is paid for twice.
+    // one is reused only when the same request would be sent again, so nothing is paid for twice and a request now built
+    // another way (a fix to how it is sent) is made anew.
     freshIfDead: true,
     timeoutMs: 20 * 60 * 1000, maxAttempts: 2,
   });

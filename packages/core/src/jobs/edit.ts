@@ -168,10 +168,30 @@ export function assertEditPayload(raw: unknown): EditPayload {
   return payload;
 }
 
-export function editIdempotencyKey(payload: EditPayload, hash: IncrementalHash, attempt = ""): string {
+/**
+ * The version of how an edit's inputs become a model request. Raise it whenever `buildEditInput` sends something different
+ * for the same inputs, so a finished edit made the old way is not handed back in place of the request now asked for.
+ */
+export const EDIT_REQUEST_SHAPE = 2;
+
+/**
+ * How this edit's request is built for this model: the request shape's version, and for Extend and Bridge whether the clip
+ * itself goes or only its last frame. A schema that could not be read is named as such, so it never matches one that was.
+ */
+export function editRequestPlan(op: EditOp, schema: OpenApiSchema | null | undefined, read = true): string {
+  const carry = !read ? "unread" : op === "extend" || op === "bridge" ? continueClipFor(schema) : "send";
+  return `v${EDIT_REQUEST_SHAPE}:${carry}`;
+}
+
+/**
+ * One key per request sent: the same inputs on the same model, built the same way, reuse a finished edit and are not paid
+ * for twice; a request built another way (`plan`, from `editRequestPlan`) is a new edit.
+ */
+export function editIdempotencyKey(payload: EditPayload, hash: IncrementalHash, attempt = "", plan = ""): string {
   const { name: _name, ...rest } = payload;
   void _name;
-  return `edit:${hashJson(rest as unknown as Json, hash).slice(0, 32)}${attempt ? `:${attempt}` : ""}`;
+  const sent = plan ? { ...rest, plan } : rest;
+  return `edit:${hashJson(sent as unknown as Json, hash).slice(0, 32)}${attempt ? `:${attempt}` : ""}`;
 }
 
 const field = (schema: OpenApiSchema | null | undefined, names: string[], pattern?: RegExp): string | null => {
