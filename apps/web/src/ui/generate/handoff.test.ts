@@ -47,7 +47,10 @@ it("Create takes ?try= off the address and fills the work's words and output, ke
   const replaced = visit(`/generate?output=still&try=${work.id}`);
   takeTryThis();
   expect(replaced).toEqual(["/generate?output=still"]);
-  expect(form()).toMatchObject({ prompt: work.prompt, output: "still", mode: "text", step: "shot", seed: "42", formats: saved.formats });
+  // The work's own shape and size go into the still's format; everything else saved stays.
+  const { output: _output, ...shape } = work.try.create!;
+  const formats = saved.formats as Record<string, Record<string, unknown>>;
+  expect(form()).toMatchObject({ prompt: work.prompt, output: "still", mode: "text", step: "shot", seed: "42", formats: { ...formats, still: { ...formats.still, ...shape } } });
   expect(store.has("riff.generate.start")).toBe(false);
 });
 

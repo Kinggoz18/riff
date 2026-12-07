@@ -73,7 +73,8 @@ describe("works in Explore", () => {
     const real = { ...WORKS[0]!, test: undefined, model: { provider: "replicate", id: "kwaivgi/kling-v3-omni-video" }, settings: ["16:9", "5 s"], costUsd: 0.56, made: "2026-12-04" };
     expect(workFacts(real, "Video", LOCAL)).toEqual([["Made with", "Video"], ["Model", "Kling 3 Omni · Replicate"], ["Settings", "16:9 · 5 s"], ["Cost", "$0.56"], ["Made in Riff", "4 Dec 2026"]]);
     expect(workFacts(real, "Video", ONLINE)).toEqual([["Made with", "Video"], ["Model", "Kling 3 Omni"], ["Settings", "16:9 · 5 s"], ["Cost", "$0.56"], ["Made in Riff", "4 Dec 2026"]]);
-    expect(workFacts(WORKS[0]!, "Video", ONLINE)).toEqual([["Made with", "Video"], ["Model", "Test data"]]);
+    const standIn = { ...WORKS[0]!, test: true as const, model: undefined, costUsd: undefined, made: undefined, settings: [] };
+    expect(workFacts(standIn, "Video", ONLINE)).toEqual([["Made with", "Video"], ["Model", "Test data"]]);
     expect(madeLabel("2026-01-31")).toBe("31 Jan 2026");
   });
 });
