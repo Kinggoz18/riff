@@ -5,6 +5,7 @@ import type { EngagementState, QuestionAnswer, QuestionKey, TipKey } from "@riff
 import { deployment } from "@/brand";
 import { getJson, sendJson } from "@/settings/api";
 import type { EngagementView } from "./view";
+import { useGuest } from "@/ui/guest";
 
 /**
  * The engagement state, read once per page after the page is idle and shared by every part that shows a piece of it
@@ -40,7 +41,9 @@ function subscribe(listener: () => void): () => void {
 /** The state, or null until it has loaded (and always in a build without engagement). */
 export function useEngagement(): EngagementView | null {
   const current = useSyncExternalStore(subscribe, () => view, () => null);
-  useEffect(() => { if (view === null) load(); }, []);
+  // A guest has no list, tips or questions: nothing is read until they sign in.
+  const { visitor } = useGuest();
+  useEffect(() => { if (view === null && !visitor) load(); }, [visitor]);
   return current;
 }
 

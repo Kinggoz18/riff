@@ -7,6 +7,7 @@ import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_KIND_FILTERS, type HistoryKind, type HistoryStatus } from "@/history-target";
 import type { EngagementView } from "@/ui/engagement/view";
+import { GUEST, guestQuote } from "@/guest-quote";
 
 export { brand, capabilities };
 
@@ -447,7 +448,11 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
   const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";
   let ownPick = query.kind === "recast" || query.kind === "recast-hd" ? null : parseModelOverride(query.modelOverride);
-  const user = await identity.currentUser();
+  // A guest (`deployment.guests`) sees prices too, for a question that names none of anyone's own work.
+  const user = await identity.currentUser().catch((e: unknown) => {
+    if (isRiffError(e) && e.code === "unauthorized" && guestQuote(query)) return GUEST;
+    throw e;
+  });
   if (query.projectId && !query.jobId && !query.shotIds?.length && ["video", "image"].includes(query.kind)) {
     const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? query.kind === "video" ? { videoPick: encodeRolePick(ownPick.provider, ownPick.id) } : query.imageTask === "edit" ? { imageEditPick: encodeRolePick(ownPick.provider, ownPick.id) } : { imagePick: encodeRolePick(ownPick.provider, ownPick.id) } : {}) });
     const references = await rt.projectReviewInputs({ repository: s.repository, ownerId: user.id, projectId: query.projectId, text: query.prompt ?? "", references: query.references ?? [], scope: query.useProject ? "tied" : "own", cap: query.kind === "video" ? caps.videoReferenceMax : query.imageTask === "edit" ? caps.imageEditReferenceMax : caps.imageReferenceMax, selectedIds: query.castIds });

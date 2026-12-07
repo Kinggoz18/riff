@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { parseWorld, type MemoryPatch, type Project, type ProjectMemory } from "@riff/core";
 import { getJson } from "@/settings/api";
 import { rememberProject, selectedProject } from "./project-context";
+import { useGuest } from "./guest";
 
 type Snapshot = { project: Project | null; state: "loading" | "ready" | "error"; note: string | null };
 type Entry = { snapshot: Snapshot; listeners: Set<() => void>; request: Promise<void> | null };
@@ -72,7 +73,10 @@ export function useProject(projectId?: string | null) {
   const id = projectId === undefined ? chosen : projectId;
   const row = id ? entry(id) : null;
   const snapshot = useSyncExternalStore(notify => { row?.listeners.add(notify); return () => { row?.listeners.delete(notify); }; }, () => row?.snapshot ?? empty, () => empty);
+  // A guest has no projects: nothing is read, and the tools show their empty states.
+  const { visitor } = useGuest();
   useEffect(() => {
+    if (visitor) return;
     if (id) { if (!row?.snapshot.project && !row?.request) void load(id); return; }
     if (projectId !== undefined || defaultRequest) return;
     defaultRequest = getJson<{ items: Project[] }>("/api/projects").then(async (got) => {
@@ -85,7 +89,7 @@ export function useProject(projectId?: string | null) {
       const plan: { project?: Project } = await response.json();
       if (plan.project && !selectedProject()) rememberProject(plan.project.id);
     }).catch(() => undefined).finally(() => { defaultRequest = null; });
-  }, [id, projectId, row]);
+  }, [id, projectId, row, visitor]);
   const memory = snapshot.project?.world.memory ?? null;
   return { ...snapshot, id: id ?? null, memory, cast: memory?.cast ?? [], look: memory?.look ?? null, world: memory, revision: memory?.revision ?? 0, save: (patch: MemoryPatch) => id ? save(id, patch) : Promise.resolve(false), reload: () => id ? load(id) : Promise.resolve() };
 }

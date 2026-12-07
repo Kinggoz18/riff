@@ -13,6 +13,10 @@ export async function flushProjectSaves(): Promise<boolean> {
 export function selectedProject(): string | null {
   try { return sessionStorage.getItem(KEY); } catch { return null; }
 }
+/** Clears this tab's project before anything reads it, for a guest, who has none (one may linger from someone signed out). */
+export function clearProjectForGuest() {
+  try { sessionStorage.removeItem(KEY); } catch { /* Nothing kept. */ }
+}
 /** Points this tab at a project it is already showing. Tools that load a project call this; it is not a change the person made. */
 export function rememberProject(id: string | null) {
   try {

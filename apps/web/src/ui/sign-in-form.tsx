@@ -7,7 +7,15 @@ import { brand } from "@/brand";
 import { sendJson, type Fail } from "@/settings/api";
 import { useBotCheck } from "./bot-check";
 import { ErrorLine, FieldLabel } from "./fields";
+import { CloseIcon } from "./nav-icons";
 import { WelcomeFrame } from "./welcome-frame";
+
+/**
+ * The sign-in card shown over a page a guest is looking around (`deployment.guests`), instead of the sign-in page. It keeps
+ * what the person had made on the page: nothing kept in this browser is cleared, and signing in calls `onSignedIn` instead
+ * of leaving. Continue with Google comes back to `next`.
+ */
+export type InPlaceSignIn = { next: string; onSignedIn: () => void; onClose: () => void; titleId: string };
 
 type Step = "email" | "code" | "password" | "two-step" | "reset" | "deleted" | "restore" | "region";
 type Reply = { ok: true } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string };
@@ -69,7 +77,7 @@ export function forgetThisBrowser(stores: Storage[] = [window.sessionStorage, wi
 /** A new code may be asked for once a minute. */
 const RESEND_AFTER_SEC = 60;
 
-export function SignInForm({ google = false, botCheck = null, freeAppUrl = null }: { google?: boolean; botCheck?: BotCheckWidget | null; /** Where the free app is, for someone in a country where this is not sold. */ freeAppUrl?: string | null }) {
+export function SignInForm({ google = false, botCheck = null, freeAppUrl = null, inPlace = null }: { google?: boolean; botCheck?: BotCheckWidget | null; /** Where the free app is, for someone in a country where this is not sold. */ freeAppUrl?: string | null; inPlace?: InPlaceSignIn | null }) {
   const router = useRouter();
   const sp = useSearchParams();
   const bot = useBotCheck(botCheck);
@@ -84,8 +92,10 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null 
   const [error, setError] = useState<Fail | null>(() => GOOGLE_PROBLEMS[sp.get("problem") ?? ""] ?? null);
   const [wait, setWait] = useState(0);
 
+  const next = inPlace ? inPlace.next : nextPath(sp.get("next"));
   useEffect(() => {
-    forgetThisBrowser();
+    // The sign-in page starts a new person's visit; over a page, the guest's own drafts stay.
+    if (!inPlace) forgetThisBrowser();
     // Back from Google's page: this page may come back from the browser's cache as it was left, still busy.
     const shown = (e: PageTransitionEvent) => {
       if (e.persisted) setBusy(false);
@@ -133,7 +143,11 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null 
   function land(reply: Reply | null): void {
     if (!reply || "ok" in reply) return;
     if (reply.status === "signed-in") {
-      router.replace(nextPath(sp.get("next")));
+      if (inPlace) {
+        inPlace.onSignedIn();
+        return;
+      }
+      router.replace(next);
       router.refresh();
     } else if (reply.status === "two-step") {
       setTicket(reply.ticket);
@@ -183,10 +197,10 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null 
     </div>
   );
 
-  return (
-    <WelcomeFrame label="Sign in">
+  const body = (
+    <>
       <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
-      <h1 className="setup-question">{QUESTIONS[step]}</h1>
+      {inPlace ? <h2 id={inPlace.titleId} className="setup-question">{QUESTIONS[step]}</h2> : <h1 className="setup-question">{QUESTIONS[step]}</h1>}
       {step === "region" ? (
         <div className="setup-fields" data-region-refused="">
           <p className="text-sm text-muted">
@@ -283,10 +297,17 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null 
       )}
       {google ? (
         <form ref={googleStart} method="post" action="/api/account/google" hidden>
-          <input type="hidden" name="next" value={nextPath(sp.get("next"))} />
+          <input type="hidden" name="next" value={next} />
           <input type="hidden" name="check" defaultValue="" />
         </form>
       ) : null}
-    </WelcomeFrame>
+    </>
+  );
+  if (!inPlace) return <WelcomeFrame label="Sign in">{body}</WelcomeFrame>;
+  return (
+    <div className="welcome-card guest-sign-in">
+      <button type="button" className="kit-icon guest-sign-in-close" aria-label="Close" title="Close" onClick={inPlace.onClose}><CloseIcon /></button>
+      {body}
+    </div>
   );
 }

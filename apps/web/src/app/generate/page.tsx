@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { defaultProviderFor, paidWorkNeedsBucket, parseRolePick } from "@riff/core";
 import { getGenerateJob, readGenerateCaps, readSettingsSnapshot } from "@/composition";
 import { sceneDraftOf, takePayload } from "@/history-target";
+import { guestOptions } from "@/guest-view";
 import { AppShell } from "@/ui/app-shell";
 import { GenerateStudio } from "@/ui/generate/generate-studio";
 import { parseGenerateMode, parseGenerateSection, parseImageUse } from "@/ui/generate/steps";
@@ -46,15 +47,17 @@ export default async function GeneratePage({
   const canGenerate = Boolean(snap.secrets[pick.provider]?.last4);
   const canImage = Boolean(snap.secrets[imagePick.provider]?.last4);
   const canImageEdit = Boolean(snap.secrets[editPick.provider]?.last4);
-  const [caps, saved] = await Promise.all([readGenerateCaps(), typeof q.job === "string" ? getGenerateJob(q.job) : null]);
-  const sceneJob = typeof q.scene === "string" ? await getGenerateJob(q.scene) : null;
+  // A guest sees Create as it is, empty: no take or scene of anyone's is read.
+  const guest = await guestOptions("/generate");
+  const [caps, saved] = await Promise.all([readGenerateCaps(), !guest && typeof q.job === "string" ? getGenerateJob(q.job) : null]);
+  const sceneJob = !guest && typeof q.scene === "string" ? await getGenerateJob(q.scene) : null;
   const sceneDraft = sceneJob ? sceneDraftOf(sceneJob) : null;
   const initialScene = sceneJob && sceneDraft ? { id: sceneJob.id, status: sceneJob.status, spec: sceneDraft.spec, line: sceneDraft.line } : null;
   const linked = saved && (saved.kind === "image" || saved.kind === "video") ? saved : null;
   const payload = linked ? takePayload(linked) : null;
   const initialUseAs = parseImageUse(q.use);
   return (
-    <AppShell current="generate">
+    <AppShell current="generate" guest={guest}>
       <GenerateStudio
         key={linked?.id ?? initialScene?.id ?? "current"}
         initialScene={initialScene}

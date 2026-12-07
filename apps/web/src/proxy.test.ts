@@ -84,7 +84,8 @@ describe("sign-in, where people sign in", () => {
     const to = new URL(res.headers.get("location")!);
     expect(to.pathname).toBe("/sign-in");
     expect(to.searchParams.get("next")).toBe("/library?tab=clips");
-    expect(new URL(proxy(new NextRequest("http://localhost/")).headers.get("location")!).search).toBe("");
+    // Home is a page guests may look around, so it opens as it is.
+    expect(proxy(new NextRequest("http://localhost/")).status).toBe(200);
   });
 
   it("answers 401 to a signed-out API call", async () => {
@@ -105,8 +106,9 @@ describe("sign-in, where people sign in", () => {
     }
   });
 
-  it("keeps the rest behind sign-in, a public page's neighbours and Try this's destination included", () => {
-    for (const path of ["/explorer", "/toolsy", "/generate?try=test-video"]) {
+  it("keeps the rest behind sign-in, a public page's neighbours included; Try this's destination is Create, which guests may open", () => {
+    expect(proxy(new NextRequest("http://localhost/generate?try=test-video")).status).toBe(200);
+    for (const path of ["/explorer", "/toolsy", "/library?try=test-video"]) {
       const res = proxy(new NextRequest(`http://localhost${path}`));
       expect(res.status, path).toBe(307);
       expect(new URL(res.headers.get("location")!).searchParams.get("next"), path).toBe(path);
@@ -254,5 +256,25 @@ describe("providers' reports", () => {
   it("are taken online without a session; the route checks the provider's signature", () => {
     state.deployment = ONLINE;
     expect(proxy(new NextRequest("http://localhost/api/provider-events/fal", { method: "POST" })).status).toBe(200);
+  });
+});
+
+describe("guests", () => {
+  it("open Home, Create, the Editor and Recast online without a session, and are sent to sign-in for anything of a person's", () => {
+    state.deployment = ONLINE;
+    for (const path of ["/", "/generate", "/editor", "/recast"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(200);
+    for (const path of ["/library", "/usage", "/settings/account"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(307);
+  });
+
+  it("read only prices, model limits and the model list without a session; every other read and every write is refused", () => {
+    state.deployment = ONLINE;
+    for (const path of ["/api/usage/estimate", "/api/generate/caps", "/api/settings/roster"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(200);
+    for (const path of ["/api/jobs", "/api/projects", "/api/editor", "/api/recast", "/api/billing/summary", "/api/library/clips"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(401);
+    for (const path of ["/api/jobs", "/api/uploads", "/api/editor", "/api/recast"]) expect(proxy(new NextRequest(`http://localhost${path}`, { method: "POST" })).status, path).toBe(401);
+  });
+
+  it("change nothing in the free app", () => {
+    state.deployment = LOCAL;
+    for (const path of ["/", "/generate", "/api/jobs"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(200);
   });
 });

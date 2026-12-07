@@ -122,6 +122,12 @@ export type Deployment = {
    */
   publicPages: readonly string[];
   /**
+   * What someone who is not signed in may do. `none`: nothing beyond the public pages (the free app has no sign-in at all).
+   * `browse`: they also see Home, Create, the Editor and Recast as they are, with empty states where a person's work would
+   * be, and any action asks them to sign in, in place. Every write and every personal read still needs a session.
+   */
+  guests: GuestMode;
+  /**
    * The getting-started list, short tips in place, short questions, usage records and email choices. `off`: none of it,
    * the app records nothing and the routes answer 404. `on`: the build supplies them (`EngagementService`); each one can
    * be turned off, and how often it appears changed, without a new build.
@@ -184,6 +190,7 @@ export type ServicePages = "none" | "own-host";
 export type HistoryDetail = "full" | "charges";
 export type McpHttp = "off" | "on";
 export type ProviderEventMode = "poll" | "webhook";
+export type GuestMode = "none" | "browse";
 export type PriceUnit = "dollars" | "credits";
 export type WorkMedia = "bundled" | "host";
 
@@ -208,6 +215,7 @@ export const LOCAL: Deployment = {
   providerEvents: "poll",
   trashDays: 0,
   publicPages: [],
+  guests: "none",
   engagement: "off",
   servicePages: "none",
   history: "full",
@@ -238,6 +246,7 @@ export const ONLINE: Deployment = {
   providerEvents: "webhook",
   trashDays: 7,
   publicPages: ["/explore", "/tools", "/features"],
+  guests: "browse",
   engagement: "on",
   servicePages: "own-host",
   history: "charges",
@@ -303,6 +312,27 @@ export function linkState(deployment: Deployment, href: string): ToolState {
 }
 
 /** Whether a page may be opened without signing in or setting Riff up in this deployment (`publicPages`). Never an API route. */
+/** The tools a guest may look around (`deployment.guests` is "browse"): Home exactly, and each tool with its own pages. */
+export const GUEST_TOOL_PAGES = ["/generate", "/editor", "/recast"] as const;
+
+/** True for a page a guest may open without signing in. */
+export function guestPage(deployment: Deployment, pathname: string): boolean {
+  if (deployment.guests !== "browse" || pathname.startsWith("/api/")) return false;
+  return pathname === "/" || GUEST_TOOL_PAGES.some((prefix) => under(pathname, prefix));
+}
+
+/**
+ * The only API reads a guest's page makes without a session, each with nothing of anyone's in it: what the models take,
+ * the service's model list, and a price (whose route answers a guest only for a question naming no one's own work).
+ * Every other API route, every write among them, still needs a session.
+ */
+export const GUEST_API_READS = ["/api/generate/caps", "/api/settings/roster", "/api/usage/estimate"] as const;
+
+/** True for an API read a guest may make (`GUEST_API_READS`), exactly that path. */
+export function guestApiRead(deployment: Deployment, pathname: string): boolean {
+  return deployment.guests === "browse" && (GUEST_API_READS as readonly string[]).includes(pathname);
+}
+
 export function pagePublic(deployment: Deployment, pathname: string): boolean {
   return !pathname.startsWith("/api/") && deployment.publicPages.some((prefix) => under(pathname, prefix));
 }
@@ -431,6 +461,7 @@ export function signInRequired(deployment: Deployment, pathname: string): boolea
   if (pathname === HEALTH_ROUTE) return false;
   if (deployment.mcpHttp === "on" && MCP_TOKEN_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (pagePublic(deployment, pathname)) return false;
+  if (guestPage(deployment, pathname) || guestApiRead(deployment, pathname)) return false;
   if (pathname.startsWith("/_next/")) return false;
   if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;
   return true;

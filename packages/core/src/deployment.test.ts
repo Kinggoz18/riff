@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -162,8 +162,8 @@ describe("who uses the app, and where keys and settings come from", () => {
     expect(accountRouteHidden(LOCAL, "/sign-inside")).toBe(false);
   });
 
-  it("asks for sign-in on every page and API route online, except sign-in, Next's files and static files", () => {
-    for (const path of ["/", "/generate", "/library", "/api/jobs", "/api/media/ast_1", "/api/media/ast_1.mp4"]) expect(signInRequired(ONLINE, path), path).toBe(true);
+  it("asks for sign-in on every page and API route online, except sign-in, Next's files, static files and what guests may see", () => {
+    for (const path of ["/library", "/usage", "/api/jobs", "/api/media/ast_1", "/api/media/ast_1.mp4"]) expect(signInRequired(ONLINE, path), path).toBe(true);
     for (const path of ["/sign-in", "/api/account/code", "/_next/static/x.js", "/art/logo-riff.webp", "/favicon.ico"]) expect(signInRequired(ONLINE, path), path).toBe(false);
     for (const path of ["/", "/api/jobs"]) expect(signInRequired(LOCAL, path), path).toBe(false);
   });
@@ -189,7 +189,7 @@ describe("who uses the app, and where keys and settings come from", () => {
       expect(signInRequired(ONLINE, path), path).toBe(false);
       expect(pagePublic(LOCAL, path), path).toBe(false);
     }
-    for (const path of ["/explorer", "/toolsy", "/generate", "/api/explore", "/api/tools/video"]) {
+    for (const path of ["/explorer", "/toolsy", "/library", "/api/explore", "/api/tools/video"]) {
       expect(pagePublic(ONLINE, path), path).toBe(false);
       expect(signInRequired(ONLINE, path), path).toBe(true);
     }
@@ -304,3 +304,34 @@ describe("history", () => {
     expect(ONLINE.history).toBe("charges");
   });
 });
+
+describe("guests", () => {
+  it("look around Home, Create, the Editor and Recast online, and nothing more of a person's", () => {
+    expect(LOCAL.guests).toBe("none");
+    expect(ONLINE.guests).toBe("browse");
+    for (const path of ["/", "/generate", "/generate?output=still", "/editor", "/editor/anything", "/recast"]) {
+      const pathname = path.split("?")[0]!;
+      expect(guestPage(ONLINE, pathname), path).toBe(true);
+      expect(signInRequired(ONLINE, pathname), path).toBe(false);
+      expect(guestPage(LOCAL, pathname), path).toBe(false);
+    }
+    for (const path of ["/library", "/usage", "/settings/account", "/settings/plan", "/generated", "/editorial", "/api/editor", "/api/jobs"]) {
+      expect(guestPage(ONLINE, path), path).toBe(false);
+      expect(signInRequired(ONLINE, path), path).toBe(true);
+    }
+  });
+
+  it("make only the three public API reads without a session", () => {
+    expect(GUEST_API_READS).toEqual(["/api/generate/caps", "/api/settings/roster", "/api/usage/estimate"]);
+    for (const path of GUEST_API_READS) {
+      expect(guestApiRead(ONLINE, path)).toBe(true);
+      expect(signInRequired(ONLINE, path)).toBe(false);
+      expect(guestApiRead(LOCAL, path)).toBe(false);
+    }
+    for (const path of ["/api/usage/estimate/more", "/api/usage", "/api/generate", "/api/jobs", "/api/projects", "/api/billing/summary", "/api/uploads"]) {
+      expect(guestApiRead(ONLINE, path), path).toBe(false);
+      expect(signInRequired(ONLINE, path), path).toBe(true);
+    }
+  });
+});
+

@@ -81,6 +81,7 @@ import type { AvatarRow } from "@/ui/library/avatars-studio";
 import type { ImproveTarget } from "@/ui/improve/improve-take";
 import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
+import { useGuest } from "@/ui/guest";
 
 // Scene blocking is part of a deployment; where it is left out, Create offers no 3D layout (`deployment.ts`).
 const CAN_BLOCK = toolShown(deployment, "blocking");
@@ -301,6 +302,7 @@ export function GenerateStudio({
   const [compareOpen, setCompareOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [sentPreview, setSentPreview] = useState(false);
+  const { visitor, ask: askSignIn } = useGuest();
   const [prompt, setPrompt] = useState("");
   const promptRef = useRef("");
   promptRef.current = prompt;
@@ -410,6 +412,8 @@ export function GenerateStudio({
   const [spent, setSpent] = useState<Spent | null>(null);
 
   const refresh = useCallback(async () => {
+    // A guest has no takes yet: the strip is empty, never an error.
+    if (visitor) { setLoading(false); setJobs([]); return [] as JobView[]; }
     const groupId = groupRef.current;
     if (!groupId) return;
     const got = await readJobs(groupId, initialTake?.id);
@@ -423,7 +427,7 @@ export function GenerateStudio({
     setSpent(got.spent);
     setJobs(got.items);
     return got.items;
-  }, [initialTake?.id]);
+  }, [initialTake?.id, visitor]);
 
   // A take that starts uses a free generation and one that ends with nothing kept gives it back, so the count is read again.
   const takeStates = jobs.map((job) => `${job.id}:${job.status}`).join(",");
@@ -555,10 +559,11 @@ export function GenerateStudio({
   }, [jobs, selectedId, initialTake?.id]);
 
   useEffect(() => {
+    if (visitor) return;
     void getJson<{ items: Array<{ id: string; name: string; assetId: string }> }>("/api/library/clips").then((got) => {
       if (got.ok) setMotionClips(got.data.items);
     });
-  }, []);
+  }, [visitor]);
 
   useEffect(() => {
     if (referenceLoad.current || (!initialRefId && step !== "look" && mode !== "style" && !stylePresetId && refs.length === 0)) return;
@@ -603,6 +608,8 @@ export function GenerateStudio({
 
   const enqueue = useCallback(
     async (body: Record<string, unknown>) => {
+      // A guest signs in first, over this page; the form stays as it is (it is kept in this tab), and they press again.
+      if (visitor) { askSignIn(); return null; }
       if (dispatching.current || activeWork.current || loading) return null;
       dispatching.current = true; setBusy(true);
       try {
@@ -644,7 +651,7 @@ export function GenerateStudio({
       } catch { setDropError("The request could not be started. Check the job list before trying again."); return null; }
       finally { dispatching.current = false; setBusy(false); }
     },
-    [cameraPresetId, mode, output, prompt, refs, stylePresetId, useAs, loading, formats, overrideLook, lookPresetId, harness.photoreal],
+    [cameraPresetId, mode, output, prompt, refs, stylePresetId, useAs, loading, formats, overrideLook, lookPresetId, harness.photoreal, visitor, askSignIn],
   );
 
   const reshootJob = useCallback(
@@ -900,7 +907,8 @@ export function GenerateStudio({
   const shownEstimate = needsDraft && draftEstimate && reviewEstimate ? { ...reviewEstimate, ...combineEstimates([draftEstimate, reviewEstimate]) } : reviewEstimate;
 
   if (allowed && !inputIssue) inputIssue = reviewEstimate?.reviewError ?? (!reviewEstimate ? "Checking inputs and cost…" : null);
-  const enabled = !needsCredit && allowed && projectData.state === "ready" && Boolean(projectData.project) && Boolean(reviewEstimate) && !busy && !working && !loading && !pickerOpen && !inputIssue && (output === "still" || !motionFile);
+  // A guest has no project yet; their Let it rip only asks them to sign in, so it needs none.
+  const enabled = !needsCredit && allowed && (visitor || (projectData.state === "ready" && Boolean(projectData.project))) && Boolean(reviewEstimate) && !busy && !working && !loading && !pickerOpen && !inputIssue && (output === "still" || !motionFile);
 
   // What Riff adds, previewed with the same pure compile the server runs. Only what the person set is sent as the spec.
   const harnessBody = useMemo(() => ({
@@ -979,6 +987,7 @@ export function GenerateStudio({
   }
 
   const submit = useCallback(async () => {
+    if (visitor && enabled) { askSignIn(); return; }
     if (lock.current || !enabled) return;
     lock.current = true;
     setLayoutHint(null);
@@ -1052,7 +1061,7 @@ export function GenerateStudio({
       setBusy(false);
       lock.current = false;
     }
-  }, [needsDraft, draftRequest, blocking.revise, blocking.reviewFirst, harnessBody, blockingScene, cameraPresetId, enabled, enqueue, generateAudio, mode, motionClip, motionFile, motionMode, nativeAudio, output, refs, startFile, startAsset, useAs, sentViewAngleId, format, seed, ownPick, lookPresetId, pickBest, overrideLook, savedStart, endFrame, reviewEstimate]);
+  }, [visitor, askSignIn, needsDraft, draftRequest, blocking.revise, blocking.reviewFirst, harnessBody, blockingScene, cameraPresetId, enabled, enqueue, generateAudio, mode, motionClip, motionFile, motionMode, nativeAudio, output, refs, startFile, startAsset, useAs, sentViewAngleId, format, seed, ownPick, lookPresetId, pickBest, overrideLook, savedStart, endFrame, reviewEstimate]);
 
   // After a draft, the take starts as soon as the price for the drafted layout is checked.
   useEffect(() => {

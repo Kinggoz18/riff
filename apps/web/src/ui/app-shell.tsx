@@ -21,6 +21,7 @@ import { SHOWN_SETTINGS_SECTIONS } from "@/settings/sections";
 import type { EventTool } from "@riff/core";
 import { CreditChip } from "./engagement/engagement-ui";
 import { recordDownload, recordToolOpened } from "./engagement/usage-beacon";
+import { GuestProvider, useGuest, type GuestOptions } from "./guest";
 
 /** What a screen counts as in usage records. Create counts as pictures or video by what it is making. */
 function eventTool(current: RailId | undefined, search: string): EventTool | null {
@@ -63,7 +64,8 @@ const TOOLS: Tool[] = [
 //
 // `visitor`: a public page (`publicPages` in `deployment.ts`) seen by someone who is not signed in. The top bar then holds
 // only the wordmark and Sign in: the project, search, activity, guide and settings all belong to a signed-in person.
-export function AppShell({ children, current, visitor = false }: { children: ReactNode; current?: RailId; visitor?: boolean }) {
+export function AppShell({ children, current, visitor: publicVisitor = false, guest = null }: { children: ReactNode; current?: RailId; visitor?: boolean; /** A guest on a page guests may look around: actions ask them to sign in, in place. */ guest?: GuestOptions | null }) {
+  const visitor = publicVisitor || guest !== null;
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const { logo } = brand;
@@ -104,10 +106,10 @@ export function AppShell({ children, current, visitor = false }: { children: Rea
   }, [visitor]);
 
   // Recast is not tied to a project, so it has no project pane; it has the inspector like the other tools.
-  const hasProject = current === "generate" || current === "planner" || current === "editor";
+  const hasProject = !visitor && (current === "generate" || current === "planner" || current === "editor");
   const showInspector = hasProject || current === "recast" || current === "library" || current === "usage";
   const showDefaultHeader = false;
-  return <>
+  return <GuestProvider options={guest}>
     <AppFrame tool={current ?? "page"} underlay={<Slashes tone="app" />} project={hasProject ? <ShellProjectPane editor={current === "editor"} /> : undefined} inspector={showInspector}
       topbar={<header className="topbar relative z-40">
         <button type="button" className="topbar-icon topbar-menu" aria-label="Menu" title="Menu" aria-expanded={menu} onClick={() => setMenu(true)}>
@@ -117,7 +119,7 @@ export function AppShell({ children, current, visitor = false }: { children: Rea
           <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={logo.width} height={logo.height} className="topbar-logo" />
         </Link>
         {visitor ? <div className="topbar-end topbar-visitor">
-          <Link prefetch={false} href={`/sign-in?next=${encodeURIComponent(pathname)}`} className="btn-outline cut label inline-flex min-h-11 items-center px-5">Sign in</Link>
+          <TopbarSignIn pathname={pathname} />
         </div> : <>
         <ProjectMenu />
         <button type="button" className="topbar-search cut-sm" onClick={() => setSearch(true)} aria-keyshortcuts="Meta+K Control+K">
@@ -158,7 +160,7 @@ export function AppShell({ children, current, visitor = false }: { children: Rea
       ) : null}
       {search && !visitor ? <CommandPalette onClose={() => setSearch(false)} /> : null}
       <UndoToast />
-  </>;
+  </GuestProvider>;
 }
 
 function RailNav({ current, layout, onNavigate }: { current?: RailId; layout: "rail" | "drawer"; onNavigate?: () => void }) {
@@ -193,4 +195,12 @@ function ShellProjectPane({ editor }: { editor: boolean }) {
   const { id } = useProject();
   const { setAssetsTarget } = useAppFrame();
   return <ProjectPane projectId={id} assets={editor ? <div ref={setAssetsTarget} /> : undefined} />;
+}
+
+/** Sign in in the top bar: over a page guests may look around it opens the card in place; elsewhere it is the sign-in page. */
+function TopbarSignIn({ pathname }: { pathname: string }) {
+  const { visitor, ask } = useGuest();
+  const className = "btn-outline cut label inline-flex min-h-11 items-center px-5";
+  if (visitor) return <button type="button" className={className} onClick={() => ask()}>Sign in</button>;
+  return <Link prefetch={false} href={`/sign-in?next=${encodeURIComponent(pathname)}`} className={className}>Sign in</Link>;
 }

@@ -1,6 +1,7 @@
 import { defaultProviderFor, paidWorkNeedsBucket, parseRolePick, type ModelRole } from "@riff/core";
 import { redirect } from "next/navigation";
 import { readGenerateCaps, readRecentProjects, readSettingsSnapshot } from "@/composition";
+import { guestOptions } from "@/guest-view";
 import { AppShell } from "@/ui/app-shell";
 import { HomeStart } from "@/ui/home/home-start";
 
@@ -21,9 +22,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
     const pick = parseRolePick(snap.modelRoles[role]) ?? { provider: defaultProviderFor(role), id: "" };
     return Boolean(snap.secrets[pick.provider]?.last4);
   };
-  const [caps, projects] = await Promise.all([readGenerateCaps(), readRecentProjects().catch(() => null)]);
+  // A guest sees Home as it is, with no recent projects of anyone's.
+  const guest = await guestOptions("/");
+  const [caps, projects] = await Promise.all([readGenerateCaps(), guest ? [] : readRecentProjects().catch(() => null)]);
   return (
-    <AppShell current="home">
+    <AppShell current="home" guest={guest}>
       <HomeStart
         video={caps.outputs.video}
         image={caps.outputs.image}

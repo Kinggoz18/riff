@@ -328,6 +328,10 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 
 .workspace-dialog { border: 0; padding: 16px; margin: auto; max-width: 100dvw; max-height: 100dvh; background: transparent; color: var(--text); overflow: auto; }
 .workspace-dialog::backdrop { background: color-mix(in srgb, var(--scrim) 60%, transparent); backdrop-filter: blur(2px); }
+/* The sign-in card over a page a guest is looking around: the same card as the sign-in page, with Close in its corner. */
+.guest-sign-in-dialog { width: min(100dvw, 592px); }
+.guest-sign-in { position: relative; }
+.guest-sign-in-close { position: absolute; top: 16px; right: 16px; }
 /* A panel that opens from its button (projects, activity, a pane on a phone) only dims the page a little. */
 :is(.activity-dialog, .project-dialog, .rail-dialog)::backdrop { background: color-mix(in srgb, var(--scrim) 32%, transparent); backdrop-filter: none; }
 .reference-dialog { width: min(752px, 100dvw); }

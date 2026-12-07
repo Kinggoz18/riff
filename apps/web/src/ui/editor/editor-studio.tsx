@@ -40,6 +40,10 @@ import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
 import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode, type HdMode } from "@/ui/hd-request";
 import type { EditorData, EditorJobView, EditorShotView } from "./types";
 import { postUpload } from "@/ui/upload-file";
+import { useGuest } from "@/ui/guest";
+
+/** What a guest sees: the Editor with no project and nothing on the timeline. */
+const GUEST_EDIT: EditorData = { project: null, shots: [], jobs: [], media: [], sounds: [], canGenerate: true, stitchAssetId: null };
 
 const CAN_PLAN = toolShown(deployment, "planner");
 const CAN_BLOCK = toolShown(deployment, "blocking");
@@ -188,8 +192,11 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   }));
 
   const saveState = useSyncExternalStore(edits.subscribe, edits.snapshot, edits.snapshot);
+  const { visitor } = useGuest();
 
   const load = useCallback(async () => {
+    // A guest has no edit yet: an empty timeline, nothing read. Anything they change asks them to sign in first.
+    if (visitor) { setData(GUEST_EDIT); return [] as EditorData["jobs"]; }
     const version = ++readVersion.current;
     const epoch = edits.epoch;
     const got = await getJson<EditorData>(projectRef.current ? `/api/editor?project=${encodeURIComponent(projectRef.current)}` : "/api/editor", { revision: epoch });
@@ -208,7 +215,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     setData({ ...got.data, shots: got.data.shots.map(row => ({ ...shotView(row), ...edits.overlay(`${got.data.project?.id}/shot:${authoredShotId(row)}`), ...edits.overlay(`${got.data.project?.id}/${row.id}`), ...(previewTrim.current?.id === row.id ? previewTrim.current : {}) })) });
     setSelectedId((prev) => prev ?? got.data.shots[0]?.id ?? null);
     return got.data.jobs;
-  }, [edits]);
+  }, [edits, visitor]);
 
   // A project the person switched to is named in the address, so a reload or a shared link opens it.
   useEffect(() => onProjectChange(change => syncProjectQuery(change.to)), []);

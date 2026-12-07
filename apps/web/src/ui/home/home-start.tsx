@@ -20,6 +20,7 @@ import { openProjectMenu, selectProject } from "@/ui/project-context";
 import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 import { StartList, TipLine } from "@/ui/engagement/engagement-ui";
+import { useGuest } from "@/ui/guest";
 
 // Planner and blocking are parts of a deployment: where one is left out, Home offers none of its starts (`deployment.ts`).
 const CAN_PLAN = toolShown(deployment, "planner");
@@ -94,6 +95,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
     window.history.replaceState(window.history.state, "", "/");
   }, [focusPrompt]);
 
+  const { visitor, ask } = useGuest();
   const keyed = output === "video" ? canVideo : canImage;
   const issue = outputIssue(caps, format);
   let blocked: { text: string; href?: string; link?: string } | null = null;
@@ -110,6 +112,15 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
     if (sequence) { planIt(); return; }
     queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: !blocking, refs, blocking });
     router.push(`/generate?output=${takeOutput}${blocking ? "&section=look" : ""}`);
+  }
+
+  // A guest signs in first. Their prompt then waits in Create, filled in, for them to press Let it rip there: signing in
+  // never starts paid work by itself.
+  const createHref = `/generate?output=${takeOutput}${blocking ? "&section=look" : ""}`;
+  function keepDraft() { queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: false, refs, blocking }); }
+  function startAsGuest() {
+    if (sequence) { ask(); return; }
+    ask({ before: keepDraft, next: createHref, then: () => router.push(createHref) });
   }
 
   function useRefs(next: ReferenceUse[]) {
@@ -172,7 +183,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
             <h1 className="heading">What are we making?</h1>
             <form
               className="home-composer"
-              onSubmit={event => { event.preventDefault(); if (ready) start(); }}
+              onSubmit={event => { event.preventDefault(); if (ready) { if (visitor) startAsGuest(); else start(); } }}
               onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); if (ready) start(); } }}
             >
               <label htmlFor="home-prompt" className="sr-only">Describe what you want to make</label>
@@ -200,7 +211,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
               ) : null}
               <div className="home-controls">
                 <div className="home-control-group">
-                  {!sequence ? <button type="button" className="home-icon-button" aria-label="Attach references" title="Attach references" onClick={() => setPickerOpen(true)}><AttachIcon /></button> : null}
+                  {!sequence ? <button type="button" className="home-icon-button" aria-label="Attach references" title="Attach references" onClick={() => (visitor ? ask() : setPickerOpen(true))}><AttachIcon /></button> : null}
                   <SummaryChip label="Output options" summary={summary} onOpen={() => setOptionsOpen(true)} />
                 </div>
                 <div className="home-go">

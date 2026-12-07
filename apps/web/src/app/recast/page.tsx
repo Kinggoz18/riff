@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { paidWorkNeedsBucket, recastPick } from "@riff/core";
 import { readGenerateCaps, readSettingsSnapshot } from "@/composition";
+import { guestOptions } from "@/guest-view";
 import { AppShell } from "@/ui/app-shell";
 import { RecastStudio } from "@/ui/recast/recast-studio";
 import { StorageSetupCard } from "@/ui/storage-setup-card";
@@ -44,8 +45,9 @@ export default async function RecastPage({
   const previewPick = `${chosen.provider}:${chosen.id}`;
   const caps = await readGenerateCaps(previewPick);
   const canGenerate = Boolean(snap.secrets[chosen.provider]?.last4);
+  const guest = await guestOptions("/recast");
   return (
-    <AppShell current="recast">
+    <AppShell current="recast" guest={guest}>
       <RecastStudio previewPick={previewPick} canGenerate={canGenerate} referenceMax={caps.videoReferenceMax} modelPromptMax={caps.outputs.video.status === "ready" && caps.outputs.video.promptFrom === "model" ? caps.outputs.video.promptMax : null} />
     </AppShell>
   );

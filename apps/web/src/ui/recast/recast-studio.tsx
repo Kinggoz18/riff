@@ -58,6 +58,7 @@ import { TailorButton } from "./tailor-button";
 import { fetchAllPages } from "@/settings/fetch-pages";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
+import { useGuest } from "@/ui/guest";
 
 const SESSION_KEY = "riff.recast.session";
 const FORM_KEY = "riff.recast.form";
@@ -249,10 +250,13 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const formKey = JSON.stringify([source?.assetId ?? null, mode, motionGuide, replaceRole, prompt.trim(), refs.map(row => row.use)]);
   useEffect(() => { setDropError(null); }, [formKey]);
   const jobMatchesForm = Boolean(job) && job!.payload.sourceAssetId === source?.assetId && job!.payload.prompt === prompt.trim() && job!.payload.mode === mode;
+  const { visitor } = useGuest();
   const draftEstimate = useEstimate({ jobId: matchesFailed ? job.id : null, kind: "recast", durationSec: source?.durationSec ?? 4, references: refs.map(row => row.use), sourceAssetId: source?.assetId, hasReferences: refs.length > 0, motionGuide, hasAudio: source?.hasAudio !== false });
   const hdEstimate = useEstimate({ jobId: job?.status === "succeeded" ? job.id : null, references: job?.payload.references ?? refs.map(row => row.use), sourceAssetId: job?.payload.sourceAssetId ?? source?.assetId, kind: "recast-hd", durationSec: job?.payload.durationSec ?? source?.durationSec ?? 4, motionGuide: job?.payload.motionGuide ?? motionGuide, hasReferences: (job?.payload.references ?? refs).length > 0, hasAudio: source?.hasAudio !== false, upscale: true });
 
   const refresh = useCallback(async () => {
+    // A guest has no takes: the list is empty, never an error.
+    if (visitor) { setLoading(false); setJobs([]); return [] as RecastJob[]; }
     const groupId = groupRef.current;
     if (!groupId) return;
     const res = await fetch(`/api/recast?groupId=${encodeURIComponent(groupId)}&limit=20`, { cache: "no-store" });
@@ -267,7 +271,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     setJobs(data.items ?? []);
     setSpent(data.spent ?? null);
     return data.items ?? [];
-  }, []);
+  }, [visitor]);
 
   useEffect(() => {
     groupRef.current = sessionId();

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { BillingSummary } from "@riff/core";
 import { deployment } from "@/brand";
 import { getJson } from "@/settings/api";
+import { useGuest } from "./guest";
 
 /**
  * Free generations, where models depend on credit (`deployment.modelAccess` is "by-credit"): how many are left, on which
@@ -48,15 +49,17 @@ export function refreshFreeGenerations(): void {
 
 function useKnown(): Known | null {
   const [value, setValue] = useState<Known | null>(known?.value ?? null);
+  // A guest has no balance to read; the models show as they are until they sign in.
+  const { visitor } = useGuest();
   useEffect(() => {
-    if (deployment.modelAccess !== "by-credit") return;
+    if (deployment.modelAccess !== "by-credit" || visitor) return;
     listeners.add(setValue);
     if (known && Date.now() - known.at < FRESH_MS) setValue(known.value);
     else void load();
     return () => {
       listeners.delete(setValue);
     };
-  }, []);
+  }, [visitor]);
   return value;
 }
 
