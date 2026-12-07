@@ -230,7 +230,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
               ) : null}
             </div>
           </section>
-          <TipLine tipKey="monthly-credit" className="eng-home-note" />
+          <TipLine keys={["plan-free-used", "monthly-credit"]} className="eng-home-note" />
           <StartList />
           {projects === null || projects.length ? (
             <section aria-label="Recent projects" data-page-section="" className="home-recent">

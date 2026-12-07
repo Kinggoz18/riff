@@ -1849,9 +1849,9 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .eng-x:hover { color: var(--text); background: var(--hover); }
 .eng-tip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-small); }
 .eng-tip > span:first-child { min-width: 0; }
-.eng-tip-links { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.eng-tip-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eng-tip .eng-x { margin-left: -4px; }
-.eng-home-note { justify-content: center; margin-top: 20px; }
+.eng-home-note { justify-content: center; margin-top: 20px; text-align: center; }
 .eng-question { display: grid; gap: 10px; max-width: 520px; padding: 12px 12px 12px 16px; background: var(--surface); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--edge); }
 .eng-question-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
 .eng-question-text { color: var(--text); font-size: var(--fs-small); font-weight: 500; }
@@ -1875,3 +1875,7 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 }
 .eng-assets-note { margin-bottom: 16px; }
 .kit-empty .eng-question { width: min(100%, 520px); margin-top: 8px; text-align: left; }
+.eng-create-note { justify-content: center; margin: 0 auto 8px; max-width: 100%; padding-inline: 16px; text-align: center; }
+.eng-lock-note { margin-top: 4px; font-size: var(--fs-label); }
+.eng-lock-note .home-text-link { min-height: 36px; padding: 0 12px; font-size: var(--fs-label); }
+.eng-plan-note { margin-top: 4px; }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { EventTool, Question, TipKey } from "@riff/core";
+import { PlanFrom } from "@/ui/plan-price";
 import { answer, collapseStart, dismiss, markAsked, refreshEngagement, useEngagement } from "./use-engagement";
 
 /**
@@ -58,17 +59,35 @@ export function StartList() {
   );
 }
 
-/** One line in place, when its tip applies: its words, its link, and a way to put it away. */
-export function TipLine({ tipKey, className = "" }: { tipKey: TipKey; className?: string }) {
+/** Where a plan suggestion's link goes: the plans themselves, on the Plan screen. */
+const SEE_PLANS = "/settings/plan?view=plans";
+
+/**
+ * One line in place, when its tip applies: its words, its link, and a way to put it away. On the free plan a tip may
+ * suggest a plan: its benefit from the plan record and its price through the one price component, with See plans as the
+ * only link. `keys` share one place: the first that applies is shown, never two.
+ */
+/**
+ * One tip line: the words, then its links and the dismiss button kept together, so they wrap as one. `seePlans` is off
+ * where the screen already has its own "See plans" beside the line (the Plan screen).
+ */
+export function TipLine({ tipKey, keys, className = "", seePlans = true }: { tipKey?: TipKey; keys?: readonly TipKey[]; className?: string; seePlans?: boolean }) {
   const view = useEngagement();
-  const tip = view?.tips.find((row) => row.key === tipKey);
-  if (!tip) return null;
+  const wanted = keys ?? (tipKey ? [tipKey] : []);
+  const tip = wanted.map((key) => view?.tips.find((row) => row.key === key)).find((row) => row !== undefined);
+  // A plan is never suggested while a job of the person's is running.
+  if (!tip || (tip.plan && view?.busy)) return null;
   return (
     <div className={`eng-tip ${className}`} role="status" data-tip={tip.key}>
-      <span>{tip.text}</span>
-      {tip.links.length ? <span className="eng-tip-links">{tip.links.map((link) => <Link key={link.href} prefetch={false} href={link.href} className="home-text-link">{link.label}</Link>)}</span> : null}
-      {tip.action ? <Link prefetch={false} href={tip.action.href} className="home-text-link">{tip.action.label}</Link> : null}
-      <button type="button" className="eng-x" aria-label="Dismiss" title="Dismiss" onClick={() => void dismiss(tip.key)}><CloseIcon /></button>
+      <span>
+        {tip.text}
+        {tip.plan ? <> {tip.plan.benefit}{tip.plan.prices ? <>, <PlanFrom plan={tip.plan} /></> : null}.</> : null}
+      </span>
+      <span className="eng-tip-actions">
+        {tip.links.map((link) => <Link key={link.href} prefetch={false} href={link.href} className="home-text-link">{link.label}</Link>)}
+        {tip.plan ? (seePlans ? <Link prefetch={false} href={SEE_PLANS} className="home-text-link" data-see-plans="">See plans</Link> : null) : tip.action ? <Link prefetch={false} href={tip.action.href} className="home-text-link">{tip.action.label}</Link> : null}
+        <button type="button" className="eng-x" aria-label="Dismiss" title="Dismiss" onClick={() => void dismiss(tip.key)}><CloseIcon /></button>
+      </span>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { PayCurrency } from "./billing.js";
 import type { IsoTime } from "./types.js";
 
 /**
@@ -57,7 +58,7 @@ export const START_STEPS = ["verify", "load", "image", "video", "edit", "export"
 export type StartStep = (typeof START_STEPS)[number];
 
 /** Short lines shown in place, each in one spot of one screen. */
-export const TIP_KEYS = ["low-balance", "auto-reload", "storage", "first-export", "monthly-credit"] as const;
+export const TIP_KEYS = ["low-balance", "auto-reload", "storage", "first-export", "monthly-credit", "plan-free-used", "plan-locked-model", "plan-second-load"] as const;
 export type TipKey = (typeof TIP_KEYS)[number];
 
 /** The short questions, each asked in the place it is about. */
@@ -71,8 +72,18 @@ export type QuestionForm =
   | { kind: "choice"; choices: Array<{ key: string; label: string }> }
   | { kind: "text"; placeholder: string };
 
-/** A line in place: what it says, and where its link goes, if it has one. */
-export type Tip = { key: TipKey; text: string; action: { label: string; href: string } | null; links: Array<{ label: string; href: string }> };
+/**
+ * A plan suggested to someone on the free plan: the plan's real benefit in words, written from its record ("Pro adds $10
+ * of credit every month"), and its prices in the person's currency, for the one price component to show. Never offered to
+ * someone who already pays for a plan.
+ */
+export type PlanHint = { id: string; name: string; benefit: string; prices: { month: number; year: number } | null; currency: PayCurrency };
+
+/**
+ * A line in place: what it says, where its link goes, if it has one, and, on the free plan, the plan it suggests (shown
+ * after the words, with See plans as its one link).
+ */
+export type Tip = { key: TipKey; text: string; action: { label: string; href: string } | null; links: Array<{ label: string; href: string }>; plan: PlanHint | null };
 
 /**
  * A question the screens may ask now. `jobId` ties it to the job it is about (the failed job, the export, the Recast take).

@@ -2577,6 +2577,9 @@ export async function receivePaymentEvent(processor: string, body: string, heade
   return (await billingService()).event(processor, body, headers);
 }
 
+/** The jobs a person starts themselves, as opposed to the checks and tags Riff runs after them. */
+const PERSON_JOB_KINDS = ["image", "video", "edit", "recast", "export", "stitch", "trim", "cutout"] as const satisfies readonly Job["kind"][];
+
 async function engagementService(): Promise<EngagementService> {
   const engagement = (await getServices()).engagement;
   if (!engagement) throw new RiffError("not_found", "This is not part of this version of Riff.", "Use the tools shown in the menu.");
@@ -2605,7 +2608,8 @@ export async function readEngagement(): Promise<EngagementView> {
     engagement.state(user.id),
     s.billing ? s.billing.summary(user.id).catch(() => null) : Promise.resolve(null),
     s.billing ? creditWorth().catch(() => null) : Promise.resolve(null),
-    s.jobQueue.list({ ownerId: user.id, status: ["queued", "running"] }, { limit: 1 }).then((page) => page.items.length > 0).catch(() => false),
+    // Only work the person started counts: Riff's own follow-up jobs (tags, checks) never hold a question back.
+    s.jobQueue.list({ ownerId: user.id, status: ["queued", "running"], kind: [...PERSON_JOB_KINDS] }, { limit: 1 }).then((page) => page.items.length > 0).catch(() => false),
   ]);
   return {
     ...state,

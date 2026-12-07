@@ -1,5 +1,7 @@
 "use client";
 
+import { TipLine } from "@/ui/engagement/engagement-ui";
+import { refreshEngagement } from "@/ui/engagement/use-engagement";
 import { useEstimate } from "@/ui/use-estimate";
 import { pacingIssue } from "./pacing";
 import { LayoutRedraft } from "@/ui/blocking/layout-redraft";
@@ -426,7 +428,10 @@ export function GenerateStudio({
   // A take that starts uses a free generation and one that ends with nothing kept gives it back, so the count is read again.
   const takeStates = jobs.map((job) => `${job.id}:${job.status}`).join(",");
   useEffect(() => {
-    if (takeStates) refreshFreeGenerations();
+    if (!takeStates) return;
+    refreshFreeGenerations();
+    // What the screen suggests (the free images used up) changes with the same takes.
+    refreshEngagement();
   }, [takeStates]);
 
   useEffect(() => {
@@ -1262,6 +1267,7 @@ export function GenerateStudio({
       <div className="create-docks">
         {(dropError || pickCapsError || notice || projectData.note || !allowed || (prompt.trim() && inputIssue) || sameTakeView) ? <div className="create-notice" role={dropError || pickCapsError ? "alert" : "status"}>{dropError ?? pickCapsError ?? notice ?? projectData.note ?? (!allowed ? "Add a key to generate" : inputIssue)}{sameTakeView ? <div data-same-take><p>Same inputs as {sameTakeView.label}. Reuse it or make a new take.</p><button className="btn-quiet min-h-11" onClick={sameTakeView.onReuse}>Reuse it</button><button className="btn-quiet min-h-11" onClick={sameTakeView.onNewTake}>Let it rip · Make a new take</button></div> : null}</div> : null}
         {pacing ? <div className="create-pacing" role="status" data-pacing><p>That is {pacing.beats} actions in {pacing.durationSec} s, which will feel rushed.{pacing.suggestedSec ? "" : " Cut some actions or pick a longer length."}</p>{pacing.suggestedSec ? <button type="button" className="btn-quiet min-h-11" onClick={() => setFormats(current => ({ ...current, video: { ...current.video, durationSec: pacing.suggestedSec! } }))}>Make it {pacing.suggestedSec} s</button> : null}</div> : null}
+        <TipLine tipKey="plan-free-used" className="eng-create-note" />
         <Dock variant="composer"><Composer prompt={prompt} cap={promptLimit} capFrom={promptCaps?.status === "ready" ? promptCaps.promptFrom : "riff"} output={output} busy={locked} onPrompt={setPrompt} onOpenRefs={openRefs} cast={projectData.cast}
           improve={<ImproveButton prompt={prompt} model={previewParsed.id || null} media={output === "still" ? "image" : "video"} projectId={projectData.project?.id ?? null} onAccept={setPrompt} groupId={groupRef.current ?? "group_improve"} disabled={locked} />}
           chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}

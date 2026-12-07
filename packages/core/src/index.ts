@@ -661,5 +661,5 @@ export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallL
 export { SESSION_COOKIE, SINGLE_USER, BOT_PASS_COOKIE, BOT_CHECK_ACTION } from "./accounts.js";
 export type { AccountProof, AccountService, AccountSettings, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";
 export { BROWSER_EVENT_KINDS, EVENT_KINDS, EVENT_TOOLS, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, START_STEPS, TIP_KEYS, eventTime, parseBrowserEvent } from "./engagement.js";
-export type { BrowserEvent, BrowserEventKind, EmailChoices, EmailClick, EngagementService, EngagementState, EventKind, EventTool, Question, QuestionAnswer, QuestionForm, QuestionKey, StartStep, Tip, TipKey, Unsubscribed } from "./engagement.js";
+export type { BrowserEvent, BrowserEventKind, EmailChoices, EmailClick, EngagementService, EngagementState, EventKind, EventTool, PlanHint, Question, QuestionAnswer, QuestionForm, QuestionKey, StartStep, Tip, TipKey, Unsubscribed } from "./engagement.js";
 export type { AutoReload, AutoReloadInput, AutoReloadPause, BillingMeta, BillingService, BillingSummary, CreditWorth, CurrentPlan, LoadAmount, LoadQuote, PayCurrency, PlanInterval, PlanOffer, PlanStatus, QuoteLine, Statement, StatementLine, StorageDetail } from "./billing.js";

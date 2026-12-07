@@ -7,6 +7,8 @@ import { money } from "./pay-money";
 import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
 import { Select } from "./select";
+import { monthly } from "./plan-price";
+import { TipLine } from "./engagement/engagement-ui";
 
 type Billing = { summary: BillingSummary; plans: PlanOffer[]; worth: CreditWorth };
 type Problem = { message: string; hint: string } | null;
@@ -15,9 +17,6 @@ type View = "home" | "add" | "plans";
 /** One credit is a hundredth of a dollar of model spend. */
 const credits = (microUsd: number) => Math.floor(microUsd / 10_000).toLocaleString("en-US");
 const dollars = (microUsd: number) => money(Math.round(microUsd / 10_000), "usd");
-
-/** A yearly price's month, in whole naira where kobo would only clutter it (₦22,867, not ₦22,866.67); cents elsewhere. */
-const monthly = (minor: number, currency: PayCurrency) => (currency === "ngn" ? Math.round(minor / 100) * 100 : Math.round(minor));
 
 function day(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) : "";
@@ -71,8 +70,9 @@ const cardBrand = (brand: string) => BRANDS[brand.toLowerCase()] ?? "card";
 export function SettingsPlan() {
   const [billing, setBilling] = useState<Billing | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
-  const [view, setView] = useState<View>("home");
   const params = useSearchParams();
+  // A "See plans" link elsewhere opens the plans themselves.
+  const [view, setView] = useState<View>(params?.get("view") === "plans" ? "plans" : "home");
   const paid = params?.get("payment") === "done";
 
   const load = useCallback(async () => {
@@ -87,6 +87,10 @@ export function SettingsPlan() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (params?.get("view") === "plans") setView("plans");
+  }, [params]);
 
   // Back from paying: Paystack adds the payment's reference, which is read back at once; otherwise the credit arrives with
   // the processor's report, usually within seconds.
@@ -149,6 +153,7 @@ function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billi
         {c.heldMicroUsd > 0 ? <p className="text-xs text-muted">{credits(c.heldMicroUsd)} set aside for jobs that are running.</p> : null}
         <button type="button" className="btn-primary cut label min-h-11 w-fit px-8 text-sm" disabled={summary.cannotPay !== null} onClick={onAdd}>Add credit</button>
         {summary.cannotPay ? <CannotPay why={summary.cannotPay} /> : null}
+        <TipLine keys={["plan-second-load", "auto-reload"]} className="eng-plan-note" seePlans={false} />
         {summary.autoReload?.paused === "authentication" || summary.autoReload?.paused === "declined" ? (
           <p className="text-xs text-muted" role="status">Automatic credit is paused: {summary.autoReload.paused === "authentication" ? "your bank asked to confirm a payment" : "your card was declined"}. Add credit once to start it again.</p>
         ) : null}
@@ -438,7 +443,7 @@ function AutoCredit({ summary, onChanged }: { summary: BillingSummary; onChanged
   };
 
   return (
-    <details className="disclosure" data-billing-auto="">
+    <details className="disclosure" data-billing-auto="" id="automatic-loads">
       <summary className="label text-xs text-muted">Add credit automatically{auto?.enabled ? " · On" : ""}</summary>
       <div className="disclosure-body">
         {!auto ? <p className="text-xs text-muted">Add credit once to turn this on. It uses the card of your last payment.</p> : (

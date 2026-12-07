@@ -1,5 +1,6 @@
 "use client";
 
+import { TipLine } from "@/ui/engagement/engagement-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   effectiveOverride,
@@ -194,6 +195,7 @@ export function ModelControls({
           {role !== "videoPreview" && lock.freeLeft <= 0 ? " to keep making images" : ""}
         </p>
       ) : null}
+      {lock ? <TipLine tipKey="plan-locked-model" className="eng-lock-note" /> : null}
     </div>
   );
 }
