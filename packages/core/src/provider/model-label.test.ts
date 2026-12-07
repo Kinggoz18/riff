@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { LOCAL, ONLINE } from "../deployment.js";
+import { shortModelName } from "./real-faces.js";
 import { jobModel, missingKeyLine, modelLabel, modelLabelParts, modelName, recordProviderNames, runningProviderNames } from "./model-label.js";
 import { recastModelName, recastUsesLine } from "../jobs/recast-models.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
@@ -43,6 +44,15 @@ describe("a model's name on screen", () => {
     expect(missingProviderMessage("replicate").message).toBe("No Replicate key is saved.");
     recordProviderNames(ONLINE);
     expect(missingProviderMessage("replicate").message).toBe("This model isn't available right now.");
+  });
+
+  it("words a routing error raised inside a Recast job by the running deployment", () => {
+    expect(shortModelName("minimax/h3-max/recast")).toBe("h3-max / recast");
+    expect(shortModelName("fal-ai/kling-video/o3/pro/video-to-video/edit")).toBe("Kling O3");
+    recordProviderNames(ONLINE);
+    expect(shortModelName("minimax/h3-max/recast")).toBe("Recast");
+    expect(shortModelName("fal-ai/kling-video/o3/pro/video-to-video/edit")).toBe("Recast");
+    expect(shortModelName("fal-ai/kling-video/o3/pro/reference-to-video")).toBe("Kling O3");
   });
 
   it("calls Recast just Recast online, naming no model underneath, and keeps the free app's model names", () => {

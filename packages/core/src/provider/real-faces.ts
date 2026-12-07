@@ -1,5 +1,7 @@
 import { invalidInput } from "../errors.js";
 import { splitModelRef, type ProviderKind } from "./models.js";
+import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
+import { runningProviderNames } from "./model-label.js";
 import { providerPresets, type PresetRow, type QualityTier } from "./presets.js";
 import { styleProfile } from "../styles/profile.js";
 import type { ModelRole } from "./roles.js";
@@ -61,8 +63,13 @@ export function modelIdKey(id: string): string {
   return splitModelRef(id).id || id;
 }
 
+/**
+ * A model's short name for errors and notes raised deep in jobs. Where the running deployment names Recast plainly, a
+ * model only Recast runs reads "Recast", as `modelName` says it, so no error names the model underneath.
+ */
 export function shortModelName(id: string, fallback = ""): string {
   const key = modelIdKey(id);
+  if (runningProviderNames().recastNaming === "plain" && RECAST_ONLY_MODELS.includes(key)) return "Recast";
   if (isSeedanceId(key)) return "Seedance";
   if (isKlingO3Id(key)) return "Kling O3";
   if (isKlingMotionControlId(key)) return "Kling Motion";

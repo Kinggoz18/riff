@@ -237,7 +237,7 @@ describe("MCP server, as the online service answers", () => {
     expect(notTheirs!.result).toMatchObject({ isError: true });
     expect((await s.jobQueue.list({ ownerId: "local" })).items.map((job) => job.kind).sort()).toEqual(["edit", "recast"]);
     // A note under the price may say "the model"; a model's or provider's name, or a model field, may not.
-    for (const answer of [quote, raw, recast]) expect(JSON.stringify(answer)).not.toMatch(/model\\?"|luma|minimax|mmaudio|\bfal\b|replicate|microUsd/i);
+    for (const answer of [quote, raw, recast]) expect(JSON.stringify(answer)).not.toMatch(/model\\?"|luma|minimax|h3-max|kling|mmaudio|\bfal\b|replicate|microUsd/i);
     s.db.close();
   });
 
