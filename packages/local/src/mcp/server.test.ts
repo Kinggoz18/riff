@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { picksForTier } from "@riff/core";
+import { ManualClock, ONLINE, picksForTier } from "@riff/core";
+import { MemoryMcpAccess, MemoryUsageMeter } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { writeRatesCache } from "../usage/rates-cache.js";
 import { openLocal } from "../runtime.js";
@@ -99,3 +100,87 @@ describe("MCP server", () => {
   });
 });
 
+
+describe("MCP server, as the online service answers", () => {
+  const secret = new Uint8Array(32).fill(7);
+  async function online(opts: { canSpend?: boolean; capMicroUsd?: number | null } = {}) {
+    const { s, dataDir } = setup();
+    writeRatesCache(dataDir, { "alibaba/wan-3.0/reference-to-video": { model: "alibaba/wan-3.0/reference-to-video", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
+    const clock = new ManualClock();
+    const access = new MemoryMcpAccess(clock);
+    const made = await access.createKey("local", { name: "Agent", scopes: ["riff.read", "riff.spend"], dailyCapMicroUsd: opts.capMicroUsd ?? null });
+    const caller = (await access.authenticate(made.secret, "https://mcp.example.test/mcp"))!;
+    const usage = new MemoryUsageMeter(clock);
+    const handle = createMcpHandler({
+      ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, deployment: ONLINE, usage,
+      canSpend: () => opts.canSpend ?? true,
+      cap: { claim: (key, upTo) => access.claimSpend(caller, key, upTo), release: (key) => access.releaseSpend(caller, key), dailyCapMicroUsd: caller.dailyCapMicroUsd },
+      confirm: { secret, aboveMicroUsd: 300_000, now: () => clock.now() },
+      spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: nodeSha256 },
+    });
+    return { s, handle, clock, usage };
+  }
+
+  it("prices in credits, asks for maxCredits and names no model or provider", async () => {
+    const { s, handle } = await online();
+    const tools = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: Array<{ name: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }> }).tools;
+    const create = tools.find((t) => t.name === "create_job")!;
+    expect(create.inputSchema.required).toContain("maxCredits");
+    expect(create.inputSchema.properties).not.toHaveProperty("maxUsd");
+    expect(create.inputSchema.properties).toHaveProperty("confirmToken");
+    const raw = (await handle(call(2, "estimate", { kind: "video", durationSec: 4 })))!;
+    const quote = text(raw);
+    expect(quote.lines[0]).toEqual({ label: "Draft", price: { credits: 40 } });
+    expect(JSON.stringify(raw)).not.toMatch(/model|alibaba|wan|fal|replicate|microUsd/i);
+    const tooMuch = text(await handle(call(3, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxCredits: 10, idempotencyKey: "k1" })));
+    expect(tooMuch.refused).toMatch(/above maxCredits/);
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
+    s.db.close();
+  });
+
+  it("holds a clip above the set price until the app sends back the confirmation for that same request", async () => {
+    const { s, handle, clock } = await online();
+    const args = { kind: "video", prompt: "a boat", durationSec: 4, maxCredits: 100, idempotencyKey: "big" };
+    const ask = text(await handle(call(1, "create_job", args)));
+    expect(ask.needsConfirmation).toMatchObject({ price: { credits: 40 }, expiresInSec: 600 });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
+    const token = ask.needsConfirmation.confirmToken as string;
+    const other = await handle(call(2, "create_job", { ...args, prompt: "a different boat", confirmToken: token }));
+    expect(other!.result).toMatchObject({ isError: true });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
+    const made = text(await handle(call(3, "create_job", { ...args, confirmToken: token })));
+    expect(made.job).toMatchObject({ kind: "video", status: "queued" });
+    clock.advance(11 * 60 * 1000);
+    const late = await handle(call(4, "create_job", { ...args, idempotencyKey: "late", confirmToken: token }));
+    expect(late!.result).toMatchObject({ isError: true });
+    s.db.close();
+  });
+
+  it("keeps a key within its daily limit and reports what a job has cost, in credits", async () => {
+    const { s, handle, usage } = await online({ capMicroUsd: 500_000 });
+    const first = text(await handle(call(1, "create_job", { kind: "video", prompt: "one", durationSec: 2, maxCredits: 100, idempotencyKey: "a" })));
+    expect(first.job.status).toBe("queued");
+    const second = text(await handle(call(2, "create_job", { kind: "video", prompt: "two", durationSec: 2, maxCredits: 100, idempotencyKey: "b" })));
+    expect(second.job.status).toBe("queued");
+    const third = text(await handle(call(3, "create_job", { kind: "video", prompt: "three", durationSec: 2, maxCredits: 100, idempotencyKey: "c" })));
+    expect(third.refused).toMatch(/daily limit/);
+    expect(third.spentToday).toEqual({ credits: 40 });
+    expect(third.dailyLimit).toEqual({ credits: 50 });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(2);
+
+    await usage.record({ userId: "local", jobId: first.job.id, entryKey: "u1", kind: "video", model: "m", units: 2, unit: "second", costMicroUsd: 123_000, costSource: "reported", estimateMicroUsd: 123_000, provider: "fal", providerJobId: "p1" });
+    const status = text(await handle(call(4, "job_status", { id: first.job.id })));
+    expect(status).toMatchObject({ id: first.job.id, kind: "video", status: "queued", assetIds: [], error: null, spent: { credits: 12.3 } });
+    expect(status).not.toHaveProperty("result");
+    s.db.close();
+  });
+
+  it("offers only the reading tools to a key that may only read, and says where to change that", async () => {
+    const { s, handle } = await online({ canSpend: false });
+    const names = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(names).toEqual(["list_assets", "get_asset", "estimate", "job_status"]);
+    const refused = await handle(call(2, "create_job", { kind: "image", prompt: "x", maxCredits: 5, idempotencyKey: "r" }));
+    expect(JSON.stringify(refused)).toMatch(/may only read/);
+    s.db.close();
+  });
+});

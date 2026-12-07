@@ -3,6 +3,7 @@ export { MemoryRepository } from "./memory-repository.js";
 export { MemoryJobQueue } from "./memory-job-queue.js";
 export { MemoryStorage } from "./memory-storage.js";
 export { MemoryUsageMeter } from "./memory-usage-meter.js";
+export { MemoryMcpAccess } from "./memory-mcp-access.js";
 
 export { createFakeProvider, memoryFakeJobStore, setFakeJobStoreFactory } from "../provider/fake/adapter.js";
 export type { FakeJobStore, FakeJobSnapshot } from "../provider/fake/adapter.js";

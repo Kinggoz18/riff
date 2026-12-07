@@ -6,7 +6,7 @@ import { loadLayoutPacks } from "./blocking/packs.js";
 import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
+import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
 import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, recordProviderNames, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
@@ -95,6 +95,8 @@ export type RuntimeServices = RuntimeStores & {
   billing: BillingService | null;
   /** Usage records, the getting-started list, tips, questions and email choices (`deployment.engagement` is "on"); null in the free app. */
   engagement: EngagementService | null;
+  /** Riff's tools for AI apps over HTTP, with their keys and sign-in (`deployment.mcpHttp` is "on"); null in the free app. */
+  mcp: McpHttpServices | null;
 };
 
 export type LocalServices = RuntimeServices & { db: AppDatabase };
@@ -200,6 +202,7 @@ export function openRuntime(opts: {
   accounts?: AccountService | null;
   billing?: BillingService | null;
   engagement?: EngagementService | null;
+  mcp?: McpHttpServices | null;
   /** Called every hour by the worker, after the shared upkeep. */
   onHour?: () => void;
   onShutdown?: () => void;
@@ -447,6 +450,7 @@ export function openRuntime(opts: {
     accounts: opts.accounts ?? null,
     billing: opts.billing ?? null,
     engagement: opts.engagement ?? null,
+    mcp: opts.mcp ?? null,
   };
   // Runs in every deployment: the bundled providers and themes are how Riff reaches its providers and draws its default theme.
   // An deployment that hides extensions starts only the providers that ship with Riff, so nothing added by hand ever runs there.
@@ -529,7 +533,9 @@ export { discoverThemes, resolveTheme } from "./extensions/theme-extensions.js";
 export { discoverProviderExtensions, syncProviderExtensions } from "./extensions/provider-extensions.js";
 export { saveLocalModels, localProviderId } from "./extensions/local-models.js";
 export { addToolExtensions, inputsFromSchema, parseServerEntry, probeServerTools, removeToolExtension, type FoundTool } from "./mcp/tool-setup.js";
-export { mcpClientBlocks, type McpClientBlock, type McpClientId, type McpEntry } from "./mcp/clients.js";
+export { mcpClientBlocks, mcpRemoteBlocks, type McpClientBlock, type McpClientId, type McpEntry, type McpRemoteClientId } from "./mcp/clients.js";
+export { createMcpHandler, type McpDeps } from "./mcp/server.js";
+export { serveMcpHttp, MCP_HTTP_VERSIONS } from "./mcp/http.js";
 export { stableNodePath } from "./mcp/node-path.js";
 export { planAutoRoute } from "./jobs/route-auto.js";
 export { enqueueVideoJob, SameInputsError, saveStartFrame, publicJob, type EnqueueVideoBody } from "./jobs/video-api.js";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cursorInstallLink, MCP_CLIENT_IDS, mcpClientBlocks, shellArg, type McpEntry } from "./clients.js";
+import { cursorInstallLink, MCP_CLIENT_IDS, MCP_REMOTE_CLIENT_IDS, mcpClientBlocks, mcpRemoteBlocks, shellArg, type McpEntry } from "./clients.js";
 
 const entry: McpEntry = { command: "/usr/local/bin/node", args: ["/srv/sam/riff/scripts/mcp.mjs"], env: { RIFF_DATA_DIR: "/srv/sam/riff/data" } };
 const spaced: McpEntry = { command: "/srv/Sam Lee/.fnm/node", args: ["/srv/Sam Lee/My Apps/riff/scripts/mcp.mjs"], env: { RIFF_DATA_DIR: "/srv/Sam Lee/My Apps/riff/data" } };
@@ -90,5 +90,22 @@ describe("MCP client blocks", () => {
     expect(url.searchParams.get("name")).toBe("riff");
     const config = JSON.parse(Buffer.from(url.searchParams.get("config")!, "base64").toString("utf8"));
     expect(config).toEqual({ type: "stdio", command: spaced.command, args: spaced.args, env: spaced.env });
+  });
+
+  it("gives each app the online endpoint's address, with no key and nothing secret in it", () => {
+    const url = "https://mcp.example.test/mcp";
+    const blocks = mcpRemoteBlocks(url, "darwin");
+    expect(blocks.map((b) => b.id)).toEqual([...MCP_REMOTE_CLIENT_IDS]);
+    for (const block of blocks) {
+      expect(block.text).toContain(url);
+      expect(block.text).not.toMatch(/Bearer|riff_|token/i);
+    }
+    const byId = Object.fromEntries(blocks.map((b) => [b.id, b]));
+    expect(byId.claude!.text).toBe(url);
+    expect(posixWords(byId["claude-code"]!.text)).toEqual(["claude", "mcp", "add", "--scope", "user", "--transport", "http", "riff", url]);
+    expect(posixWords(byId.codex!.text)).toEqual(["codex", "mcp", "add", "riff", "--url", url]);
+    expect(JSON.parse(byId.cursor!.text)).toEqual({ mcpServers: { riff: { url } } });
+    expect(JSON.parse(Buffer.from(new URL(byId.cursor!.link!.href).searchParams.get("config")!, "base64").toString("utf8"))).toEqual({ url });
+    expect(JSON.parse(byId.vscode!.text)).toEqual({ mcpServers: { riff: { type: "http", url, tools: ["*"] } } });
   });
 });

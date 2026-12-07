@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -161,6 +161,21 @@ describe("who uses the app, and where keys and settings come from", () => {
     for (const path of ["/", "/generate", "/library", "/api/jobs", "/api/media/ast_1", "/api/media/ast_1.mp4"]) expect(signInRequired(ONLINE, path), path).toBe(true);
     for (const path of ["/sign-in", "/api/account/code", "/_next/static/x.js", "/art/logo-riff.webp", "/favicon.ico"]) expect(signInRequired(ONLINE, path), path).toBe(false);
     for (const path of ["/", "/api/jobs"]) expect(signInRequired(LOCAL, path), path).toBe(false);
+  });
+
+  it("serves MCP over HTTP only online, where an AI app reaches the endpoint and OAuth with a token and a person signs in to consent", () => {
+    for (const path of [...MCP_HTTP_ROUTES, "/oauth/authorize", "/.well-known/oauth-protected-resource/mcp"]) {
+      expect(mcpRouteHidden(LOCAL, path), path).toBe(true);
+      expect(mcpRouteHidden(ONLINE, path), path).toBe(false);
+    }
+    for (const path of ["/mcpx", "/oauthing", "/api/mcps"]) expect(mcpRouteHidden(LOCAL, path), path).toBe(false);
+    for (const path of ["/mcp", "/oauth/token", "/oauth/register", "/oauth/revoke", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+      expect(signInRequired(ONLINE, path), path).toBe(false);
+    }
+    for (const path of ["/oauth/authorize", "/api/mcp/list", "/api/mcp/create-key"]) expect(signInRequired(ONLINE, path), path).toBe(true);
+    expect(ONLINE.mcpHttp).toBe("on");
+    expect(LOCAL.mcpHttp).toBe("off");
+    expect(LOCAL.mcpConfirmAboveMicroUsd).toBeNull();
   });
 
   it("lets anyone open Explore and its pages online, and nothing else; the free app keeps them behind setup", () => {

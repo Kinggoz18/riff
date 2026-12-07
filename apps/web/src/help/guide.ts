@@ -41,6 +41,8 @@ export type GuideTopic = {
   part?: DeploymentTool;
   /** About running Riff yourself, as for a section: the whole topic is left out where the service sets Riff up. */
   ownSetup?: true;
+  /** About AI apps reaching Riff over the internet: shown only where the web process serves MCP (`deployment.mcpHttp`). */
+  mcpHttp?: true;
 };
 
 const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
@@ -1253,6 +1255,37 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
     ],
   },
   {
+    id: "ai-apps",
+    mcpHttp: true,
+    title: "AI apps",
+    summary: "Use Riff from Claude, Cursor, Codex and other AI apps.",
+    sections: [
+      {
+        id: "connect",
+        title: "Connect an AI app",
+        summary: "Add Riff's address to your app, then sign in once.",
+        body: [
+          "Open Settings, Connect apps, pick your app and copy what it shows. Most apps add Riff with a command or a few lines of settings; Claude adds it as a custom connector.",
+          "The first time the app uses Riff, it asks you to sign in. Riff then asks whether the app may see your library and prices, and whether it may start jobs with your credit, up to a daily limit you set.",
+          "Every job an app starts is held on your credit first, like one you start yourself. The app says the most it will spend on each job; Riff refuses a job above that, above the app's daily limit or above your own daily cap. A clip over 200 credits waits until you agree in the app.",
+          "Settings, Connect apps lists the apps you allowed and when each last used Riff. Disconnect one to stop it at once.",
+        ],
+        related: [{ href: "/settings/connect", label: "Open Connect apps" }],
+      },
+      {
+        id: "keys",
+        title: "Keys for scripts",
+        summary: "For a script or an app that cannot sign in.",
+        body: [
+          "Make a key in Settings, Connect apps, under Keys for scripts. Riff shows the key once, so copy it then. Send it with each request as Authorization: Bearer, then the key.",
+          "A key may only read, or read and start jobs up to its own daily limit. Revoke a key to stop it at once.",
+          "The tools are list_assets, get_asset, estimate and job_status, and, where allowed, create_job and cancel_job. Prices are in credits; create_job needs maxCredits and an idempotencyKey, and job_status says what a job has cost.",
+        ],
+        related: [{ href: "/settings/connect", label: "Open Connect apps" }],
+      },
+    ],
+  },
+  {
     id: "r2", title: "Set up Cloudflare R2", summary: "A bucket for live generation.", ownSetup: true,
     sections: [
       { id: "bucket", title: "Create a bucket and key", summary: "Keep your bucket private; Riff signs temporary links.", body: [
@@ -1403,7 +1436,7 @@ function linkShown(ed: Deployment, href: string): boolean {
  */
 export function guideTopicsFor(ed: Deployment): readonly GuideTopic[] {
   const ownSetup = ed.secrets === "saved" && ed.settings === "person";
-  const topics = ALL_GUIDE_TOPICS.filter(topic => (!topic.part || toolShown(ed, topic.part)) && !(topic.ownSetup && !ownSetup));
+  const topics = ALL_GUIDE_TOPICS.filter(topic => (!topic.part || toolShown(ed, topic.part)) && !(topic.ownSetup && !ownSetup) && !(topic.mcpHttp && ed.mcpHttp !== "on"));
   const shown = new Set(topics.map(topic => topic.id));
   // A link to a Guide topic this deployment leaves out goes too.
   const guideLinkShown = (href: string) => { const topic = /^\/guide\/([^/?#]+)/.exec(href)?.[1]; return !topic || shown.has(topic); };
@@ -1423,7 +1456,7 @@ export const GUIDE_GROUPS: ReadonlyArray<{ label: string; ids: readonly string[]
   { label: "Tools", ids: ["generate", "cameras", "styles", "motion", "blocked-shot", "recast", "planner", "editor"] },
   { label: "Your work", ids: ["library", "memory", "usage"] },
   { label: "Costs", ids: ["pricing", "spending"] },
-  { label: "Models and extensions", ids: ["quality", "models", "connect"] },
+  { label: "Models and extensions", ids: ["quality", "models", "connect", "ai-apps"] },
   { label: "Help", ids: ["r2", "limits", "troubleshooting"] },
 ];
 

@@ -2646,6 +2646,159 @@ export async function runEngagementAction(action: string, body: unknown): Promis
   }
 }
 
+/* Riff's tools for AI apps over HTTP (`deployment.mcpHttp` "on"): the MCP endpoint, the OAuth endpoints an app signs in
+ * through, and the keys and connected apps a person manages in Settings. */
+
+const MCP_NOT_HERE = { message: "This is not part of this version of Riff.", hint: "Use the tools shown in the menu." };
+
+async function mcpServices(): Promise<import("@riff/core").McpHttpServices> {
+  const mcp = (await getServices()).mcp;
+  if (!mcp) throw new RiffError("not_found", MCP_NOT_HERE.message, MCP_NOT_HERE.hint);
+  return mcp;
+}
+
+/** Where an app reads the endpoint's protected-resource metadata (RFC 9728): the well-known path, then the endpoint's own path. */
+export function protectedResourceMetadataUrl(resource: string): string {
+  const url = new URL(resource);
+  return `${url.origin}/.well-known/oauth-protected-resource${url.pathname === "/" ? "" : url.pathname}`;
+}
+
+function bearerOf(req: Request): string | null {
+  const match = /^Bearer\s+([A-Za-z0-9._~+/=-]{8,512})$/i.exec(req.headers.get("authorization")?.trim() ?? "");
+  return match ? match[1]! : null;
+}
+
+/**
+ * One request to the MCP endpoint. The bearer token names the person and the key or app; the tools act for that person
+ * only, start work only when the token may spend, and keep within the key's or app's own daily limit. Without a token, or
+ * with one that is not good here, the answer points the app at the metadata it signs in with.
+ */
+export async function mcpHttpRequest(req: Request): Promise<Response> {
+  const s = await getServices();
+  const mcp = s.mcp;
+  if (!mcp) return Response.json(MCP_NOT_HERE, { status: 404 });
+  const rt = await runtime();
+  const metadata = protectedResourceMetadataUrl(mcp.auth.resource);
+  const challenge = (extra = "") => ({ "www-authenticate": `Bearer resource_metadata="${metadata}", scope="riff.read riff.spend"${extra}`, "cache-control": "no-store" });
+  if (req.method !== "POST") return rt.serveMcpHttp(req, { allowedOrigins: mcp.allowedOrigins, serverInfo: { name: "riff", version: "1" }, handle: async () => null });
+  const token = bearerOf(req);
+  if (!token) return Response.json({ error: "invalid_request", error_description: "Sign in to Riff, or use one of your Riff keys." }, { status: 401, headers: challenge() });
+  const caller = await mcp.access.authenticate(token, mcp.auth.resource);
+  if (!caller) return Response.json({ error: "invalid_token", error_description: "This sign-in or key is not good here. Sign in again, or use another key." }, { status: 401, headers: challenge(', error="invalid_token"') });
+  if (!caller.scopes.includes("riff.read")) {
+    return Response.json({ error: "insufficient_scope" }, { status: 403, headers: { "www-authenticate": `Bearer error="insufficient_scope", scope="riff.read", resource_metadata="${metadata}"`, "cache-control": "no-store" } });
+  }
+  const above = s.deployment.mcpConfirmAboveMicroUsd;
+  const handle = rt.createMcpHandler({
+    ownerId: caller.userId,
+    dataDir: s.dataDir,
+    repository: s.repository,
+    queue: s.jobQueue,
+    settings: s.settings,
+    deployment: s.deployment,
+    usage: s.usage,
+    canSpend: () => caller.scopes.includes("riff.spend"),
+    cap: { claim: (key, upTo) => mcp.access.claimSpend(caller, key, upTo), release: (key) => mcp.access.releaseSpend(caller, key), dailyCapMicroUsd: caller.dailyCapMicroUsd },
+    ...(above === null ? {} : { confirm: { secret: mcp.confirmSecret, aboveMicroUsd: above, now: () => Date.now() } }),
+    spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: rt.nodeSha256 },
+  });
+  return rt.serveMcpHttp(req, { allowedOrigins: mcp.allowedOrigins, serverInfo: { name: "riff", version: "1" }, handle: (msg) => handle(msg) });
+}
+
+/** The authorization server's metadata (RFC 8414; also served for OpenID discovery) or the endpoint's resource metadata. */
+export async function oauthMetadata(kind: "authorization-server" | "protected-resource"): Promise<unknown> {
+  const { auth } = await mcpServices();
+  return kind === "authorization-server" ? auth.authorizationServerMetadata() : auth.protectedResourceMetadata();
+}
+
+/** The client's own credentials, from HTTP Basic or the form, for a client that has a secret. Most apps here have none. */
+function clientAuthOf(req: Request, form: URLSearchParams): { id: string; secret: string } | null {
+  const basic = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(req.headers.get("authorization")?.trim() ?? "");
+  if (basic) {
+    const [id, secret] = Buffer.from(basic[1]!, "base64").toString("utf8").split(":");
+    if (id && secret) return { id: decodeURIComponent(id), secret: decodeURIComponent(secret) };
+  }
+  const id = form.get("client_id");
+  const secret = form.get("client_secret");
+  return id && secret ? { id, secret } : null;
+}
+
+/** The token, revocation and registration endpoints. Each reads a small body and answers exactly as the server says. */
+export async function oauthEndpoint(endpoint: "token" | "revoke" | "register", req: Request): Promise<Response> {
+  const mcp = (await getServices()).mcp;
+  if (!mcp) return Response.json(MCP_NOT_HERE, { status: 404 });
+  const text = await req.text();
+  if (text.length > 16 * 1024) return Response.json({ error: "invalid_request", error_description: "The request is too large." }, { status: 413 });
+  let answer: import("@riff/core").OAuthAnswer;
+  if (endpoint === "register") {
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return Response.json({ error: "invalid_client_metadata", error_description: "The registration is not JSON." }, { status: 400 });
+    }
+    answer = await mcp.auth.register(body);
+  } else {
+    const form = new URLSearchParams(text);
+    answer = endpoint === "token" ? await mcp.auth.token(form, clientAuthOf(req, form)) : await mcp.auth.revoke(form, clientAuthOf(req, form));
+  }
+  const headers = { "cache-control": "no-store", pragma: "no-cache", ...(answer.headers ?? {}) };
+  return answer.body === null || answer.body === undefined ? new Response(null, { status: answer.status, headers }) : Response.json(answer.body, { status: answer.status, headers });
+}
+
+/** The consent page's question: which app asks, for what. The person is signed in (the proxy sends everyone else to sign-in). */
+export async function oauthPending(query: URLSearchParams) {
+  const { auth } = await mcpServices();
+  await identity.currentUser();
+  return auth.checkAuthorize(query);
+}
+
+/** The person's answer on the consent page. Allowing makes a code for the app; either way the browser goes back to the app. */
+export async function oauthDecide(body: unknown) {
+  const { auth } = await mcpServices();
+  const user = await identity.currentUser();
+  const fields = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const query = new URLSearchParams(typeof fields.query === "string" ? fields.query.slice(0, 8192) : "");
+  const allow = fields.allow === true;
+  const scopes = Array.isArray(fields.scopes) ? fields.scopes.filter((v): v is import("@riff/core").McpScope => v === "riff.read" || v === "riff.spend") : ["riff.read" as const];
+  return auth.decide(user.id, query, { allow, scopes, dailyCapMicroUsd: capOf(fields.dailyCapCredits) });
+}
+
+/** A daily limit from a form, in whole credits; empty means no limit of its own. */
+function capOf(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const credits = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(credits) || credits < 1 || credits > 1_000_000) throw invalidInput("Set the daily limit in whole credits.", "Use a number from 1 to 1,000,000, or leave it empty.");
+  return credits * 10_000;
+}
+
+/** The person's keys and connected apps, and the changes Settings makes to them. */
+export async function runMcpAction(action: string, body: unknown): Promise<unknown> {
+  const { access } = await mcpServices();
+  const user = await identity.currentUser();
+  const fields = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const id = typeof fields.id === "string" ? fields.id.slice(0, 80) : "";
+  switch (action) {
+    case "list": {
+      const { auth } = await mcpServices();
+      const rt = await runtime();
+      return { address: auth.resource, clients: rt.mcpRemoteBlocks(auth.resource, "darwin"), keys: await access.listKeys(user.id), apps: await access.listApps(user.id), confirmAboveCredits: deployment.mcpConfirmAboveMicroUsd === null ? null : deployment.mcpConfirmAboveMicroUsd / 10_000 };
+    }
+    case "create-key": {
+      const scopes = fields.spend === true ? (["riff.read", "riff.spend"] as const) : (["riff.read"] as const);
+      return access.createKey(user.id, { name: typeof fields.name === "string" ? fields.name : "", scopes, dailyCapMicroUsd: capOf(fields.dailyCapCredits) });
+    }
+    case "revoke-key":
+      return { ok: await access.revokeKey(user.id, id) };
+    case "revoke-app":
+      return { ok: await access.revokeApp(user.id, id) };
+    case "set-cap":
+      return { ok: await access.setDailyCap(user.id, id, capOf(fields.dailyCapCredits)) };
+    default:
+      throw new RiffError("not_found", "That action does not exist.", "Reload the page.");
+  }
+}
+
 /** The signed-in person's email choices, for Settings. */
 export async function readEmailChoices(): Promise<EmailChoices> {
   const engagement = await engagementService();

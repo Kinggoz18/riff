@@ -2,6 +2,19 @@ import type { CostSource, MicroUsd } from "./types.js";
 
 export const MICRO = 1_000_000;
 
+/** Credits are pegged to dollars: 100 credits are $1, so one credit is 10,000 micro-dollars. */
+export const MICRO_USD_PER_CREDIT = 10_000;
+
+/** Micro-dollars as credits, to two decimals, for answers that show prices in credits. */
+export function microUsdToCredits(micros: MicroUsd): number {
+  return Math.round((micros / MICRO_USD_PER_CREDIT) * 100) / 100;
+}
+
+/** Credits as whole micro-dollars. */
+export function creditsToMicroUsd(credits: number): MicroUsd {
+  return Math.round(credits * MICRO_USD_PER_CREDIT);
+}
+
 /** Converts a provider USD amount (number or decimal string) to whole micro-dollars, rounding half up. */
 export function usdToMicros(usd: number | string): MicroUsd {
   const n = typeof usd === "string" ? Number(usd) : usd;

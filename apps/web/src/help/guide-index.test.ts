@@ -20,8 +20,13 @@ describe("guide follows the feature index", () => {
     }
   });
 
-  it("every topic is in one group, in the order the groups list them", () => {
-    expect(GUIDE_GROUPS.flatMap((group) => group.ids)).toEqual(GUIDE_TOPICS.map((topic) => topic.id));
+  it("every topic is in one group, in the order the groups list them, in each deployment", () => {
+    for (const ed of [LOCAL, ONLINE]) {
+      const shown = guideTopicsFor(ed).map((topic) => topic.id);
+      expect(GUIDE_GROUPS.flatMap((group) => group.ids).filter((id) => shown.includes(id)), ed.name).toEqual(shown);
+    }
+    expect(GUIDE_TOPICS.map((topic) => topic.id)).not.toContain("ai-apps");
+    expect(guideTopicsFor(ONLINE).map((topic) => topic.id)).toContain("ai-apps");
   });
 
   it("every picture and every link to a guide section points at something that exists", () => {

@@ -15,11 +15,14 @@ export type McpEntry = { command: string; args: string[]; env: Record<string, st
 export const MCP_CLIENT_IDS = ["claude-code", "claude-desktop", "cursor", "codex", "vscode"] as const;
 export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
 
+export const MCP_REMOTE_CLIENT_IDS = ["claude", "claude-code", "cursor", "codex", "vscode"] as const;
+export type McpRemoteClientId = (typeof MCP_REMOTE_CLIENT_IDS)[number];
+
 export type McpClientBlock = {
-  id: McpClientId;
+  id: McpClientId | McpRemoteClientId;
   label: string;
-  /** A command to run in a terminal, or an entry to add to a file. */
-  kind: "command" | "file";
+  /** A command to run in a terminal, an entry to add to a file, or an address to paste into the app. */
+  kind: "command" | "file" | "address";
   /** Where the text goes, in a few words. */
   where: string;
   text: string;
@@ -54,8 +57,8 @@ function commandLine(entry: McpEntry, platform: Platform): string {
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 /** The server's own entry for Cursor, as its install link carries it: base64 of the JSON, then URL-encoded. */
-export function cursorInstallLink(entry: McpEntry): string {
-  const config = Buffer.from(JSON.stringify({ type: "stdio", ...entry }), "utf8").toString("base64");
+export function cursorInstallLink(entry: McpEntry | { url: string }): string {
+  const config = Buffer.from(JSON.stringify("url" in entry ? entry : { type: "stdio", ...entry }), "utf8").toString("base64");
   return `cursor://anysphere.cursor-deeplink/mcp/install?name=${MCP_SERVER_NAME}&config=${encodeURIComponent(config)}`;
 }
 
@@ -99,6 +102,53 @@ export function mcpClientBlocks(entry: McpEntry, platform: Platform): McpClientB
       kind: "file",
       where: "Paste it in ~/.copilot/mcp-config.json.",
       text: json({ mcpServers: { [name]: { type: "stdio", ...server, tools: ["*"] } } }),
+    },
+  ];
+}
+
+/**
+ * Every app's block for Riff's MCP endpoint over HTTP (the online service), in the order Settings shows them. Nothing in
+ * them is secret: each app signs the person in to Riff the first time it calls, so no key is pasted anywhere. Each
+ * command is one short line, so it pastes the same into any terminal.
+ */
+export function mcpRemoteBlocks(url: string, platform: Platform): McpClientBlock[] {
+  const name = MCP_SERVER_NAME;
+  return [
+    {
+      id: "claude",
+      label: "Claude",
+      kind: "address",
+      where: "In Claude, open Customize, Connectors, and add a custom connector with this address. Claude asks you to sign in to Riff.",
+      text: url,
+    },
+    {
+      id: "claude-code",
+      label: "Claude Code",
+      kind: "command",
+      where: "Run it in a terminal, then type /mcp in Claude Code to sign in to Riff.",
+      text: `claude mcp add --scope user --transport http ${name} ${shellArg(url, platform)}`,
+    },
+    {
+      id: "cursor",
+      label: "Cursor",
+      kind: "file",
+      where: "Add it to Cursor, or paste it in ~/.cursor/mcp.json. Cursor asks you to sign in to Riff.",
+      text: json({ mcpServers: { [name]: { url } } }),
+      link: { label: "Add to Cursor", href: cursorInstallLink({ url }) },
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      kind: "command",
+      where: "Run it in a terminal, then codex mcp login riff to sign in to Riff.",
+      text: `codex mcp add ${name} --url ${shellArg(url, platform)}`,
+    },
+    {
+      id: "vscode",
+      label: "VS Code",
+      kind: "file",
+      where: "Paste it in ~/.copilot/mcp-config.json. VS Code asks you to sign in to Riff.",
+      text: json({ mcpServers: { [name]: { type: "http", url, tools: ["*"] } } }),
     },
   ];
 }

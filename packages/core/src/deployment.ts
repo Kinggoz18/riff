@@ -1,7 +1,7 @@
 import { RiffError } from "./errors.js";
 import { DEFAULT_BUDGET, type BudgetCaps } from "./paid/budget.js";
 import { RECAST_MODELS, recastModelOf, type RecastModelKey } from "./jobs/recast-models.js";
-import type { JobKind } from "./types.js";
+import type { JobKind, MicroUsd } from "./types.js";
 
 /**
  * Which build of Riff this is. The free app and the online service run the same steps in the same order; a deployment is only a record
@@ -127,6 +127,17 @@ export type Deployment = {
    * estimate checks.
    */
   history: HistoryDetail;
+  /**
+   * Whether the web process serves Riff's tools to AI apps over MCP's HTTP transport (`/mcp`), with the OAuth endpoints that
+   * let an app sign in for a person and the person's API keys. `off`: the free app, whose AI apps start the stdio server
+   * themselves; those routes answer 404. `on`: the online service, where each request acts for the person its token names.
+   */
+  mcpHttp: McpHttp;
+  /**
+   * Above this "up to" price, a clip an AI app asks for does not start at once: the answer carries a confirmation that the
+   * app sends back after the person has seen the price. Null: anything within the app's own limit starts at once.
+   */
+  mcpConfirmAboveMicroUsd: MicroUsd | null;
 };
 
 export type JobLoader = "plain" | "playful";
@@ -145,6 +156,7 @@ export type Indexing = "default" | "noindex";
 export type UploadRoute = "server" | "direct";
 export type ServicePages = "none" | "own-host";
 export type HistoryDetail = "full" | "charges";
+export type McpHttp = "off" | "on";
 
 export const LOCAL: Deployment = {
   name: "local",
@@ -168,6 +180,8 @@ export const LOCAL: Deployment = {
   engagement: "off",
   servicePages: "none",
   history: "full",
+  mcpHttp: "off",
+  mcpConfirmAboveMicroUsd: null,
 };
 
 export const ONLINE: Deployment = {
@@ -192,6 +206,8 @@ export const ONLINE: Deployment = {
   engagement: "on",
   servicePages: "own-host",
   history: "charges",
+  mcpHttp: "on",
+  mcpConfirmAboveMicroUsd: 2_000_000,
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -329,6 +345,23 @@ function hostName(host: string): string {
 }
 
 /**
+ * Riff's tools for AI apps over HTTP: the MCP endpoint, the OAuth endpoints and metadata an app signs in through, the
+ * consent page, and the API behind the person's keys and connected apps. Only `mcpHttp` "on" serves them.
+ */
+export const MCP_HTTP_ROUTES = ["/mcp", "/oauth", "/api/mcp", "/settings/connect", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"] as const;
+
+/**
+ * The MCP routes an AI app calls without a session: the endpoint checks the app's bearer token, and the OAuth endpoints
+ * check the request itself. The consent page (`/oauth/authorize`) and `/api/mcp` are not among them: a person signs in.
+ */
+export const MCP_TOKEN_ROUTES = ["/mcp", "/oauth/token", "/oauth/register", "/oauth/revoke", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"] as const;
+
+/** True for an MCP-over-HTTP route in a deployment that does not serve one, which answers as if it never existed. */
+export function mcpRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.mcpHttp !== "on" && MCP_HTTP_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+/**
  * Whether a page or API route needs a signed-in person. Only where people sign in, and never for the sign-in page, the
  * account API, a payment processor's reports, the release check, the deployment's public pages, Next's own files or the
  * app's static files (a last segment with a file extension: art, fonts, icons, `robots.txt`).
@@ -339,6 +372,7 @@ export function signInRequired(deployment: Deployment, pathname: string): boolea
   if (deployment.credits === "prepaid" && under(pathname, PAYMENT_EVENT_ROUTE)) return false;
   if (deployment.engagement === "on" && EMAIL_LINK_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (pathname === HEALTH_ROUTE) return false;
+  if (deployment.mcpHttp === "on" && MCP_TOKEN_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (pagePublic(deployment, pathname)) return false;
   if (pathname.startsWith("/_next/")) return false;
   if (!pathname.startsWith("/api/") && /\.[a-z0-9]{2,5}$/i.test(pathname.split("/").pop() ?? "")) return false;
