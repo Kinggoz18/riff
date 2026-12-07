@@ -213,6 +213,15 @@ describe("rewrites stay inside the server", () => {
     expect(proxy(new NextRequest("http://localhost:3100/users?q=ada", { headers: { host: "admin.example.com" } })).headers.get("x-middleware-rewrite")).toBe("http://127.0.0.1:3100/service-pages/users?q=ada");
   });
 
+  it("keep the request's protocol, so behind a proxy that says https they are still the server's own address", () => {
+    vi.stubEnv("__NEXT_PRIVATE_ORIGIN", "http://127.0.0.1:3200");
+    vi.stubEnv("RIFF_SERVICE_PAGES_HOST", "admin.example.com");
+    state.deployment = ONLINE;
+    // Next builds the URL it hands the proxy with https when the request carries X-Forwarded-Proto: https.
+    expect(proxy(new NextRequest("https://localhost:3200/", { headers: { host: "admin.example.com", "x-forwarded-proto": "https" } })).headers.get("x-middleware-rewrite")).toBe("https://127.0.0.1:3200/service-pages");
+    expect(proxy(new NextRequest("https://localhost:3200/planner", { headers: { "x-forwarded-proto": "https" } })).headers.get("x-middleware-rewrite")).toBe("https://127.0.0.1:3200/not-in-this-version");
+  });
+
   it("read a page named with Next's RSC suffixes as the page itself", () => {
     state.deployment = ONLINE;
     for (const path of ["/planner.rsc", "/planner.prefetch.rsc", "/planner.segments/_tree.segment.rsc"]) {

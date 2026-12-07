@@ -14,7 +14,10 @@ const NOT_HERE = { message: "This is not part of this version of Riff.", hint: "
  * A rewrite that Next serves itself. Next compares a rewrite's origin with the address the server was started on
  * (`__NEXT_PRIVATE_ORIGIN`, set by `next start` and the standalone server) and fetches any other origin as an outside
  * site, but the URL it hands the proxy always says `localhost` for a server on 127.0.0.1. So the rewrite takes the
- * server's own origin, and `skipProxyUrlNormalize` (next.config.ts) keeps Next from turning it back into `localhost`.
+ * server's own host and port, and `skipProxyUrlNormalize` (next.config.ts) keeps Next from turning it back into
+ * `localhost`. The protocol is the request's: behind a proxy that sends `X-Forwarded-Proto: https`, Next counts its own
+ * address as https, and a rewrite to the http one would be fetched as an outside request, on a host the proxy does not
+ * know, which sends it round again.
  */
 function internalUrl(req: NextRequest, pathname: string): URL {
   const url = req.nextUrl.clone();
@@ -23,6 +26,7 @@ function internalUrl(req: NextRequest, pathname: string): URL {
   if (!own) return url;
   try {
     const origin = new URL(own);
+    origin.protocol = req.nextUrl.protocol;
     return new URL(`${url.pathname}${url.search}`, origin.origin);
   } catch {
     return url;
