@@ -735,7 +735,10 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 .home-options { display: grid; gap: 16px; }
 @media (max-width: 599px) {
   .home-composer { padding: 8px 8px 8px 12px; border-radius: var(--r-xl); }
-  .home-projects { gap: 8px; }
+  /* Three narrow cards: each status dot follows its own title, and the cards stand further apart than a title from its dot, so a
+     dot never reads as the start of the next card's name. */
+  .home-projects { gap: 16px; }
+  .home-recent .kit-card-meta { justify-content: flex-start; }
   .home-context { margin-top: 16px; }
   .home-templates li > span { display: none; }
   .home-recent { margin-top: 32px; }
