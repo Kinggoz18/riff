@@ -1,7 +1,7 @@
 import { CATALOG } from "../../../packages/core/src/tools/catalog.js";
 import { WORKS } from "../../../packages/core/src/tools/works.js";
 import { DEPLOYMENT_NAME, expect, test, type Page } from "./test";
-import { shotDir, snap } from "./shot";
+import { openInspector, shotDir, snap } from "./shot";
 
 // One spec for both deployments: it reads the deployment the app was built as and checks what that deployment shows. Run it once
 // with RIFF_DEPLOYMENT unset (the free app) and once with RIFF_DEPLOYMENT=online.
@@ -116,12 +116,20 @@ test("Recast offers only this deployment's models and modes", async ({ page }, i
   if (ONLINE) {
     await expect(field.locator("[data-recast-model-only]")).toHaveText("One-step recast (new, untested)");
     await page.goto("/recast");
+    // The modes are Recast settings, in the inspector, which starts closed; open it so a missing tab list means no modes.
+    await openInspector(page);
     await expect(page.getByRole("tablist", { name: "Mode" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Motion guide/ })).toHaveCount(0);
   } else {
     await expect(field.getByRole("combobox", { name: "Recast video model" })).toBeVisible();
     await page.goto("/recast");
-    await expect(page.getByRole("tablist", { name: "Mode" })).toBeVisible();
+    await openInspector(page);
+    const modes = page.getByRole("tablist", { name: "Mode" });
+    await expect(modes).toBeVisible();
+    await expect(modes.getByRole("tab")).toHaveText(["Motion transfer", "Object swap", "Restyle"]);
+    await modes.getByRole("tab", { name: "Object swap" }).click();
+    await expect(modes.getByRole("tab", { name: "Object swap" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Choose which part of the source to replace.")).toBeVisible();
   }
   await snap(page, dir, info, "recast");
 });
