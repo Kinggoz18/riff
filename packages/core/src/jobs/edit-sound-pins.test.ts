@@ -6,6 +6,8 @@ import { capabilitiesFromSchema, collectEnum, inputProps, requiredInputFields, r
 import type { Json } from "../json.js";
 import { assertEditPayload, buildEditInput, type EditOp } from "./edit.js";
 import { voiceChoices } from "./speech.js";
+import { parseFalResult } from "../provider/fal/parse.js";
+import { outputUrls } from "../provider/models.js";
 
 /**
  * The Editor's sound edits as each pinned model would receive them: the request built from the model's own pinned schema, for
@@ -98,5 +100,28 @@ describe("voices on offer", () => {
   it("a name a description gives in brackets loses the closing bracket", () => {
     const schema: OpenApiSchema = { components: { schemas: { Input: { properties: { text: { type: "string" }, voice_id: { type: "string", description: "Pick a voice (e.g. Alpha_One, Beta-Two)." } } } } } };
     expect(voiceChoices(schema, "some/tts").voices.map((voice) => voice.id)).toEqual(["Alpha_One", "Beta-Two"]);
+  });
+});
+
+describe("what the fal models send back", () => {
+  // Each body has the shape the model's own fal schema gives its result, with the file links its examples use.
+  const cases: Array<[string, unknown, string]> = [
+    ["fal-ai/sync-lipsync/v2", { video: { url: "https://v3.fal.media/files/kangaroo/output.mp4" } }, "https://v3.fal.media/files/kangaroo/output.mp4"],
+    ["fal-ai/elevenlabs/tts/turbo-v2.5", { audio: { url: "https://v3.fal.media/files/zebra/output.mp3" }, timestamps: null }, "https://v3.fal.media/files/zebra/output.mp3"],
+    ["mirelo-ai/sfx2.0/video-to-audio", { model: "sfx-2.0", audio: [{ url: "https://di3otfzjg1gxa.cloudfront.net/chase_output_1.wav", content_type: "audio/wav" }], speech: null }, "https://di3otfzjg1gxa.cloudfront.net/chase_output_1.wav"],
+    ["fal-ai/stable-audio-25/text-to-audio", { audio: { url: "https://v3.fal.media/files/zebra/tmpabwhgi6n.wav" }, seed: 42 }, "https://v3.fal.media/files/zebra/tmpabwhgi6n.wav"],
+    ["fal-ai/elevenlabs/music", { audio: { url: "https://storage.googleapis.com/falserverless/example_outputs/elevenlabs/music_generated.mp3", content_type: "audio/mpeg" } }, "https://storage.googleapis.com/falserverless/example_outputs/elevenlabs/music_generated.mp3"],
+  ];
+  it.each(cases)("%s: Riff reads the one file it made", (_id, body, url) => {
+    expect(outputUrls(parseFalResult(body, "req_1").output)).toEqual([url]);
+  });
+
+  it("the fal results above are the shapes the pinned schemas give", () => {
+    const output = (id: string) => JSON.stringify(FAL_SCHEMA_SNAPSHOT[id]);
+    expect(output("fal-ai/sync-lipsync/v2")).toContain("LipSyncV2Output");
+    expect(output("mirelo-ai/sfx2.0/video-to-audio")).toContain("VideoToAudioOutput");
+    expect(output("fal-ai/elevenlabs/tts/turbo-v2.5")).toContain("TTSOutput");
+    expect(output("fal-ai/stable-audio-25/text-to-audio")).toContain("TextToAudioOutput");
+    expect(output("fal-ai/elevenlabs/music")).toContain("MusicOutput");
   });
 });
