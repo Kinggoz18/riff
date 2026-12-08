@@ -8,6 +8,7 @@ import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
 import { Select } from "./select";
 import { monthly } from "./plan-price";
+import { credits, day, includedCreditLine } from "./plan-credit";
 import { TipLine } from "./engagement/engagement-ui";
 import { opensPlans, planLink, type PlanLink } from "./plan-link";
 
@@ -15,13 +16,8 @@ type Billing = { summary: BillingSummary; plans: PlanOffer[]; worth: CreditWorth
 type Problem = { message: string; hint: string } | null;
 type View = "home" | "add" | "plans";
 
-/** One credit is a hundredth of a dollar of model spend. */
-const credits = (microUsd: number) => Math.floor(microUsd / 10_000).toLocaleString("en-US");
 const dollars = (microUsd: number) => money(Math.round(microUsd / 10_000), "usd");
 
-function day(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) : "";
-}
 
 function room(bytes: number): string {
   const gb = bytes / 1024 ** 3;
@@ -120,6 +116,7 @@ export function SettingsPlan() {
 function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billing; paid: boolean; onAdd: () => void; onPlans: () => void; onChanged: () => Promise<unknown> }) {
   const { summary } = billing;
   const { credits: c, plan, storage } = summary;
+  const included = includedCreditLine(c.monthlyLeftMicroUsd, plan.name, c.monthlyEndsAt);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>(null);
   const used = Math.min(100, Math.round((storage.usedBytes / storage.quotaBytes) * 100));
@@ -150,7 +147,7 @@ function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billi
         <h2 id="plan-credit" className="label text-xs text-muted">Credit</h2>
         <p className="settings-plan-figure"><span className="font-mono">{credits(c.availableMicroUsd)}</span><span className="text-sm text-muted">credits · {balanceMoney(c, summary.currency)}</span></p>
         <CreditLine summary={summary} worth={billing.worth} />
-        {c.monthlyLeftMicroUsd > 0 ? <p className="text-xs text-muted">Includes {credits(c.monthlyLeftMicroUsd)} {plan.name} credits, used first, until {day(c.monthlyEndsAt)}.</p> : null}
+        {included ? <p className="text-xs text-muted">{included}</p> : null}
         {c.heldMicroUsd > 0 ? <p className="text-xs text-muted">{credits(c.heldMicroUsd)} set aside for jobs that are running.</p> : null}
         <button type="button" className="btn-primary cut label min-h-11 w-fit px-8 text-sm" disabled={summary.cannotPay !== null} onClick={onAdd}>Add credit</button>
         {summary.cannotPay ? <CannotPay why={summary.cannotPay} /> : null}
