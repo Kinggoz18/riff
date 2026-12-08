@@ -1547,6 +1547,7 @@ a.history-row-cells:hover { background: var(--hover); }
 .guide-pager-link { display: grid; gap: 2px; min-height: 44px; padding: 14px 16px; font-weight: 600; border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hairline); transition: background-color 120ms var(--ease); }
 .guide-pager-link:hover { background: var(--hover); }
 .guide-pager-next { text-align: right; }
+.guide-help { padding-bottom: 32px; }
 .guide-reading .kit-empty { min-height: min(360px, 55dvh); }
 .guide-search[data-empty=true]::-webkit-search-cancel-button { display: none; }
 @media (max-width: 1279px) {
@@ -1620,6 +1621,12 @@ a.history-row-cells:hover { background: var(--hover); }
 .explore-viewer-facts dt { color: var(--muted); }
 .explore-viewer-facts dd { text-align: right; }
 .explore-viewer-go { margin-top: auto; }
+.explore-viewer-go { display: grid; gap: 8px; }
+.content-report { display: grid; gap: 12px; padding-top: 8px; }
+.content-report-reason { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.content-report-note { width: 100%; }
+.content-report-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.content-report-done { text-align: center; padding-block: 12px; }
 
 @media (max-width: 1199px) { .explore-tools-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 899px) {
@@ -1903,3 +1910,11 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .eng-lock-note { margin-top: 4px; font-size: var(--fs-label); }
 .eng-lock-note .home-text-link { min-height: 36px; padding: 0 12px; font-size: var(--fs-label); }
 .eng-plan-note { margin-top: 4px; }
+
+/* Under a failed take: tell Riff about it. Quiet: a tick box for the prompt and one action (two in the free app). */
+.failure-report .eng-question-input { width: 100%; }
+.failure-report-row { justify-content: space-between; }
+.failure-report-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.failure-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.kit-empty .failure-report-done { text-align: center; }
+.editor-notice .failure-report { flex: 1 1 100%; }

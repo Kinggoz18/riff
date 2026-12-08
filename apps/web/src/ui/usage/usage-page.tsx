@@ -15,6 +15,7 @@ import { Select } from "@/ui/select";
 import { MediaPreviewButton } from "@/ui/media-preview";
 import { VideoThumbnail } from "@/ui/video-thumbnail";
 import { ChargeLines, HistoryBalance, HistoryStorage, RefundWord } from "./history-money";
+import { FailureReport } from "@/ui/failure-report";
 
 type History = Awaited<ReturnType<typeof readHistory>>;
 type Take = NonNullable<Awaited<ReturnType<typeof readHistoryTake>>>;
@@ -194,6 +195,7 @@ export function UsagePage({ initialRange, initialJobId = null, initialKind = nul
         {take.model ? <p className={charges ? "text-muted" : "font-mono text-muted"}>{jobModel(deployment, take.model)}</p> : null}
         {charges ? null : <p className="font-mono text-muted" data-history-job="">{take.jobId}</p>}
         {take.error ? <p>{take.error.message} {take.error.hint}</p> : null}
+        {take.status === "failed" && take.jobId ? <FailureReport key={take.jobId} jobId={take.jobId} /> : null}
         {charges && (take.sent.words || take.sent.prompt) && take.title !== (take.sent.words || take.sent.prompt) ? <div className="history-asked"><p className="label field-label">You asked for</p><p>{take.sent.words || take.sent.prompt}</p></div> : null}
         {take.qa ? <TakeReview jobId={take.jobId} status={take.status} qa={take.qa} onChange={() => refresh(value => value + 1)} readOnly /> : null}
         {links}

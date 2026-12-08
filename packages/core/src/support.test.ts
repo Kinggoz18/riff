@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { buildFailureReport, failureIssueUrl, failureReportText, isContentReportReason, REPORT_REPOSITORY_URL } from "./support.js";
+import type { Job } from "./types.js";
+
+function failed(payload: Record<string, unknown>): Job {
+  return {
+    id: "job_1",
+    ownerId: "usr_1",
+    kind: "video",
+    status: "failed",
+    payload,
+    attempts: 1,
+    maxAttempts: 3,
+    timeoutMs: 60_000,
+    idempotencyKey: null,
+    groupId: null,
+    runAfter: "2026-12-08T10:00:00.000Z",
+    checkpoint: null,
+    progress: null,
+    result: null,
+    error: { code: "provider_rejected", message: "The model could not make this clip.", hint: "Try again." },
+    cancelRequested: false,
+    createdAt: "2026-12-08T10:00:00.000Z",
+    updatedAt: "2026-12-08T10:01:00.000Z",
+    startedAt: "2026-12-08T10:00:01.000Z",
+    finishedAt: "2026-12-08T10:01:00.000Z",
+  };
+}
+
+const payload = {
+  userText: "A red fox runs through snow",
+  model: "fake/video-1",
+  aspect: "16:9",
+  seconds: 5,
+  audio: false,
+  startImageAssetId: "ast_start",
+  references: [{ source: { id: "ast_ref" } }],
+  projectId: "prj_1",
+  apiKey: "sk-test",
+  outputPath: "/srv/riff/out.mp4",
+  folder: "C:\\data",
+  styleNote: "my own words",
+};
+
+describe("a failed job's report", () => {
+  it("carries the job, tool, model, error, plain settings and time, and nothing the person wrote unless asked", () => {
+    const report = buildFailureReport(failed(payload), { includePrompt: false });
+    expect(report).toEqual({
+      jobId: "job_1",
+      tool: "Create",
+      kind: "video",
+      model: "fake/video-1",
+      error: { code: "provider_rejected", message: "The model could not make this clip." },
+      settings: { aspect: "16:9", seconds: 5, audio: false },
+      at: "2026-12-08T10:01:00.000Z",
+    });
+    const text = failureReportText(report);
+    for (const kept of ["A red fox", "ast_start", "ast_ref", "prj_1", "sk-test", "/srv/", "C:\\", "my own words"]) expect(text).not.toContain(kept);
+  });
+
+  it("adds the prompt and the pictures it used when the person ticks the box", () => {
+    const report = buildFailureReport(failed(payload), { includePrompt: true });
+    expect(report.prompt).toBe("A red fox runs through snow");
+    expect(report.inputs).toEqual(["ast_start", "ast_ref"]);
+    expect(report.settings).not.toHaveProperty("apiKey");
+    const text = failureReportText(report);
+    expect(text).toContain("Prompt:\nA red fox runs through snow");
+    expect(text).toContain("Inputs: ast_start, ast_ref");
+  });
+
+  it("opens a filled-in issue on the public repository for the person to look over", () => {
+    const report = buildFailureReport(failed(payload), { includePrompt: false });
+    const url = new URL(failureIssueUrl(report));
+    expect(`${url.origin}${url.pathname}`).toBe(`${REPORT_REPOSITORY_URL}/issues/new`);
+    expect(url.searchParams.get("title")).toBe("A Create job failed: provider_rejected");
+    expect(url.searchParams.get("body")).toContain("Job: job_1");
+    expect(url.searchParams.get("body")).not.toContain("A red fox");
+    const withPrompt = new URL(failureIssueUrl(buildFailureReport(failed(payload), { includePrompt: true })));
+    expect(withPrompt.searchParams.get("body")).toContain("A red fox runs through snow");
+  });
+
+  it("puts what the person wrote first in the copied report and the issue, and leaves it out when they wrote nothing", () => {
+    const report = buildFailureReport(failed(payload), { includePrompt: false });
+    expect(failureReportText(report, "  A fox for the opening shot ")).toMatch(/^What I was trying to make:\nA fox for the opening shot\n\nJob: job_1/);
+    expect(failureReportText(report, "   ")).toMatch(/^Job: job_1/);
+    expect(new URL(failureIssueUrl(report, { note: "A fox" })).searchParams.get("body")).toContain("What I was trying to make:\nA fox");
+  });
+
+  it("knows only the four reasons to report a work", () => {
+    for (const reason of ["illegal", "consent", "copyright", "other"]) expect(isContentReportReason(reason)).toBe(true);
+    for (const reason of ["spam", "", null, 1]) expect(isContentReportReason(reason)).toBe(false);
+  });
+});

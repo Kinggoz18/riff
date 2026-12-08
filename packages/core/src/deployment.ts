@@ -144,6 +144,13 @@ export type Deployment = {
    */
   engagement: EngagementMode;
   /**
+   * Where people get help. `public`: in the open; the Guide points to the public repository's issues and the website's
+   * contact page, and a failed job's report is copied or opened as a filled-in issue (the free app sends nothing by itself).
+   * `inbox`: the service's one support inbox (`SupportDesk`). The contact page, "Send this to Riff" under a failed take
+   * and the Report button on a work all become tickets there, and the admin answers them by email.
+   */
+  support: SupportMode;
+  /**
    * Pages the services module serves itself, on a host of their own, such as the service's own operator screens.
    * `none`: there are none, and their route answers 404 on every host. `own-host`: every request to the host named at run
    * time (`RIFF_SERVICE_PAGES_HOST`) goes to the services module's pages and nothing of the app is served there; their
@@ -193,6 +200,7 @@ export type CreditMode = "own-keys" | "prepaid";
 export type ModelAccess = "all" | "by-credit";
 export type ProviderNames = "shown" | "hidden";
 export type EngagementMode = "off" | "on";
+export type SupportMode = "public" | "inbox";
 export type RecastNaming = "model" | "plain";
 export type Indexing = "default" | "noindex";
 export type UploadRoute = "server" | "direct";
@@ -228,6 +236,7 @@ export const LOCAL: Deployment = {
   publicPages: [],
   guests: "none",
   engagement: "off",
+  support: "public",
   servicePages: "none",
   history: "full",
   mcpHttp: "off",
@@ -260,6 +269,7 @@ export const ONLINE: Deployment = {
   publicPages: ["/explore", "/tools", "/features"],
   guests: "browse",
   engagement: "on",
+  support: "inbox",
   servicePages: "own-host",
   history: "charges",
   mcpHttp: "on",
@@ -364,6 +374,28 @@ export function accountRouteHidden(deployment: Deployment, pathname: string): bo
 export const KEY_ROUTES = ["/settings/keys"] as const;
 
 /** True for the keys page in a deployment whose keys come from the server's environment. */
+/** Settings → Budget. Only a deployment where the person sets their own caps serves it; elsewhere the caps are fixed. */
+export const BUDGET_ROUTES = ["/settings/budget"] as const;
+
+/** True for the Budget page where caps are fixed (`deployment.budget` is not "settings"), which answers 404. */
+export function budgetRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.budget !== "settings" && BUDGET_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+/** The contact page and the support API. Only a deployment with a support inbox serves them; the free app answers 404. */
+export const SUPPORT_ROUTES = ["/contact", "/api/support"] as const;
+/** Where a failed job's report is read to copy: the one support route the free app keeps, and only to read. */
+export const FAILURE_REPORT_ROUTE = "/api/support/failure";
+/** The contact page and its form, open to visitors as well as people signed in. */
+export const CONTACT_ROUTES = ["/contact", "/api/support/contact"] as const;
+
+/** True for a support route without a support inbox (`deployment.support` is "public"), except reading a report to copy. */
+export function supportRouteHidden(deployment: Deployment, pathname: string, method: string): boolean {
+  if (deployment.support === "inbox") return false;
+  if (method === "GET" && under(pathname, FAILURE_REPORT_ROUTE)) return false;
+  return SUPPORT_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
 export function keyRouteHidden(deployment: Deployment, pathname: string): boolean {
   return deployment.secrets !== "saved" && KEY_ROUTES.some((prefix) => under(pathname, prefix));
 }
@@ -471,6 +503,7 @@ export function signInRequired(deployment: Deployment, pathname: string): boolea
   if (deployment.engagement === "on" && EMAIL_LINK_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (deployment.providerEvents === "webhook" && under(pathname, PROVIDER_EVENT_ROUTE)) return false;
   if (pathname === HEALTH_ROUTE) return false;
+  if (deployment.support === "inbox" && CONTACT_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (deployment.mcpHttp === "on" && MCP_TOKEN_ROUTES.some((prefix) => under(pathname, prefix))) return false;
   if (pagePublic(deployment, pathname)) return false;
   if (guestPage(deployment, pathname) || guestApiRead(deployment, pathname)) return false;

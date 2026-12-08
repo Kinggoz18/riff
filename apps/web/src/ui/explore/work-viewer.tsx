@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useModalLifecycle } from "@/ui/dialog";
 import { InspectorSection } from "@/ui/kit";
+import { ContentReport } from "./content-report";
 import { useTryThis } from "./try-this";
 
 /**
  * A work, full screen: the clip loops on its own with nothing over it. Beside it are the prompt, the rest behind a closed
- * Details line, and one action.
+ * Details line, and one action, with a quiet Report line under it where the deployment receives reports.
  */
 export function WorkViewer({ work, facts, onClose }: { work: Work; facts: ReadonlyArray<[string, string]>; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -43,6 +44,7 @@ export function WorkViewer({ work, facts, onClose }: { work: Work; facts: Readon
         </InspectorSection>
         <div className="explore-viewer-go">
           <button type="button" className="btn-primary cut label min-h-11 w-full px-6" onClick={() => tryThis(work)}>Try this</button>
+          <ContentReport workId={work.id} />
         </div>
       </aside>
     </div>

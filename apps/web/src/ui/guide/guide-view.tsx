@@ -7,6 +7,7 @@ import { GUIDE_GROUPS, GUIDE_TOPICS, topicHref, type GuideSection, type GuideTop
 import { matchesGuideQuery } from "@/help/guide-search";
 import { Canvas, CanvasHeader, EmptyState, Workspace } from "@/ui/kit";
 import { Select } from "@/ui/select";
+import { brand, deployment } from "@/brand";
 
 const FENCE = /^```(\w*)\n([\s\S]*?)\n```$/;
 const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}[\],:]/g;
@@ -222,6 +223,7 @@ export function GuideView({ topic }: { topic: GuideTopic }) {
                 {before ? <Link href={topicHref(before.id)} className="guide-pager-link"><span className="guide-crumb">Before</span><span>{before.title}</span></Link> : <span />}
                 {after ? <Link href={topicHref(after.id)} className="guide-pager-link guide-pager-next"><span className="guide-crumb">Next</span><span>{after.title}</span></Link> : <span />}
               </nav>
+              <GuideHelp />
             </>}
           </div>
           {!searching && topic.sections.length > 1 ? (
@@ -236,4 +238,14 @@ export function GuideView({ topic }: { topic: GuideTopic }) {
       </Canvas>
     </Workspace>
   );
+}
+
+/**
+ * The last line of every topic: where to ask when the Guide doesn't answer. With a support inbox it is the contact page;
+ * the free app points to the public issues and the website's contact page.
+ */
+function GuideHelp() {
+  return deployment.support === "inbox"
+    ? <p className="guide-help text-sm text-muted">Still stuck? <Link href="/contact" className="text-link">Contact us</Link>.</p>
+    : <p className="guide-help text-sm text-muted">Still stuck? <a href={brand.help.issues} className="text-link" target="_blank" rel="noopener noreferrer">Ask on GitHub</a> or <a href={brand.help.contact} className="text-link" target="_blank" rel="noopener noreferrer">contact us</a>.</p>;
 }

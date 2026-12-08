@@ -29,6 +29,13 @@ describe("guide follows the feature index", () => {
     expect(guideTopicsFor(ONLINE).map((topic) => topic.id)).toContain("ai-apps");
   });
 
+  it("shows Spending limits only where Settings, Budget exists, and links no one to it elsewhere", () => {
+    expect(guideTopicsFor(LOCAL).map((topic) => topic.id)).toContain("spending");
+    expect(guideTopicsFor(ONLINE).map((topic) => topic.id)).not.toContain("spending");
+    const links = guideTopicsFor(ONLINE).flatMap((topic) => topic.sections.flatMap((section) => (section.related ?? []).map((link) => link.href)));
+    expect(links.filter((href) => href.startsWith("/guide/spending") || href.startsWith("/settings/budget"))).toEqual([]);
+  });
+
   it("every picture and every link to a guide section points at something that exists", () => {
     const anchors = new Set(GUIDE_TOPICS.flatMap((topic) => [`/guide/${topic.id}`, ...topic.sections.map((section) => `/guide/${topic.id}#${section.id}`)]));
     for (const topic of GUIDE_TOPICS) {

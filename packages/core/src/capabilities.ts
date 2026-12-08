@@ -15,4 +15,9 @@ export interface Brand {
   logo: { src: string; src2x: string; width: number; height: number; alt: string };
   /** The service's Terms and Privacy Policy, which people accept where they make an account. */
   legal: { terms: string; privacy: string };
+  /**
+   * Where help is in the open: the public issues and the website's contact page (for a deployment without a support
+   * inbox), and the website's Guide, which a visitor can read without signing in.
+   */
+  help: { issues: string; contact: string; guide: string };
 }

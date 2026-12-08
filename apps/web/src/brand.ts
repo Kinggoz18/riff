@@ -1,5 +1,5 @@
 import type { Brand, Capabilities } from "@riff/core";
-import { deploymentFor, recordPriceUnit, recordProviderNames } from "@riff/core";
+import { deploymentFor, recordPriceUnit, recordProviderNames, REPORT_REPOSITORY_URL } from "@riff/core";
 
 /** Which build this is, fixed at build time (`next.config.ts`). Screens read its fields, never its name. */
 export const deployment = deploymentFor(process.env.RIFF_DEPLOYMENT);
@@ -19,4 +19,5 @@ export const brand: Brand = {
   name: "Riff",
   logo: { src: "/art/logo-riff.webp", src2x: "/art/logo-riff@2x.webp", width: 126, height: 43, alt: "Riff" },
   legal: { terms: "https://riffstudioai.com/terms", privacy: "https://riffstudioai.com/privacy" },
+  help: { issues: `${REPORT_REPOSITORY_URL}/issues`, contact: "https://riffstudioai.com/contact", guide: "https://riffstudioai.com/guide" },
 };

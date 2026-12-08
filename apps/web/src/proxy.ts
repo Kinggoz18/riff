@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accountRouteHidden, billingRouteHidden, engagementRouteHidden, hiddenRouteTool, keyRouteHidden, mcpRouteHidden, providerEventRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, SESSION_COOKIE, signInRequired, trashRouteHidden } from "@riff/core";
+import { accountRouteHidden, billingRouteHidden, engagementRouteHidden, hiddenRouteTool, keyRouteHidden, mcpRouteHidden, providerEventRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, SESSION_COOKIE, signInRequired, trashRouteHidden, budgetRouteHidden, supportRouteHidden } from "@riff/core";
 import { deployment } from "@/brand";
 import { crossSiteWrite, unsafeMethod } from "@/security/same-origin";
 
@@ -57,7 +57,7 @@ export function proxy(req: NextRequest) {
   // sign-in page in a build where nobody signs in, plans and payments in a build where nobody pays Riff, the
   // getting-started list, tips, questions and email links in a build without them, the service pages off their host, and
   // the AI-app endpoints where AI apps reach Riff on the person's own computer instead, and providers' reports where calls poll.
-  if (service === "hide" || hiddenRouteTool(deployment, path) || accountRouteHidden(deployment, path) || billingRouteHidden(deployment, path) || keyRouteHidden(deployment, path) || engagementRouteHidden(deployment, path) || mcpRouteHidden(deployment, path) || providerEventRouteHidden(deployment, path) || trashRouteHidden(deployment, path)) {
+  if (service === "hide" || hiddenRouteTool(deployment, path) || accountRouteHidden(deployment, path) || billingRouteHidden(deployment, path) || keyRouteHidden(deployment, path) || engagementRouteHidden(deployment, path) || mcpRouteHidden(deployment, path) || providerEventRouteHidden(deployment, path) || budgetRouteHidden(deployment, path) || supportRouteHidden(deployment, path, req.method) || trashRouteHidden(deployment, path)) {
     if (path.startsWith("/api/") || path === "/mcp" || path.startsWith("/oauth/") || path.startsWith("/.well-known/")) return NextResponse.json(NOT_HERE, { status: 404 });
     const hidden = internalUrl(req, "/not-in-this-version");
     hidden.search = "";

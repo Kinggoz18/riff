@@ -6,7 +6,7 @@ import { loadLayoutPacks } from "./blocking/packs.js";
 import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, Storage, UsageMeter } from "@riff/core";
+import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, SupportDesk, Storage, UsageMeter } from "@riff/core";
 import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
@@ -97,6 +97,8 @@ export type RuntimeServices = RuntimeStores & {
   billing: BillingService | null;
   /** Usage records, the getting-started list, tips, questions and email choices (`deployment.engagement` is "on"); null in the free app. */
   engagement: EngagementService | null;
+  /** The support inbox (contact messages, failed jobs, reported works), where the deployment has one (`deployment.support` is "inbox"); null in the free app. */
+  support: SupportDesk | null;
   /** Riff's tools for AI apps over HTTP, with their keys and sign-in (`deployment.mcpHttp` is "on"); null in the free app. */
   mcp: McpHttpServices | null;
   /** Providers' reports that a request has finished, where they send them (`deployment.providerEvents` is "webhook"); null in the free app. */
@@ -206,6 +208,7 @@ export function openRuntime(opts: {
   accounts?: AccountService | null;
   billing?: BillingService | null;
   engagement?: EngagementService | null;
+  support?: SupportDesk | null;
   mcp?: McpHttpServices | null;
   /**
    * The public address providers report to, such as `https://app.example.com`, where `deployment.providerEvents` is
@@ -476,6 +479,7 @@ export function openRuntime(opts: {
     accounts: opts.accounts ?? null,
     billing: opts.billing ?? null,
     engagement: opts.engagement ?? null,
+    support: opts.support ?? null,
     mcp: opts.mcp ?? null,
     providerEvents: deployment.providerEvents === "webhook" ? providerEvents({ announce: opts.announceProviderEvent }) : null,
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { AccountSettings } from "@riff/core";
@@ -170,6 +171,12 @@ export function SettingsAccount({ account }: { account: AccountSettings }) {
         </div>
         {done?.where === "in" ? <p className="text-sm" role="status">{done.text}</p> : null}
         {error && !asking && errorAt === "in" ? <ErrorLine message={error.message} hint={error.hint} /> : null}
+      </section>
+
+      <section className="settings-page-section" aria-labelledby="account-help">
+        <h2 id="account-help" className="label text-xs text-muted">Help</h2>
+        <p className="settings-page-note text-xs text-muted">A question, a billing problem or something not working? We reply by email.</p>
+        <Link className="btn-quiet settings-page-lone min-h-11 inline-flex w-fit items-center" href="/contact">Contact us</Link>
       </section>
 
       <section className="settings-page-section" aria-labelledby="account-delete">

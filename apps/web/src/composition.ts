@@ -1,8 +1,8 @@
-import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass, AccountProof } from "@riff/core";
+import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
 import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
-import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels } from "@riff/core";
+import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_LINK, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_KIND_FILTERS, type HistoryKind, type HistoryStatus } from "@/history-target";
@@ -2938,4 +2938,93 @@ export async function receiveProviderEvent(provider: string, body: Uint8Array, h
   const events = (await getServices()).providerEvents;
   if (!events) return { status: 404 };
   return events.receive(provider, body, headers);
+}
+
+/** The signed-in person, or null for a visitor. */
+async function signedInUser(): Promise<User | null> {
+  try {
+    return await identity.currentUser();
+  } catch (e) {
+    if (isRiffError(e) && e.code === "unauthorized") return null;
+    throw e;
+  }
+}
+
+function notHere(): RiffError {
+  return new RiffError("not_found", "This is not part of this version of Riff.", "Use the tools shown in the menu.");
+}
+
+/** A failed job of the signed-in person, as a report: built from the job itself, with the prompt and pictures only when asked. */
+async function failedJobReport(jobId: string, includePrompt: boolean) {
+  const s = await getServices();
+  const user = await identity.currentUser();
+  const job = await s.jobQueue.get(jobId);
+  if (!job || job.ownerId !== user.id) throw new RiffError("not_found", "That job was not found.", "Reload the page.");
+  if (job.status !== "failed") throw invalidInput("Only a failed job can be reported.", "Reload the page.");
+  return { user, report: buildFailureReport(job, { includePrompt }), support: s.support };
+}
+
+/**
+ * The report of a failed job, for the free app to copy or open as a filled-in issue (nothing is sent by itself). The page
+ * adds what the person wrote, so their words never travel in an address.
+ */
+export async function readFailureReport(jobId: string, includePrompt: boolean): Promise<{ report: FailureReport }> {
+  const { report } = await failedJobReport(jobId, includePrompt);
+  return { report };
+}
+
+/** Sends a failed job to the support inbox as a ticket with the job attached, once per job. */
+export async function sendFailureReport(jobId: string, includePrompt: boolean, note: unknown): Promise<{ status: "sent" | "already-sent"; ref: string }> {
+  const { user, report, support } = await failedJobReport(jobId, includePrompt);
+  if (!support) throw notHere();
+  const words = typeof note === "string" ? note.trim().slice(0, MAX_FAILURE_NOTE) : "";
+  return support.sendFailure(user.id, report, words || null);
+}
+
+/** Reports an Explore work (the Terms' report button): a reason and an optional note, a ticket with a confirmation email. */
+export async function reportContent(body: unknown): Promise<{ ref: string }> {
+  const s = await getServices();
+  if (!s.support) throw notHere();
+  const user = await identity.currentUser();
+  const row = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const work = typeof row.workId === "string" ? workById(row.workId) : null;
+  if (!work) throw invalidInput("That work was not found.", "Reload the page.");
+  if (!isContentReportReason(row.reason)) throw invalidInput("Choose why you're reporting it.", "Pick a reason and try again.");
+  const note = typeof row.note === "string" ? row.note.trim().slice(0, MAX_REPORT_NOTE) : "";
+  return s.support.reportContent(user.id, { workId: work.id, title: work.title, reason: row.reason, note: note || null });
+}
+
+/**
+ * What the contact page needs: the signed-in person's address to fill in, and the bot check for a visitor (someone signed
+ * in passed one to sign in). Null where there is no support inbox.
+ */
+export async function contactOptions(token: string | null, pass: string | null): Promise<{ email: string | null; botCheck: BotCheckWidget | null } | null> {
+  const services = await getServices();
+  if (!services.support) return null;
+  const account = services.accounts && token ? await services.accounts.accountSettings(token) : null;
+  if (account) return { email: account.email, botCheck: null };
+  const botCheck = services.accounts && deployment.botCheck !== "none" ? await services.accounts.botCheckFor(pass) : null;
+  return { email: null, botCheck };
+}
+
+/**
+ * A message from the contact page, as a ticket. A visitor passes the bot check first; someone signed in is linked to
+ * their account. Every field is bounded here before it reaches the inbox, which keeps the daily share.
+ */
+export async function sendContact(body: unknown, meta: BotCheckInput): Promise<{ ref: string; pass: BotPass | null }> {
+  const s = await getServices();
+  if (!s.support) throw notHere();
+  const row = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const email = typeof row.email === "string" ? row.email.trim().toLowerCase() : "";
+  if (!looksLikeEmail(email)) throw invalidInput("Enter an email address we can reply to.", "Check it and try again.");
+  if (!isContactTopic(row.topic)) throw invalidInput("Choose what it's about.", "Pick a topic and try again.");
+  const message = typeof row.message === "string" ? row.message.trim() : "";
+  if (!message) throw invalidInput("Write a message.", "Tell us what you need.");
+  if (message.length > MAX_CONTACT_MESSAGE) throw invalidInput("That message is too long.", `Keep it under ${MAX_CONTACT_MESSAGE.toLocaleString("en-US")} characters.`);
+  const link = typeof row.link === "string" ? row.link.trim().slice(0, MAX_CONTACT_LINK) : "";
+  const user = await signedInUser();
+  let pass: BotPass | null = null;
+  if (!user && s.accounts) pass = await passBotCheck(s.accounts, meta, email);
+  const { ref } = await s.support.contact({ accountId: user?.id ?? null, email, topic: row.topic, message, link: link || null, ip: meta.ip });
+  return { ref, pass };
 }

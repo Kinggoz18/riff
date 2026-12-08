@@ -59,6 +59,7 @@ import { fetchAllPages } from "@/settings/fetch-pages";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
 import { useGuest } from "@/ui/guest";
+import { FailureReport } from "@/ui/failure-report";
 
 const SESSION_KEY = "riff.recast.session";
 const FORM_KEY = "riff.recast.form";
@@ -727,6 +728,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
           ) : null}
           {keptPieces.length ? <p className="text-muted" role="status" data-kept-below-minimum="">{keptPieces.length === 1 ? `Piece ${keptPieces[0]} was` : `Pieces ${keptPieces.join(", ")} were`} kept below the minimum score on your word. Reshoot the take if a kept piece shows the wrong person or look.</p> : null}
           {problem ? <p role="alert" data-recast-problem={problem.from}><span className="text-blood-text">{problem.message}</span>{problem.hint ? <> <span className="text-muted">{problem.hint}</span></> : null}{problem.from === "start" ? <> <button type="button" className="text-link" onClick={() => setDropError(null)}>Dismiss</button></> : null}</p> : null}
+          {problem?.from === "take" && job?.status === "failed" ? <FailureReport jobId={job.id} /> : null}
           {draftEstimate?.review?.settingsNote ? <p className="font-mono text-xs text-muted">{draftEstimate.review.settingsNote}</p> : null}
           {job ? <RecastSentPanel sent={job.sent} /> : null}
         </div>

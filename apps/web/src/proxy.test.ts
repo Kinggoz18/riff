@@ -278,3 +278,46 @@ describe("guests", () => {
     for (const path of ["/", "/generate", "/api/jobs"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(200);
   });
 });
+
+describe("Settings, Budget", () => {
+  it("is there in the free app, where the budget is a setting", () => {
+    state.deployment = LOCAL;
+    expect(proxy(new NextRequest("http://localhost/settings/budget")).status).toBe(200);
+  });
+
+  it("answers 404 online, where the plan sets what a person spends", () => {
+    state.deployment = ONLINE;
+    expect(proxy(signedIn("/settings/budget")).status).toBe(404);
+    expect(proxy(signedIn("/settings/models")).status).toBe(200);
+  });
+});
+
+describe("reports", () => {
+  it("are never sent by the free app, which may still read a report to copy", () => {
+    state.deployment = LOCAL;
+    expect(proxy(new NextRequest("http://localhost/api/support/failure/job_1", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(404);
+    expect(proxy(new NextRequest("http://localhost/api/support/content", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(404);
+    expect(proxy(new NextRequest("http://localhost/api/support/failure/job_1")).status).toBe(200);
+  });
+
+  it("are sent online with a session, and need one", () => {
+    state.deployment = ONLINE;
+    expect(proxy(new NextRequest("http://localhost/api/support/content", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(401);
+    expect(proxy(signedIn("/api/support/content", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
+    expect(proxy(signedIn("/api/support/failure/job_1", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
+  });
+});
+
+describe("the contact page", () => {
+  it("is open to visitors where there is a support inbox", () => {
+    state.deployment = ONLINE;
+    expect(proxy(new NextRequest("http://localhost/contact")).status).toBe(200);
+    expect(proxy(new NextRequest("http://localhost/api/support/contact", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(200);
+  });
+
+  it("answers as if it never existed in the free app", () => {
+    state.deployment = LOCAL;
+    expect(proxy(new NextRequest("http://localhost/contact")).status).toBe(404);
+    expect(proxy(new NextRequest("http://localhost/api/support/contact", { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(404);
+  });
+});

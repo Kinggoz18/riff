@@ -41,6 +41,7 @@ import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode, type HdMode } f
 import type { EditorData, EditorJobView, EditorShotView } from "./types";
 import { postUpload } from "@/ui/upload-file";
 import { useGuest } from "@/ui/guest";
+import { FailureReport } from "@/ui/failure-report";
 
 /** What a guest sees: the Editor with no project and nothing on the timeline. */
 const GUEST_EDIT: EditorData = { project: null, shots: [], jobs: [], media: [], sounds: [], canGenerate: true, stitchAssetId: null };
@@ -110,7 +111,8 @@ const shotView = (row: EditorShotView) => ({ ...row, speed: row.effects?.speed, 
 export function EditorStudio({ initialProjectId = null, initialShotId, initialJobId = null, review, initialData = null }: { initialProjectId?: string | null; initialShotId: string | null; initialJobId?: string | null; review: "side" | null; initialData?: EditorData | null }) {
   const frame = useAppFrame();
   const [data, setData] = useState<EditorData | null>(() => initialData ? { ...initialData, shots: initialData.shots.map(shotView) } : null);
-  const [error, setError] = useState<{ message: string; hint: string } | null>(null);
+  // `jobId`: the failed job behind the notice, when there is one, so it can be reported.
+  const [error, setError] = useState<{ message: string; hint: string; jobId?: string } | null>(null);
   const [layoutLine, setLayoutLine] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(initialShotId ?? initialData?.shots[0]?.id ?? null);
   const [linkedJobId, setLinkedJobId] = useState(initialJobId);
@@ -694,7 +696,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (result.generationId) await post({ action: "pick-take", clipId: clip.id, shotId: authoredShotId(clip), generationId: result.generationId });
     else await post({ action: "sequence-edit", edit: { action: "replace", clipId: clip.id, assetId: result.assetId, generationId: null, sourceDurationMs: Math.max(1, Math.round(result.durationMs ?? clip.durationMs)) } });
   }
-  const clipWork = useClipWork({ onDone: landWork, onFailed: (_work, message) => setError({ message, hint: "" }) });
+  const clipWork = useClipWork({ onDone: landWork, onFailed: (work, message) => setError({ message, hint: "", jobId: work.id }) });
 
   async function startHd(draft: EditorJobView, clip: EditorShotView, reviewKey?: string) {
     const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
@@ -803,7 +805,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
 
     <Canvas label="Program monitor" className="editor-canvas">
       <input ref={importRef} type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden aria-label="Import video clips" onChange={event => void importClips(event.target.files)} />
-      {error ? <div role="alert" className="editor-notice editor-notice-dismiss"><span>{error.message} {error.hint}</span><button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}><CloseIcon /></button></div> : null}
+      {error ? <div role="alert" className="editor-notice editor-notice-dismiss"><span>{error.message} {error.hint}</span>{error.jobId ? <FailureReport key={error.jobId} jobId={error.jobId} /> : null}<button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}><CloseIcon /></button></div> : null}
       {layoutLine ? <div role="status" className="editor-notice" data-blocking-progress>{layoutLine}</div> : null}
       {importing ? <div className="editor-notice"><UploadStatus message="Importing your clips…" /><button type="button" className={menuButton} onClick={() => importAbort.current?.abort()}>Cancel import</button></div> : null}
       <UploadStatus message={uploading} />

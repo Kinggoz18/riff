@@ -1,4 +1,4 @@
-import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool } from "@riff/core";
+import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden } from "@riff/core";
 import { deployment } from "@/brand";
 import { CONTRACT_ROWS, MODEL_SCHEMA_ROWS, PROVIDER_MANIFEST_ROWS, THEME_TOKEN_ROWS, TOOL_ROWS, referenceLines } from "./extension-reference";
 
@@ -43,6 +43,8 @@ export type GuideTopic = {
   ownSetup?: true;
   /** About AI apps reaching Riff over the internet: shown only where the web process serves MCP (`deployment.mcpHttp`). */
   mcpHttp?: true;
+  /** About the caps a person sets on Settings, Budget: shown only where the budget is a setting (`deployment.budget`). */
+  budget?: true;
 };
 
 const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
@@ -907,6 +909,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
   {
     id: "spending",
     title: "Spending limits",
+    budget: true,
     summary: "Caps that stop a job or a project before it runs away.",
     sections: [
       {
@@ -1436,7 +1439,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
 
 /** A link a deployment can follow: not a hidden tool's page, nor the catalog page of an entry the deployment leaves out. */
 function linkShown(ed: Deployment, href: string): boolean {
-  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href)) return false;
+  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href) || budgetRouteHidden(ed, href)) return false;
   const catalog = /^\/(?:features|tools)\/([^/?#]+)/.exec(href);
   const row = catalog ? catalogById(catalog[1]!) : null;
   return !row || catalogShown(row, ed);
@@ -1448,7 +1451,7 @@ function linkShown(ed: Deployment, href: string): boolean {
  */
 export function guideTopicsFor(ed: Deployment): readonly GuideTopic[] {
   const ownSetup = ed.secrets === "saved" && ed.settings === "person";
-  const topics = ALL_GUIDE_TOPICS.filter(topic => (!topic.part || toolShown(ed, topic.part)) && !(topic.ownSetup && !ownSetup) && !(topic.mcpHttp && ed.mcpHttp !== "on"));
+  const topics = ALL_GUIDE_TOPICS.filter(topic => (!topic.part || toolShown(ed, topic.part)) && !(topic.ownSetup && !ownSetup) && !(topic.mcpHttp && ed.mcpHttp !== "on") && !(topic.budget && ed.budget !== "settings"));
   const shown = new Set(topics.map(topic => topic.id));
   // A link to a Guide topic this deployment leaves out goes too.
   const guideLinkShown = (href: string) => { const topic = /^\/guide\/([^/?#]+)/.exec(href)?.[1]; return !topic || shown.has(topic); };

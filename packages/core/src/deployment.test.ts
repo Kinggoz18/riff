@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, BUDGET_ROUTES, budgetRouteHidden, SUPPORT_ROUTES, CONTACT_ROUTES, supportRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -265,6 +265,39 @@ describe("who pays the model providers", () => {
     }
     expect(trashRouteHidden(LOCAL, "/api/library/trashy")).toBe(false);
     expect(signInRequired(ONLINE, "/api/library/trash")).toBe(true);
+  });
+
+  it("keeps Settings, Budget only where the budget is a setting", () => {
+    expect(LOCAL.budget).toBe("settings");
+    expect(ONLINE.budget).not.toBe("settings");
+    for (const path of [...BUDGET_ROUTES, "/settings/budget/anything"]) {
+      expect(budgetRouteHidden(LOCAL, path), path).toBe(false);
+      expect(budgetRouteHidden(ONLINE, path), path).toBe(true);
+    }
+    expect(budgetRouteHidden(ONLINE, "/settings/budgets")).toBe(false);
+    expect(budgetRouteHidden(ONLINE, "/settings")).toBe(false);
+  });
+
+  it("serves the support inbox only where there is one; the free app may still read a failed job's report to copy", () => {
+    expect(LOCAL.support).toBe("public");
+    expect(ONLINE.support).toBe("inbox");
+    for (const path of [...SUPPORT_ROUTES, "/api/support/failure/job_1", "/api/support/content"]) {
+      expect(supportRouteHidden(ONLINE, path, "POST"), path).toBe(false);
+      expect(supportRouteHidden(LOCAL, path, "POST"), path).toBe(true);
+    }
+    expect(supportRouteHidden(LOCAL, "/api/support/failure/job_1", "GET")).toBe(false);
+    expect(supportRouteHidden(LOCAL, "/contact", "GET")).toBe(true);
+    expect(supportRouteHidden(LOCAL, "/contacts", "GET")).toBe(false);
+    expect(supportRouteHidden(LOCAL, "/api/supportx", "POST")).toBe(false);
+  });
+
+  it("opens the contact page to visitors, and keeps the rest of support behind sign-in", () => {
+    for (const path of CONTACT_ROUTES) {
+      expect(signInRequired(ONLINE, path), path).toBe(false);
+      expect(pagePublic(ONLINE, path) || !signInRequired(ONLINE, path), path).toBe(true);
+    }
+    expect(signInRequired(ONLINE, "/api/support/content")).toBe(true);
+    expect(signInRequired(ONLINE, "/api/support/failure/job_1")).toBe(true);
   });
 
   it("takes providers' reports only where calls wait for them, without a session", () => {
