@@ -206,3 +206,30 @@ test("a cast mention uses the project picture and Look and a still can join the 
     } });
   }
 });
+
+test("Quality decides which models the Model list offers", async ({ page }) => {
+  await seed(page);
+  await page.goto("/generate?output=still");
+  await page.getByRole("button", { name: /^Output settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Output settings", exact: true });
+  const models = async () => {
+    await dialog.getByRole("combobox", { name: "Model", exact: true }).click();
+    await expect(page.getByRole("option").first()).toBeVisible();
+    const names = await page.getByRole("option").allInnerTexts();
+    await page.keyboard.press("Escape");
+    return names;
+  };
+  const quality = async (tier: string) => {
+    await dialog.getByRole("combobox", { name: "Quality", exact: true }).click();
+    await page.getByRole("option", { name: tier, exact: true }).click();
+  };
+  await quality("Low");
+  const low = await models();
+  expect(low.length).toBeGreaterThan(0);
+  for (const name of low) expect(name).toMatch(/Qwen Image 3/);
+  await quality("High");
+  const high = await models();
+  expect(high.some(name => /GPT Image 2/.test(name))).toBe(true);
+  for (const name of high) expect(name).not.toMatch(/Qwen Image 3/);
+  await expect(dialog.getByRole("combobox", { name: "Quality", exact: true })).toContainText("High");
+});

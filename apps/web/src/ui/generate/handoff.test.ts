@@ -60,3 +60,9 @@ it("an unknown work in ?try= is dropped from the address and changes nothing", (
   expect(replaced).toEqual(["/generate"]);
   expect(form()).toEqual(saved);
 });
+
+it("a start from Home carries the model and quality chosen on Home, and only those", () => {
+  const picks = { videoPreview: { provider: "replicate" as const, id: "owner/model" } };
+  queueGenerateStart({ prompt: "A fox in snow.", output: "video", format, run: true, picks });
+  expect(form().picks).toEqual(picks);
+});

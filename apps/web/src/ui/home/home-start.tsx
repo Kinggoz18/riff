@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
-import { OUTCOME_LABELS, PLAN_TEMPLATES, PROVIDER_LABELS, missingKeyLine, modelLabel, readScript, type OutcomeStatus, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities } from "@riff/core";
+import { OUTCOME_LABELS, PLAN_TEMPLATES, PROVIDER_LABELS, missingKeyLine, overrideRoleValue, readScript, type ModelOverride, type ModelRole, type OutcomeStatus, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
@@ -14,6 +14,8 @@ import { PriceLine } from "@/ui/price-line";
 import { useEstimate } from "@/ui/use-estimate";
 import { queueGenerateStart, queueIdea, type HandoffRef } from "@/ui/generate/handoff";
 import { Picker } from "@/ui/references/picker";
+import { ModelControls, type OverrideRole } from "@/ui/generate/model-controls";
+import { getJson } from "@/settings/api";
 import { fetchAllPages } from "@/settings/fetch-pages";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
@@ -54,8 +56,10 @@ function durationChoices(caps: Extract<OutputCapabilities, { status: "ready" }>)
 
 const aspectLabel = (value: string) => ({ "16:9": "16:9 · Landscape", "9:16": "9:16 · Portrait", "1:1": "1:1 · Square", "4:5": "4:5 · Portrait", "4:3": "4:3 · Landscape", "3:4": "3:4 · Portrait", "21:9": "21:9 · Wide" })[value] ?? value;
 
-export function HomeStart({ video, image, canVideo, canImage, needsBucket, videoReferenceMax, stillReferenceMax, projects, focusPrompt = false }: {
+export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = {}, canVideo, canImage, needsBucket, videoReferenceMax, stillReferenceMax, projects, focusPrompt = false }: {
   video: OutputCapabilities;
+  /** The Settings model for each role this job may change, as `provider:id`. */
+  settingsPicks?: Partial<Record<ModelRole, string>>;
   image: OutputCapabilities;
   canVideo: boolean;
   canImage: boolean;
@@ -69,7 +73,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
   const promptField = useRef<HTMLTextAreaElement>(null);
   const [prompt, setPrompt] = useState("");
   const [output, setOutput] = useState<Output | "sequence">("video");
-  const [formats, setFormats] = useState<Record<Output, NativeOutput>>(() => ({ video: defaultNativeOutput(video), still: defaultNativeOutput(image) }));
+  const [formats, setFormats] = useState<Record<Output, NativeOutput>>(() => ({ video: defaultNativeOutput(baseVideo), still: defaultNativeOutput(baseImage) }));
   const [starting, setStarting] = useState(false);
   const [refs, setRefs] = useState<HandoffRef[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -80,6 +84,28 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
   const selectingProject = useRef(false);
   const takeOutput = output === "still" ? "still" : "video";
   const sequence = output === "sequence";
+  // This job's own model, by role, as in Create: Quality chooses the tier and Model a model of it. Settings are not changed.
+  const pickRole: OverrideRole = takeOutput === "video" ? "videoPreview" : refs.length ? "imageEdit" : "image";
+  const [picks, setPicks] = useState<Partial<Record<OverrideRole, ModelOverride>>>({});
+  const ownPick = picks[pickRole] ?? null;
+  const [pickedOutputs, setPickedOutputs] = useState<StudioOutputCapabilities | null>(null);
+  const pickKey = ownPick ? `${pickRole}=${overrideRoleValue(ownPick)}` : "";
+  useEffect(() => {
+    if (!pickKey) { setPickedOutputs(null); return; }
+    const [role, value] = pickKey.split("=") as [OverrideRole, string];
+    const controller = new AbortController();
+    const param = role === "videoPreview" ? "video" : role;
+    void getJson<{ outputs?: StudioOutputCapabilities }>(`/api/generate/caps?${new URLSearchParams({ [param]: value })}`, { signal: controller.signal }).then((got) => {
+      if (controller.signal.aborted || !got.ok || !got.data.outputs) return;
+      const outputs = got.data.outputs;
+      setPickedOutputs(outputs);
+      // A model's own shapes and lengths: the choice starts from its defaults.
+      setFormats(current => role === "videoPreview" ? { ...current, video: defaultNativeOutput(outputs.video) } : { ...current, still: defaultNativeOutput(role === "imageEdit" ? outputs.imageEdit : outputs.image) });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [pickKey]);
+  const video = ownPick && pickRole === "videoPreview" && pickedOutputs ? pickedOutputs.video : baseVideo;
+  const image = ownPick && pickRole !== "videoPreview" && pickedOutputs ? (pickRole === "imageEdit" ? pickedOutputs.imageEdit : pickedOutputs.image) : baseImage;
   const caps = takeOutput === "video" ? video : image;
   // A take stops at its model's own prompt limit; a plan is a brief for the planner and has none.
   const promptCap = sequence ? null : caps.status === "ready" ? caps.promptMax : null;
@@ -87,7 +113,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
   const format = formats[takeOutput];
   const setFormat = (patch: Partial<NativeOutput>) => setFormats(current => ({ ...current, [takeOutput]: { ...current[takeOutput], ...patch } }));
   const referenceQuote = { references: refs.map(row => row.use), hasReferences: refs.length > 0 };
-  const estimate = useEstimate(sequence ? null : output === "video" ? { kind: "video", ...format, ...referenceQuote } : { kind: "image", ...format, ...referenceQuote, imageTask: refs.length ? "edit" : "keyframe", count: 1 });
+  const estimate = useEstimate(sequence ? null : output === "video" ? { kind: "video", ...format, ...referenceQuote, modelOverride: ownPick } : { kind: "image", ...format, ...referenceQuote, imageTask: refs.length ? "edit" : "keyframe", count: 1, modelOverride: ownPick });
 
   useEffect(() => { router.prefetch("/generate"); }, [router]);
   useEffect(() => {
@@ -111,14 +137,14 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
   function start() {
     setStarting(true);
     if (sequence) { planIt(); return; }
-    queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: !blocking, refs, blocking });
+    queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: !blocking, refs, blocking, picks });
     router.push(`/generate?output=${takeOutput}${blocking ? "&section=look" : ""}`);
   }
 
   // A guest signs in first. Their prompt then waits in Create, filled in, for them to press Let it rip there: signing in
   // never starts paid work by itself.
   const createHref = `/generate?output=${takeOutput}${blocking ? "&section=look" : ""}`;
-  function keepDraft() { queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: false, refs, blocking }); }
+  function keepDraft() { queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: false, refs, blocking, picks }); }
   function startAsGuest() {
     if (sequence) { ask(); return; }
     ask({ before: keepDraft, next: createHref, then: () => router.push(createHref) });
@@ -281,11 +307,8 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
               ) : null}
               {output === "video" && CAN_BLOCK ? <label className="harness-check"><input type="checkbox" checked={blockShot} onChange={event => setBlockShot(event.target.checked)} />Block the shot with a 3D layout</label> : null}
               {output === "video" && blockShot ? <p className="text-sm text-muted">Create opens with stand-ins and a camera to place. The layout sets the camera, positions and length.</p> : null}
-              {sequence ? <p className="text-sm text-muted">Set the plan options in Planner.</p> : <div className="home-field">
-                <FieldLabel htmlFor="home-model">Model</FieldLabel>
-                <Link id="home-model" href="/settings/models" className="field cut-sm flex items-center gap-2 font-mono text-xs" title="Change models in Settings">
-                  <span className="truncate">{caps.status === "ready" ? modelLabel(deployment, caps.model) : "Not set"}</span>
-                </Link>
+              {sequence ? <p className="text-sm text-muted">Set the plan options in Planner.</p> : <div className="home-field" data-home-model="">
+                <ModelControls role={pickRole} settingsPick={settingsPicks[pickRole] ?? ""} value={ownPick} onChange={next => setPicks(current => { const out = { ...current }; if (next) out[pickRole] = next; else delete out[pickRole]; return out; })} />
               </div>}
               {!sequence && caps.status === "ready" && !aspects.length && !durations.length ? <p className="text-sm text-muted">Shape and length are set by this model.</p> : null}
             </div>

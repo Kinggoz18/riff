@@ -1,4 +1,4 @@
-import { planTemplate, workById, type NativeOutput, type ReferenceUse, type Work } from "@riff/core";
+import { planTemplate, workById, type ModelOverride, type NativeOutput, type ReferenceUse, type Work } from "@riff/core";
 
 const FORM_KEY = "riff.generate.form";
 export const START_KEY = "riff.generate.start";
@@ -98,13 +98,14 @@ export function takePlannerIdea() {
   } catch { return null; }
 }
 
-export function queueGenerateStart({ prompt, output, format, run, refs = [], blocking = false }: { prompt: string; output: "video" | "still"; format: NativeOutput; run: boolean; refs?: HandoffRef[]; blocking?: boolean }) {
+export function queueGenerateStart({ prompt, output, format, run, refs = [], blocking = false, picks = {} }: { prompt: string; output: "video" | "still"; format: NativeOutput; run: boolean; refs?: HandoffRef[]; blocking?: boolean; picks?: Partial<Record<"videoPreview" | "image" | "imageEdit", ModelOverride>> }) {
   try {
     const raw = sessionStorage.getItem(FORM_KEY);
     const saved = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     const formats = saved.formats && typeof saved.formats === "object" ? (saved.formats as Record<string, unknown>) : {};
     // A start from Home runs at once, so it begins from a clean form: no earlier end frame, model pick, seed, cast or look
-    // rides along unseen. Only each output's shape, length and size carry over, as preferences.
+    // rides along unseen. Only each output's shape, length and size carry over, as preferences, with the model and quality
+    // chosen on Home.
     const base = run ? {} : saved;
     sessionStorage.setItem(FORM_KEY, JSON.stringify({
       ...base,
@@ -120,6 +121,7 @@ export function queueGenerateStart({ prompt, output, format, run, refs = [], blo
       // Blocking is chosen on Home and set up on Create, where the layout is reviewed before anything is spent.
       blocking: { mode: blocking && output === "video" ? "model" : "off", scene: null },
       useAs: output === "still" && refs.length > 0 ? "edit" : "keyframe",
+      ...(Object.keys(picks).length ? { picks } : {}),
     }));
     if (run) sessionStorage.setItem(START_KEY, String(Date.now()));
     else sessionStorage.removeItem(START_KEY);

@@ -30,6 +30,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
       <HomeStart
         video={caps.outputs.video}
         image={caps.outputs.image}
+        settingsPicks={{ videoPreview: snap.modelRoles.videoPreview, image: snap.modelRoles.image, imageEdit: snap.modelRoles.imageEdit }}
         canVideo={keyed("videoPreview")}
         canImage={keyed("image")}
         needsBucket={paidWorkNeedsBucket(snap.storage.kind)}

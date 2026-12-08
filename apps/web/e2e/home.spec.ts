@@ -150,3 +150,21 @@ test("Recent shows a recoverable loading and error state", async ({ page }, info
   await recent.getByRole("button", { name: /^Untitled \d+$/ }).first().click();
   await expect(page).toHaveURL(/\/planner\?project=/);
 });
+
+test("Home's output options choose Quality, then a model of that quality, for this job only", async ({ page }) => {
+  await page.request.put("/api/settings", { data: { replicateKey: "fake-token", falKey: "fake-token" } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Output options" }).click();
+  const dialog = page.getByRole("dialog", { name: /output options/i });
+  await dialog.getByRole("tab", { name: "Still" }).click();
+  await expect(dialog.getByRole("link", { name: /Change models in Settings/ })).toHaveCount(0);
+  await dialog.getByRole("combobox", { name: "Quality", exact: true }).click();
+  await page.getByRole("option", { name: "Low", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Model", exact: true }).click();
+  await expect(page.getByRole("option").first()).toBeVisible();
+  const names = await page.getByRole("option").allInnerTexts();
+  await page.keyboard.press("Escape");
+  expect(names.length).toBeGreaterThan(0);
+  for (const name of names) expect(name).toMatch(/Qwen Image 3|Settings default/);
+  await expect(dialog.getByRole("combobox", { name: "Quality", exact: true })).toContainText("Low");
+});
