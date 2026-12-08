@@ -90,7 +90,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   const shapeValue = shapes.includes(aspect) ? aspect : shapes[0] ?? aspect;
   const others = shots.filter(s => s.id !== clip?.id && s.assetId && !s.missing);
   // Extend makes only the seconds it adds; every other edit makes a clip as long as the one it works on.
-  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round((clip?.durationMs ?? 4000) / 1000)) } : null);
+  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round((clip?.durationMs ?? 4000) / 1000)), ...(op === "speech" ? { characters: text.trim().length } : {}) } : null);
 
   // A closed sheet starts over at the list next time.
   useEffect(() => { if (!open) setPhase({ name: "pick" }); }, [open]);

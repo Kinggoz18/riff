@@ -28,7 +28,8 @@ function priced(opts: CallPriceInput) {
   const rates = opts.modelRates ?? {};
   const rate = listedRateFromRaw(opts.pick.id, rates, opts.resolution, opts.generateAudio);
   const units = rate.unit === "run" ? 1 : opts.units ?? 1;
-  const unit = (rate.unit === "second" ? "second" : rate.unit === "image" ? "image" : "request") as NewUsageEntry["unit"];
+  // A voice billed by the character is recorded under the token unit, one to a character, as its provider counts them.
+  const unit = (rate.unit === "second" ? "second" : rate.unit === "image" ? "image" : rate.unit === "character" ? "token" : "request") as NewUsageEntry["unit"];
   const billedUnits = units + (rate.unit === "second" && (opts.billsInput || inputVideoRateListed(rates)) ? opts.inputDurationSec ?? 0 : 0);
   const estimateMicroUsd = rate.unit === "second"
     ? estimateVideoCall({ rates }, { durationSec: units, resolution: opts.resolution ?? "model default", generateAudio: opts.generateAudio ?? false, ...(opts.inputDurationSec !== undefined ? { inputDurationSec: opts.inputDurationSec } : {}), billsInput: opts.billsInput, mode: "reference", referenceImages: 0 })

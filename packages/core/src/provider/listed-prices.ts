@@ -52,6 +52,8 @@ export const FAL_LISTED_RATES: Record<string, Record<string, string>> = {
   // (the page also shows a lower introductory price for a time). Riff asks for one sample. The listed price is kept, so an
   // estimate never under-reports.
   "mirelo-ai/sfx2.0/video-to-audio": { usd_per_second: "0.015" },
+  // https://fal.ai/models/fal-ai/elevenlabs/tts/turbo-v2.5 fetched 2026-12-08: $0.05 for each 1,000 characters.
+  "fal-ai/elevenlabs/tts/turbo-v2.5": { usd_per_character: "0.00005" },
   // https://fal.ai/models/fal-ai/sync-lipsync/v2 fetched 2026-11-12: $3 for each minute of video.
   "fal-ai/sync-lipsync/v2": { usd_per_second: "0.05" },
   // https://fal.ai/models/fal-ai/sam-3/video fetched 2026-11-16: $0.005 for each 16 frames of the clip sent. The estimate does
@@ -102,6 +104,9 @@ export function parseFalPriceList(body: unknown): { prices: FalPrice[]; next: st
 export function falTariff(price: FalPrice): Record<string, string> {
   if (price.currency.toUpperCase() !== "USD") return {};
   const unit = price.unit.toLowerCase();
+  // A price for a number of characters ("1000 characters", "1k characters") is a price for one character.
+  const characters = /^(?:(\d[\d,]*)\s*(k)?\s*)?characters?$/.exec(unit.trim());
+  if (characters) return { usd_per_character: String(price.unitPrice / ((characters[1] ? Number(characters[1].replace(/,/g, "")) : 1) * (characters[2] ? 1000 : 1))) };
   if (/pixel|token|character|gpu|hour|step/.test(unit)) return {};
   if (/minute/.test(unit)) return { usd_per_second: String(price.unitPrice / 60) };
   if (/second/.test(unit)) return { usd_per_second: String(price.unitPrice) };

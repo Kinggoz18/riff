@@ -254,8 +254,9 @@ describe("a call billed by the token has a figure (prices missing, Step 5)", () 
     const opus = listedRateFromRaw("anthropic/claude-opus-4.6", { usd_per_million_input_tokens: "5", usd_per_million_output_tokens: "25" });
     expect(opus).toEqual({ model: "anthropic/claude-opus-4.6", unit: "run", microUsd: (5 * TOKEN_CALL_BOUND.input + 25 * TOKEN_CALL_BOUND.output) });
     expect(listedRateFromRaw("google/gemini-3.1-pro", { usd_per_million_input_tokens: "4", usd_per_million_output_tokens: "18" }).microUsd).toBe(84_000);
-    // A speech model billed only for the words it reads still has an "up to" price: the call's bound of words going in.
-    expect(listedRateFromRaw("minimax/speech-02-turbo", { usd_per_million_input_tokens: "60" })).toEqual({ model: "minimax/speech-02-turbo", unit: "run", microUsd: 60 * TOKEN_CALL_BOUND.input });
+    // A speech model billed only for the words it reads is priced per character: $60 a million is 60 micro-dollars each.
+    expect(listedRateFromRaw("minimax/speech-02-turbo", { usd_per_million_input_tokens: "60" })).toEqual({ model: "minimax/speech-02-turbo", unit: "character", microUsd: 60 });
+    expect(listedRateFromRaw("fal-ai/elevenlabs/tts/turbo-v2.5", { usd_per_character: "0.00005" })).toEqual({ model: "fal-ai/elevenlabs/tts/turbo-v2.5", unit: "character", microUsd: 50 });
     expect(listedRateFromRaw("x/none", {}).microUsd).toBeNull();
     // A per-run price the page lists still wins over the bound.
     expect(listedRateFromRaw("x/both", { usd_per_run: "0.01", usd_per_million_input_tokens: "4", usd_per_million_output_tokens: "18" }).microUsd).toBe(10_000);

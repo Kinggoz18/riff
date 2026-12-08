@@ -43,7 +43,8 @@ export function ChargeLines({ charges, refund, cancelled = false }: { charges: C
           <span>{jobModel(deployment, charge.model)}</span>
           {charge.units && charge.unit && each !== null && charge.units !== 1 ? <span className="text-muted">{unitWords(charge.units, charge.unit)} × {formatPrice(Math.round(each))}</span> : charge.units && charge.unit ? <span className="text-muted">{unitWords(charge.units, charge.unit)}</span> : null}
         </span>
-        <PriceAmount microUsd={paid.microUsd} estimated={paid.estimated} free={paid.free} />
+        {/* A call nobody priced or reported is never shown as costing nothing. */}
+        <PriceAmount microUsd={paid.microUsd} estimated={paid.estimated} free={paid.free} unreported={charge.costSource !== "reported"} />
       </li>;
     })}</ul>
     {refund === "refunded" ? <p className="text-sm text-muted">It failed, so this went back to your balance.</p> : null}

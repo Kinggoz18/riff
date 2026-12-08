@@ -34,6 +34,8 @@ export type PlannerSound = {
   inputs: { product: boolean; track: boolean };
   voiceLines: number;
   voicesMissing: number;
+  /** The missing lines' words in characters, for a voice billed by the character. */
+  voiceCharacters: number;
   voiceWords: number;
   /** Lines whose speaker has no voice: the speech model would read them in its own default. */
   voiceDefaults?: number;

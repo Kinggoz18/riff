@@ -61,3 +61,18 @@ it("reads how many pictures a call asks for from the input Riff built", async ()
   expect(requestedImages({ num_images: 0 })).toBe(1);
   expect(requestedImages(null)).toBe(1);
 });
+
+it("a voiceover on a voice billed by the character is held and recorded by its characters, never as nothing", async () => {
+  const { editUnits } = await import("@riff/core");
+  const { listedCallCost, paidWithEstimate } = await import("./record.js");
+  const line = "Somewhere inside the glass, a storm remembers how to wake.";
+  const units = editUnits({ op: "speech", seconds: null, durationSec: 0, text: line });
+  expect(units).toBe(58);
+  const pick = { provider: "replicate" as const, id: "minimax/speech-02-turbo", version: null };
+  const modelRates = { usd_per_million_input_tokens: "60" };
+  expect(listedCallCost({ pick, modelRates, units })).toBe(3480);
+  const row = paidWithEstimate({ userId: "local", jobId: "job_1", role: "speech", pick, result: { predictionId: "p1", costMicroUsd: 0, costSource: "not_reported", outputs: [] } as never, modelRates, units });
+  expect(row).toMatchObject({ units: 58, unit: "token", estimateMicroUsd: 3480 });
+  // A voice priced per run is one run whatever the words.
+  expect(listedCallCost({ pick: { id: "x/tts" }, modelRates: { usd_per_run: "0.02" }, units })).toBe(20_000);
+});

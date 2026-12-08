@@ -30,6 +30,8 @@ export type EstimateQuery = {
   shots?: number;
   durationsSec?: number[];
   count?: number;
+  /** A voiceover's words in characters, for a voice billed by the character (all lines together). */
+  characters?: number;
   packs?: number;
   motionGuide?: string;
   upscale?: boolean;
@@ -82,6 +84,7 @@ export function estimateParams(query: EstimateQuery): string {
   if (query.durationsSec?.length) params.set("durationsSec", query.durationsSec.join(","));
   if (query.shots !== undefined) params.set("shots", String(query.shots));
   if (query.count !== undefined) params.set("count", String(query.count));
+  if (query.characters !== undefined) params.set("characters", String(query.characters));
   if (query.packs !== undefined) params.set("packs", String(query.packs));
   if (query.motionGuide) params.set("motionGuide", query.motionGuide);
   if (query.upscale) params.set("upscale", "1");

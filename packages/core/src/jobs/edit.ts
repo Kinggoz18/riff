@@ -351,9 +351,12 @@ export function outputAsks(schema: OpenApiSchema | null | undefined, want: { wid
   return out;
 }
 
-/** The units an edit is paid for: one run for a voiceover, the seconds added for Extend, the clip's length for the rest. */
-export function editUnits(payload: Pick<EditPayload, "op" | "seconds" | "durationSec">): number {
-  if (payload.op === "speech") return 1;
+/**
+ * The units an edit is paid for, in its model's price unit: a voiceover's characters (a voice priced per run counts one
+ * run whatever this says), the seconds added for Extend, the clip's length for the rest.
+ */
+export function editUnits(payload: Pick<EditPayload, "op" | "seconds" | "durationSec"> & { text?: string }): number {
+  if (payload.op === "speech") return Math.max(1, (payload.text ?? "").length);
   if (payload.op === "extend" && payload.seconds) return Math.max(1, Math.round(payload.seconds));
   return Math.max(1, Math.round(payload.durationSec));
 }

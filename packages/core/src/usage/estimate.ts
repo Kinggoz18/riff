@@ -4,7 +4,8 @@ import type { MicroUsd } from "../types.js";
 import { estimateVideo, estimateVideoCall, inputVideoRateListed } from "../provider/rates.js";
 import { modelIdKey } from "../provider/real-faces.js";
 
-export type RateUnit = "second" | "image" | "run";
+/** `character`: a model billed for the words it reads (a voice), one character at a time. */
+export type RateUnit = "second" | "image" | "run" | "character";
 
 export type ListedRate = {
   model: string;
@@ -57,7 +58,7 @@ export const DEFAULT_ESTIMATE_SETTINGS: EstimateSettings = {
   perJobCalls: DEFAULT_BUDGET.perJobCalls,
 };
 
-export type CallPlanItem = { label: string; model: string; calls: number; durationSec?: number; images?: number; resolution?: string; generateAudio?: boolean; inputDurationSec?: number; billsInput?: boolean };
+export type CallPlanItem = { label: string; model: string; calls: number; durationSec?: number; images?: number; /** The words a model billed by the character reads. */ characters?: number; resolution?: string; generateAudio?: boolean; inputDurationSec?: number; billsInput?: boolean };
 
 function veoAudioRateUnknown(id: string, generateAudio: boolean, rates: Record<string, string>): boolean {
   if (!generateAudio || modelIdKey(id) !== "google/veo-3.1") return false;
@@ -73,7 +74,7 @@ export function priceCallPlan(plan: CallPlanItem[], rates: RateTable): EstimateL
       : generateAudio && modelIdKey(call.model) === "google/veo-3.1"
         ? { model: call.model, unit: "second" as const, microUsd: null }
         : cached;
-    const quantity = rate.unit === "second" ? call.durationSec === undefined ? undefined : call.durationSec + ((call.billsInput || (cached.tariffs && inputVideoRateListed(cached.tariffs))) ? call.inputDurationSec ?? 0 : 0) : rate.unit === "image" ? (call.images ?? 1) : 1;
+    const quantity = rate.unit === "second" ? call.durationSec === undefined ? undefined : call.durationSec + ((call.billsInput || (cached.tariffs && inputVideoRateListed(cached.tariffs))) ? call.inputDurationSec ?? 0 : 0) : rate.unit === "image" ? (call.images ?? 1) : rate.unit === "character" ? Math.max(1, call.characters ?? 1) : 1;
     const units = quantity === undefined ? undefined : quantity * call.calls;
     return { label: call.label, model: call.model, calls: call.calls, units, unit: rate.unit, microUsd: units === undefined || rate.microUsd === null ? null : cached.tariffs && rate.unit === "second" ? (() => { const value = estimateVideoCall({ rates: cached.tariffs }, { durationSec: call.durationSec ?? 0, resolution: call.resolution ?? "model default", generateAudio, mode: "reference", referenceImages: 0, inputDurationSec: call.inputDurationSec, billsInput: call.billsInput }); return value === null ? null : value * call.calls; })() : lineCost(rate, units) };
   });
@@ -97,7 +98,7 @@ export type EstimateJob = EnabledCalls & (
     }
   | { kind: "image"; count: number; model: string }
   | { kind: "matte"; model: string; durationSec: number }
-  | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number }
+  | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** A voiceover's words, for a voice billed by the character. */ characters?: number }
   | { kind: "style-previews"; packs: number; model: string }
   | { kind: "plan"; model: string; count?: number; repair?: boolean }
   | { kind: "qa"; model: string }
@@ -133,6 +134,12 @@ export function listedRateFromRaw(id: string, rates: Record<string, string>, res
     { durationSec: 1, resolution, mode: "text", generateAudio, referenceImages: 0 },
   );
   if (perSecond !== null) return { model: id, unit: "second", microUsd: perSecond };
+  // A voice billed for the words it reads: a price per character, or per input token, which a speech model counts one to a
+  // character (MiniMax's speech models are priced per million characters).
+  const perCharacter = Number(rates.usd_per_character);
+  if (Number.isFinite(perCharacter) && perCharacter > 0) return { model: id, unit: "character", microUsd: perCharacter * 1_000_000 };
+  const inputOnly = Number(rates.usd_per_million_input_tokens);
+  if (rates.usd_per_million_output_tokens === undefined && Number.isFinite(inputOnly) && inputOnly > 0) return { model: id, unit: "character", microUsd: inputOnly };
   for (const [key, raw] of Object.entries(rates)) {
     const k = key.toLowerCase();
     // A fee for each request rides on a price per second; alone it is not the price of a run.
@@ -145,9 +152,7 @@ export function listedRateFromRaw(id: string, rates: Record<string, string>, res
   }
   // Billed by the token, and the provider reports no count for a call. One call is priced at a named upper bound of what
   // Riff sends and asks back, so a planner call or a check has a figure, not "no price listed".
-  // A model priced only by what goes in (a speech model bills the words it reads) has no price for what comes back.
-  const listed = (raw: string | undefined) => (raw === undefined ? 0 : Number(raw));
-  const tokenIn = listed(rates.usd_per_million_input_tokens), tokenOut = listed(rates.usd_per_million_output_tokens);
+  const tokenIn = Number(rates.usd_per_million_input_tokens), tokenOut = Number(rates.usd_per_million_output_tokens);
   if (Number.isFinite(tokenIn) && Number.isFinite(tokenOut) && tokenIn + tokenOut > 0) {
     return { model: id, unit: "run", microUsd: usdToMicros((tokenIn * TOKEN_CALL_BOUND.input + tokenOut * TOKEN_CALL_BOUND.output) / 1_000_000) };
   }
@@ -222,7 +227,7 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
   }
   if (job.kind === "edit") {
     const calls = Math.max(1, Math.floor(job.count ?? 1));
-    const lines = job.perRun ? [runLine("Edit", job.model, calls, rates)] : priceCallPlan([{ label: "Edit", model: job.model, calls, durationSec: Math.max(0, job.durationSec) }], rates);
+    const lines = job.perRun ? priceCallPlan([{ label: "Edit", model: job.model, calls, images: 1, characters: job.characters }], rates) : priceCallPlan([{ label: "Edit", model: job.model, calls, durationSec: Math.max(0, job.durationSec) }], rates);
     const oneTake = sumLines(lines);
     return { oneTake, upTo: oneTake, lines };
   }

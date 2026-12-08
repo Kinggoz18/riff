@@ -35,6 +35,7 @@ export async function GET(req: Request) {
         durationsSec: (url.searchParams.get("durationsSec") ?? "").split(",").filter(Boolean).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, 50),
         shots: Number(url.searchParams.get("shots") ?? "1"),
         count: Number(url.searchParams.get("count") ?? "1"),
+        characters: Number(url.searchParams.get("characters") ?? "0"),
         packs: Number(url.searchParams.get("packs") ?? "1"),
         motionGuide: url.searchParams.get("motionGuide") ?? "fast",
         upscale: url.searchParams.get("upscale") === "1",

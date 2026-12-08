@@ -34,6 +34,8 @@ export type EstimateQuery = {
   shots: number;
   durationsSec?: number[];
   count: number;
+  /** A voiceover's words in characters, all lines together, for a voice billed by the character. */
+  characters?: number;
   packs: number;
   motionGuide: string;
   upscale: boolean;
@@ -114,7 +116,9 @@ export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>
   switch (query.kind) {
     case "edit": {
       const op = EDIT_OPS.find((o) => o === query.op) ?? "fix";
-      return { kind: "edit", model: roleId(roles, EDIT_ROLE[op]), durationSec, perRun: op === "speech", count: Math.max(1, query.count) };
+      const count = Math.max(1, query.count);
+      const characters = Number.isFinite(query.characters) && (query.characters ?? 0) > 0 ? Math.ceil(query.characters! / count) : undefined;
+      return { kind: "edit", model: roleId(roles, EDIT_ROLE[op]), durationSec, perRun: op === "speech", count, ...(op === "speech" && characters ? { characters } : {}) };
     }
     case "matte":
       return { kind: "matte", durationSec, model: cutoutPickIn(roster, parseRolePick(roles.image ?? "")?.provider ?? "replicate", "video")?.id ?? "" };
