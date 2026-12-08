@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { falListedRates, falTariff, replicateListedRates } from "../provider/listed-prices.js";
-import { uniquePresetPins } from "../provider/presets.js";
+import { presetFor, uniquePresetPins } from "../provider/presets.js";
 import { estimate, lineCost, listedRateFromRaw } from "./estimate.js";
 
 /** A model that costs money is never priced at nothing: it has a price above 0, or none at all, which the app says. */
@@ -31,6 +31,20 @@ describe("voices billed by the character", () => {
     const rate = listedRateFromRaw("minimax/speech-02-turbo", replicateListedRates("minimax/speech-02-turbo"));
     expect(rate).toMatchObject({ unit: "character", microUsd: 60 });
     expect(lineCost(rate, 58)).toBe(3480);
+  });
+
+  it("the default voice on each provider prices a real 58-character line above 0, as the sheet shows it", () => {
+    const line = "Somewhere inside the glass, a storm remembers how to wake.";
+    expect(line).toHaveLength(58);
+    const shown = (provider: "replicate" | "fal") => {
+      const pin = presetFor("speech", provider)!;
+      const rates = { [pin.id]: listedRateFromRaw(pin.id, ratesOf(provider, pin.id)) };
+      return { id: pin.id, oneTake: estimate({ kind: "edit", model: pin.id, durationSec: 0, perRun: true, characters: line.length }, rates).oneTake };
+    };
+    // Replicate's default is MiniMax at $60 a million input tokens, one to a character: $0.00348.
+    expect(shown("replicate")).toEqual({ id: "minimax/speech-02-turbo", oneTake: 3480 });
+    // fal's default is ElevenLabs at $0.05 for 1,000 characters: $0.0029.
+    expect(shown("fal")).toEqual({ id: "fal-ai/elevenlabs/tts/turbo-v2.5", oneTake: 2900 });
   });
 
   it("ElevenLabs on fal is $0.05 for 1,000 characters", () => {
