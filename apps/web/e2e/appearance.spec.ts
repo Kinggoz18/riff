@@ -9,15 +9,15 @@ const look = (page: Page, name: string) => page.getByRole("radiogroup", { name: 
 
 test.beforeEach(async ({ page }) => {
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14 } });
-  await page.request.put("/api/appearance", { data: { appearance: "system" } });
+  await page.request.put("/api/appearance", { data: { appearance: "dark" } });
 });
 test.afterEach(async ({ page }) => {
-  await page.request.put("/api/appearance", { data: { appearance: "system" } });
+  await page.request.put("/api/appearance", { data: { appearance: "dark" } });
 });
 
 test("Light applies at once, is drawn by the server on the next visit, and survives a reload", async ({ page }) => {
   await page.goto("/settings/appearance");
-  await expect(look(page, "System")).toBeChecked();
+  await expect(look(page, "Dark")).toBeChecked();
   expect(await background(page)).toBe(DARK_BG);
   await look(page, "Light").check();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "riff-light");
@@ -38,6 +38,7 @@ test("Light applies at once, is drawn by the server on the next visit, and survi
 });
 
 test("System follows the device, and switches when the device does, with no reload", async ({ page }) => {
+  await page.request.put("/api/appearance", { data: { appearance: "system" } });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
@@ -70,7 +71,7 @@ test("Appearance and Themes are one choice, so they never disagree", async ({ pa
   const dir = join(process.env.RIFF_DATA_DIR!, "extensions", "paper");
   try {
     await page.goto("/settings/extensions?section=themes");
-    await expect(page.locator("[data-themes-system]")).toBeVisible();
+    await expect(page.locator("[data-theme-option=riff-dark]")).toHaveAttribute("aria-checked", "true");
     await page.locator("[data-theme-option=riff-light]").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "riff-light");
     await page.goto("/settings/appearance");

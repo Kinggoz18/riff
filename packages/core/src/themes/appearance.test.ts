@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { appearanceChoice, appearanceOf, isAppearance, systemThemeCss, SYSTEM_THEME } from "./appearance.js";
+import { appearanceChoice, appearanceOf, isAppearance, systemThemeCss, SYSTEM_THEME, DEFAULT_APPEARANCE_CHOICE } from "./appearance.js";
 import { RIFF_DARK, RIFF_LIGHT, themeCss } from "./themes.js";
 
 describe("appearance", () => {
   it("reads System, Light and Dark from the one saved theme value, and a theme of the person's own as none of them", () => {
-    expect(appearanceOf(null)).toBe("system");
+    expect(appearanceOf(null)).toBe("dark");
+    expect(DEFAULT_APPEARANCE_CHOICE).toBe(RIFF_DARK.id);
     expect(appearanceOf(SYSTEM_THEME)).toBe("system");
     expect(appearanceOf(RIFF_LIGHT.id)).toBe("light");
     expect(appearanceOf(RIFF_DARK.id)).toBe("dark");

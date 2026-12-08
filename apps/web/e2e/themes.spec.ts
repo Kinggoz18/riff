@@ -10,9 +10,8 @@ test("Riff Light applies at once, is kept, reads well on the main pages, and Rif
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14 } });
   try {
     await page.goto("/settings/extensions?section=themes");
-    // Riff follows the device until a theme is picked: no theme is on, and Themes says so.
-    await expect(page.locator("[data-themes-system]")).toBeVisible();
-    await expect(page.locator("[data-theme-option=riff-dark]")).toHaveAttribute("aria-checked", "false");
+    // Riff Dark is on until a theme is picked.
+    await expect(page.locator("[data-theme-option=riff-dark]")).toHaveAttribute("aria-checked", "true");
     const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.locator("[data-theme-option=riff-light]").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "riff-light");
@@ -30,10 +29,10 @@ test("Riff Light applies at once, is kept, reads well on the main pages, and Rif
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${route} overflows`).toBe(true);
     }
   } finally {
-    await page.request.put("/api/appearance", { data: { appearance: "system" } });
+    await page.request.put("/api/appearance", { data: { appearance: "dark" } });
   }
   await page.goto("/settings/extensions?section=themes");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "riff-dark");
 });
 
 test("a theme extension adds a theme, and one that is hard to read is refused with the pair that fails", async ({ page }) => {
@@ -61,6 +60,6 @@ test("a theme extension adds a theme, and one that is hard to read is refused wi
     await expect(page.locator("html")).toHaveAttribute("data-theme", "riff-dark");
   } finally {
     rmSync(dir, { recursive: true, force: true });
-    await page.request.put("/api/appearance", { data: { appearance: "system" } });
+    await page.request.put("/api/appearance", { data: { appearance: "dark" } });
   }
 });

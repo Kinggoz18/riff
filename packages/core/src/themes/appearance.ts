@@ -10,15 +10,16 @@ export type Appearance = (typeof APPEARANCES)[number];
 
 /** The saved theme value that follows the device. */
 export const SYSTEM_THEME = "system";
-/** What Riff looks like before anyone picks. */
-export const DEFAULT_APPEARANCE_CHOICE = SYSTEM_THEME;
+/** What Riff looks like before anyone picks: dark. System and Light are a choice. */
+export const DEFAULT_APPEARANCE_CHOICE = RIFF_DARK.id;
 
 /** The theme each fixed appearance is. */
 export const APPEARANCE_THEME_IDS: Readonly<Record<Exclude<Appearance, "system">, string>> = { light: RIFF_LIGHT.id, dark: RIFF_DARK.id };
 
 /** The appearance a saved theme value is, or null for a theme of the person's own (from a theme extension). */
 export function appearanceOf(choice: string | null | undefined): Appearance | null {
-  if (!choice || choice === SYSTEM_THEME) return "system";
+  if (!choice) return appearanceOf(DEFAULT_APPEARANCE_CHOICE);
+  if (choice === SYSTEM_THEME) return "system";
   if (choice === APPEARANCE_THEME_IDS.light) return "light";
   if (choice === APPEARANCE_THEME_IDS.dark) return "dark";
   return null;

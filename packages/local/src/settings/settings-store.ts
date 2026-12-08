@@ -211,7 +211,7 @@ export class SettingsStore {
     return this.get<string>("routingMode") === "auto" ? "auto" : "settings";
   }
 
-  /** The chosen theme's id, or "system" to follow the device; following the device when unset. */
+  /** The chosen theme's id, or "system" to follow the device; dark when unset. */
   getTheme(): string {
     const raw = this.get<unknown>("theme");
     return typeof raw === "string" && raw ? raw : DEFAULT_APPEARANCE_CHOICE;
