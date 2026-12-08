@@ -29,7 +29,9 @@ test("a vertical template sets the plan options without spending", async ({ page
   await page.goto("/");
   await page.getByRole("button", { name: "UGC ad", exact: true }).click();
   await expect(page.getByRole("tab", { name: "Script" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("button", { name: "Plan options" })).toContainText("9:16");
+  // The chip shows the plan's options. On phones it is hidden from the header (Plan options is the first item in Plan tools there),
+  // so it is read where it is, not by its visible role.
+  await expect(page.locator("[data-plan-options] .kit-plan-chip")).toContainText("9:16");
   await expect.poll(() => boxes(page)).toMatch(/5 shots/);
 });
 
