@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FieldLabel } from "./fields";
+import { ForgetLearned } from "./forget-learned";
 import { SaveBar, SettingsBody, savePatch, useSettingsSnapshot } from "./settings-state";
 
 export function SettingsAdvanced() {
@@ -67,42 +68,9 @@ export function SettingsAdvanced() {
           </label>
           <p className="-mt-2 text-muted">Connected apps must name a spending limit. Your budget caps still apply. Apps can read your library and estimates either way.</p>
           <SaveBar busy={busy} saved={saved} onSave={save} />
-          <ForgetLearned />
+          <ForgetLearned layout="advanced" />
         </>
       ) : null}
     </SettingsBody>
-  );
-}
-
-/** Clears the local record of which takes you kept, used and reshot. It only helps Riff learn on this computer. */
-function ForgetLearned() {
-  const [state, setState] = useState<"idle" | "confirm" | "working" | "done" | "error">("idle");
-  const [removed, setRemoved] = useState(0);
-  async function forget() {
-    setState("working");
-    try {
-      const res = await fetch("/api/harness/verdicts", { method: "DELETE" });
-      const body = (await res.json().catch(() => ({}))) as { removed?: number };
-      if (!res.ok) { setState("error"); return; }
-      setRemoved(body.removed ?? 0);
-      setState("done");
-    } catch { setState("error"); }
-  }
-  return (
-    <div className="grid gap-2 border-t border-hairline pt-4" data-forget-learned>
-      <p className="label text-xs text-muted">What Riff learned</p>
-      <p className="text-sm text-muted">Riff keeps a private list of which takes you kept, used and reshot, so it can tune its suggestions. It never leaves this computer.</p>
-      {state === "confirm" ? (
-        <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Forget what Riff learned">
-          <p className="text-sm">Forget it all? This cannot be undone.</p>
-          <button type="button" className="btn-outline cut-sm min-h-11 px-4 text-sm" onClick={() => void forget()}>Forget</button>
-          <button type="button" className="min-h-11 px-3 text-sm text-muted" onClick={() => setState("idle")}>Cancel</button>
-        </div>
-      ) : (
-        <button type="button" className="btn-outline cut-sm min-h-11 w-fit px-4 text-sm" disabled={state === "working"} onClick={() => setState("confirm")}>Forget what Riff learned</button>
-      )}
-      {state === "done" ? <p className="text-sm" role="status">{removed === 0 ? "Nothing to forget." : `Forgot ${removed} ${removed === 1 ? "entry" : "entries"}.`}</p> : null}
-      {state === "error" ? <p className="text-sm" role="alert">That could not be cleared. Try again.</p> : null}
-    </div>
   );
 }

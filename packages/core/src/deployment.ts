@@ -375,14 +375,17 @@ export const KEY_ROUTES = ["/settings/keys", "/api/settings/test-key"] as const;
 
 /** True for the keys page in a deployment whose keys come from the server's environment. */
 /**
- * Settings → Storage, its connection test, moving files to a new bucket, and the first-run setup whose steps are keys and storage. Only a deployment where the person sets the shared settings serves them; where
- * the service owns them (`settings` is "service") the bucket is the service's own and private, so both answer 404.
+ * The pages and routes of settings that one person owns: Storage, its connection test, moving files to a new bucket,
+ * the first-run setup (keys and storage), and Advanced (file retention, auto-tagging, letting apps start paid jobs,
+ * choosing models for every shot). Only a deployment where the person sets the shared settings has them. Where the
+ * service owns them (`settings` is "service") they are not built at all (`page.own-settings.tsx`, `next.config.ts`),
+ * and these paths answer 404 and are never linked.
  */
-export const STORAGE_ROUTES = ["/settings/storage", "/api/settings/test-storage", "/api/settings/migrate", "/onboarding"] as const;
+export const OWN_SETTINGS_ROUTES = ["/settings/storage", "/api/settings/test-storage", "/api/settings/migrate", "/onboarding", "/settings/advanced"] as const;
 
-/** True for the Storage page or its test where the service owns the settings, which answer 404. */
-export function storageRouteHidden(deployment: Deployment, pathname: string): boolean {
-  return deployment.settings === "service" && STORAGE_ROUTES.some((prefix) => under(pathname, prefix));
+/** True for a page or route of the person's own settings where the service owns the settings. */
+export function ownSettingsRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.settings === "service" && OWN_SETTINGS_ROUTES.some((prefix) => under(pathname, prefix));
 }
 
 /** Settings → Budget. Only a deployment where the person sets their own caps serves it; elsewhere the caps are fixed. */

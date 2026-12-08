@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, BUDGET_ROUTES, budgetRouteHidden, STORAGE_ROUTES, storageRouteHidden, SUPPORT_ROUTES, CONTACT_ROUTES, supportRouteHidden } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, BUDGET_ROUTES, budgetRouteHidden, OWN_SETTINGS_ROUTES, ownSettingsRouteHidden, SUPPORT_ROUTES, CONTACT_ROUTES, supportRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 
@@ -367,12 +367,14 @@ describe("guests", () => {
     }
   });
 
-  it("serves Storage only where the person sets the shared settings: Riff Online's bucket is the service's own", () => {
-    for (const path of [...STORAGE_ROUTES, "/settings/storage/anything"]) {
-      expect(storageRouteHidden(LOCAL, path), path).toBe(false);
-      expect(storageRouteHidden(ONLINE, path), path).toBe(true);
+  it("serves Storage, setup and Advanced only where the person sets the shared settings: Riff Online's are the service's own", () => {
+    for (const path of [...OWN_SETTINGS_ROUTES, "/settings/storage/anything"]) {
+      expect(ownSettingsRouteHidden(LOCAL, path), path).toBe(false);
+      expect(ownSettingsRouteHidden(ONLINE, path), path).toBe(true);
     }
-    expect(storageRouteHidden(ONLINE, "/settings")).toBe(false);
-    expect(storageRouteHidden(ONLINE, "/settings/storages")).toBe(false);
+    expect(ownSettingsRouteHidden(ONLINE, "/settings")).toBe(false);
+    expect(ownSettingsRouteHidden(ONLINE, "/settings/storages")).toBe(false);
+    expect(ownSettingsRouteHidden(ONLINE, "/settings/advanced")).toBe(true);
+    expect(ownSettingsRouteHidden(ONLINE, "/settings/account")).toBe(false);
   });
 });

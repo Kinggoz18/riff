@@ -120,7 +120,7 @@ test("Settings keeps a single section and Models only shows role controls under 
     await expect(page.getByRole("combobox", { name: "Settings section" })).toBeVisible();
   } else {
     const nav = page.getByRole("navigation", { name: "Settings", exact: true });
-    await expect(nav.getByRole("link")).toHaveText(["Keys", "Storage", "Models", "Quality", "Budget", "Extensions", "Advanced"]);
+    await expect(nav.getByRole("link")).toHaveText(["Keys", "Appearance", "Storage", "Models", "Quality", "Budget", "Extensions", "Advanced"]);
     await expect(nav.getByRole("link", { name: "Models", exact: true })).toHaveAttribute("aria-current", "page");
   }
   await snap(page, modelsShotDir, info, "settings-models");

@@ -1,4 +1,4 @@
-import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX, VIDEO_IMPORT_MAX_SEC, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden, storageRouteHidden } from "@riff/core";
+import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX, VIDEO_IMPORT_MAX_SEC, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden, ownSettingsRouteHidden } from "@riff/core";
 import { deployment } from "@/brand";
 import { CONTRACT_ROWS, MODEL_SCHEMA_ROWS, PROVIDER_MANIFEST_ROWS, THEME_TOKEN_ROWS, TOOL_ROWS, referenceLines } from "./extension-reference";
 
@@ -1013,7 +1013,8 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
           "With Fast chosen in Settings, Quality, nothing is remade for you. A miss shows Identity 62, under 70. with Reshoot and Keep this take.",
           "Choose Careful to remake a failed take up to the cap without waiting. The same why line stays on screen, plus Reshooting · take 2 of 3. Keep this take stops the loop.",
           "Model and Quality are in Create's output options. They change this job only: Quality sets the Low, Medium or High pick for the role, Model picks any listed model from a provider with a saved key. Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
-          "Choose models for me, in Settings, Advanced, lets Create and Planner pick a model for each shot. How Riff picks a model, in this guide, explains the rules.",
+          // Advanced is the person's own settings; where the service owns them there is no such page (`OWN_SETTINGS_ROUTES`).
+          (ed) => (ed.settings === "person" ? "Choose models for me, in Settings, Advanced, lets Create and Planner pick a model for each shot. How Riff picks a model, in this guide, explains the rules." : null),
           "Make it HD has two ways. Finish this take enlarges the exact draft you approved and costs a fraction of a re-render; it is the default for a draft of 720 lines or more. Re-render in HD makes the clip again on the final model; it is the default for a smaller draft, where an enlarged picture would look soft. Both show their price, and the one you pick is frozen in the job.",
           "Look can add lens, light and texture words, such as Natural film. The take saves its effective Look for reshoot and HD.",
           "In Advanced for a still, Make two and pick the better makes two stills and runs one check that picks the closer match. The picked still comes first; the other is kept and linked as See the other. It costs two stills and one check, both in the price shown before you start.",
@@ -1043,7 +1044,8 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         body: [
           "When a still or clip lands, Riff asks for short lowercase labels and stores them on the asset.",
           "Assets shows them as quiet chips. Search finds an item by a tag.",
-          "Turn Auto-tag new items off in Settings, Advanced, if you do not want labels.",
+          // Advanced is the person's own settings; where the service owns them there is no such page (`OWN_SETTINGS_ROUTES`).
+          (ed) => (ed.settings === "person" ? "Turn Auto-tag new items off in Settings, Advanced, if you do not want labels." : null),
         ],
         related: [{ href: "/library", label: "Open Assets" }, toolLink("auto-tags")],
       },
@@ -1107,6 +1109,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
       {
         id: "routing",
         title: "Choose models for me",
+        ownSetup: true,
         summary: "Automatic routing picks the model for each shot. It is off until you turn it on.",
         body: [
           "Turn on Choose models for me in Settings, Advanced. Create and Planner then pick a model for each new draft. Recast always uses your saved picks.",
@@ -1464,7 +1467,7 @@ export const GUIDE_SETTINGS_PAGES: Readonly<Record<string, string>> = { Keys: "/
 
 /** A link a deployment can follow: not a hidden tool's page, nor the catalog page of an entry the deployment leaves out. */
 export function linkShown(ed: Deployment, href: string): boolean {
-  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href) || budgetRouteHidden(ed, href) || storageRouteHidden(ed, href)) return false;
+  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href) || budgetRouteHidden(ed, href) || ownSettingsRouteHidden(ed, href)) return false;
   const catalog = /^\/(?:features|tools)\/([^/?#]+)/.exec(href);
   const row = catalog ? catalogById(catalog[1]!) : null;
   return !row || catalogShown(row, ed);

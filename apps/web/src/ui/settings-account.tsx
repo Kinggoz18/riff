@@ -7,6 +7,7 @@ import type { AccountSettings } from "@riff/core";
 import { sendJson, type Fail } from "@/settings/api";
 import { ConfirmDialog } from "./dialog";
 import { ErrorLine, FieldLabel } from "./fields";
+import { ForgetLearned } from "./forget-learned";
 
 /** The section a step's outcome is shown under. */
 type Where = "account" | "in" | "delete";
@@ -178,6 +179,8 @@ export function SettingsAccount({ account }: { account: AccountSettings }) {
         <p className="settings-page-note text-xs text-muted">A question, a billing problem or something not working? We reply by email.</p>
         <Link className="btn-quiet settings-page-lone min-h-11 inline-flex w-fit items-center" href="/contact">Contact us</Link>
       </section>
+
+      <ForgetLearned layout="account" />
 
       <section className="settings-page-section" aria-labelledby="account-delete">
         <h2 id="account-delete" className="label text-xs text-muted">Delete account</h2>

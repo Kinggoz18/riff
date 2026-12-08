@@ -20,9 +20,24 @@ const servicePagesModule = process.env.RIFF_SERVICE_PAGES_MODULE?.trim() || null
 // free app and then the online service in one checkout reused the free app's compiled services in the online build.
 const buildVariant = JSON.stringify({ services: servicesModule, pages: servicePagesModule, external: servicesExternal, fixtures: process.env.RIFF_E2E === "1" });
 
+/**
+ * Route files a deployment builds beyond the usual ones (`page.tsx`, `route.ts`). A file named `page.own-settings.tsx` or
+ * `route.own-settings.ts` belongs to settings one person owns (`deployment.settings` is "person": Storage, first-run setup,
+ * Advanced), and `*.own-keys.*` to keys saved in Settings (`deployment.secrets` is "saved"). A deployment without them never
+ * builds those files, so it has no such page or route at all, not one that is hidden. `next-config.test.ts` checks this
+ * list against every deployment's record.
+ */
+export const OWN_ROUTE_FILES: Readonly<Record<string, readonly string[]>> = { local: ["own-settings", "own-keys"], online: [] };
+
+export function pageExtensionsFor(deploymentName: string | undefined): string[] {
+  const own = OWN_ROUTE_FILES[deploymentName?.trim() || "local"] ?? [];
+  return [...own.flatMap((kind) => [`${kind}.tsx`, `${kind}.ts`]), "tsx", "ts", "jsx", "js"];
+}
+
 const PUBLIC_FILES = ["/fonts/:path*", "/art/:path*", "/styles/:path*", "/guide/:path*", "/layout/:path*", "/favicon.ico"];
 
 const config: NextConfig = {
+  pageExtensions: pageExtensionsFor(process.env.RIFF_DEPLOYMENT),
   output: "standalone",
   // The proxy's rewrites (a hidden tool's 404, the service pages' host) name the address the server was started on, and
   // this keeps Next from turning that back into `localhost`: Next compares rewrites with the started address (127.0.0.1

@@ -2056,7 +2056,7 @@ export async function writeProjectMemory(projectId: string, expectedRevision: nu
   return s.repository.updateProjectMemory(user.id, projectId, expectedRevision, patch);
 }
 
-/** Settings > Advanced > Forget what Riff learned. */
+/** Forget what Riff learned: Settings > Advanced in the free app, Settings > Account where people sign in. */
 export async function forgetVerdicts() {
   const s = await getServices();
   const user = await identity.currentUser();
