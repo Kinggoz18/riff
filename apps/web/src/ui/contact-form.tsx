@@ -9,6 +9,7 @@ import { useBotCheck } from "./bot-check";
 import { ErrorLine, FieldLabel } from "./fields";
 import { Select } from "./select";
 import { WelcomeFrame } from "./welcome-frame";
+import { Wordmark } from "./wordmark";
 
 /**
  * The contact page: the sign-in card's layout, with what it's about, where to reply, the message and, folded away, the
@@ -24,7 +25,6 @@ export function ContactForm({ email: signedInEmail, botCheck, signedIn }: { emai
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Fail | null>(null);
   const [ref, setRef] = useState<string | null>(null);
-  const { logo } = brand;
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -57,7 +57,7 @@ export function ContactForm({ email: signedInEmail, botCheck, signedIn }: { emai
   if (ref) {
     return (
       <WelcomeFrame label="Contact us">
-        <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
+        <Wordmark width={112} height={38} />
         <h1 className="setup-question">Thanks. We&apos;ll reply by email.</h1>
         <p className="text-sm text-muted" role="status" data-ticket={ref}>Your ticket is {ref}. We sent a copy to {email}.</p>
         <div className="sign-in-alt"><Link className="btn-quiet min-h-11 inline-flex w-fit items-center" href="/">Back to Riff</Link></div>
@@ -67,7 +67,7 @@ export function ContactForm({ email: signedInEmail, botCheck, signedIn }: { emai
 
   return (
     <WelcomeFrame label="Contact us">
-      <img src={logo.src} srcSet={`${logo.src} 1x, ${logo.src2x} 2x`} alt={logo.alt} width={112} height={38} />
+      <Wordmark width={112} height={38} />
       <h1 className="setup-question">How can we help?</h1>
       <form className="setup-fields" aria-label="Contact us" onSubmit={(e) => void onSubmit(e)}>
         <div>
