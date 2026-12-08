@@ -187,12 +187,10 @@ export async function testProviderClient(
         version.id,
       );
       loaded.set(pin.id, model);
-      for (const row of sameAs(pin)) {
-        if (roleMatches(row.role, model.caps)) {
-          const option = optionFor(model, kind);
-          pushUnique(lists[row.role], { ...option, id: listedPresetId(row), name: row.name });
-        } else addDead(row);
-      }
+      // A preset is a reviewed pick for its role, so it is offered there once its schema loads, even where the schema's
+      // field names do not show the role (a stem field named `isolate_stem`, an upscaler with no scale field). Only a pin
+      // that cannot be read is dead. Other roles still follow what the schema shows, below.
+      for (const row of sameAs(pin)) pushUnique(lists[row.role], { ...optionFor(model, kind), id: listedPresetId(row), name: row.name });
     };
 
     const [first, ...rest] = uniquePins;

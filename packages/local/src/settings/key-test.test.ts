@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MODEL_ROLES, RiffError, parseRolePick, picksForTier, providerPresets, uniquePresetPins, type ProviderClient } from "@riff/core";
+import { FAL_SCHEMA_SNAPSHOT, MODEL_ROLES, REPLICATE_SCHEMA_SNAPSHOT, RiffError, listedPresetId, parseRolePick, picksForTier, providerPresets, uniquePresetPins, type ProviderClient } from "@riff/core";
 import { loadConnectedLists, testProviderClient, testProviderKey } from "./key-test.js";
 import { DEFAULT_ROLES } from "./settings-store.js";
 
@@ -167,4 +167,25 @@ it("checks current model schemas instead of archived preset versions", async () 
   expect(result.ok).toBe(true);
   const current = [...new Set(uniquePresetPins().filter(pin => pin.provider === "replicate").map(pin => pin.id))];
   expect(seen.sort()).toEqual(current.map(id => `${id}:${id}`).sort());
+});
+
+describe("every preset is offered in its role's list", () => {
+  // Each pin answers with its recorded schema, as the provider would; Settings, Models lists a preset only when that schema
+  // passes its role's check, so a preset missing here is one a person would have to type.
+  const recorded = { replicate: REPLICATE_SCHEMA_SNAPSHOT, fal: FAL_SCHEMA_SNAPSHOT } as const;
+  it.each(["replicate", "fal"] as const)("%s", async (kind) => {
+    const client = pinClient(kind, async (id) => {
+      const schema = (recorded[kind] as Record<string, unknown>)[id];
+      if (!schema) throw new RiffError("provider_unavailable", "No recorded schema.", "");
+      return { id: `${id}@recorded`, schema } as never;
+    });
+    const result = await testProviderClient(client, kind);
+    if (!result.ok) throw new Error(result.message);
+    const rows = providerPresets().filter((row) => row.provider === kind && (recorded[kind] as Record<string, unknown>)[row.id]);
+    expect(rows.length).toBeGreaterThan(0);
+    const missing = rows.filter((row) => !result.lists[row.role].some((option) => option.id === listedPresetId(row))).map((row) => `${row.role} ${row.id}`);
+    expect(missing, "presets missing from their role's list").toEqual([]);
+    expect(result.deadPins.filter((pin) => (recorded[kind] as Record<string, unknown>)[pin.id])).toEqual([]);
+    if (kind === "replicate") expect(result.lists.music.map((option) => option.id)).toContain("stability-ai/stable-audio-2.5");
+  });
 });
