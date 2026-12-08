@@ -19,7 +19,9 @@ export default defineConfig({
   testDir: "apps/web/e2e",
   fullyParallel: false,
   workers: 1,
-  use: { baseURL: `http://127.0.0.1:${port}` },
+  // Riff follows the device's light or dark setting until a look is picked. The browsers report dark, as the specs were
+  // written for; the Appearance spec and the light sweep set Light and System themselves.
+  use: { baseURL: `http://127.0.0.1:${port}`, colorScheme: "dark" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "mobile", use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 } } },
