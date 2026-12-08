@@ -17,6 +17,7 @@ On this page:
 - [Voiceover](#voiceover)
 - [Sound effects](#sound-effects)
 - [Music](#music)
+- [How a price is worked out](#how-a-price-is-worked-out)
 - [How each request was checked](#how-each-request-was-checked)
 
 ## Which model each tool uses
@@ -101,7 +102,7 @@ Limits and formats:
 - In the Planner the placed voice is sent as WAV.
 - Sync's Replicate schema describes its sound input as a `.wav` file.
 
-Price: by the second of clip. On Replicate, $0.05 a second.
+Price: by the second of clip, $0.05 a second on both providers ($3 a minute on fal).
 
 ## Voiceover
 
@@ -152,9 +153,12 @@ ElevenLabs Turbo v2.5 on fal:
 - Its page names only Rachel and Aria.
 - It has no emotion or instruction field, so in the Planner how the line is said does not change its reading.
 
-Price: one run per voiceover.
-MiniMax on Replicate bills $60 a million input tokens (the words it reads).
-Riff shows an "up to" price for one call at its bound of 12,000 tokens in, and records what the provider reports.
+Price: by the character of the words read.
+
+- MiniMax on Replicate: $60 a million input tokens, one to a character, so 60 micro-dollars a character. A 58-character line is $0.0035.
+- ElevenLabs on fal: $0.05 for 1,000 characters.
+
+The price before Let it rip follows the words as you type them.
 
 ## Sound effects
 
@@ -188,7 +192,7 @@ Limits:
 Price:
 
 - MMAudio on Replicate: $0.0077 a run.
-- Mirelo SFX 2.0: by the second of sound, per sample.
+- Mirelo SFX 2.0: by the second of sound, per sample; Riff asks for one sample. Its page lists $0.015 a second, with a lower introductory price for a time.
 
 ## Music
 
@@ -218,6 +222,16 @@ Price:
 
 Replicate's ElevenLabs Music publishes no schema on its page.
 Riff reads its fields from Replicate when it runs, so it is not in the recorded schemas.
+
+## How a price is worked out
+
+Every paid edit shows its price before Let it rip, from the model's listed price.
+The price follows the model's own unit: a run, a second of clip or sound, or a character of words.
+
+A model that costs money is never shown or recorded as free:
+
+- When Riff can find no listed price, the free app says the model has no listed price before it runs. What it costs is still recorded when the provider reports it, and History shows "Not reported" until then.
+- Riff Online refuses to run a model with no listed price, so nothing runs for 0 credits.
 
 ## How each request was checked
 
