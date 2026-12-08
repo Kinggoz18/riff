@@ -3,6 +3,11 @@
 Four tools make or change sound with a model.
 Each makes a new asset; nothing already on the timeline changes.
 
+Lip sync, Voiceover and Sound effects are in the Editor's AI tools.
+The Planner's Sound step uses the same tools for a whole cut, and Music is made there only.
+The Planner is in the free app only.
+Each section says where a detail holds: the Editor, the Planner, or both.
+
 On this page:
 
 - [Which model each tool uses](#which-model-each-tool-uses)
@@ -48,13 +53,15 @@ Set one up in Settings, Storage; Riff on local disk alone says so before anythin
 
 Makes the people in a clip speak a sound, so the mouth follows the voice.
 
-You give it:
+In the Editor you give it:
 
 - a clip on the timeline;
 - a sound: a [voiceover](#voiceover) or an uploaded voice;
 - your confirmation that the face and voice are yours or used with permission.
 
-What is sent:
+In the Planner, each shot's spoken line is placed where it starts in the shot first, inside a sound as long as the clip.
+
+What is sent, in both:
 
 - the clip and the sound, as links;
 - the model's mode that fills a short sound with silence (`sync_mode: silence`), so the clip keeps its length.
@@ -64,7 +71,8 @@ What comes back: a new clip, the same length, speaking the sound.
 Limits and formats:
 
 - Neither schema lists a length limit.
-- The sound is sent as it is stored. Voiceovers are MP3; a voice placed by the Planner is sent as WAV.
+- In the Editor the sound is sent as it is stored; voiceovers are MP3.
+- In the Planner the placed voice is sent as WAV.
 - Sync's Replicate schema describes its sound input as a `.wav` file.
 
 Price: by the second of clip. On Replicate, $0.05 a second.
@@ -73,23 +81,31 @@ Price: by the second of clip. On Replicate, $0.05 a second.
 
 Reads words aloud in a voice you pick.
 
-You give it:
+In the Editor you give it:
 
-- the words, up to 4,000 characters;
+- the words to say (Riff keeps the first 4,000 characters);
 - a voice;
-- how the line is said, if you like;
 - your confirmation that the voice is yours or used with permission.
+
+In the Planner, each spoken line also carries:
+
+- how the line is said;
+- what the speaker sounds like;
+- the line said just before;
+- the speaker's saved voice, if there is one.
 
 What is sent, where the model lists the field:
 
-- the words, with the model's own pause mark where they pause (MiniMax's `<#0.4#>`);
-- the voice;
-- how the line is said, as an emotion from the model's list, or a speed or pitch nudge;
-- the line said just before (ElevenLabs' `previous_text`);
-- a speaker's saved voice, instead of a named one, to a model that takes a sample.
+- the words, with the model's own pause mark where they pause (MiniMax's `<#0.4#>`), in both;
+- the voice, in both;
+- how the line is said, as an emotion from the model's list or a speed or pitch nudge, from the Planner only;
+- the line said just before (ElevenLabs' `previous_text`), from the Planner only;
+- the speaker's saved voice instead of a named one, to a model that takes a sample, from the Planner only.
 
-What comes back: one sound on the sound track.
-Riff finds where the speech is in it, so captions follow the words.
+What comes back: one sound.
+
+- In the Editor it goes on the sound track at the playhead. No captions are made from it.
+- In the Planner it goes under its shot, and Riff finds where the speech is in it, so the cut's captions follow the words.
 
 ### Voices
 
@@ -102,13 +118,13 @@ MiniMax Speech 02 Turbo:
 - 16 English system voices, each in its published voice list: CalmWoman, ConfidentWoman, PlayfulGirl, Graceful_Lady, Kind-heartedGirl, Wiselady (its default), Trustworth_Man, DecentYoungMan, ManWithDeepVoice, Jovialman, PatientMan, ReservedYoungMan, FriendlyPerson, CaptivatingStoryteller, Steadymentor and Deep-VoicedGentleman.
 - Each is sent as `English_<name>`.
 - Its page lists more than 30 languages; Riff does not set one.
-- Its schema allows 10,000 characters and ten emotions: `auto`, `happy`, `sad`, `angry`, `fearful`, `disgusted`, `surprised`, `calm`, `fluent`, `neutral`.
+- Its schema allows 10,000 characters and ten emotions: `auto`, `happy`, `sad`, `angry`, `fearful`, `disgusted`, `surprised`, `calm`, `fluent`, `neutral`. The Planner picks an emotion from how a line is said; the Editor leaves it to the model.
 
 ElevenLabs Turbo v2.5 on fal:
 
 - 21 voices: the 20 its schema gives as examples (Aria, Roger, Sarah, Laura, Charlie, George, Callum, River, Liam, Charlotte, Alice, Matilda, Will, Jessica, Eric, Chris, Brian, Daniel, Lily, Bill) and Rachel, its default.
 - Its page names only Rachel and Aria.
-- It has no emotion or instruction field, so how the line is said does not change its reading.
+- It has no emotion or instruction field, so in the Planner how the line is said does not change its reading.
 
 Price: one run per voiceover.
 MiniMax on Replicate bills $60 a million input tokens (the words it reads).
@@ -118,10 +134,12 @@ Riff shows an "up to" price for one call at its bound of 12,000 tokens in, and r
 
 Makes the sound of what happens in a clip: footsteps, doors, weather, a room.
 
-You give it:
+In the Editor you give it:
 
 - a clip on the timeline;
-- words for sounds the picture does not show, if you like.
+- what it sounds like, up to 1,500 characters.
+
+In the Planner it runs for each shot's clip, from the shot's own sounds.
 
 What is sent:
 
@@ -130,8 +148,11 @@ What is sent:
 - a length equal to the clip's, inside the model's limits;
 - one take, where the model lists a count (Mirelo's `num_samples: 1`; it bills per sample and makes two by default).
 
-What comes back: one sound, as long as the clip, on the sound track.
-A model that sends the clip back with the new sound on it is kept as its sound alone.
+What comes back: one sound, as long as the clip.
+
+- In the Editor it goes on the sound track at the playhead.
+- In the Planner it goes under its shot.
+- In both, a model that sends the clip back with the new sound on it is kept as its sound alone.
 
 Limits:
 
