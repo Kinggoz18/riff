@@ -913,10 +913,13 @@ body:has(.kit-frame) { overflow: hidden; }
   .kit-frame .topbar { gap: 0; padding-inline: 8px; }
   .kit-frame .topbar-brand { width: 48px; min-width: 48px; }
   .kit-frame .topbar-logo { width: 48px; }
-  .kit-frame .project-menu { flex: 1; min-width: 44px; max-width: 110px; gap: 4px; padding-inline: 4px; }
-  .kit-frame .project-menu-icon { display: none; }
+  /* The project's name takes what the bar has left; the Guide is in the Menu drawer here. */
+  .kit-frame .project-menu { flex: 1; min-width: 44px; max-width: none; gap: 4px; padding-inline: 4px; }
+  .kit-frame .project-menu-icon, .kit-frame .topbar-guide { display: none; }
   .kit-frame .topbar-search { flex: 0 0 44px; margin-left: 0; }
   .kit-frame .activity-button { gap: 4px; padding-inline: 4px; }
+  /* The free app's activity shows the provider dot and count; what was spent is in the Activity tray. */
+  .kit-frame .activity-button > [data-provider-health] ~ :is(.text-muted, .activity-spent) { display: none; }
 }
 .kit-header-context { display: flex; align-items: center; gap: 16px; }
 .kit-header-context:empty { display: none; }

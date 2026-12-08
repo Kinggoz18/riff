@@ -9,12 +9,15 @@ test.beforeEach(async ({ page }) => {
 
 test("the top bar has the project, search, activity, guide and settings, and no provider pill", async ({ page }, info) => {
   await page.goto("/generate");
+  const phone = page.viewportSize()!.width < 600;
   const bar = page.getByRole("banner");
   await expect(bar.getByRole("link", { name: /riff studio home/i })).toBeVisible();
   await expect(bar.getByRole("button", { name: /^project/i })).toBeVisible();
   await expect(bar.getByRole("button", { name: /search or describe/i })).toBeVisible();
   await expect(bar.getByRole("button", { name: /^activity/i })).toBeVisible();
-  await expect(bar.getByRole("link", { name: /^guide$/i })).toBeVisible();
+  // On a phone the project's name gets the room: the Guide is in the Menu drawer instead.
+  if (phone) await expect(bar.getByRole("link", { name: /^guide$/i })).toBeHidden();
+  else await expect(bar.getByRole("link", { name: /^guide$/i })).toBeVisible();
   await expect(bar.getByRole("link", { name: /^settings/i })).toBeVisible();
   await expect(bar.getByRole("link", { name: /^fal\s*replicate/i })).toHaveCount(0);
   await expect(bar.locator("[data-spent]").first()).toContainText(/Spent \$/);
@@ -26,6 +29,10 @@ test("the top bar has the project, search, activity, guide and settings, and no 
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
   await snap(page, dir, info, "top-bar");
+  if (phone) {
+    await bar.getByRole("button", { name: "Menu", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Menu", exact: true }).getByRole("link", { name: /^guide$/i })).toBeVisible();
+  }
 });
 
 test("the key-health dot shows only when no provider key is saved", async ({ page }) => {

@@ -130,7 +130,7 @@ export function AppShell({ children, current, visitor: publicVisitor = false, gu
         <div className="topbar-end">
           <CreditChip tool={tool} />
           <ActivityButton />
-          <Link prefetch={false} href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on" : "topbar-icon"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
+          <Link prefetch={false} href="/guide" className={current === "guide" ? "topbar-icon topbar-icon-on topbar-guide" : "topbar-icon topbar-guide"} aria-label="Guide" aria-current={current === "guide" ? "page" : undefined} title="Guide">
             <HelpIcon />
           </Link>
           <Link prefetch={false} href={SETTINGS_HOME} className={current === "settings" ? "topbar-icon topbar-icon-on topbar-gear" : "topbar-icon topbar-gear"} aria-label={keyProblem ? "Settings. A provider key needs attention." : "Settings"} aria-current={current === "settings" ? "page" : undefined} title="Settings">
