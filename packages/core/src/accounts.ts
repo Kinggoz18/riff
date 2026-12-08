@@ -129,4 +129,8 @@ export interface AccountService {
 
 /** Why a Google sign-in was refused, for the sign-in page to say in its own words. */
 export type GoogleRefusal = "expired" | "unverified" | "linked-elsewhere" | "region" | "failed";
-export type GoogleOutcome = { status: "done"; result: SignInResult; next: string } | { status: "refused"; reason: GoogleRefusal };
+/**
+ * How Continue with Google ended. `next` is where the person was going, kept from when they started: a refusal carries it
+ * too when it is still known, so the sign-in page can send them there once they get in another way.
+ */
+export type GoogleOutcome = { status: "done"; result: SignInResult; next: string } | { status: "refused"; reason: GoogleRefusal; next?: string };

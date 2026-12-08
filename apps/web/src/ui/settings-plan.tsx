@@ -9,6 +9,7 @@ import { ErrorLine, FieldLabel } from "./fields";
 import { Select } from "./select";
 import { monthly } from "./plan-price";
 import { TipLine } from "./engagement/engagement-ui";
+import { opensPlans, planLink, type PlanLink } from "./plan-link";
 
 type Billing = { summary: BillingSummary; plans: PlanOffer[]; worth: CreditWorth };
 type Problem = { message: string; hint: string } | null;
@@ -71,8 +72,8 @@ export function SettingsPlan() {
   const [billing, setBilling] = useState<Billing | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const params = useSearchParams();
-  // A "See plans" link elsewhere opens the plans themselves.
-  const [view, setView] = useState<View>(params?.get("view") === "plans" ? "plans" : "home");
+  // A "See plans" link elsewhere, or a link to one plan (the landing page, an email), opens the plans themselves.
+  const [view, setView] = useState<View>(opensPlans(params) ? "plans" : "home");
   const paid = params?.get("payment") === "done";
 
   const load = useCallback(async () => {
@@ -89,7 +90,7 @@ export function SettingsPlan() {
   }, [load]);
 
   useEffect(() => {
-    if (params?.get("view") === "plans") setView("plans");
+    if (opensPlans(params)) setView("plans");
   }, [params]);
 
   // Back from paying: Paystack adds the payment's reference, which is read back at once; otherwise the credit arrives with
@@ -112,7 +113,7 @@ export function SettingsPlan() {
     return <div className="flex flex-col gap-4"><div className="skeleton h-11 w-full" /><div className="skeleton h-11 w-full" /><div className="skeleton h-11 w-2/3" /></div>;
   }
   if (view === "add") return <AddCredit billing={billing} onBack={() => setView("home")} />;
-  if (view === "plans") return <ChoosePlan billing={billing} onBack={() => setView("home")} onChanged={async () => { await load(); setView("home"); }} />;
+  if (view === "plans") return <ChoosePlan billing={billing} link={planLink(params, billing.plans, billing.summary.plan)} onBack={() => setView("home")} onChanged={async () => { await load(); setView("home"); }} />;
   return <PlanHome billing={billing} paid={paid} onAdd={() => setView("add")} onPlans={() => setView("plans")} onChanged={load} />;
 }
 
@@ -324,8 +325,37 @@ function prepaidQuote(monthMinor: number, months: number, rule: NonNullable<Plan
 
 type Cadence = PlanInterval | "ahead";
 
-function ChoosePlan({ billing, onBack, onChanged }: { billing: Billing; onBack: () => void; onChanged: () => Promise<void> }) {
-  const [cadence, setCadence] = useState<Cadence>("year");
+/**
+ * Brings a plan card a link chose into view when it is not wholly in view already (a phone, where the cards stack). The
+ * view starts on a clean edge one card gap under the page's header bar: the chosen card's top, or, where the page ends
+ * too soon for that (the last card), the top of the nearest card above it that still leaves the chosen one wholly in view.
+ * Instant when the person asks for less motion.
+ */
+function showCard(card: HTMLElement | null): void {
+  if (!card) return;
+  const pane = card.closest<HTMLElement>(".kit-canvas") ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+  const bar = card.closest(".kit-workspace")?.querySelector(".kit-canvas-header");
+  const top = Math.max(bar?.getBoundingClientRect().bottom ?? 0, pane.getBoundingClientRect().top, 0);
+  const bottom = Math.min(pane.getBoundingClientRect().bottom, window.innerHeight);
+  const box = card.getBoundingClientRect();
+  if (box.top >= top && box.bottom <= bottom) return;
+  // The cards' own gap, so the card above ends right at the bar and nothing of it shows.
+  const step = parseFloat(getComputedStyle(card.parentElement ?? card).rowGap) || 12;
+  const room = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
+  const cards = Array.from(card.parentElement?.children ?? []).filter((el): el is HTMLElement => el instanceof HTMLElement);
+  const earlier = cards.slice(0, cards.indexOf(card) + 1).reverse();
+  // The first edge, from the chosen card up, that the page can scroll to and that keeps the chosen card wholly in view.
+  const by = earlier.map(el => el.getBoundingClientRect().top - top - step).find(move => move <= room && box.bottom - move <= bottom) ?? Math.min(box.top - top - step, room);
+  const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  pane.scrollBy({ top: by, behavior });
+}
+
+/**
+ * The plans side by side. A link may choose one plan and its billing (`PlanLink`): that plan is then the lifted one, its
+ * button the one main action, and it is brought into view; the person still confirms it, and nothing is paid on opening.
+ */
+function ChoosePlan({ billing, link, onBack, onChanged }: { billing: Billing; link: PlanLink; onBack: () => void; onChanged: () => Promise<void> }) {
+  const [cadence, setCadence] = useState<Cadence>(link.cadence);
   // Where several months at once are offered, how many; the plans share one rule.
   const rule = billing.plans.find((p) => p.prepaid)?.prepaid ?? null;
   const [months, setMonths] = useState(6);
@@ -334,6 +364,10 @@ function ChoosePlan({ billing, onBack, onChanged }: { billing: Billing; onBack: 
   const current = billing.summary.plan;
   const best = billing.plans.reduce<PlanOffer | null>((top, p) => (p.monthlyCreditMicroUsd > (top?.monthlyCreditMicroUsd ?? 0) ? p : top), null);
   const ahead = cadence === "ahead" && rule !== null;
+  const picked = link.plan;
+  useEffect(() => {
+    if (picked) showCard(document.getElementById(`plan-${picked}`)?.closest("article") ?? null);
+  }, [picked]);
 
   const choose = async (plan: PlanOffer) => {
     setBusy(plan.id);
@@ -375,7 +409,8 @@ function ChoosePlan({ billing, onBack, onChanged }: { billing: Billing; onBack: 
             const quote = ahead && plan.prices ? prepaidQuote(plan.prices.month, months, rule) : null;
             const price = plan.prices ? (quote ? quote.totalMinor / months : cadence === "year" ? plan.prices.year / 12 : plan.prices.month) : 0;
             const struck = plan.prices && (cadence === "year" || (quote !== null && quote.offBps > 0)) ? plan.prices.month : null;
-            const lifted = best?.id === plan.id;
+            // The plan a link chose is lifted in place of the best value, so its button is the one main action.
+            const lifted = (picked ?? best?.id) === plan.id;
             const label = mine ? "Your plan" : busy === plan.id ? "Opening…"
               : quote ? `Pay for ${months} ${months === 1 ? "month" : "months"}`
               : current.paidAhead && plan.id === current.id && current.endsAt ? `Subscribe from ${day(current.endsAt)}`
@@ -387,7 +422,7 @@ function ChoosePlan({ billing, onBack, onChanged }: { billing: Billing; onBack: 
               <article key={plan.id} className="settings-plan-card" data-best={lifted || undefined} aria-labelledby={`plan-${plan.id}`}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 id={`plan-${plan.id}`} className="text-sm font-semibold">{plan.name}</h3>
-                  {lifted ? <span className="settings-plan-badge">Best value</span> : null}
+                  {best?.id === plan.id ? <span className="settings-plan-badge">Best value</span> : null}
                 </div>
                 <p className="text-xs text-muted">{plan.blurb}</p>
                 <p className="settings-plan-price">

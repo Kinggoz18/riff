@@ -25,6 +25,8 @@ describe("the sign-in page", () => {
 
   it("goes on only to a page of this app", () => {
     expect(nextPath("/library?tab=clips")).toBe("/library?tab=clips");
+    expect(nextPath("/settings/plan?view=plans&plan=pro&billing=year")).toBe("/settings/plan?view=plans&plan=pro&billing=year");
+    expect(nextPath(new URLSearchParams("next=%2Fsettings%2Fplan%3Fview%3Dplans%26plan%3Dpro%26billing%3Dyear").get("next"))).toBe("/settings/plan?view=plans&plan=pro&billing=year");
     for (const bad of [null, "https://evil.test", "//evil.test", "/\\evil.test", "/sign-in?next=/x"]) expect(nextPath(bad)).toBe("/");
   });
 });

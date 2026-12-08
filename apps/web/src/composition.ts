@@ -9,6 +9,7 @@ import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_
 import type { EngagementView } from "@/ui/engagement/view";
 import { GUEST, guestQuote } from "@/guest-quote";
 import type { AssetDownloadItem } from "@/asset-download";
+import { googleLanding } from "@/google-landing";
 
 export { brand, capabilities };
 
@@ -2397,10 +2398,7 @@ export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMe
   if (!code || !state) return { location: "/sign-in?problem=google-failed", session: null };
   try {
     const out = await (await accountService()).finishGoogle({ code, state, ip: meta.ip, userAgent: meta.userAgent.slice(0, 300), previousToken: meta.token, country: meta.country ?? null });
-    if (out.status === "refused") return { location: `/sign-in?problem=google-${out.reason}`, session: null };
-    if (out.result.status === "signed-in") return { location: out.next, session: out.result.session };
-    if (out.result.status === "deleted") return { location: `/sign-in?deleted=${encodeURIComponent(out.result.restoreUntil)}`, session: null };
-    return { location: "/sign-in?problem=google-failed", session: null };
+    return googleLanding(out);
   } catch (e) {
     if (!isRiffError(e)) console.error("[riff] Google sign-in failed", e);
     return { location: "/sign-in?problem=google-failed", session: null };
