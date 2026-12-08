@@ -23,7 +23,7 @@ export type RecastModel = {
   /** In Recast's own notes and errors. */
   name: string;
   provider: ProviderKind; draft: string; final: string;
-  /** Under the picker, in plain words: what this choice does, what it changes for the person, and what is untested. */
+  /** Under the picker: what this choice does, in one short line. */
   says: string;
   /**
    * The model does the replacement itself from the clip and one photo per person, so Riff skips the steps that build a
@@ -41,14 +41,14 @@ export type RecastModel = {
 
 export const RECAST_MODELS: readonly RecastModel[] = [
   { key: "replicate-omni", label: "Riff's Recast (Kling Omni on Replicate)", name: "Kling Omni", provider: "replicate", draft: RECAST_VIDEO_MODEL, final: RECAST_VIDEO_MODEL,
-    says: "Riff builds a motion guide from your clip, then replaces the people piece by piece and checks every shot. This is the tested way." },
+    says: "Riff guides the motion from your clip, replaces each person piece by piece and checks every shot." },
   { key: "fal-o3-edit", label: "Riff's Recast (Kling O3 edit on fal)", name: "Kling O3 edit on fal", provider: "fal", draft: FAL_RECAST_EDIT_DRAFT, final: FAL_RECAST_EDIT_FINAL,
-    says: "The same steps as Riff's Recast, on fal's version of the model. Not tested live yet: quality and the minimum score of 50 are unproven on it." },
+    says: "The same guided, checked steps as Riff's Recast, on Kling O3 edit." },
   // https://fal.ai/models/minimax/h3-max/recast and its API page, fetched 2026-11-18: "Recast the people in a video using
   // reference photos ... while preserving the source motion, camera, cuts, and audio." One endpoint; its size field makes
   // the draft (768P) and the HD (1080P).
-  { key: "fal-one-step", label: "One-step recast (new, untested)", name: "the one-step recast", provider: "fal", draft: FAL_ONE_STEP_RECAST, final: FAL_ONE_STEP_RECAST, direct: true, modes: ["transfer"],
-    says: "The model takes your clip and one photo for each person and does the whole replacement itself, so Riff skips its motion guide, masks and scene description. Not tested by Riff yet: quality, real faces, who is who across cuts, and whether people you did not pick are left alone are all unproven. What changes for you: each person is matched to a photo by where they stand (left to right) and by what your direction says, so say who becomes whom; only one photo of each person is used; the model sees your clip itself, not a guide. What stays: the sound and the voice-only export, the check on every shot with its minimum of 50, and splitting only clips over the model's own limit." },
+  { key: "fal-one-step", label: "One-step recast", name: "the one-step recast", provider: "fal", draft: FAL_ONE_STEP_RECAST, final: FAL_ONE_STEP_RECAST, direct: true, modes: ["transfer"],
+    says: "Replaces everyone in one pass from your clip and one photo each, keeping its motion, cuts and sound. Say who becomes whom." },
 ];
 
 const ALL_RECAST_MODES: readonly RecastMode[] = ["transfer", "swap", "restyle"];

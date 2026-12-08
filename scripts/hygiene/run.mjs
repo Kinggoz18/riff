@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkUiClasses, checkTerms, identityPatterns, licensorHost, licensorName, termRegexes, VERBATIM_TEXTS, withoutPublicIdentity, checkNotes, NOTES_EXEMPT } from "./lib.mjs";
+import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkUiClasses, checkProductCopy, checkTerms, identityPatterns, licensorHost, licensorName, termRegexes, VERBATIM_TEXTS, withoutPublicIdentity, checkNotes, NOTES_EXEMPT } from "./lib.mjs";
 
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
@@ -47,7 +47,7 @@ if (mode === "msg") {
     findings.push(...checkSize(f, bytes));
     if (SKIP_CONTENT.test(f)) continue;
     const text = mode === "staged" ? git("show", `:${f}`) : readFileSync(join(root, f), "utf8");
-    findings.push(...checkUiClasses(f, text));
+    findings.push(...checkUiClasses(f, text), ...checkProductCopy(f, text));
     if (VERBATIM_TEXTS.some((r) => r.test(f))) {
       findings.push(...checkSecrets(f, text));
       continue;

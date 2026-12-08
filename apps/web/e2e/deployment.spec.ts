@@ -122,7 +122,7 @@ test("Recast offers only this deployment's models and modes", async ({ page }, i
   await page.goto("/settings/models");
   const field = page.locator("[data-recast-model]");
   if (ONLINE) {
-    await expect(field.locator("[data-recast-model-only]")).toHaveText("One-step recast (new, untested)");
+    await expect(field.locator("[data-recast-model-only]")).toHaveText("One-step recast");
     await page.goto("/recast");
     // The modes are Recast settings, in the inspector, which starts closed; open it so a missing tab list means no modes.
     await openInspector(page);

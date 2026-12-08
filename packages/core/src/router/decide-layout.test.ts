@@ -49,16 +49,16 @@ describe("router: layout clip", () => {
     const d = decide({ faces: true });
     expect(d.rule).toBe(8);
     expect(d.final?.key).toBe(H3_3D);
-    expect(d.warning).toMatch(/not been proven on real faces/);
+    expect(d.warning).toMatch(/sometimes turns down real faces/);
   });
 
   it("real faces fall back to the best layout model with a plain warning when none is proven", () => {
     const d = decide({ faces: true, providers: { fal: true, replicate: false } });
     expect(d.rule).toBe(8);
     expect(d.final?.key).toBe(H3_3D);
-    expect(d.warning).toMatch(/not been proven on real faces/);
-    expect(d.warning).toMatch(/will not retry on the same model/);
-    expect(d.reasons.join(" ")).toMatch(/Warning:/);
+    expect(d.warning).toMatch(/sometimes turns down real faces/);
+    expect(d.warning).toMatch(/won't spend on it again/);
+    expect(d.reasons.join(" ")).toMatch(/Note:/);
   });
 
   it("a likeness rejection removes that model and the next one is tried, never the same one", () => {

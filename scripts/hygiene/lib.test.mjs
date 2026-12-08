@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkTerms, checkUiClasses, identityPatterns, licensorHost, licensorName, termRegexes, withoutPublicIdentity, checkNotes } from "./lib.mjs";
+import { checkCommitMessage, checkIdentity, checkOrigin, checkPaths, checkPlaceholders, checkSecrets, checkSize, checkTerms, checkUiClasses, checkProductCopy, identityPatterns, licensorHost, licensorName, termRegexes, withoutPublicIdentity, checkNotes } from "./lib.mjs";
 
 describe("checkUiClasses", () => {
   it("flags retired button links and tiny text in screen code only", () => {
@@ -134,3 +134,15 @@ describe("licensorHost", () => {
   });
 });
 
+
+describe("checkProductCopy", () => {
+  it("flags words that put Riff down in what people read, and leaves comments, tests and fixtures alone", () => {
+    expect(checkProductCopy("packages/core/src/jobs/a.ts", 'label: "One-step recast (new, untested)"')).toHaveLength(1);
+    expect(checkProductCopy("apps/web/src/help/guide.ts", '"a model not proven on real faces"')).toHaveLength(1);
+    expect(checkProductCopy("docs/recast.md", "This is experimental.")).toHaveLength(1);
+    expect(checkProductCopy("packages/core/src/jobs/a.ts", "  // not tested live yet")).toHaveLength(0);
+    expect(checkProductCopy("packages/core/src/jobs/a.test.ts", '"untested"')).toHaveLength(0);
+    expect(checkProductCopy("packages/core/src/provider/fixtures/x.json", "experimental")).toHaveLength(0);
+    expect(checkProductCopy("apps/web/src/ui/a.tsx", "Riff checks every shot.")).toHaveLength(0);
+  });
+});

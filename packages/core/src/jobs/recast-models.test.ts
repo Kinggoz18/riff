@@ -73,12 +73,15 @@ describe("the one-step recast", () => {
     expect(recastPick({ quality: "draft" }).id).toBe(RECAST_VIDEO_MODEL);
   });
 
-  it("says in the picker what it does and what is untested, without a model's name", () => {
+  it("says in the picker what each choice does in one short line, without a model's name or a word against it", () => {
     const row = RECAST_MODELS.find((item) => item.key === "fal-one-step")!;
     expect(`${row.label} ${row.says}`).not.toMatch(/H3|MiniMax|minimax/i);
-    expect(row.label).toMatch(/untested/i);
-    for (const words of ["Not tested by Riff yet", "left to right", "one photo of each person", "voice-only export", "minimum of 50"]) expect(row.says).toContain(words);
-    for (const item of RECAST_MODELS) expect(item.says.length).toBeGreaterThan(40);
+    expect(row.says).toContain("Say who becomes whom");
+    for (const item of RECAST_MODELS) {
+      expect(`${item.label} ${item.says}`).not.toMatch(/untested|unproven|not tested|not proven|experimental/i);
+      expect(item.says.length).toBeGreaterThan(40);
+      expect(item.says.length).toBeLessThanOrEqual(130);
+    }
   });
 
   it("reads its limits from its schema and its price from its page", async () => {

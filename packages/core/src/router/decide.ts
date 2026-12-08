@@ -165,8 +165,8 @@ export function decideRoute(input: RouterInput, policy: RouterPolicy, helpers: R
       if (proven) return pinned(proven, ["Layout clip with real faces: a model that has taken them."]);
       const any = first(policy.chains.layout, { layout: true });
       if (!any) return stop(8, "No available model takes a layout clip for this shot.");
-      const warning = "This layout model has not been proven on real faces and may reject them. If it does, Riff will not retry on the same model.";
-      return pinned(any, ["Layout clip: the best layout model available.", `Warning: ${warning}`], { warning });
+      const warning = "This layout model sometimes turns down real faces. If it does, Riff won't spend on it again.";
+      return pinned(any, ["Layout clip: the best layout model available.", `Note: ${warning}`], { warning });
     }
     const key = first(policy.chains.layout, { layout: true });
     if (!key) return stop(8, "No available model takes a layout clip for this shot.");

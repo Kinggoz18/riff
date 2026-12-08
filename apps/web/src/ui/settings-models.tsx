@@ -32,7 +32,7 @@ const descriptions: Record<QualityPreset, string> = {
 export const ROLES_FIRST_CHOICE = "These models are Riff's first choice for each kind of job. A shot the chosen model cannot make (a real face, a layout clip, a length it does not offer) goes to another model, and the shot says which one and why. Choosing a level here replaces every model below with that level's set.";
 
 /** Said beside the Recast model picker. */
-export const RECAST_MODEL_SAYS = "How Recast makes its drafts and HD. A take keeps the way it started with; a change here applies to the next new take. Each needs its provider's key, and the price is shown before you start.";
+export const RECAST_MODEL_SAYS = "Applies to your next new take. Each needs its provider's key; the price shows before you start.";
 
 export function SettingsModels() {
   const { snap, setSnap, loadErr, setLoadErr } = useSettingsSnapshot();

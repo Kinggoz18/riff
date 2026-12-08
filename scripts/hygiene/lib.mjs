@@ -130,6 +130,18 @@ export function checkUiClasses(file, text) {
   return scanLines(file, text, [["ui-retired-class", UI_RETIRED]]);
 }
 
+// What people read never doubts Riff or a model it offers: describe what a thing does and how to get the best from it.
+const PUT_DOWN = /\b(untested|unproven|not (yet )?(been )?(tested|proven)|experimental)\b/i;
+const PRODUCT_COPY = /^(apps\/web\/src\/.*\.(ts|tsx)|packages\/(core|local)\/src\/.*\.(ts|tsx)|README\.md|docs\/.*\.md)$/;
+const NOT_COPY = /\.test\.|\/fixtures\/|schema-snapshot|\.d\.ts$/;
+
+/** Product copy (app and core strings, the README and docs) with a word that puts Riff down. Comments are skipped. */
+export function checkProductCopy(file, text) {
+  if (!PRODUCT_COPY.test(file) || NOT_COPY.test(file)) return [];
+  const code = /\.(ts|tsx)$/.test(file);
+  return scanLines(file, text.split("\n").map((line) => (code && /^\s*(\/\/|\*|\/\*)/.test(line) ? "" : line)).join("\n"), [["product-put-down", PUT_DOWN]]);
+}
+
 const TYPES = "feat|fix|refactor|perf|test|docs|build|ci|chore|style|revert";
 const SUBJECT = new RegExp(`^(${TYPES})(\\([a-z0-9][a-z0-9-]*\\))?!?: \\S.*$`);
 // Commit messages never credit an agent, model or tool.

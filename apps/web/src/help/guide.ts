@@ -429,7 +429,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         title: "Real faces",
         summary: "A warning, not a block.",
         body: [
-          "With real faces, Riff prefers a model that has taken them. If only a model not proven on real faces is available, it runs with a warning before you spend: it may reject the faces, and Riff will not retry the same model.",
+          "With real faces, Riff prefers a model that has taken them. When another model has to make it, Riff tells you before you spend, and if that model turns the faces down, Riff won't spend on it again.",
         ],
       },
       {
@@ -544,7 +544,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         summary: "Chosen in Settings, Models.",
         ownSetup: true,
         body: [
-          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default, and the tested one), the same steps on Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person and Riff skips its motion guide (new and untested), for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on.",
+          "Recast uses the Recast video model chosen in Settings, Models: Riff's own Recast on Kling Omni (the default), the same steps on Kling O3 edit, or a one-step recast where the model works from your clip and one photo for each person in one pass, for drafts and HD. The other video model settings do not change Recast, and a take keeps the model it started on.",
         ],
         related: [{ href: "/settings/models", label: "Open Models" }],
       },
