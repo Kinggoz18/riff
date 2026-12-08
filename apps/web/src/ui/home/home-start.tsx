@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
 import { OUTCOME_LABELS, PLAN_TEMPLATES, PROVIDER_LABELS, missingKeyLine, modelLabel, readScript, type OutcomeStatus, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
+import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
 import { Select } from "@/ui/select";
 import { PriceLine } from "@/ui/price-line";
@@ -178,6 +179,7 @@ export function HomeStart({ video, image, canVideo, canImage, needsBucket, video
   return (
     <Workspace className="home-workspace">
       <Canvas className="home-canvas" label="Home">
+        <HomeBackdrop />
         <div className="home-start">
           <section aria-label="Compose" data-page-section="">
             <h1 className="heading">What are we making?</h1>

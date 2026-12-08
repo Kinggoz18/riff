@@ -489,6 +489,22 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 .home-canvas { display: flex; flex-direction: column; background:
   radial-gradient(56% 46% at 28% 0%, color-mix(in srgb, var(--hot) 11%, transparent), transparent 72%),
   radial-gradient(48% 42% at 76% 4%, color-mix(in srgb, var(--volt) 6%, transparent), transparent 72%); }
+.home-canvas { position: relative; isolation: isolate; }
+/* Home's projector beam sits behind Home's content, over its gradient, and fades in once it has drawn a frame. It takes no clicks. */
+.home-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.6s var(--ease); }
+.home-backdrop:is([data-ready], [data-still]) { opacity: 1; }
+.home-backdrop canvas { display: block; width: 100%; height: 100%; }
+/* Film grain at full resolution: a small noise tile that jumps to a new place eight times a second. Moving it is a transform, so it
+   stays on the compositor and costs the page no work. */
+.home-backdrop[data-ready]::after { content: ""; position: absolute; inset: -50%; opacity: .07; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); animation: home-grain 1s steps(1) infinite; }
+@keyframes home-grain { 0% { transform: translate(0, 0); } 12.5% { transform: translate(-7%, 4%); } 25% { transform: translate(5%, -9%); } 37.5% { transform: translate(-11%, -3%); } 50% { transform: translate(9%, 8%); } 62.5% { transform: translate(-4%, 11%); } 75% { transform: translate(12%, -5%); } 87.5% { transform: translate(-9%, -10%); } }
+/* The grain rests whenever the beam does (settled after no input, hidden, under a dialog, while typing). */
+.home-backdrop[data-ready]:has(canvas[data-held])::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .home-backdrop[data-ready]::after { animation: none; } }
+/* Without WebGL: a still picture of the same beam, from the same tokens, falling from the top left: warm sunlight in the light look,
+   the pink projector light in the dark (light-dark() takes the light value first). */
+.home-backdrop[data-still] canvas { display: none; }
+.home-backdrop[data-still]::before { content: ""; position: absolute; left: calc(18% - 32vmax); top: -32%; width: 64vmax; height: 175%; transform: rotate(-29deg); transform-origin: 50% 0; background: radial-gradient(42% 80% at 50% 0%, light-dark(color-mix(in srgb, color-mix(in srgb, color-mix(in srgb, var(--peach) 65%, var(--amber)) 84%, var(--hot)) 32%, transparent), color-mix(in srgb, color-mix(in srgb, var(--hot) 70%, var(--text)) 24%, transparent)), light-dark(color-mix(in srgb, var(--peach) 14%, transparent), color-mix(in srgb, var(--hot) 12%, transparent)) 38%, transparent 100%); }
 .home-start { width: min(760px, 100%); margin: auto; }
 .home-start h1 { margin-bottom: 28px; font-size: var(--fs-heading); text-align: center; }
 .home-composer { position: relative; display: grid; gap: 4px; padding: 12px 12px 10px 16px; background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-2xl); box-shadow: var(--elev-2); transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
