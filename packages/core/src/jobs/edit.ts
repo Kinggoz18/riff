@@ -1,11 +1,12 @@
 import { invalidInput } from "../errors.js";
 import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
-import { collectEnum, inputProps, requiredInputFields, schemaNumberInput, type OpenApiSchema } from "../provider/schema.js";
+import { collectEnum, inputProps, requiredInputFields, schemaNumberInput, statedFieldMax, type OpenApiSchema } from "../provider/schema.js";
 import { FALLBACK_MAX_SEC } from "../provider/output-settings.js";
 import type { ModelRole } from "../provider/roles.js";
 import { deliveryInput, speechControls, withPauseMarks } from "./speech.js";
-import { musicInput } from "./music.js";
+import { musicControls, musicInput } from "./music.js";
+import { EDIT_PROMPT_MAX, PROMPT_CEILING, SPEECH_TEXT_MAX } from "./limits.js";
 import { ASPECT_RATIOS, type AspectRatio } from "../types.js";
 
 /**
@@ -112,6 +113,12 @@ export type EditResult = { assetId: string; kind: "video" | "audio"; durationMs:
 export const VOICE_CONSENT_LINE = "I use my own voice, or a voice this provider lists for anyone to use, or I have permission.";
 
 const str = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** Words a person typed. They are never cut: each model's own limit is checked when the edit is queued (`editTextLimit`). */
+const words = (v: unknown, what: string) => {
+  const text = typeof v === "string" ? v.trim() : "";
+  if (text.length > PROMPT_CEILING) throw invalidInput(`The ${what} are too long.`, `Use ${PROMPT_CEILING.toLocaleString("en")} characters or fewer.`);
+  return text;
+};
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 export function parseEditRegion(raw: unknown): EditRegion | null {
@@ -132,7 +139,7 @@ export function assertEditPayload(raw: unknown): EditPayload {
   const assetId = str(row.assetId, 80) || null;
   const secondAssetId = str(row.secondAssetId, 80) || null;
   const payload: EditPayload = {
-    op, assetId, secondAssetId, name: str(row.name, 70), prompt: str(row.prompt, 1500), text: str(row.text, 4000), voiceId: str(row.voiceId, 80),
+    op, assetId, secondAssetId, name: str(row.name, 70), prompt: words(row.prompt, "words"), text: words(row.text, "words to say"), voiceId: str(row.voiceId, 80),
     region: parseEditRegion(row.region), startMs: num(row.startMs), endMs: num(row.endMs), seconds: num(row.seconds),
     aspectRatio: ASPECT_RATIOS.find((a) => a === row.aspectRatio) ?? null, consent: row.consent === true,
     provider: str(row.provider, 20), modelId: str(row.modelId, 160), durationSec: Math.max(0, num(row.durationSec) ?? 4),
@@ -212,6 +219,41 @@ export function wordsField(schema: OpenApiSchema | null | undefined): string | n
   return Object.keys(props).find((name) => takesWords(name) && /prompt|text|instruction|description|caption/i.test(name))
     ?? Object.keys(props).find((name) => takesWords(name) && /\b(?:prompt|describ\w+|text|instruction)\b/i.test(`${(props[name] as { title?: string }).title ?? ""} ${(props[name] as { description?: string }).description ?? ""}`))
     ?? null;
+}
+
+/** How many characters of a person's words an edit can send, and where that limit comes from. */
+export type EditTextLimit = { field: "prompt" | "text"; max: number; from: "model" | "riff" };
+
+/** The most Riff's own wording around an edit's words can add (a marked area, a length, a shape), so the rest is the person's. */
+function wordingAround(op: EditOp): number {
+  const sample: EditPayload = { op, assetId: null, secondAssetId: null, name: "", prompt: "x", text: "", voiceId: "", region: { x: 0.25, y: 0.3, w: 0.333, h: 0.333 }, startMs: null, endMs: null, seconds: FALLBACK_MAX_SEC, aspectRatio: "16:9", consent: false, provider: "", modelId: "", durationSec: 0 };
+  return Math.max(...[undefined, "motion" as const].map((fixKind) => editPrompt({ ...sample, ...(fixKind ? { fixKind } : {}) }).length - 1));
+}
+
+/**
+ * The words an edit can take, read from its model: the field they go in, that field's own limit (listed, or stated in its
+ * description), less the room Riff's own wording takes around them, else a named fallback in limits.ts. Null for an edit
+ * that takes no words. The Editor shows it as the person types and the queue refuses words over it; nothing is ever cut.
+ */
+export function editTextLimit(op: EditOp, schema: OpenApiSchema | null | undefined): EditTextLimit | null {
+  if (op === "lipsync" || op === "upscale") return null;
+  const props = inputProps(schema);
+  if (op === "speech") {
+    const field = speechControls(schema).text;
+    const max = field ? statedFieldMax(props[field]) : null;
+    return max !== null ? { field: "text", max, from: "model" } : { field: "text", max: SPEECH_TEXT_MAX, from: "riff" };
+  }
+  const field = op === "music" ? musicControls(schema).words : wordsField(schema);
+  const max = field ? statedFieldMax(props[field]) : null;
+  if (max === null) return { field: "prompt", max: EDIT_PROMPT_MAX, from: "riff" };
+  return { field: "prompt", max: Math.max(1, max - (op === "music" ? 0 : wordingAround(op))), from: "model" };
+}
+
+/** What stops an edit's words before it is queued: more than its model takes. Null when they fit. */
+export function editTextProblem(payload: Pick<EditPayload, "op" | "prompt" | "text">, limit: EditTextLimit | null): string | null {
+  if (!limit) return null;
+  const length = payload[limit.field].length;
+  return length > limit.max ? `takes up to ${limit.max.toLocaleString("en")} characters of words here; these have ${length.toLocaleString("en")}` : null;
 }
 
 /** Where a marked area sits, in words a model can follow: " in the area from 25% across and 30% down, ...". */

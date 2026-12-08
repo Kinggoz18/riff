@@ -539,6 +539,11 @@ function describedMaxLength(prop: JsonSchema | undefined): number | null {
  * A model's own limit on its prompt: the number its schema lists, else the one its prompt field states in words ("Max 2500
  * characters"), else none. Every send path and every screen reads this one, so a limit said in words is never missed.
  */
+/** One field's own limit on its words: the number it lists, else the one its description states, else none. */
+export function statedFieldMax(prop: JsonSchema | undefined): number | null {
+  return declaredMaxLength(prop) ?? describedMaxLength(prop);
+}
+
 export function statedPromptMax(schema: OpenApiSchema | null | undefined): number | null {
   return promptMaxOf(inputProps(schema));
 }

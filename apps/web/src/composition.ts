@@ -2272,7 +2272,7 @@ export async function readProjectContext(projectId: string) {
 }
 
 /** Extend lengths and Reframe shapes the Video edit model lists; nulls when it lists none. */
-export async function readEditChoiceList(): Promise<{ seconds: number[] | null; aspects: string[] | null }> {
+export async function readEditChoiceList(): Promise<{ seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<import("@riff/core").EditOp, import("@riff/core").EditTextLimit>> }> {
   const rt = await runtime();
   const s = await getServices();
   return rt.readEditChoices({ settings: s.settings, secrets: s.secrets });

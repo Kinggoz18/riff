@@ -7,3 +7,7 @@ export const IMAGE_PROMPT_MAX = 4000;
 export const VIDEO_PROMPT_MAX = 4000;
 /** Room kept for the reference-picture legend before the model's own legend is known. */
 export const COMPILE_LEGEND_RESERVE = 200;
+/** Words given with a generative edit (Fix an area, Extend, Sound effects and the rest), when its model lists no limit. */
+export const EDIT_PROMPT_MAX = 1500;
+/** Words a voiceover reads, when its speech model lists no limit. */
+export const SPEECH_TEXT_MAX = 4000;

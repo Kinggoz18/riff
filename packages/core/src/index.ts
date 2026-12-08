@@ -405,7 +405,7 @@ export {
   stylePhrase,
 } from "./styles/packs.js";
 export type { PlanLimits } from "./planner/parse.js";
-export { COMPILE_LEGEND_RESERVE } from "./jobs/limits.js";
+export { COMPILE_LEGEND_RESERVE, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX } from "./jobs/limits.js";
 export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, scriptFieldRoom, SHOT_ROOM_FLOOR, PLAN_FIELD_FLOORS, type PlanFieldRoom } from "./planner/room.js";
 export { clipText } from "./planner/clip.js";
 export { clipDroppable, directionLine } from "./jobs/clip-fit.js";

@@ -1,5 +1,5 @@
 import {
-  assertEditPayload, conflict, continueClipFor, EDIT_ROLE, editChoices, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
+  assertEditPayload, conflict, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
   isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
@@ -17,7 +17,9 @@ export async function editStepProblem(opts: EditStepCheck): Promise<string | nul
   return (await readEditStep(opts)).problem;
 }
 
-type EditStepCheck = { op: EditOp; pick: { provider: string; id: string }; clip?: { durationSec: number | null; bytes?: number; width?: number | null; height?: number | null } | null; text?: string | null; settings: SettingsStore; secrets: SecretBox };
+type EditStepCheck = { op: EditOp; pick: { provider: string; id: string }; clip?: { durationSec: number | null; bytes?: number; width?: number | null; height?: number | null } | null; text?: string | null;
+  /** The person's own words with an edit, checked against what its model takes (`editTextLimit`); never cut. */
+  words?: { prompt: string; text: string } | null; settings: SettingsStore; secrets: SecretBox };
 
 /** The step's problem, if any, and how its request will be built for its model (`editRequestPlan`), from one schema read. */
 async function readEditStep(opts: EditStepCheck): Promise<{ problem: string | null; plan: string }> {
@@ -30,10 +32,13 @@ async function readEditStep(opts: EditStepCheck): Promise<{ problem: string | nu
     // goes, so the model's clip limits do not apply, and a model with no way to start from a frame cannot do the step at all.
     const carry = opts.op === "extend" || opts.op === "bridge" ? continueClipFor(model.schema) : "send";
     if (carry === "cannot") return { problem: `${shortModelName(opts.pick.id)} takes a clip only as a reference, so it cannot carry one on.`, plan };
-    const problem = stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text });
+    const problem = stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text })
+      ?? (opts.words ? editTextProblem({ op: opts.op, ...opts.words }, editTextLimit(opts.op, model.schema)) : null);
     return { problem: problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null, plan };
   } catch {
-    return { problem: null, plan: editRequestPlan(opts.op, null, false) };
+    // A model that cannot be read is held to Riff's own named limit for these words.
+    const problem = opts.words ? editTextProblem({ op: opts.op, ...opts.words }, editTextLimit(opts.op, null)) : null;
+    return { problem: problem ? `This step ${problem}.` : null, plan: editRequestPlan(opts.op, null, false) };
   }
 }
 
@@ -90,7 +95,7 @@ export async function enqueueEditJob(opts: {
   const source = await own(draft.assetId);
   await own(draft.secondAssetId);
   // Checked against this step's own model before it is queued: a clip or a line it does not take is refused here.
-  const step = local || draft.fixKind === "motion" ? { problem: null, plan: editRequestPlan(draft.op, null) } : await readEditStep({ op: draft.op, pick, clip: source?.kind === "video" ? source : null, text: draft.op === "speech" ? draft.text : null, settings: opts.settings, secrets: opts.secrets });
+  const step = local || draft.fixKind === "motion" ? { problem: null, plan: editRequestPlan(draft.op, null) } : await readEditStep({ op: draft.op, pick, clip: source?.kind === "video" ? source : null, text: draft.op === "speech" ? draft.text : null, words: { prompt: draft.prompt, text: draft.text }, settings: opts.settings, secrets: opts.secrets });
   if (step.problem) throw invalidInput(step.problem, EDIT_STEP_FIX);
   // As many edits at once as the worker runs side by side (the Editor shows each on its clip); one more waits its turn.
   const active = await opts.queue.list({ ownerId: opts.ownerId, kind: ["edit"], status: ["queued", "running"] }, { limit: JOB_CONCURRENCY });
@@ -107,19 +112,34 @@ export async function enqueueEditJob(opts: {
   });
 }
 
-const choiceCache = new Map<string, { at: number; choices: EditChoices }>();
+const choiceCache = new Map<string, { at: number; choices: EditSheetChoices }>();
 
-/** Extend lengths and Reframe shapes the Video edit model lists, read from its live schema. Nulls when it lists none or cannot be read. */
-export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<EditChoices> {
+/** The Editor's own edits that take words, whose limits the sheet shows as the person types. */
+const WORDED_OPS: readonly EditOp[] = ["fix", "extend", "bridge", "reframe", "sfx", "speech"];
+
+/** What the Editor's sheet reads from the models set for its edits: Extend lengths, Reframe shapes, and each edit's word limit. */
+export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, EditTextLimit>> };
+
+/**
+ * Extend lengths and Reframe shapes the Video edit model lists (nulls when it lists none), and the words each edit can take
+ * from the model set for it (`editTextLimit`), read from their live schemas; a model that cannot be read gives Riff's own limit.
+ */
+export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<EditSheetChoices> {
   const roles = opts.settings.getModelRoles();
-  const key = String(roles[EDIT_ROLE.extend] ?? "");
+  const key = WORDED_OPS.map((op) => String(roles[EDIT_ROLE[op]] ?? "")).join("|");
   const hit = choiceCache.get(key);
   if (hit && Date.now() - hit.at < 300_000) return hit.choices;
-  let choices: EditChoices = { seconds: null, aspects: null };
-  try {
-    const { client, pick } = clientForRole({ roles, role: EDIT_ROLE.extend, getKey: (kind) => opts.secrets.getText(kind) });
-    choices = editChoices((await loadRoleModel(client, pick)).schema);
-  } catch { choices = { seconds: null, aspects: null }; }
+  const schemaFor = async (op: EditOp) => {
+    try {
+      const { client, pick } = clientForRole({ roles, role: EDIT_ROLE[op], getKey: (kind) => opts.secrets.getText(kind) });
+      return (await loadRoleModel(client, pick)).schema;
+    } catch { return null; }
+  };
+  const schemas = new Map<string, Awaited<ReturnType<typeof schemaFor>>>();
+  for (const op of WORDED_OPS) { const role = EDIT_ROLE[op]; if (!schemas.has(role)) schemas.set(role, await schemaFor(op)); }
+  const limits: Partial<Record<EditOp, EditTextLimit>> = {};
+  for (const op of WORDED_OPS) { const limit = editTextLimit(op, schemas.get(EDIT_ROLE[op])); if (limit) limits[op] = limit; }
+  const choices: EditSheetChoices = { ...editChoices(schemas.get(EDIT_ROLE.extend)), limits };
   choiceCache.set(key, { at: Date.now(), choices });
   return choices;
 }

@@ -130,6 +130,16 @@ describe("generative edits", () => {
     expect((await s.repository.getAsset(music.result.assetId))?.name).toBe("Music");
   }, 120_000);
 
+  it("words are held to their model's limit as they are queued: refused over it, never cut", async () => {
+    const { s, run } = await setup();
+    // The fake voice model lists 4,000 characters for its words.
+    const whole = "w".repeat(4000);
+    const ok = await run({ op: "speech", text: whole, consent: true });
+    expect((ok.job.payload as EditPayload).text).toBe(whole);
+    await expect(run({ op: "speech", text: `${whole}w`, consent: true })).rejects.toThrow(/takes up to 4,?000 characters/);
+    expect((await s.jobQueue.list({ ownerId: "local", kind: ["edit"] }, { limit: 10 })).items).toHaveLength(1);
+  }, 120_000);
+
   it("a sound effect sent back on a clip is kept as its sound alone", async () => {
     const { s, clip, run, file } = await setup({ soundOnClip: true });
     await clip("ast_a");
