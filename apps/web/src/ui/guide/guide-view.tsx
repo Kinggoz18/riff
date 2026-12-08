@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { GUIDE_GROUPS, GUIDE_TOPICS, topicHref, type GuideSection, type GuideTopic } from "@/help/guide";
+import { GUIDE_GROUPS, GUIDE_SETTINGS_PAGES, GUIDE_TOPICS, linkShown, topicHref, type GuideSection, type GuideTopic } from "@/help/guide";
 import { matchesGuideQuery } from "@/help/guide-search";
 import { Canvas, CanvasHeader, EmptyState, Workspace } from "@/ui/kit";
 import { Select } from "@/ui/select";
@@ -44,11 +44,10 @@ function groupedTopics(): Array<{ label: string; topics: GuideTopic[] }> {
   return [...groups, ...(rest.length ? [{ label: "More", topics: rest }] : [])].filter(group => group.topics.length);
 }
 
-const SETTINGS_PAGES: Record<string, string> = { Keys: "/settings/keys", Storage: "/settings/storage", Models: "/settings/models", Quality: "/settings/quality", Budget: "/settings/budget", Extensions: "/settings/extensions", Advanced: "/settings/advanced" };
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // "Pricing, in this guide" and "Settings, Models" become links, so the text leads somewhere instead of naming a place to find.
 const TOPIC_BY_TITLE = new Map(GUIDE_TOPICS.map(row => [row.title, row]));
-const LINKS = new RegExp(`(${[...TOPIC_BY_TITLE.keys()].sort((x, y) => y.length - x.length).map(escapeRe).join("|")})(?=, in this guide)|Settings, (${Object.keys(SETTINGS_PAGES).join("|")})\\b`, "g");
+const LINKS = new RegExp(`(${[...TOPIC_BY_TITLE.keys()].sort((x, y) => y.length - x.length).map(escapeRe).join("|")})(?=, in this guide)|Settings, (${Object.keys(GUIDE_SETTINGS_PAGES).join("|")})\\b`, "g");
 
 function linked(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
@@ -57,7 +56,9 @@ function linked(text: string): ReactNode[] {
     const at = match.index ?? 0;
     if (at > last) parts.push(text.slice(last, at));
     const topic = match[1] ? TOPIC_BY_TITLE.get(match[1]) : undefined;
-    const href = topic ? topicHref(topic.id) : SETTINGS_PAGES[match[2] ?? ""];
+    // A Settings page this build hides stays plain text: a link to it would lead nowhere.
+    const page = GUIDE_SETTINGS_PAGES[match[2] ?? ""];
+    const href = topic ? topicHref(topic.id) : page && linkShown(deployment, page) ? page : undefined;
     parts.push(href ? <Link key={at} href={href} className="guide-inline">{match[0]}</Link> : match[0]);
     last = at + match[0].length;
   }

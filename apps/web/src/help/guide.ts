@@ -47,7 +47,27 @@ export type GuideTopic = {
   budget?: true;
 };
 
-const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
+/** A body line as written: text, or text that depends on the deployment, such as caps a person sets or the service fixes. */
+type SourceLine = string | ((ed: Deployment) => string | null);
+type SourceSection = Omit<GuideSection, "body"> & { body: SourceLine[] };
+type SourceTopic = Omit<GuideTopic, "sections"> & { sections: SourceSection[] };
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** Where other apps meet Riff: Extensions and apps where the build has extensions, else AI apps where it serves MCP. */
+function otherAppsLine(ed: Deployment): string | null {
+  if (toolShown(ed, "extensions")) return "Other apps can use Riff through its MCP server, and Riff can run tools from other apps. Both are in Extensions and apps, in this guide.";
+  return ed.mcpHttp === "on" ? "AI apps can use Riff through its MCP server. AI apps, in this guide, explains how to connect one." : null;
+}
+
+/** The call caps: the defaults and where to change them where the budget is a setting, else the caps the deployment fixes. */
+function capsLine(ed: Deployment): string {
+  const caps = ed.budget === "settings" ? DEFAULT_BUDGET : ed.budget;
+  const stops = `A job stops at ${plural(caps.perJobCalls, "call")} and ${plural(caps.perJobRetries, "retry")}; a project at ${plural(caps.perProjectCalls, "call")} and ${plural(caps.perProjectRetries, "retry")}.`;
+  return `${stops}${ed.budget === "settings" ? " These are the defaults; change them in Settings, Budget." : ""} A 20-shot short with Make it HD uses about 100.`;
+}
+
+const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
   {
     id: "start",
     title: "Getting started",
@@ -662,7 +682,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
           "Open Export to choose the delivery size and finish. The monitor shows the chosen frame shape. When a clip differs, choose Pad with bars or Crop to fill. Look has a Clip finish setting for a gentle grade on that clip.",
           "Space plays or pauses. Play continues into the next shot. J jumps to the next shot and pauses. The playhead is a green line with a small triangle.",
           "Format, in the Planner header, sets the project’s picture shape (16:9, 9:16 and so on) for new takes. Takes already made keep the shape they were made in. Once you choose one, a model that cannot make that shape is refused before anything is spent, and the Editor delivers in that shape until you pick another Delivery size.",
-          "Other apps can use Riff through its MCP server, and Riff can run tools from other apps. Both are in Extensions and apps, in this guide.",
+          otherAppsLine,
           "A transparent clip (from Remove background on a clip) can sit on the main track. Behind a transparent clip picks the colour it sits on at export: black unless you choose another.",
           "Finish is Off by default, so an export is exactly the edit you built. Natural runs four steps once, at export: it evens out loudness to about -14 LUFS, matches colour between clips to the first clip, applies one gentle grade, and adds fine grain that is the same every time for the same project. Smooth flicker also runs on a clip, but only when that clip’s brightness is flickering. Advanced turns each step on or off. If a picture step would make the edit softer, flickery or off-colour, it is dropped and the export says so in one line; the sound step stays. Steps your computer cannot run show as not available. Finishing costs nothing.",
           "Cmd or Ctrl plus Enter opens Export, and Download appears when the file is ready. R opens Review and focuses Reshoot. Let it rip confirms the new take with its estimate.",
@@ -1328,7 +1348,7 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
           "Avatars can go with a setting, objects and other people in one take. Style packs and style pictures work with text and pictures, not avatars. How many pictures go depends on the model: some take one, others up to 14. References shows the limit and your count; a setting picture is told to give only the place, so its people are not taken for your cast.",
           "Length, shape and size list only what the selected model renders. Seed is a whole number from 0 up to 2,147,483,646. Native sound is off until you turn it on in Advanced, and only models that list audio accept it.",
           "Match this motion takes one clip, from an upload (up to 200 MB) or Assets. Real faces only go to models that have accepted them; Riff swaps the model before spending if yours cannot.",
-          `A job stops at ${DEFAULT_BUDGET.perJobCalls} calls and ${DEFAULT_BUDGET.perJobRetries} retries; a project at ${DEFAULT_BUDGET.perProjectCalls} calls and ${DEFAULT_BUDGET.perProjectRetries} retries. These are the defaults; change them in Settings, Budget. A 20-shot short with Make it HD uses about 100.`,
+          capsLine,
         ],
         related: [{ href: "/generate", label: "Open Create" }, toolLink("video"), toolLink("image")],
       },
@@ -1438,8 +1458,11 @@ const ALL_GUIDE_TOPICS: readonly GuideTopic[] = [
   },
 ];
 
+/** The Settings pages a line can name as "Settings, Models"; the Guide shows each name as a link to its page. */
+export const GUIDE_SETTINGS_PAGES: Readonly<Record<string, string>> = { Keys: "/settings/keys", Storage: "/settings/storage", Models: "/settings/models", Quality: "/settings/quality", Budget: "/settings/budget", Extensions: "/settings/extensions", Advanced: "/settings/advanced" };
+
 /** A link a deployment can follow: not a hidden tool's page, nor the catalog page of an entry the deployment leaves out. */
-function linkShown(ed: Deployment, href: string): boolean {
+export function linkShown(ed: Deployment, href: string): boolean {
   if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href) || budgetRouteHidden(ed, href)) return false;
   const catalog = /^\/(?:features|tools)\/([^/?#]+)/.exec(href);
   const row = catalog ? catalogById(catalog[1]!) : null;
@@ -1460,7 +1483,11 @@ export function guideTopicsFor(ed: Deployment): readonly GuideTopic[] {
     ...topic,
     sections: topic.sections
       .filter(section => (!section.part || toolShown(ed, section.part)) && !(section.ownSetup && !ownSetup) && !(section.balance && ed.credits !== "prepaid"))
-      .map(section => (section.related ? { ...section, related: section.related.filter(link => linkShown(ed, link.href) && guideLinkShown(link.href)) } : section)),
+      .map(section => ({
+        ...section,
+        body: section.body.flatMap(line => (typeof line === "string" ? [line] : (line(ed) ?? []))),
+        ...(section.related ? { related: section.related.filter(link => linkShown(ed, link.href) && guideLinkShown(link.href)) } : {}),
+      })),
   }));
 }
 

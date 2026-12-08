@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CATALOG, LOCAL, ONLINE, WORKS, WORK_BUDGET, catalogShown, linkState } from "@riff/core";
-import { GUIDE_GROUPS, GUIDE_TOPICS, guideTopicsFor } from "./guide";
+import { GUIDE_GROUPS, GUIDE_SETTINGS_PAGES, GUIDE_TOPICS, guideTopicsFor, linkShown } from "./guide";
 
 describe("guide follows the feature index", () => {
   it("every catalog guide id maps to a topic and optional section", () => {
@@ -34,6 +34,33 @@ describe("guide follows the feature index", () => {
     expect(guideTopicsFor(ONLINE).map((topic) => topic.id)).not.toContain("spending");
     const links = guideTopicsFor(ONLINE).flatMap((topic) => topic.sections.flatMap((section) => (section.related ?? []).map((link) => link.href)));
     expect(links.filter((href) => href.startsWith("/guide/spending") || href.startsWith("/settings/budget"))).toEqual([]);
+  });
+
+  it("names only Settings pages and Guide topics the deployment shows, in each deployment's text", () => {
+    for (const ed of [LOCAL, ONLINE]) {
+      const topics = guideTopicsFor(ed);
+      const titles = new Set(topics.map((topic) => topic.title));
+      const named = new RegExp(`Settings, (${Object.keys(GUIDE_SETTINGS_PAGES).join("|")})\\b|([A-Z][\\w ]+?), in this guide`, "g");
+      const wrong: string[] = [];
+      for (const topic of topics) {
+        for (const section of topic.sections) {
+          for (const line of [section.summary, ...section.body]) {
+            for (const match of line.matchAll(named)) {
+              const page = match[1] ? GUIDE_SETTINGS_PAGES[match[1]]! : null;
+              if (page ? !linkShown(ed, page) : ![...titles].some((title) => match[2]!.endsWith(title))) wrong.push(`${topic.id}#${section.id}: ${match[0]}`);
+            }
+          }
+        }
+      }
+      expect(wrong, ed.name).toEqual([]);
+    }
+  });
+
+  it("states the call caps each deployment runs with", () => {
+    const line = (ed: typeof LOCAL) => guideTopicsFor(ed).find((topic) => topic.id === "limits")!.sections.find((section) => section.id === "create-limits")!.body.find((text) => text.startsWith("A job stops at"));
+    expect(line(LOCAL)).toContain("change them in Settings, Budget");
+    expect(line(ONLINE)).toContain(`${(ONLINE.budget as { perJobRetries: number }).perJobRetries} retry;`);
+    expect(line(ONLINE)).not.toContain("Settings, Budget");
   });
 
   it("every picture and every link to a guide section points at something that exists", () => {
