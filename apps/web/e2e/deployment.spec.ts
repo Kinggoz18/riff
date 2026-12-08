@@ -174,7 +174,7 @@ test("Models and Quality are each person's own where the service owns the settin
     await page.goto("/settings/models");
     await expect(page.locator("[data-models-own]")).toBeVisible();
     await expect(page.getByRole("radio", { name: "Medium" })).toBeChecked();
-    await page.getByText("High", { exact: true }).click();
+    await page.getByRole("radio", { name: "High" }).check();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await page.reload();

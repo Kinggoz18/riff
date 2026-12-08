@@ -38,7 +38,7 @@ export function SettingsQuality() {
     <SettingsBody snap={snap} loadErr={loadErr}>
       {snap ? <>
         <div className="settings-quality-switches" role="radiogroup" aria-label="How careful Riff is">
-          {MODES.map(item => <label key={item.id} className="settings-switch" data-quality-mode={item.id}>
+          {MODES.map(item => <label key={item.id} className={`settings-switch${item.id === "careful" && carefulOff ? " opacity-50" : ""}`} data-quality-mode={item.id}>
             <input type="radio" name="quality-mode" checked={mode === item.id} disabled={item.id === "careful" && carefulOff} onChange={() => { setMode(item.id); setSaved(false); }} />
             <span><span className="label text-xs">{item.label}</span><span className="block text-xs text-muted">{item.detail}</span></span>
           </label>)}
