@@ -23,6 +23,15 @@ describe("stitch hash", () => {
     expect(plain).not.toBe(trimmed);
   });
 
+  it("changes when the finish or the mix changes, so exporting with Finish on makes a new cut", () => {
+    const payload = { ...emptyStitchPayload(), projectId: "prj_1", shotIds: ["sht_a", "sht_b"] };
+    const assets = ["ast_a", "ast_b"];
+    const off = stitchIdempotencyKey(payload, assets, hash());
+    const natural = stitchIdempotencyKey(assertStitchPayload({ ...payload, finish: { mode: "natural" } }), assets, hash());
+    expect(natural).not.toBe(off);
+    expect(stitchIdempotencyKey(assertStitchPayload({ ...payload, finish: { mode: "natural" } }), assets, hash())).toBe(natural);
+  });
+
   it("keeps frozen clips on the payload", () => {
     const payload = assertStitchPayload({
       projectId: "prj_1",

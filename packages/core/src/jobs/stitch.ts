@@ -167,6 +167,7 @@ export function assertStitchPayload(raw: unknown): StitchPayload {
 
 export type StitchTrim = { inMs: number; outMs: number | null };
 
+/** One key per cut made: the same clips, sounds, finish and mix reuse a finished export; changing any of them makes a new one. */
 export function stitchIdempotencyKey(
   payload: StitchPayload,
   assetIds: string[],
@@ -174,7 +175,7 @@ export function stitchIdempotencyKey(
   trims: StitchTrim[] = [],
 ): string {
   const digest = hashJson(
-    { ...(payload.canvas ? { canvas: payload.canvas } : {}), projectId: payload.projectId, quality: payload.quality, shotIds: payload.shotIds, assetIds, trims, ...(payload.sequenceRevision !== undefined ? { sequenceRevision: payload.sequenceRevision, clips: payload.clips } : {}), ...(payload.overlays ? { overlays: payload.overlays } : {}), ...(payload.music ? { music: payload.music } : {}) } as unknown as Json,
+    { ...(payload.canvas ? { canvas: payload.canvas } : {}), projectId: payload.projectId, quality: payload.quality, shotIds: payload.shotIds, assetIds, trims, ...(payload.sequenceRevision !== undefined ? { sequenceRevision: payload.sequenceRevision, clips: payload.clips } : {}), ...(payload.overlays ? { overlays: payload.overlays } : {}), ...(payload.music ? { music: payload.music } : {}), ...(payload.finish ? { finish: payload.finish } : {}), ...(payload.mix ? { mix: payload.mix } : {}) } as unknown as Json,
     hash,
   );
   return `stitch:${payload.projectId}:${payload.quality}:${digest}`.slice(0, 200);
