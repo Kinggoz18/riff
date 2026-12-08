@@ -1,4 +1,4 @@
-import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX, VIDEO_IMPORT_MAX_SEC, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden } from "@riff/core";
+import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX, VIDEO_IMPORT_MAX_SEC, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden, storageRouteHidden } from "@riff/core";
 import { deployment } from "@/brand";
 import { CONTRACT_ROWS, MODEL_SCHEMA_ROWS, PROVIDER_MANIFEST_ROWS, THEME_TOKEN_ROWS, TOOL_ROWS, referenceLines } from "./extension-reference";
 
@@ -1464,7 +1464,7 @@ export const GUIDE_SETTINGS_PAGES: Readonly<Record<string, string>> = { Keys: "/
 
 /** A link a deployment can follow: not a hidden tool's page, nor the catalog page of an entry the deployment leaves out. */
 export function linkShown(ed: Deployment, href: string): boolean {
-  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href) || budgetRouteHidden(ed, href)) return false;
+  if (linkState(ed, href) === "hidden" || keyRouteHidden(ed, href) || billingRouteHidden(ed, href) || budgetRouteHidden(ed, href) || storageRouteHidden(ed, href)) return false;
   const catalog = /^\/(?:features|tools)\/([^/?#]+)/.exec(href);
   const row = catalog ? catalogById(catalog[1]!) : null;
   return !row || catalogShown(row, ed);

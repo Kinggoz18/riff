@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { CONTACT_TOPICS, MAX_CONTACT_LINK, MAX_CONTACT_MESSAGE, type BotCheckWidget, type ContactTopic } from "@riff/core";
+import { CONTACT_TOPICS, MAX_CONTACT_LINK, MAX_CONTACT_MESSAGE, parseContactLink, type BotCheckWidget, type ContactTopic } from "@riff/core";
 import { brand } from "@/brand";
 import { sendJson, type Fail } from "@/settings/api";
 import { useBotCheck } from "./bot-check";
@@ -42,6 +42,10 @@ export function ContactForm({ email: signedInEmail, botCheck, signedIn }: { emai
     }
   }
 
+  // The same check the server makes, said under the field once they leave it, so Send never fails on it.
+  const [linkTouched, setLinkTouched] = useState(false);
+  const linkCheck = parseContactLink(link);
+  const linkProblem = linkCheck.ok ? null : linkCheck;
   const checking = botCheck !== null && bot.status !== "ready";
   const checkLine = botCheck && bot.status !== "ready" ? (
     bot.status === "waiting"
@@ -86,13 +90,14 @@ export function ContactForm({ email: signedInEmail, botCheck, signedIn }: { emai
           <summary className="label text-xs text-muted">Add a job or link</summary>
           <div className="disclosure-body">
             <FieldLabel htmlFor="contact-link">Job or link</FieldLabel>
-            <input id="contact-link" name="link" className="field cut-sm w-full" value={link} maxLength={MAX_CONTACT_LINK} disabled={busy} placeholder="Paste it here" onChange={(e) => setLink(e.target.value)} />
+            <input id="contact-link" name="link" className="field cut-sm w-full" value={link} maxLength={MAX_CONTACT_LINK} disabled={busy} placeholder="job_… or https://…" inputMode="url" autoComplete="off" spellCheck={false} aria-invalid={linkTouched && linkProblem ? true : undefined} aria-describedby={linkTouched && linkProblem ? "contact-link-error" : undefined} onBlur={() => setLinkTouched(true)} onChange={(e) => setLink(e.target.value)} />
+            {linkTouched && linkProblem ? <p id="contact-link-error" className="text-xs text-muted" role="alert">{linkProblem.message} {linkProblem.hint}</p> : null}
           </div>
         </details>
         {botCheck ? <div ref={bot.box} className={bot.shown ? "contents" : "pointer-events-none absolute size-0 overflow-hidden"} /> : null}
         {checkLine}
         {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
-        <button type="submit" className="btn-primary cut label min-h-11 w-full text-sm" disabled={busy || checking || !message.trim() || !email.trim()}>{busy ? "Sending…" : "Send"}</button>
+        <button type="submit" className="btn-primary cut label min-h-11 w-full text-sm" disabled={busy || checking || !message.trim() || !email.trim() || Boolean(linkProblem)}>{busy ? "Sending…" : "Send"}</button>
       </form>
       {guide}
     </WelcomeFrame>

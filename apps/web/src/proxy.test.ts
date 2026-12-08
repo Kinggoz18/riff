@@ -292,6 +292,19 @@ describe("Settings, Budget", () => {
   });
 });
 
+describe("Settings, Storage", () => {
+  it("is there in the free app, where the person picks where files go", () => {
+    state.deployment = LOCAL;
+    for (const path of ["/settings/storage", "/settings/keys"]) expect(proxy(new NextRequest(`http://localhost${path}`)).status, path).toBe(200);
+  });
+
+  it("answers 404 online, with its test, its file move and the key test: the bucket and keys are the service's own", () => {
+    state.deployment = ONLINE;
+    for (const path of ["/settings/storage", "/api/settings/test-storage", "/api/settings/migrate", "/api/settings/test-key", "/onboarding"]) expect(proxy(signedIn(path)).status, path).toBe(404);
+    expect(proxy(signedIn("/settings/appearance")).status).toBe(200);
+  });
+});
+
 describe("reports", () => {
   it("are never sent by the free app, which may still read a report to copy", () => {
     state.deployment = LOCAL;

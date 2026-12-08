@@ -371,9 +371,20 @@ export function accountRouteHidden(deployment: Deployment, pathname: string): bo
 }
 
 /** The keys page. Only a deployment where people bring their own keys serves it; where the service holds them, it answers 404. */
-export const KEY_ROUTES = ["/settings/keys"] as const;
+export const KEY_ROUTES = ["/settings/keys", "/api/settings/test-key"] as const;
 
 /** True for the keys page in a deployment whose keys come from the server's environment. */
+/**
+ * Settings → Storage, its connection test, moving files to a new bucket, and the first-run setup whose steps are keys and storage. Only a deployment where the person sets the shared settings serves them; where
+ * the service owns them (`settings` is "service") the bucket is the service's own and private, so both answer 404.
+ */
+export const STORAGE_ROUTES = ["/settings/storage", "/api/settings/test-storage", "/api/settings/migrate", "/onboarding"] as const;
+
+/** True for the Storage page or its test where the service owns the settings, which answer 404. */
+export function storageRouteHidden(deployment: Deployment, pathname: string): boolean {
+  return deployment.settings === "service" && STORAGE_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
 /** Settings → Budget. Only a deployment where the person sets their own caps serves it; elsewhere the caps are fixed. */
 export const BUDGET_ROUTES = ["/settings/budget"] as const;
 

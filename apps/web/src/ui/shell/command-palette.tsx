@@ -6,7 +6,7 @@ import { Dialog } from "@/ui/dialog";
 import { getJson } from "@/settings/api";
 import { SearchIcon } from "@/ui/nav-icons";
 import { queueIdea, queuePromptOnly } from "@/ui/generate/handoff";
-import { billingRouteHidden, keyRouteHidden, linkState, budgetRouteHidden, supportRouteHidden } from "@riff/core";
+import { billingRouteHidden, keyRouteHidden, linkState, budgetRouteHidden, storageRouteHidden, supportRouteHidden } from "@riff/core";
 import { deployment } from "@/brand";
 
 type Command = { id: string; group: "Start" | "Go to" | "Settings" | "Help" | "Your media"; label: string; hint?: string; href: string; words?: string; before?: () => void };
@@ -35,8 +35,8 @@ const ALL_COMMANDS: Command[] = [
   { id: "contact", group: "Help", label: "Contact us", href: "/contact", words: "support help email ticket problem billing" },
 ];
 
-/** What this deployment offers: a hidden tool's commands are left out, and so are pages it does not serve (Keys, Plan). */
-const COMMANDS: Command[] = ALL_COMMANDS.filter(command => linkState(deployment, command.href) !== "hidden" && !keyRouteHidden(deployment, command.href) && !billingRouteHidden(deployment, command.href) && !budgetRouteHidden(deployment, command.href) && !supportRouteHidden(deployment, command.href, "GET"));
+/** What this deployment offers: a hidden tool's commands are left out, and so are pages it does not serve (Keys, Plan, Storage). */
+const COMMANDS: Command[] = ALL_COMMANDS.filter(command => linkState(deployment, command.href) !== "hidden" && !keyRouteHidden(deployment, command.href) && !billingRouteHidden(deployment, command.href) && !budgetRouteHidden(deployment, command.href) && !storageRouteHidden(deployment, command.href) && !supportRouteHidden(deployment, command.href, "GET"));
 const CAN_PLAN = linkState(deployment, "/planner") !== "hidden";
 
 type MediaHit = { id: string; name: string; kind: string; assetIds: string[] };

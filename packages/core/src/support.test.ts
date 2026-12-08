@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildFailureReport, failureIssueUrl, failureReportText, isContentReportReason, REPORT_REPOSITORY_URL } from "./support.js";
+import { buildFailureReport, contactLinkText, failureIssueUrl, failureReportText, isContentReportReason, MAX_CONTACT_LINK, parseContactLink, REPORT_REPOSITORY_URL } from "./support.js";
+import { newId } from "./ids.js";
 import type { Job } from "./types.js";
 
 function failed(payload: Record<string, unknown>): Job {
@@ -89,5 +90,29 @@ describe("a failed job's report", () => {
   it("knows only the four reasons to report a work", () => {
     for (const reason of ["illegal", "consent", "copyright", "other"]) expect(isContentReportReason(reason)).toBe(true);
     for (const reason of ["spam", "", null, 1]) expect(isContentReportReason(reason)).toBe(false);
+  });
+});
+
+describe("the contact page's job or link", () => {
+  const ok = (raw: string) => { const got = parseContactLink(raw); if (!got.ok) throw new Error(got.message); return got.value; };
+  const refused = (raw: string) => { const got = parseContactLink(raw); return got.ok ? null : got.message; };
+
+  it("keeps a job id, or an https link to a named site, in its checked form", () => {
+    expect(ok("")).toBeNull();
+    // A job id as Riff makes one, typed in lower case with spaces around it.
+    const jobId = newId("job");
+    expect(ok(`  ${jobId.toLowerCase()}  `)).toEqual({ kind: "job", jobId });
+    expect(ok("https://app.riffstudioai.com/library/generated?id=ast_1")).toEqual({ kind: "link", href: "https://app.riffstudioai.com/library/generated?id=ast_1", host: "app.riffstudioai.com" });
+    // A bare site is read as https.
+    expect(ok("riffstudioai.com/tools/ai-video-editor")).toMatchObject({ kind: "link", href: "https://riffstudioai.com/tools/ai-video-editor" });
+    expect(contactLinkText(ok("HTTPS://Example.COM/a"))).toBe("https://example.com/a");
+  });
+
+  it("refuses anything that is not one, so nothing unchecked reaches the ticket or a screen", () => {
+    for (const raw of ["javascript:alert(1)", "data:text/html,<b>x</b>", "file:///etc/passwd", "ftp://example.com/x", "http://example.com/x", "mailto:" + "a" + "@b.co"]) expect(refused(raw), raw).toBe(raw.startsWith("data") ? "That isn't a job id or a link." : "Only https links can be added.");
+    expect(refused("https://user:secret" + "@" + "example.com/")).toBe("Leave any name or password out of the link.");
+    for (const raw of ["https://127.0.0.1/admin", "https://[::1]/", "https://localhost:3000/", "https://intranet/"]) expect(refused(raw), raw).toBe("Link to a website by its name.");
+    for (const raw of ["https://example.com/a b", "<script>", "https://example.com/\"onmouseover=", "job_123", "hello there"]) expect(refused(raw), raw).not.toBeNull();
+    expect(refused(`https://example.com/${"a".repeat(MAX_CONTACT_LINK)}`)).toBe("That link is too long.");
   });
 });

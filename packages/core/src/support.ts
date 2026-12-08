@@ -1,4 +1,5 @@
 import type { Id, IsoTime, Job, JobKind } from "./types.js";
+import { isId } from "./ids.js";
 
 /**
  * How people reach Riff: the contact page, a failed job ("Send this to Riff") and a piece of content (the Report button).
@@ -151,6 +152,50 @@ export function ticketRef(number: number): string {
 /** A plain check that a string looks like an email address: one @, something either side, a dot in the domain, no spaces. */
 export function looksLikeEmail(value: string): boolean {
   return value.length <= MAX_EMAIL && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+// WHATWG URL is global in Node 20+ and browsers; core ships without DOM or Node typings, so declare only what is used.
+declare const URL: new (input: string) => { protocol: string; hostname: string; username: string; password: string; href: string };
+
+/** What the contact page's "Job or link" is: one of the person's job ids, or an https link. */
+export type ContactLink = { kind: "job"; jobId: Id } | { kind: "link"; href: string; host: string };
+
+export type ContactLinkParse = { ok: true; value: ContactLink | null } | { ok: false; message: string; hint: string };
+
+const LINK_HINT = "Paste a job id (job_…) or an https link.";
+
+/**
+ * Reads "Job or link" before it is kept or shown. A job id is kept as the id. A link must be https, to a named host (not
+ * an address or this computer), with no name or password in it and no spaces; a bare "example.com/page" is read as https.
+ * Anything else is refused with a plain reason, so nothing a person types becomes a link nobody checked.
+ */
+export function parseContactLink(raw: unknown): ContactLinkParse {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text) return { ok: true, value: null };
+  if (text.length > MAX_CONTACT_LINK) return { ok: false, message: "That link is too long.", hint: `Keep it under ${MAX_CONTACT_LINK} characters.` };
+  // Control characters, spaces and angle brackets never belong in an id or a link.
+  if (/[\u0000-\u0020\u007f-\u009f<>"`\\]/.test(text)) return { ok: false, message: "That isn't a job id or a link.", hint: LINK_HINT };
+  const job = /^job_([0-9a-z]{26})$/i.exec(text);
+  if (job) {
+    const id = `job_${job[1]!.toUpperCase()}`;
+    return isId(id, "job") ? { ok: true, value: { kind: "job", jobId: id } } : { ok: false, message: "That job id isn't one Riff makes.", hint: LINK_HINT };
+  }
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#:]|$)/i.test(text) ? `https://${text}` : null;
+  if (!withScheme) return { ok: false, message: "That isn't a job id or a link.", hint: LINK_HINT };
+  let url: InstanceType<typeof URL>;
+  try { url = new URL(withScheme); } catch { return { ok: false, message: "That link can't be read.", hint: LINK_HINT }; }
+  if (url.protocol !== "https:") return { ok: false, message: "Only https links can be added.", hint: LINK_HINT };
+  if (url.username || url.password) return { ok: false, message: "Leave any name or password out of the link.", hint: "Paste the link without them." };
+  const host = url.hostname.toLowerCase();
+  const isAddress = /^\d+(?:\.\d+){3}$/.test(host) || host.startsWith("[");
+  if (isAddress || host === "localhost" || host.endsWith(".localhost") || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(host)) return { ok: false, message: "Link to a website by its name.", hint: LINK_HINT };
+  if (url.href.length > MAX_CONTACT_LINK) return { ok: false, message: "That link is too long.", hint: `Keep it under ${MAX_CONTACT_LINK} characters.` };
+  return { ok: true, value: { kind: "link", href: url.href, host } };
+}
+
+/** A parsed "Job or link" as it is kept on the ticket: the job id, or the checked link. */
+export function contactLinkText(link: ContactLink | null): string | null {
+  return link ? link.kind === "job" ? link.jobId : link.href : null;
 }
 
 /** A message from the contact page. `accountId` is null for a visitor; `ip` only counts how often an address writes. */

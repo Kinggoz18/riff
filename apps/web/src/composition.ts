@@ -2,7 +2,7 @@ import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, Em
 import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
-import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_LINK, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail } from "@riff/core";
+import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail, parseContactLink, contactLinkText } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_KIND_FILTERS, type HistoryKind, type HistoryStatus } from "@/history-target";
@@ -75,14 +75,28 @@ export async function readModelRoster() {
 export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {}) {
   const rt = await runtime();
   const s = await getServices();
-  return rt.buildSnapshot({
+  return serviceSafeSnapshot(await rt.buildSnapshot({
     settings: s.settings,
     secrets: s.secrets,
     storage: s.getStorage(),
     queue: s.jobQueue,
     extraVideoProvider: capabilities.extraVideoProvider,
-    includeDisk: opts.includeDisk,
-  });
+    includeDisk: opts.includeDisk && deployment.settings !== "service",
+  }));
+}
+
+/**
+ * Where the service owns the settings and keys, the snapshot anyone signed in can read carries nothing of the service's own:
+ * no bucket, endpoint or region, no part of any key (only whether one is set), no disk figures and no provider names.
+ */
+function serviceSafeSnapshot<T extends { storage: { kind: string }; secrets: Record<string, { last4: string | null }>; billingKeys: Record<string, { last4: string | null }>; providers: unknown[]; disk: unknown }>(snap: T): T {
+  if (deployment.settings !== "service") return snap;
+  const set = (rows: Record<string, { last4: string | null }>) => Object.fromEntries(Object.entries(rows).map(([id, row]) => [id, { last4: row.last4 ? "set" : null }]));
+  return {
+    ...snap,
+    storage: snap.storage.kind === "s3" ? { kind: "s3", bucket: "", region: "", endpoint: "", pathStyle: false } : { kind: snap.storage.kind, localDir: "" },
+    secrets: set(snap.secrets), billingKeys: set(snap.billingKeys), providers: [], disk: { bytesUsed: 0, bytesFree: null },
+  } as T;
 }
 
 /**
@@ -3057,7 +3071,10 @@ export async function sendContact(body: unknown, meta: BotCheckInput): Promise<{
   const message = typeof row.message === "string" ? row.message.trim() : "";
   if (!message) throw invalidInput("Write a message.", "Tell us what you need.");
   if (message.length > MAX_CONTACT_MESSAGE) throw invalidInput("That message is too long.", `Keep it under ${MAX_CONTACT_MESSAGE.toLocaleString("en-US")} characters.`);
-  const link = typeof row.link === "string" ? row.link.trim().slice(0, MAX_CONTACT_LINK) : "";
+  // A job id or an https link, checked before it is kept: nothing else reaches the ticket or the admin's screen.
+  const parsed = parseContactLink(row.link);
+  if (!parsed.ok) throw invalidInput(parsed.message, parsed.hint);
+  const link = contactLinkText(parsed.value) ?? "";
   const user = await signedInUser();
   let pass: BotPass | null = null;
   if (!user && s.accounts) pass = await passBotCheck(s.accounts, meta, email);
