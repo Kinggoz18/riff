@@ -42,6 +42,8 @@ export type SettingsSnapshot = {
   suggestedStep: "key" | "storage" | "models";
   migrate: { id: string; status: string; label: string | null } | null;
   qa: { mode?: "careful" | "fast" | "own"; floor: number; maxReshoots: number; autoReshoot: boolean; gateMotion?: boolean; checkEveryDraft?: boolean; draftTakes?: number; trimDeadTime?: boolean; planInPasses?: boolean; planReview?: boolean; pictureCheck?: boolean; measureFixes?: boolean };
+  /** The person's own Models level and Quality where the service owns the settings (`person-choices.ts`); null or missing in the free app. */
+  choices?: { tier: "low" | "medium" | "high"; qa: "careful" | "fast"; carefulOffered: boolean } | null;
   recast: { motionGuide: "fast" | "advanced" | "advanced-face"; autoRetry: boolean; videoModel?: import("@riff/core").RecastModelKey };
 };
 

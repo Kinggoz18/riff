@@ -221,8 +221,11 @@ export interface Secrets {
   delete(label: string): void;
 }
 
-/** A person's own choices, never shared with anyone else: the project they have open and the theme they picked. */
-export const PREFERENCE_KEYS = ["activeProjectId", "theme"] as const;
+/**
+ * A person's own choices, never shared with anyone else: the project they have open, the theme they picked, and, where the
+ * service owns the shared settings, their Models level and Quality (`person-choices.ts`).
+ */
+export const PREFERENCE_KEYS = ["activeProjectId", "theme", "modelTier", "qaMode"] as const;
 export type PreferenceKey = (typeof PREFERENCE_KEYS)[number];
 
 /**

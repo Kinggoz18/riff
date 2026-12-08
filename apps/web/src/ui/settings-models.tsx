@@ -1,6 +1,6 @@
 "use client";
 
-import { parseRolePick, presetByPick, presetFor, modelLabelParts, picksForTier, qualityFromRoles, QUALITY_LABELS, QUALITY_TIERS, RECAST_MODELS, isRecastModelKey, type QualityPreset, type RecastModelKey } from "@riff/core";
+import { parseRolePick, presetByPick, presetFor, modelLabelParts, picksForTier, qualityFromRoles, QUALITY_LABELS, QUALITY_TIERS, RECAST_MODELS, isRecastModelKey, type QualityPreset, type QualityTier, type RecastModelKey } from "@riff/core";
 import { Select } from "@/ui/select";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getJson } from "@/settings/api";
@@ -71,14 +71,21 @@ export function SettingsModels() {
   }, []);
   useEffect(() => { void refreshLists(); }, [refreshLists]);
 
+  // Where the service owns the settings, the level is the person's own, kept with their account (`snap.choices`).
+  const own = snap?.choices ?? null;
+  const [ownTier, setOwnTier] = useState<QualityTier | null>(null);
   const detected = qualityFromRoles(roles);
-  const quality: QualityPreset = customOffered && (customUi || detected === "custom") ? "custom" : detected;
+  const quality: QualityPreset = own ? ownTier ?? own.tier : customOffered && (customUi || detected === "custom") ? "custom" : detected;
 
   useEffect(() => {
     if (customOffered && detected === "custom") setCustomUi(true);
   }, [detected]);
 
   const save = useCallback(() => {
+    if (own) {
+      void savePatch({ tier: quality }, setBusy, setSaved, setLoadErr, (next) => { setSnap(next); setRoles(next.modelRoles); }, "/api/settings/choices");
+      return;
+    }
     void savePatch(
       { modelRoles: roles, ...(recastModel ? { recast: { videoModel: recastModel } } : {}) },
       setBusy,
@@ -86,7 +93,7 @@ export function SettingsModels() {
       setLoadErr,
       setSnap,
     );
-  }, [roles, recastModel, setLoadErr, setSnap]);
+  }, [own, quality, roles, recastModel, setLoadErr, setSnap]);
 
   return (
     <SettingsBody snap={snap} loadErr={loadErr}>
@@ -103,12 +110,14 @@ export function SettingsModels() {
                     setCustomUi(preset === "custom");
                     setShowRoles(preset === "custom");
                     if (preset !== "custom") setRoles(picksForTier(preset));
+                    if (own && preset !== "custom") setOwnTier(preset);
                   }} />
                   <span>{preset === "custom" ? "Custom" : QUALITY_LABELS[preset]}</span>
                 </label>
               ))}
             </div>
             {quality !== "custom" || customOffered ? <p className="text-muted">{descriptions[quality]}</p> : null}
+            {own ? <p className="text-muted" data-models-own="">Your choice, kept with your account. It applies to your next job; a job already started keeps its models.</p> : null}
             <p className="text-muted" data-roles-first-choice="">{ROLES_FIRST_CHOICE}</p>
           </fieldset>
           {modelsError ? <ErrorLine message={modelsError.message} hint={modelsError.hint} /> : null}
@@ -145,11 +154,11 @@ export function SettingsModels() {
           )}
           <fieldset className="grid gap-2" data-recast-model="">
             <legend className="label">Recast video model</legend>
-            {RECAST_OFFERED.length > 1
+            {RECAST_OFFERED.length > 1 && !own
               ? <Select id="recast-model" ariaLabel="Recast video model" value={recastShown} options={RECAST_OFFERED.map(row => ({ value: row.key, label: row.label }))} onChange={value => { if (isRecastModelKey(value)) { setRecastModel(value); setSaved(false); } }} />
-              : <p data-recast-model-only="">{RECAST_OFFERED[0]?.label}</p>}
+              : <p data-recast-model-only="">{RECAST_MODELS.find(row => row.key === recastShown)?.label ?? RECAST_OFFERED[0]?.label}</p>}
             <p className="text-muted" data-recast-model-says="">{RECAST_MODELS.find(row => row.key === recastShown)?.says}</p>
-            <p className="text-muted">{RECAST_MODEL_SAYS}</p>
+            {own ? null : <p className="text-muted">{RECAST_MODEL_SAYS}</p>}
           </fieldset>
           <SaveBar busy={busy} saved={saved} onSave={save} />
         </>

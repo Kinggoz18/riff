@@ -539,6 +539,8 @@ export { SqliteGateStore, type GateStore } from "./ledger/gates.js";
 export { SqliteSecretBox, billingSecretName, secretSlot, last4FromPlain, ALLOWED_SECRET_NAMES, type SecretBox } from "./secrets/secrets.js";
 export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.js";
 export { SettingsPreferences } from "./settings/preferences.js";
+export { readPersonChoices } from "./settings/person-choices.js";
+export { runWithChoices, scopedChoices, stampChoices } from "./settings/choice-scope.js";
 export { buildStorage as buildSettingsStorage };
 export { nodeSha256 } from "./hash.js";
 export { listUsage, publicUsageRow, usageForJobs, usageHeaderTotal } from "./usage/usage-api.js";

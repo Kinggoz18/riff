@@ -4,6 +4,7 @@ import { MemoryJobQueue } from "@riff/core/testing";
 import { LEASE_MS, retryInMs } from "./constants.js";
 import { clearHandlers, register } from "./registry.js";
 import { resetWorkerForTests, startWorker } from "./loop.js";
+import { scopedChoices } from "../settings/choice-scope.js";
 
 afterEach(async () => {
   const g = globalThis as { [k: symbol]: { stop?: () => Promise<void> } };
@@ -70,6 +71,24 @@ describe("worker loop", () => {
       await expect.poll(() => queue.get(job.id).then((j) => j?.status)).toBe("succeeded");
       expect(beats).toBe(2);
       expect((await queue.get(job.id))?.result).toEqual({ ok: true });
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("runs a job with the Models level and Quality saved on it, and a job without them as the settings are", async () => {
+    const queue = new MemoryJobQueue();
+    const seen: Array<{ n: unknown; choices: unknown }> = [];
+    register("video", async (job) => {
+      seen.push({ n: (job.payload as { n: number }).n, choices: scopedChoices() });
+      return { ok: true };
+    });
+    const chosen = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1, personChoices: { tier: "high", qa: "careful" } } });
+    const plain = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 2 } });
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined });
+    try {
+      await expect.poll(() => Promise.all([chosen, plain].map((j) => queue.get(j.id).then((x) => x?.status)))).toEqual(["succeeded", "succeeded"]);
+      expect(seen.sort((a, b) => Number(a.n) - Number(b.n))).toEqual([{ n: 1, choices: { tier: "high", qa: "careful" } }, { n: 2, choices: null }]);
     } finally {
       await w.stop();
     }

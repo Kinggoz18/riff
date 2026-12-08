@@ -1,4 +1,5 @@
 import {
+  jobChoicesOf,
   toRiffError,
   type ClaimedJob,
   type HeartbeatUpdate,
@@ -21,6 +22,7 @@ import {
   retryInMs,
 } from "./constants.js";
 import { logEvent } from "./log.js";
+import { runWithChoices } from "../settings/choice-scope.js";
 import { exclusiveKinds, handlerFor, modelKinds, visionKinds, type WorkerCtx } from "./registry.js";
 
 export type WorkerHandle = { stop: () => Promise<void> };
@@ -131,7 +133,8 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
         );
         return;
       }
-      const result = await handler(job, ctx, ac.signal);
+      // A job runs with the Models level and Quality it was priced with, saved on it when it was queued (`person-choices.ts`).
+      const result = await runWithChoices(jobChoicesOf(job.payload), () => handler(job, ctx, ac.signal));
       await opts.queue.complete(job.id, job.claimToken, result ?? null);
     } catch (e) {
       const current = await opts.queue.get(job.id);

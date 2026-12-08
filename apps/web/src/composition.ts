@@ -1,5 +1,5 @@
 import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload } from "@riff/core";
+import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail, parseContactLink, contactLinkText } from "@riff/core";
@@ -26,6 +26,26 @@ async function runtime(): Promise<LocalRuntime> {
  */
 export async function getServices() {
   return (await import("@riff/local/services")).openServices();
+}
+
+/**
+ * The services as one person uses them. Where the service owns the shared settings, each role's model and the checks follow
+ * that person's Models level and Quality (`person-choices.ts`), and every job they queue carries those choices, so it runs as it
+ * was priced. In the free app the settings are the person's own already, and nothing changes.
+ */
+async function servicesFor(user: Pick<User, "id">): Promise<Awaited<ReturnType<typeof getServices>>> {
+  const s = await getServices();
+  if (deployment.settings !== "service") return s;
+  const rt = await runtime();
+  const choices = await rt.readPersonChoices(s.prefs, s.settings, user.id);
+  return { ...s, settings: s.settings.withChoices(choices), jobQueue: rt.stampChoices(s.jobQueue, choices) };
+}
+
+/** The services as the person sending this request uses them, or as everyone does when nobody is signed in. */
+async function ownServices(): Promise<Awaited<ReturnType<typeof getServices>>> {
+  if (deployment.settings !== "service") return getServices();
+  const user = await identity.currentUser().catch(() => null);
+  return user ? servicesFor(user) : getServices();
 }
 
 /** Who is acting: the one local person, or, where people sign in, the person whose session sent this request. */
@@ -74,8 +94,8 @@ export async function readModelRoster() {
 
 export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {}) {
   const rt = await runtime();
-  const s = await getServices();
-  return serviceSafeSnapshot(await rt.buildSnapshot({
+  const s = await ownServices();
+  const snap = serviceSafeSnapshot(await rt.buildSnapshot({
     settings: s.settings,
     secrets: s.secrets,
     storage: s.getStorage(),
@@ -83,6 +103,29 @@ export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {})
     extraVideoProvider: capabilities.extraVideoProvider,
     includeDisk: opts.includeDisk && deployment.settings !== "service",
   }));
+  return { ...snap, choices: personChoicesView(s.settings) };
+}
+
+/** The person's Models level and Quality, and whether Careful is offered, where they are the person's own; null in the free app. */
+function personChoicesView(settings: Awaited<ReturnType<typeof getServices>>["settings"]): { tier: QualityTier; qa: QaMode; carefulOffered: boolean } | null {
+  const choices = deployment.settings === "service" ? settings.activeChoices() : null;
+  return choices ? { ...choices, carefulOffered: settings.getChoiceDefaults().carefulOffered } : null;
+}
+
+/**
+ * Saves a person's own Models level or Quality with their account, where the service owns the shared settings. Careful is
+ * refused while the service has turned it off. Returns the snapshot as they now see it.
+ */
+export async function savePersonChoices(body: { tier?: unknown; qa?: unknown }) {
+  if (deployment.settings !== "service") throw new RiffError("unsupported", "These are set in Settings here.", "Choose them in Settings, Models and Quality.");
+  const user = await identity.currentUser();
+  const s = await getServices();
+  if (body.tier !== undefined && !isQualityTier(body.tier)) throw invalidInput("That level is not one Riff offers.", "Choose Low, Medium or High.");
+  if (body.qa !== undefined && !isQaMode(body.qa)) throw invalidInput("That choice is not one Riff offers.", "Choose Careful or Fast.");
+  if (body.qa === "careful" && !s.settings.getChoiceDefaults().carefulOffered) throw new RiffError("unsupported", "Careful is not offered right now.", "Choose Fast. Riff will say when Careful is back.");
+  if (isQualityTier(body.tier)) await s.prefs.set(user.id, "modelTier", body.tier);
+  if (isQaMode(body.qa)) await s.prefs.set(user.id, "qaMode", body.qa);
+  return readSettingsSnapshot();
 }
 
 /**
@@ -143,7 +186,7 @@ export async function runKeyTest(key: string, kind: ProviderKind = "replicate") 
 
 export async function loadRoleLists() {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   return rt.loadConnectedLists({
     getKey: (k) => s.secrets.getText(k),
     getRoles: () => s.settings.getModelRoles(),
@@ -200,8 +243,8 @@ export async function runStorageTest(input: {
 
 export async function enqueueStorageMigrate() {
   assertSharedSettingsOpen();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return s.jobQueue.enqueue({
     ownerId: user.id,
     kind: "storage-migrate",
@@ -241,8 +284,8 @@ export { paidWorkNeedsBucket };
 
 export async function enqueueStylePackPreviews(body: { stylePackId?: string; groupId?: string }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const packId = typeof body.stylePackId === "string" ? body.stylePackId : "";
   const groupId = typeof body.groupId === "string" ? body.groupId : "";
   return rt.withToolWork(s.jobQueue, user.id, "generate", () => rt.enqueueStylePreviews({
@@ -262,8 +305,8 @@ export async function enqueueGenerate(
     import("@riff/local/runtime").EnqueueImageBody & { output?: string },
 ) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   let replacement: import("@riff/core").Estimate | null = null;
   const changed = new Error("Output review changed");
   try {
@@ -323,8 +366,8 @@ const isShotJob = (job: Job) => Boolean((job.payload as { shotId?: unknown } | n
  */
 export async function listGenerateJobs(scope: { groupId: string; projectId?: string }, limit = 20, takeId?: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const { groupId, projectId } = scope;
   const listedPage = projectId
     ? await (async () => {
@@ -366,21 +409,21 @@ export async function listGenerateJobs(scope: { groupId: string; projectId?: str
 
 export async function readGenerateCaps(videoPick?: string) {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   return rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, videoPick });
 }
 
 /** The prompt, picture and clip limits read from every model the app can send media to, from each live schema. */
 export async function readModelLimits() {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   return rt.modelLimitsReport({ settings: s.settings, secrets: s.secrets, dataDir: s.dataDir });
 }
 
 /** Output limits for one job's own picks. Each pick is a role value like `fal:owner/name`; a provider without a saved key is refused. */
 export async function readGenerateCapsFor(picks: { video?: string | null; image?: string | null; imageEdit?: string | null }) {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   const checked = (raw: string | null | undefined): string | undefined => {
     if (!raw) return undefined;
     const pick = parseRolePick(raw);
@@ -392,8 +435,8 @@ export async function readGenerateCapsFor(picks: { video?: string | null; image?
 
 export async function listUsageRows(from?: string, to?: string, page?: { limit?: number; cursor?: string }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.listUsage({
     ownerId: user.id,
     usage: s.usage,
@@ -405,8 +448,8 @@ export async function listUsageRows(from?: string, to?: string, page?: { limit?:
 
 export async function readUsageTotal() {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const rates = await rt.loadRates(s.dataDir);
   const billing = s.billing;
   return rt.usageHeaderTotal({
@@ -461,8 +504,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   takeShotsSec?: number[];
 }, verified?: Awaited<ReturnType<LocalRuntime["reviewVideoInputs"]>>) {
   const rt = await runtime();
-  const s = await getServices();
-  const settingsRoles = s.settings.getModelRoles();
+  let s = await getServices();
   const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
   const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";
   let ownPick = query.kind === "recast" || query.kind === "recast-hd" ? null : parseModelOverride(query.modelOverride);
@@ -471,6 +513,9 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     if (isRiffError(e) && e.code === "unauthorized" && guestQuote(query)) return GUEST;
     throw e;
   });
+  // A signed-in person's price follows their own Models level and Quality; a guest's follows the service's defaults.
+  if (user !== GUEST) s = await servicesFor(user);
+  const settingsRoles = s.settings.getModelRoles();
   if (query.projectId && !query.jobId && !query.shotIds?.length && ["video", "image"].includes(query.kind)) {
     const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? query.kind === "video" ? { videoPick: encodeRolePick(ownPick.provider, ownPick.id) } : query.imageTask === "edit" ? { imageEditPick: encodeRolePick(ownPick.provider, ownPick.id) } : { imagePick: encodeRolePick(ownPick.provider, ownPick.id) } : {}) });
     const references = await rt.projectReviewInputs({ repository: s.repository, ownerId: user.id, projectId: query.projectId, text: query.prompt ?? "", references: query.references ?? [], scope: query.useProject ? "tied" : "own", cap: query.kind === "video" ? caps.videoReferenceMax : query.imageTask === "edit" ? caps.imageEditReferenceMax : caps.imageReferenceMax, selectedIds: query.castIds });
@@ -601,14 +646,14 @@ export async function subscribeUsageEvents(fn: () => void): Promise<() => void> 
 }
 
 export async function listLibraryReferences(q?: string, page?: { limit?: number; cursor?: string }) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).listLibraryReferences({ ownerId: user.id, repository: s.repository, tags: s.tags, q, page });
 }
 
 export async function listLibraryGenerated(q?: string, page?: { limit?: number; cursor?: string }, kind?: "still" | "clip") {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).listLibraryGenerated({ ownerId: user.id, repository: s.repository, tags: s.tags, q, page, kind });
 }
 
@@ -686,33 +731,33 @@ export async function renameMedia(id: string, raw: unknown) {
 }
 
 export async function listLibraryClips() {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).listMotionClips({ ownerId: user.id, repository: s.repository });
 }
 
 export async function getLibraryReference(id: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).getLibraryReference({ ownerId: user.id, id, repository: s.repository, tags: s.tags });
 }
 
 export async function saveLibraryReference(body: { name?: unknown; kind?: unknown; notes?: unknown; assetIds?: unknown }, id?: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.saveLibraryReference({ ownerId: user.id, id, body, repository: s.repository });
 }
 
 export async function deleteLibraryReference(id: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).deleteLibraryReference({ ownerId: user.id, id, repository: s.repository });
 }
 
 export async function listLibraryAudio(q?: string, page?: { limit?: number; cursor?: string }) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).listLibraryAudio({ ownerId: user.id, repository: s.repository, q, page });
 }
 
@@ -722,21 +767,21 @@ function trashedNow(): string | null {
 }
 
 export async function deleteLibraryAudio(id: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).deleteLibraryAudio({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage(), trashedAt: trashedNow() });
 }
 
 export async function deleteLibraryGenerated(id: string, includeUploads = false) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).deleteLibraryGenerated({ ownerId: user.id, id, repository: s.repository, storage: s.getStorage(), includeUploads, trashedAt: trashedNow() });
 }
 
 /** The signed-in person's Trash, newest deleted first. A build without one answers 404 at its proxy. */
 export async function readLibraryTrash(page?: { limit?: number; cursor?: string }) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).listLibraryTrash({ ownerId: user.id, repository: s.repository, keepDays: deployment.trashDays, now: Date.now(), page });
 }
 
@@ -745,8 +790,8 @@ export async function readLibraryTrash(page?: { limit?: number; cursor?: string 
  * (Delete now), or remove everything (Empty trash).
  */
 export async function runLibraryTrashAction(action: string, body: unknown): Promise<{ ok: true; count?: number }> {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const rt = await runtime();
   switch (action) {
     case "restore": {
@@ -765,8 +810,8 @@ export async function runLibraryTrashAction(action: string, body: unknown): Prom
 }
 
 export async function makeCutout(body: { assetId?: string; strength?: unknown; refine?: unknown; preview?: boolean; name?: string; mode?: string; again?: boolean; media?: string }) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const rt = await runtime();
   const assetId = typeof body.assetId === "string" ? body.assetId : "";
   const name = typeof body.name === "string" ? body.name : undefined;
@@ -778,8 +823,8 @@ export async function makeCutout(body: { assetId?: string; strength?: unknown; r
 }
 
 export async function listLibraryAvatars(page?: { limit?: number; cursor?: string }, query?: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const rt = await runtime();
   const scope = { ownerId: user.id, repository: s.repository };
   const q = query?.trim().toLowerCase();
@@ -789,15 +834,15 @@ export async function listLibraryAvatars(page?: { limit?: number; cursor?: strin
 }
 
 export async function getLibraryAvatar(id: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).getLibraryAvatar({ ownerId: user.id, id, repository: s.repository });
 }
 
 export async function saveLibraryAvatar(body: { name?: unknown; look?: unknown; assetIds?: unknown; photoAssetId?: unknown; stylePackId?: unknown; traits?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.saveLibraryAvatar({
     ownerId: user.id,
     body,
@@ -810,21 +855,21 @@ export async function saveLibraryAvatar(body: { name?: unknown; look?: unknown; 
 }
 
 export async function patchLibraryAvatar(id: string, body: { name?: unknown; look?: unknown; locked?: unknown }) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).patchLibraryAvatar({ ownerId: user.id, id, body, repository: s.repository });
 }
 
 export async function deleteLibraryAvatar(id: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).deleteLibraryAvatar({ ownerId: user.id, id, repository: s.repository });
 }
 
 export async function fillMissingAvatarViews(id: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.fillMissingAvatarViews({
     ownerId: user.id,
     id,
@@ -838,8 +883,8 @@ export async function fillMissingAvatarViews(id: string) {
 
 export async function reshootAvatarView(id: string, label: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.withToolWork(s.jobQueue, user.id, "avatars", () => rt.reshootAvatarView({
     ownerId: user.id,
     id,
@@ -853,22 +898,22 @@ export async function reshootAvatarView(id: string, label: string) {
 }
 
 export async function replaceAvatarView(id: string, label: string, assetId: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return (await runtime()).replaceAvatarView({ ownerId: user.id, id, label, assetId, repository: s.repository });
 }
 
 export async function getGenerateJob(id: string): Promise<(Job & { displayName?: string }) | null> {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const job = await s.jobQueue.get(id);
   if (!job || job.ownerId !== user.id) return null;
   return (await (await runtime()).attachMediaNames([job], s.repository))[0] ?? null;
 }
 
 export async function cancelGenerateJob(id: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const job = await s.jobQueue.get(id);
   if (!job || job.ownerId !== user.id) return null;
   return s.jobQueue.cancel(id);
@@ -876,8 +921,8 @@ export async function cancelGenerateJob(id: string) {
 
 export async function keepGenerateTake(id: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const out = await rt.keepTake({ ownerId: user.id, jobId: id, queue: s.jobQueue, qa: s.qa, log: s.log });
   await noteVerdict(id, "kept");
   await keepVoiceOfTake(id);
@@ -887,8 +932,8 @@ export async function keepGenerateTake(id: string) {
 /** What the person did with a take, kept locally for learning. A failure here never changes the take's own result. */
 async function noteVerdict(jobId: string, verdict: "kept" | "used" | "reshot" | "rejected", note = "") {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   await rt.recordTakeVerdict({
     repository: s.repository, queue: s.jobQueue, qa: s.qa, ownerId: user.id, jobId, verdict, note,
     promptHash: (text) => { const sha = rt.nodeSha256(); sha.update(new TextEncoder().encode(text)); return sha.digestHex(); },
@@ -897,8 +942,8 @@ async function noteVerdict(jobId: string, verdict: "kept" | "used" | "reshot" | 
 
 export async function useGenerateTake(id: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const out = await rt.useTake({ ownerId: user.id, jobId: id, queue: s.jobQueue, qa: s.qa, log: s.log });
   await noteVerdict(id, "used");
   await keepVoiceOfTake(id);
@@ -907,15 +952,15 @@ export async function useGenerateTake(id: string) {
 
 export async function retryGenerateQa(id: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.retryQaJob({ ownerId: user.id, jobId: id, queue: s.jobQueue });
 }
 
 export async function saveGenerateStartFrame(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.saveStartFrame({
     ownerId: user.id,
     file,
@@ -1007,8 +1052,8 @@ export async function saveGenerateUpload(file: { name?: string; type: string; si
 
 /** A file of the signed-in person, to serve. `trashed` reads one in Trash instead, for the Trash view's tiles. */
 export async function readGenerateAsset(assetId: string, opts: { trashed?: boolean } = {}) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const asset = opts.trashed ? await s.repository.getTrashedAsset(assetId) : await s.repository.getAsset(assetId);
   if (!asset || asset.ownerId !== user.id) return null;
   return { asset, storage: s.getStorage() };
@@ -1041,8 +1086,8 @@ async function allShots(repository: import("@riff/core").Repository, projectId: 
 
 export async function readPlanner(_groupId?: string, projectId?: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   let project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined });
   const projects = await rt.listPlannerProjects(s.repository, user.id);
   if (!(await s.prefs.get(user.id, "activeProjectId"))) await s.prefs.set(user.id, "activeProjectId", project.id);
@@ -1189,8 +1234,8 @@ async function runPlannerStep(body: {
   defaults?: { references?: unknown; stylePresetId?: string | null; apply?: boolean };
 }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const groupId = typeof body.groupId === "string" ? body.groupId : "";
   const action = body.action;
   if (action === "select-project") return rt.selectPlannerProject({ ownerId: user.id, projectId: body.projectId ?? "", repository: s.repository, prefs: s.prefs });
@@ -1462,8 +1507,8 @@ async function runPlannerStep(body: {
 
 export async function readEditorView(projectId?: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const view = await rt.readEditor({
     ownerId: user.id,
     projectId: projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined,
@@ -1501,8 +1546,8 @@ export async function runEditorAction(body: {
   assetId?: string;
 }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const groupId = typeof body.groupId === "string" ? body.groupId : "";
   const action = body.action;
   const projectId = body.projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined;
@@ -1616,8 +1661,8 @@ export async function runEditorAction(body: {
 
 export async function enqueueRecast(body: import("@riff/local/runtime").EnqueueRecastBody) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const job = await rt.withToolWork(s.jobQueue, user.id, "recast", () => rt.enqueueRecastJob({
     settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir,
     ownerId: user.id,
@@ -1634,8 +1679,8 @@ export async function enqueueRecast(body: import("@riff/local/runtime").EnqueueR
 /** Who becomes whom for a Recast that has not started: nothing is queued and nothing is paid for. */
 export async function previewRecastPairing(body: { sourceAssetId?: unknown; references?: unknown; mode?: unknown; replaceRole?: unknown; motionGuide?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   if (typeof body.sourceAssetId !== "string" || !body.sourceAssetId || !Array.isArray(body.references)) throw invalidInput("Add a source clip and your cast first.", "");
   const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
   return rt.previewRecastPairing({
@@ -1647,8 +1692,8 @@ export async function previewRecastPairing(body: { sourceAssetId?: unknown; refe
 /** Tailor a Recast direction that is longer than its room: one paid text call; nothing changes until the person accepts it. */
 export async function enqueueRecastTailor(body: { prompt?: unknown; sourceAssetId?: unknown; references?: unknown; mode?: unknown; replaceRole?: unknown; motionGuide?: unknown; groupId?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   if (typeof body.sourceAssetId !== "string" || !body.sourceAssetId || !Array.isArray(body.references)) throw invalidInput("Add a source clip and your cast first.", "");
   const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
   const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: (await s.prefs.get(user.id, "activeProjectId")) ?? undefined });
@@ -1662,8 +1707,8 @@ export async function enqueueRecastTailor(body: { prompt?: unknown; sourceAssetI
 
 export async function listRecastJobs(groupId: string, limit = 20) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const page = await s.jobQueue.list({ ownerId: user.id, kind: ["recast"], groupId }, { limit });
   const qaPage = await s.jobQueue.list({ ownerId: user.id, kind: ["qa"], groupId }, { limit: 50 });
   const items = await rt.attachQa({
@@ -1682,8 +1727,8 @@ export async function listRecastJobs(groupId: string, limit = 20) {
 export async function saveRecastSource(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {
   await assertUploadRoom(file.size);
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const saved = await rt.saveSourceClip({
     ownerId: user.id,
     file,
@@ -1699,8 +1744,8 @@ export async function saveRecastSource(file: { type: string; size: number; strea
  */
 export async function readRecastSourceFacts(assetId: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const facts = await rt.sourceClipFacts({ ownerId: user.id, assetId, repository: s.repository, storage: s.getStorage() });
   return { ...facts, ...recastSourceGuide(facts.durationSec ?? 0) };
 }
@@ -1714,8 +1759,8 @@ function recastSourceGuide(durationSec: number) {
 /** Cut a Recast source to the chosen range as a new clip; the job's result names the new asset. */
 export async function enqueueSourceTrim(body: { assetId?: unknown; name?: unknown; trimInMs?: unknown; trimOutMs?: unknown; groupId?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.enqueueAssetTrim({
     ownerId: user.id,
     groupId: typeof body.groupId === "string" && body.groupId ? body.groupId : `trim_${Date.now()}`,
@@ -1730,7 +1775,7 @@ export async function enqueueSourceTrim(body: { assetId?: unknown; name?: unknow
 
 export async function readFaceRecovery(job: import("@riff/core").Job) {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   const checkpoint = job.checkpoint as { faceModel?: string; faceProvider?: string; faceNote?: string } | null;
   const recovery = await rt.faceRecoveryForJob({ job, roles: s.settings.getModelRoles(), getKey: kind => s.secrets.getText(kind), repository: s.repository, storage: s.getStorage() });
   return { recovery, routedModel: checkpoint?.faceModel, faceNote: checkpoint?.faceNote };
@@ -1751,8 +1796,8 @@ export async function listExtensions() {
 
 export async function runExtension(body: { extensionId?: unknown; input?: unknown; durationSec?: unknown; maxUsd?: unknown; confirmUnpriced?: unknown; idempotencyKey?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.enqueueExtensionJob({
     ownerId: user.id,
     dataDir: s.dataDir,
@@ -1771,8 +1816,8 @@ export async function runExtension(body: { extensionId?: unknown; input?: unknow
 /** The question a running extension is waiting on, or null. Only the job's owner can see it. */
 export async function readExtensionQuestion(jobId: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const job = await s.jobQueue.get(jobId);
   if (!job || job.ownerId !== user.id || job.kind !== "extension") return null;
   return rt.pendingQuestion(jobId);
@@ -1780,8 +1825,8 @@ export async function readExtensionQuestion(jobId: string) {
 
 export async function answerExtensionQuestion(jobId: string, body: { action?: unknown; content?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const job = await s.jobQueue.get(jobId);
   if (!job || job.ownerId !== user.id || job.kind !== "extension") throw invalidInput("That job was not found.", "Reload the page.");
   const action = body.action === "accept" || body.action === "cancel" ? body.action : "decline";
@@ -2030,8 +2075,8 @@ export async function setAppearance(appearance: unknown) {
 
 /** Project memory with items whose assets were deleted flagged as missing. Frozen takes are not touched. */
 export async function readProjectMemory(projectId: string) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const project = await s.repository.getProject(projectId);
   if (!project || project.ownerId !== user.id) return null;
   const memory = parseWorld(project.world).memory!;
@@ -2051,15 +2096,15 @@ export async function readProjectMemory(projectId: string) {
 }
 
 export async function writeProjectMemory(projectId: string, expectedRevision: number, patch: MemoryPatch) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return s.repository.updateProjectMemory(user.id, projectId, expectedRevision, patch);
 }
 
 /** Forget what Riff learned: Settings > Advanced in the free app, Settings > Account where people sign in. */
 export async function forgetVerdicts() {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return s.repository.resetVerdicts(user.id);
 }
 
@@ -2204,8 +2249,8 @@ export async function readHistoryTake(id: string) {
 
 /** One short list for the Activity tray: work in progress first, then what finished lately. Read only when the tray opens. */
 export async function readActivity() {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const kinds = ["video", "image", "plan", "stitch", "export", "trim", "recast"] as Array<"video" | "image" | "plan" | "stitch" | "export" | "trim" | "recast">;
   const live = await s.jobQueue.list({ ownerId: user.id, kind: kinds, status: ["queued", "running"] }, { limit: 20 });
   const done = await s.jobQueue.list({ ownerId: user.id, kind: kinds, status: ["succeeded", "failed"] }, { limit: 8 });
@@ -2223,8 +2268,8 @@ export async function readActivity() {
 }
 
 export async function listProjectsLight() {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const runtimeRef = await runtime();
   const projects = await runtimeRef.listPlannerProjects(s.repository, user.id);
   return projects.map((p: { id: string; title: string; updatedAt: string }) => ({ id: p.id, title: p.title, updatedAt: p.updatedAt }));
@@ -2266,8 +2311,8 @@ export async function readRecentProjects() {
 /** Improve one prompt. A paid text call on the planner job, so it goes through Let it rip with its estimate in the UI. */
 export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown; imageToVideo?: unknown; castNames?: unknown; groupId?: unknown; projectId?: unknown; shotId?: unknown; media?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   // A Planner shot improves within its own project; Create uses the project its cast comes from.
   const shot = typeof body.shotId === "string" ? await s.repository.getShot(body.shotId) : null;
   const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : (await s.prefs.get(user.id, "activeProjectId")) ?? undefined) });
@@ -2283,8 +2328,8 @@ export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown
 /** Improve a finished take: a change in words, an optional marked area and, for a clip, an optional span of seconds. */
 export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   return rt.enqueueImproveTake({
     kind: body.kind,
     ownerId: user.id, groupId: typeof body.groupId === "string" && body.groupId ? body.groupId : "group_improve", jobId: typeof body.jobId === "string" ? body.jobId : "",
@@ -2296,8 +2341,8 @@ export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unkn
 /** Draft a 3D layout scene for a blocked shot. A paid text call on the planner job; the scene is reviewed in the blocking view before anything is drawn. */
 export async function enqueueScene(body: { prompt?: unknown; aspect?: unknown; durationSec?: unknown; castNames?: unknown; presetId?: unknown; shotType?: unknown; groupId?: unknown; projectId?: unknown; revise?: unknown; shotId?: unknown }) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   // A saved shot's draft belongs to the shot's own project, whatever project is active.
   const shot = typeof body.shotId === "string" ? await s.repository.getShot(body.shotId) : null;
   const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: shot?.projectId ?? (typeof body.projectId === "string" ? body.projectId : (await s.prefs.get(user.id, "activeProjectId")) ?? undefined) });
@@ -2327,20 +2372,20 @@ export async function readProjectContext(projectId: string) {
 /** Extend lengths and Reframe shapes the Video edit model lists; nulls when it lists none. */
 export async function readEditChoiceList(): Promise<{ seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<import("@riff/core").EditOp, import("@riff/core").EditTextLimit>> }> {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   return rt.readEditChoices({ settings: s.settings, secrets: s.secrets });
 }
 
 /** What the Improve sheet may offer for the Video edit model: a real mask or only words, and the words and clip length it takes. */
 export async function readImproveOptionList(): Promise<{ mask: boolean; promptMax: number | null; clipMinSec: number | null; clipMaxSec: number | null }> {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   return rt.readImproveOptions({ settings: s.settings, secrets: s.secrets });
 }
 
 export async function readSpeechVoiceList(): Promise<string[]> {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   return rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets });
 }
 
@@ -2348,8 +2393,8 @@ export async function readSpeechVoiceList(): Promise<string[]> {
 /** Each person's saved voice in a project, for the cast panel. */
 export async function readCastVoices(projectId: string) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const project = projectId ? await s.repository.getProject(projectId) : null;
   if (!project || project.ownerId !== user.id) return { items: [] };
   return { items: await rt.castVoices(s.voices, user.id, project) };
@@ -2358,8 +2403,8 @@ export async function readCastVoices(projectId: string) {
 /** The person replaces a cast member's voice with a sound or clip from Assets, changes its words, or removes the sample. */
 export async function writeCastVoice(body: unknown) {
   const rt = await runtime();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const input = (body ?? {}) as { projectId?: unknown; castId?: unknown; assetId?: unknown; words?: unknown };
   const project = typeof input.projectId === "string" ? await s.repository.getProject(input.projectId) : null;
   if (!project || project.ownerId !== user.id || typeof input.castId !== "string") throw new RiffError("not_found", "The cast member was not found.", "Reload the page.");
@@ -2375,8 +2420,8 @@ export async function writeCastVoice(body: unknown) {
 async function keepVoicesOf(projectId: string | null | undefined, shotIds?: readonly string[]) {
   try {
     const rt = await runtime();
-    const s = await getServices();
     const user = await identity.currentUser();
+    const s = await servicesFor(user);
     const project = projectId ? await s.repository.getProject(projectId) : null;
     if (!project || project.ownerId !== user.id) return;
     const shots = (await allShots(s.repository, project.id)).filter(shot => !shotIds || shotIds.includes(shot.id));
@@ -2396,7 +2441,7 @@ async function keepVoiceOfTake(jobId: string) {
 
 export async function readSpeechVoiceChoices(): Promise<{ items: string[]; typed: boolean }> {
   const rt = await runtime();
-  const s = await getServices();
+  const s = await ownServices();
   const choices = await rt.readSpeechChoices({ settings: s.settings, secrets: s.secrets });
   return { items: choices.voices.map(voice => voice.id).slice(0, 60), typed: choices.typed };
 }
@@ -2707,8 +2752,8 @@ export async function recordUsage(body: unknown): Promise<void> {
  */
 export async function readEngagement(): Promise<EngagementView> {
   const engagement = await engagementService();
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const [state, summary, worth, running] = await Promise.all([
     engagement.state(user.id),
     s.billing ? s.billing.summary(user.id).catch(() => null) : Promise.resolve(null),
@@ -2824,12 +2869,14 @@ export async function mcpHttpRequest(req: Request, meta: { ip: string }): Promis
   const fromCaller = await mcp.rateLimit?.take("mcp_caller", { ip: meta.ip, caller });
   if (fromCaller && !fromCaller.ok) return tooManyRequests(fromCaller.retryAfterSec);
   const above = s.deployment.mcpConfirmAboveMicroUsd;
+  // Jobs started from another app follow the caller's own Models level and Quality, as in Riff itself.
+  const own = await servicesFor({ id: caller.userId });
   const handle = rt.createMcpHandler({
     ownerId: caller.userId,
     dataDir: s.dataDir,
     repository: s.repository,
-    queue: s.jobQueue,
-    settings: s.settings,
+    queue: own.jobQueue,
+    settings: own.settings,
     deployment: s.deployment,
     usage: s.usage,
     canSpend: () => caller.scopes.includes("riff.spend"),
@@ -3006,8 +3053,8 @@ function notHere(): RiffError {
 
 /** A failed job of the signed-in person, as a report: built from the job itself, with the prompt and pictures only when asked. */
 async function failedJobReport(jobId: string, includePrompt: boolean) {
-  const s = await getServices();
   const user = await identity.currentUser();
+  const s = await servicesFor(user);
   const job = await s.jobQueue.get(jobId);
   if (!job || job.ownerId !== user.id) throw new RiffError("not_found", "That job was not found.", "Reload the page.");
   if (job.status !== "failed") throw invalidInput("Only a failed job can be reported.", "Reload the page.");

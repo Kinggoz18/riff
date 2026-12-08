@@ -149,3 +149,42 @@ test("Settings shows the online service's fixed limits and refuses a change", as
   const refused = await page.request.put("/api/settings", { data: { budget: { perJobCalls: 99, perProjectCalls: 99, perJobRetries: 9, perProjectRetries: 99 } } });
   expect(refused.status()).toBe(400);
 });
+
+test("Models and Quality are each person's own where the service owns the settings, and the free app's are unchanged", async ({ page }) => {
+  await page.goto("/settings/quality");
+  await expect(page.locator('[data-quality-mode="fast"]')).toBeVisible();
+  if (!ONLINE) {
+    await expect(page.locator("[data-quality-own-choice]")).toHaveCount(0);
+    await expect(page.locator("#draft-takes")).toBeVisible();
+    await page.goto("/settings/models");
+    await expect(page.locator("[data-models-own]")).toHaveCount(0);
+    return;
+  }
+  try {
+    // Fast and Medium until the person chooses; the drafts count is the service's, so it is not offered.
+    await expect(page.locator("[data-quality-own-choice]")).toBeVisible();
+    await expect(page.locator("#draft-takes")).toHaveCount(0);
+    await expect(page.locator('[data-quality-mode="fast"] input')).toBeChecked();
+    await page.locator('[data-quality-mode="careful"]').click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await page.reload();
+    await expect(page.locator('[data-quality-mode="careful"] input')).toBeChecked();
+
+    await page.goto("/settings/models");
+    await expect(page.locator("[data-models-own]")).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Medium" })).toBeChecked();
+    await page.getByText("High", { exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "High" })).toBeChecked();
+    // The snapshot the screens read carries the person's choices.
+    const snap = await (await page.request.get("/api/settings")).json() as { choices: unknown; qa: { mode: string } };
+    expect(snap.choices).toEqual({ tier: "high", qa: "careful", carefulOffered: true });
+    expect(snap.qa.mode).toBe("careful");
+    expect((await page.request.put("/api/settings/choices", { data: { tier: "ultra" } })).status()).toBe(400);
+  } finally {
+    await page.request.put("/api/settings/choices", { data: { tier: "medium", qa: "fast" } });
+  }
+});

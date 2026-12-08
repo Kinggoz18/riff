@@ -167,10 +167,12 @@ export async function savePatch(
   setSaved: (v: boolean) => void,
   setLoadErr: (v: { message: string; hint: string } | null) => void,
   setSnap: (v: SettingsSnapshot) => void,
+  /** Where it is saved: the shared settings, or `/api/settings/choices` for a person's own choices. */
+  url = "/api/settings",
 ): Promise<boolean> {
   setBusy(true);
   setSaved(false);
-  const res = await sendJson<SettingsSnapshot>("/api/settings", "PUT", patch);
+  const res = await sendJson<SettingsSnapshot>(url, "PUT", patch);
   setBusy(false);
   if (!res.ok) {
     setLoadErr({ message: res.message, hint: res.hint });

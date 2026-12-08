@@ -11,8 +11,9 @@ import {
   type ModelRoster,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
-  DEFAULT_APPEARANCE_CHOICE, LOCAL, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
+  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
+import { chosenSetting, scopedChoices } from "./choice-scope.js";
 
 export type ModelRoles = Record<ModelRole, string>;
 
@@ -40,7 +41,8 @@ export const DEFAULT_QA: QaSettings = { floor: 70, maxReshoots: 2, autoReshoot: 
  * How careful Riff is, as one choice. Careful turns every check on (each costs checking calls, shown in the price);
  * Fast turns them off. Cutting a still start or end from the cut is free and stays on in both.
  */
-export type QaMode = "careful" | "fast";
+export type { QaMode } from "@riff/core";
+type QaMode = import("@riff/core").QaMode;
 const QA_CHECKS = ["autoReshoot", "gateMotion", "checkEveryDraft", "planInPasses", "planReview", "pictureCheck", "measureFixes"] as const;
 /** The switches one choice sets. The switches themselves are what is saved, so settings saved before the choice existed keep working. */
 export function qaForMode(mode: QaMode): Pick<QaSettings, (typeof QA_CHECKS)[number] | "trimDeadTime"> & { autoRetry: boolean } {
@@ -122,12 +124,37 @@ export class SettingsStore {
    * The deployment decides which saved values apply: a fixed call cap, no automatic reshoots, the Recast models it offers.
    * Pass the local database, or any other place settings live.
    */
+  /** A person's own Models level and Quality, laid over the shared settings (`withChoices`); null reads them as saved. */
+  private choices: PersonChoices | null = null;
+
   constructor(backend: AppDatabase | SettingsBackend, readonly deployment: Deployment = LOCAL) {
     this.backend = "prepare" in backend ? new SqliteSettingsBackend(backend) : backend;
   }
 
+  /**
+   * The same settings as one person sees them, where the service owns the shared settings: each role's model and the checks
+   * follow that person's choices (`chosenSetting`). Inside a job queued with choices, every store reads them anyway.
+   */
+  withChoices(choices: PersonChoices | null): SettingsStore {
+    const next = new SettingsStore(this.backend, this.deployment);
+    next.choices = choices;
+    return next;
+  }
+
+  /** The choices this store reads with: its own, else those of the job running here, else none. */
+  activeChoices(): PersonChoices | null {
+    return this.choices ?? scopedChoices();
+  }
+
   get<T>(key: string): T | null {
-    return (this.backend.get(key) as T | null | undefined) ?? null;
+    const raw = (this.backend.get(key) as T | null | undefined) ?? null;
+    const choices = this.activeChoices();
+    return choices ? ((chosenSetting(key, raw, choices, (other) => this.backend.get(other)) as T | null) ?? null) : raw;
+  }
+
+  /** What the service gives people who have not chosen, and whether Careful is offered (`person-choices.ts`). */
+  getChoiceDefaults(): ChoiceDefaults {
+    return parseChoiceDefaults(this.backend.get(CHOICE_DEFAULTS_KEY));
   }
 
   set(key: string, value: unknown): void {
