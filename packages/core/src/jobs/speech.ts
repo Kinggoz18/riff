@@ -59,7 +59,8 @@ function pauseMark(text: string): ((seconds: number) => string) | null {
 function namedInDescription(text: string): string[] {
   const quoted = [...text.matchAll(/[`'"“]([A-Za-z][\w() -]{2,60})[`'"”]/g)].map((m) => m[1]!.trim());
   const after = /(?:such as|e\.g\.,?|for example,?|options?:|voices?:)\s*([^.;\n]{3,400})/i.exec(text)?.[1] ?? "";
-  const listed = after.split(/,|\bor\b|\band\b/).map((row) => row.trim().replace(/^[`'"“]|[`'"”.]$/g, "")).filter((row) => /^[A-Za-z][\w()-]*(?:[ _-][\w()-]+){0,3}$/.test(row) && /[A-Z_\d-]/.test(row));
+  // A bracket that only closes the sentence around the examples ("(e.g. A, B)") is not part of the last name.
+  const listed = after.split(/,|\bor\b|\band\b/).map((row) => row.trim().replace(/^[`'"“]|[`'"”.]$/g, "")).map((row) => (row.endsWith(")") && !row.includes("(") ? row.slice(0, -1) : row)).filter((row) => /^[A-Za-z][\w()-]*(?:[ _-][\w()-]+){0,3}$/.test(row) && /[A-Z_\d-]/.test(row));
   return [...new Set([...quoted, ...listed])].filter((row) => !/\s{2,}/.test(row));
 }
 
@@ -193,7 +194,9 @@ function idWords(id: string): string {
 export function voiceChoices(schema: OpenApiSchema | null | undefined, modelId: string | null | undefined): { voices: VoiceChoice[]; typed: boolean; defaultVoice: string | null; takesVoice: boolean } {
   const controls = speechControls(schema);
   const own = controls.voices.map((id) => ({ id, traits: idWords(id) }));
-  const named = own.length > 1 || controls.voicesFixed ? own : [...(SPEECH_PLAYBOOKS.find((row) => modelId && row.match.test(modelId))?.voices ?? []), ...own.filter((row) => !SPEECH_PLAYBOOKS.some((book) => book.voices.some((voice) => voice.id === row.id)))];
+  // Names a schema only gives as examples are not its list: where the family has a named set, that set comes first.
+  const book = SPEECH_PLAYBOOKS.find((row) => modelId && row.match.test(modelId))?.voices ?? [];
+  const named = controls.voicesFixed || !book.length ? own : [...book, ...own.filter((row) => !book.some((voice) => voice.id === row.id))];
   return { voices: controls.voice ? named : [], typed: Boolean(controls.voice) && !controls.voicesFixed, defaultVoice: controls.defaultVoice, takesVoice: Boolean(controls.voice) };
 }
 

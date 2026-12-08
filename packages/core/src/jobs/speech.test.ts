@@ -76,6 +76,17 @@ describe("a voice for every speaker, never the same twice", () => {
     expect(open).toMatchObject({ voices: [], typed: true, takesVoice: true });
     expect(voiceChoices(BARE, "someone/new-speech")).toMatchObject({ voices: [], typed: false, takesVoice: false });
   });
+  it("reads MiniMax's two example voices as examples: whole names, and the family's set first", () => {
+    // MiniMax Speech 02 Turbo on Replicate names its voices only in its description, in brackets.
+    const minimax = schema({ text: { type: "string" }, voice_id: { type: "string", default: "English_Wiselady", description: "Voice to synthesize. Pick any MiniMax system voice (e.g. English_Wiselady, English_Deep-VoicedGentleman) or a voice_id returned by https://replicate.com/minimax/voice-cloning. See the full list of voices in the README." } });
+    expect(speechControls(minimax).voices).toContain("English_Deep-VoicedGentleman");
+    expect(speechControls(minimax).voices.some((id) => id.endsWith(")"))).toBe(false);
+    const offered = voiceChoices(minimax, "minimax/speech-02-turbo").voices.map((row) => row.id);
+    expect(offered.length).toBeGreaterThan(8);
+    expect(offered).toContain("English_CaptivatingStoryteller");
+    expect(offered).toContain("English_Deep-VoicedGentleman");
+    expect(new Set(offered).size).toBe(offered.length);
+  });
   it("gives each speaker the voice that suits them, and no two the same", () => {
     const { voices } = voiceChoices(schema({ text: { type: "string" }, voice_id: { type: "string" } }), "minimax/speech-02-turbo");
     const speakers = [
