@@ -8,6 +8,7 @@ import { SessionIdentity } from "@/security/session-identity";
 import { sceneDraftOf, takeDestination, takePayload, type HistoryRange, HISTORY_KIND_FILTERS, type HistoryKind, type HistoryStatus } from "@/history-target";
 import type { EngagementView } from "@/ui/engagement/view";
 import { GUEST, guestQuote } from "@/guest-quote";
+import type { AssetDownloadItem } from "@/asset-download";
 
 export { brand, capabilities };
 
@@ -994,6 +995,19 @@ export async function readGenerateAsset(assetId: string, opts: { trashed?: boole
   const asset = opts.trashed ? await s.repository.getTrashedAsset(assetId) : await s.repository.getAsset(assetId);
   if (!asset || asset.ownerId !== user.id) return null;
   return { asset, storage: s.getStorage() };
+}
+
+export type { AssetDownloadItem } from "@/asset-download";
+
+/**
+ * The files of one "Download selected" zip, checked before a byte is sent (`planAssetDownload`): every id is the signed-in
+ * person's own and not in Trash, and the zip stays inside this deployment's limits.
+ */
+export async function prepareAssetDownload(items: AssetDownloadItem[]) {
+  const { planAssetDownload } = await import("@/asset-download");
+  const user = await identity.currentUser();
+  const s = await getServices();
+  return planAssetDownload({ items, ownerId: user.id, limits: deployment.bulkDownload, getAsset: id => s.repository.getAsset(id), storage: s.getStorage() });
 }
 
 async function allShots(repository: import("@riff/core").Repository, projectId: string) {

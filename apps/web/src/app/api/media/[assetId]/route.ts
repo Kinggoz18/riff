@@ -1,4 +1,4 @@
-import { DEFAULT_PRESIGN_TTL_SEC } from "@riff/core";
+import { DEFAULT_PRESIGN_TTL_SEC, downloadExtension } from "@riff/core";
 import { deployment } from "@/brand";
 import { httpError, readGenerateAsset } from "@/composition";
 
@@ -59,8 +59,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ assetId: string
     headers.set("Accept-Ranges", "bytes");
     if (!download) headers.set("Cache-Control", poster ? "private, max-age=86400" : "private, max-age=3600");
     if (download && !poster) {
-      const ext = got.asset.kind === "audio" ? (got.asset.contentType.includes("wav") ? "wav" : got.asset.contentType.includes("mpeg") ? "mp3" : got.asset.contentType.includes("aac") ? "aac" : "m4a") : got.asset.kind === "image" ? (got.asset.contentType.includes("jpeg") ? "jpg" : got.asset.contentType.includes("webp") ? "webp" : "png") : "mp4";
-      headers.set("Content-Disposition", `attachment; filename="riff-${got.asset.id}.${ext}"`);
+      headers.set("Content-Disposition", `attachment; filename="riff-${got.asset.id}.${downloadExtension(got.asset)}"`);
     }
     if (range && obj.range) {
       headers.set("Content-Range", `bytes ${obj.range.start}-${obj.range.end}/${head.bytes}`);

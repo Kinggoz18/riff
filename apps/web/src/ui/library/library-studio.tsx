@@ -25,9 +25,11 @@ import { AssetDuration, AssetPicture, AssetUses, ProjectAssetActions } from "./a
 import { assetsHref, type AssetFilter } from "./filters";
 import { ASSET_PRIMARY, LibraryWorkspace } from "./library-workspace";
 import { postUpload } from "@/ui/upload-file";
+import { downloadSelected, type DownloadItem } from "./download-selected";
 
 /** Days a deleted file waits in Trash; 0 where deleting removes it at once. */
 const TRASH_DAYS = deployment.trashDays;
+const MAX_DOWNLOAD_FILES = deployment.bulkDownload.maxFiles;
 
 export type LibraryRow = {
   id: string;
@@ -94,6 +96,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
   const [uploading, setUploading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; hint?: string } | null>(null);
+  const [zipping, setZipping] = useState<{ state: "checking" | "saving"; files: number } | null>(null);
   const [exporting, setExporting] = useState<AssetTile | null>(null);
   const [cutting, setCutting] = useState<AssetTile | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -237,6 +240,14 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     setPicked(current => current.some(item => item.id === row.id) ? current.filter(item => item.id !== row.id) : [...current, row]);
   }
   function leaveSelection() { setSelecting(false); setPicked([]); }
+  const downloadItems: DownloadItem[] = picked.flatMap(row => isMedia(row) ? [{ id: row.id, name: row.name }] : row.assetIds.map(id => ({ id, name: row.name })));
+  const tooMany = downloadItems.length > MAX_DOWNLOAD_FILES;
+  async function downloadPicked() {
+    setError(null);
+    const files = downloadItems.length;
+    const outcome = await downloadSelected(downloadItems, state => setZipping(state ? { state, files } : null));
+    if (!outcome.ok) setError({ message: outcome.message, hint: outcome.hint });
+  }
   async function deleteItems() {
     if (!confirm?.length || busy) return;
     setBusy(true);
@@ -298,10 +309,10 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
       </div> : undefined}>
       {creating ? <ReferenceForm form={form} setForm={setForm} issue={formIssue} onFiles={addImages} onSave={saveReference} onCancel={goGrid} busy={busy} uploading={uploading} error={error} editing={Boolean(editId)} /> : <>
         <input type="file" ref={uploadFile} hidden aria-label="Upload media" accept={filter === "video" ? "video/mp4,video/quicktime,video/webm" : filter === "stills" ? "image/png,image/jpeg,image/webp" : "image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,.m4a"} onChange={event => { void uploadMedia(event.target.files?.[0]); event.target.value = ""; }} />
-        <UploadStatus message={uploading} />
+        <UploadStatus message={uploading ?? (zipping ? zipping.state === "checking" ? "Getting your download ready…" : `Downloading ${zipping.files} ${zipping.files === 1 ? "file" : "files"} as a zip. You can keep working.` : null)} />
         {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
         <TipLine tipKey="storage" className="eng-assets-note" />
-        {selecting ? <div className="asset-bulk" role="group" aria-label="Asset selection"><p role="status">{picked.length} selected</p><button type="button" className="btn-quiet" onClick={() => setPicked(current => allPicked ? current.filter(row => !eligible.some(item => item.id === row.id)) : [...current.filter(row => !eligible.some(item => item.id === row.id)), ...eligible])}>{allPicked ? "Clear selection" : "Select page"}</button><button type="button" className="btn-quiet" disabled={!picked.length || busy} onClick={() => setConfirm(picked)}>Delete selected</button><button type="button" className="btn-quiet" onClick={leaveSelection}>Cancel</button></div> : null}
+        {selecting ? <div className="asset-bulk" role="group" aria-label="Asset selection"><p role="status">{picked.length} selected</p><button type="button" className="btn-quiet" onClick={() => setPicked(current => allPicked ? current.filter(row => !eligible.some(item => item.id === row.id)) : [...current.filter(row => !eligible.some(item => item.id === row.id)), ...eligible])}>{allPicked ? "Clear selection" : "Select page"}</button><button type="button" className="btn-quiet" disabled={!picked.length || tooMany || Boolean(zipping)} onClick={() => void downloadPicked()}>{tooMany ? `Pick ${MAX_DOWNLOAD_FILES} or fewer to download` : "Download selected"}</button><button type="button" className="btn-quiet" disabled={!picked.length || busy} onClick={() => setConfirm(picked)}>Delete selected</button><button type="button" className="btn-quiet" onClick={leaveSelection}>Cancel</button></div> : null}
         {loadError ? <EmptyState action={<button type="button" className="btn-quiet" onClick={refresh}>Try again</button>}>Assets could not be loaded.</EmptyState> : loading && !rows.length ? <EmptyState><span role="status">Loading assets…</span></EmptyState> : shown.length ? <ul className="asset-grid" aria-label="Assets">
           {shown.map(row => <li key={row.id} className="min-w-0">
             <Card name={row.name} label={labelFor(row)} selected={selecting ? pickedIds.has(row.id) : row.id === selectedId} picture={row.kind === "audio" ? <span className="asset-picture-placeholder" aria-hidden="true">Audio</span> : <AssetPicture key={row.assetIds[0]} id={row.assetIds[0]} video={row.kind === "clip"} hasPoster={row.kind === "clip" ? row.hasPoster : true} />} overlay={row.kind === "clip" || row.kind === "audio" ? <AssetDuration seconds={row.durationSec} /> : null} onClick={() => selecting ? isVisual(row) && togglePick(row) : goRow(row)} />

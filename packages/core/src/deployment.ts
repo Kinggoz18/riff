@@ -21,6 +21,11 @@ export type DeploymentTool = (typeof DEPLOYMENT_TOOLS)[number];
  */
 export type ToolState = "on" | "hidden";
 
+export type BulkDownloadLimits = { maxFiles: number; maxBytes: number };
+
+/** 100 files or 5 GB, whichever comes first. */
+const BULK_DOWNLOAD: BulkDownloadLimits = { maxFiles: 100, maxBytes: 5 * 1024 ** 3 };
+
 export type Deployment = {
   name: DeploymentName;
   tools: Readonly<Record<DeploymentTool, ToolState>>;
@@ -116,6 +121,11 @@ export type Deployment = {
    * Delete now or Empty trash.
    */
   trashDays: number;
+  /**
+   * The most one "Download selected" zip holds: files and bytes. Over either, the person is asked to pick fewer. The zip is
+   * streamed from storage as it is made, so these keep one download's time and the server's outbound traffic in reason.
+   */
+  bulkDownload: BulkDownloadLimits;
   /**
    * Pages anyone may open without signing in or setting Riff up, by path prefix: Explore and its tool and feature pages, so
    * the works can be seen and shared. Every other page keeps its usual gate. API routes are never public.
@@ -214,6 +224,7 @@ export const LOCAL: Deployment = {
   uploads: "server",
   providerEvents: "poll",
   trashDays: 0,
+  bulkDownload: BULK_DOWNLOAD,
   publicPages: [],
   guests: "none",
   engagement: "off",
@@ -245,6 +256,7 @@ export const ONLINE: Deployment = {
   uploads: "direct",
   providerEvents: "webhook",
   trashDays: 7,
+  bulkDownload: BULK_DOWNLOAD,
   publicPages: ["/explore", "/tools", "/features"],
   guests: "browse",
   engagement: "on",

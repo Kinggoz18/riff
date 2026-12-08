@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { closeCreateInspector, createOutput, createSection } from "./shot";
 import { seedAssetReference, seedAssetWorkspace } from "./assets-fixture";
 import { expect, test, type Page } from "./test";
@@ -365,4 +366,40 @@ test("Assets keeps the header while loading and retries an error", async ({ page
   await snap(page, dir, info, "error");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("button", { name: "Retry light Location", exact: true })).toBeVisible();
+});
+
+test("Download selected saves one zip of the picked files", async ({ page }, info) => {
+  await seedAssetWorkspace(page);
+  await page.goto("/library");
+  const grid = page.locator(".asset-grid");
+  await expect(grid.getByRole("button", { name: "Stage rehearsal" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Asset tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Select items", exact: true }).click();
+  const download = page.getByRole("button", { name: "Download selected", exact: true });
+  await expect(download).toBeDisabled();
+  // Another width's run may have seeded the same files first.
+  await grid.getByRole("button", { name: "Stage rehearsal", exact: true }).first().click();
+  await grid.getByRole("button", { name: "Ink outlines Location", exact: true }).first().click();
+  await expect(page.getByRole("group", { name: "Asset selection" }).getByRole("status")).toHaveText("2 selected");
+  await expect(download).toBeEnabled();
+  await snap(page, dir, info, "download-selected", false);
+  const saved = page.waitForEvent("download");
+  await download.click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/^riff-assets-\d{4}-\d{2}-\d{2}\.zip$/);
+  const zip = readFileSync((await file.path())!);
+  // The central directory, as unzip reads it: the clip and the style pack's pictures, under the names they show as.
+  const eocd = zip.length - 22;
+  expect(zip.readUInt32LE(eocd)).toBe(0x06054b50);
+  const names: string[] = [];
+  for (let i = 0, at = zip.readUInt32LE(eocd + 16); i < zip.readUInt16LE(eocd + 10); i++) {
+    const nameLen = zip.readUInt16LE(at + 28);
+    names.push(zip.subarray(at + 46, at + 46 + nameLen).toString("utf8"));
+    at += 46 + nameLen + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  expect(names[0]).toBe("Stage rehearsal.mp4");
+  expect(names.length).toBeGreaterThan(1);
+  expect(names.slice(1).every(name => /^Ink outlines( \(\d+\))?\.(png|jpg|webp)$/.test(name))).toBe(true);
+  await expect(page.getByText(/as a zip\. You can keep working\./)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true);
 });

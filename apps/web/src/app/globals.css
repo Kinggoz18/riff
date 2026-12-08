@@ -939,7 +939,10 @@ body:has(.kit-frame) { overflow: hidden; }
 .asset-detail-links .btn-quiet, .asset-bulk .btn-quiet { display: inline-flex; align-items: center; min-height: 44px; }
 .kit-inspector[data-inspector-layout=details] .label { font-size: var(--fs-label); }
 .kit-inspector[data-inspector-layout=details] .font-mono { font-size: var(--fs-mono); }
-.asset-bulk { margin-bottom: 16px; }
+/* The selection bar's quiet buttons sit flush: the bar pulls out by their padding and its count takes the same padding, so
+   the first item's text on every row, wrapped or not, lines up with the grid's edge. Rows sit at the kit's row gap. */
+.asset-bulk { margin-bottom: 16px; margin-inline: -14px; gap: var(--space-1) var(--space-4); }
+.asset-bulk > p { padding-inline: 14px; }
 .asset-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .asset-form { width: min(640px, 100%); margin-inline: auto; }
 .asset-form .asset-views { grid-template-columns: repeat(3, minmax(0, 1fr)); }
