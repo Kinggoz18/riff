@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openInspector, pickSelect, shotDir, snap } from "./shot";
+import { closeInspector, openInspector, pickSelect, shotDir, snap } from "./shot";
 
 const dir = shotDir("recast");
 
@@ -94,6 +94,8 @@ test("Recast Fast hint, Suggested, setup card, and HD upscale line", async ({ pa
   await expect(page.getByRole("button", { name: /^make it hd$/i })).toHaveCount(0);
   await expect(page.locator(".kit-inspector").getByText("Add a source clip to start.")).toBeVisible();
   await snap(page, dir, info, "recast-empty");
+  // On a phone the inspector is a sheet over the page; close it to reach the source.
+  await closeInspector(page);
 
   const clip = makeClip();
   const fileInput = page.locator('input[type="file"][accept*="video/mp4"]');

@@ -21,7 +21,11 @@ test.beforeEach(async ({ page }) => {
 
 test("the rail, the command search and Settings show only this deployment's tools", async ({ page }, info) => {
   await page.goto("/");
-  const rail = page.getByRole("navigation", { name: "App" }).first();
+  // Phones hide the rail; the Menu drawer holds the same tool list.
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const phone = await menu.isVisible();
+  if (phone) await menu.click();
+  const rail = (phone ? page.getByRole("dialog", { name: "Menu" }) : page).getByRole("navigation", { name: "App" }).first();
   await expect(rail.getByRole("link", { name: /^Create/ })).toBeVisible();
   if (ONLINE) {
     await expect(rail.getByRole("link", { name: /Planner/ })).toHaveCount(0);
@@ -29,6 +33,10 @@ test("the rail, the command search and Settings show only this deployment's tool
     await expect(rail.getByRole("link", { name: /Planner/ })).toBeVisible();
   }
   await snap(page, dir, info, "home");
+  if (phone) {
+    await page.getByRole("button", { name: "Close menu", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+  }
 
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog");
