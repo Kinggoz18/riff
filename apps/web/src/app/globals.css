@@ -284,7 +284,7 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
   border-top: 8px solid var(--volt);
   transform: translateX(-50%);
 }
-.timeline-playhead-motion { transition: left 80ms linear; }
+/* No slide on the playhead: it moves every frame while playing, and a slide restarted each frame left it far behind. */
 
 /* Workspace layouts keep media and the current decision together. */
 .workspace-next {

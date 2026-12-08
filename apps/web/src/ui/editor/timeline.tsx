@@ -48,7 +48,7 @@ function LaneBar({ title, startMs, lengthMs, total, minStart = 0, maxStart, clas
 const TOOLS = [{ name: "Select", glyph: "↖", key: "V" }, { name: "Razor", glyph: "✂", key: "C" }, { name: "Trim", glyph: "⟦", key: "T" }] as const;
 type Tool = (typeof TOOLS)[number]["name"];
 
-export function EditorTimeline({ overlays = [], music = [], working, onOpenTracks, onOpenEffects, onGenerative, onOpenTrim, onClipMenu, onDropMedia, onSplit, onLaneMove, onTextMove, shots, selectedId, playheadMs, reducedMotion, onSelect, onTrim, onTrimPreview, onMove: onMoveClip, onSeek, disabled = false, onGestureChange }: {
+export function EditorTimeline({ overlays = [], music = [], working, onOpenTracks, onOpenEffects, onGenerative, onOpenTrim, onClipMenu, onDropMedia, onSplit, onLaneMove, onTextMove, shots, selectedId, playheadMs, onSelect, onTrim, onTrimPreview, onMove: onMoveClip, onSeek, disabled = false, onGestureChange }: {
   overlays?: OverlayClip[]; music?: MusicClip[];
   /** Clips with AI work started from the Editor still running (an edit, HD, Improve). They read as working, as a reshoot does. */
   working?: ReadonlySet<string>;
@@ -56,7 +56,7 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
   onClipMenu: (id: string, anchor: HTMLElement) => void; onDropMedia: (id: string) => void; onSplit: (shot: EditorShotView, atMs: number) => void;
   onLaneMove?: (track: "overlay" | "music", id: string, startMs: number) => void;
   onTextMove?: (clipId: string, textId: string, startMs: number, endMs: number) => void;
-  shots: EditorShotView[]; selectedId: string | null; playheadMs: number; reducedMotion: boolean;
+  shots: EditorShotView[]; selectedId: string | null; playheadMs: number;
   onSelect: (id: string) => void; onMove: (id: string, toIndex: number) => void;
   onTrim: (id: string, trimInMs: number, trimOutMs: number | null) => void;
   onTrimPreview?: (id: string, trimInMs: number, trimOutMs: number | null) => void;
@@ -248,7 +248,7 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
         {shots.some(shot => shot.effects?.texts?.length) ? <><p className="timeline-track-label label" aria-hidden="true">Text</p><ul className="timeline-lane" aria-label="Text track">{shots.flatMap((shot, i) => (shot.effects?.texts ?? []).map(text => { const length = Math.max(100, text.endMs - text.startMs); const base = offsets[i] ?? 0; return <LaneBar key={text.id} title={text.text} startMs={base + text.startMs} lengthMs={length} total={total} minStart={base} maxStart={base + (spans[i] ?? 0) - length} className="timeline-lane-bar timeline-lane-text" disabled={disabled} onCommit={abs => onTextMove?.(shot.id, text.id, abs - base, abs - base + length)} onClick={() => { onSelect(shot.id); onOpenEffects?.(); }} />; }))}</ul></> : null}
         {overlays.length ? <><p className="timeline-track-label label" aria-hidden="true">Overlay</p><ul className="timeline-lane" aria-label="Overlay track">{overlays.map(clip => { const length = outputMs(clip.trimInMs, clip.trimOutMs, clip.sourceDurationMs); return <LaneBar key={clip.id} title={clip.title} startMs={clip.startMs} lengthMs={length} total={total} maxStart={total - 100} className="timeline-lane-bar" disabled={disabled} onCommit={startMs => onLaneMove?.("overlay", clip.id, startMs)} onClick={() => onOpenTracks?.()} />; })}</ul></> : null}
         {music.length ? <><p className="timeline-track-label label" aria-hidden="true">Sound</p><ul className="timeline-lane" aria-label="Sound track">{music.map(clip => { const length = outputMs(clip.trimInMs, clip.trimOutMs, clip.sourceDurationMs); return <LaneBar key={clip.id} title={clip.title} startMs={clip.startMs} lengthMs={length} total={total} maxStart={total - 100} className="timeline-lane-bar timeline-lane-sound" disabled={disabled} onCommit={startMs => onLaneMove?.("music", clip.id, startMs)} onClick={() => onOpenTracks?.()} />; })}</ul></> : null}
-        <div className={reducedMotion || scrubMs !== null ? "timeline-playhead" : "timeline-playhead timeline-playhead-motion"} style={{ left: `calc(120px + (100% - 120px) * ${playPct / 100})` }} aria-hidden="true">
+        <div className="timeline-playhead" style={{ left: `calc(120px + (100% - 120px) * ${playPct / 100})` }} aria-hidden="true">
           <span className="timeline-playhead-grip" data-playhead-grip onPointerDown={beginScrub} />
         </div>
       </div>

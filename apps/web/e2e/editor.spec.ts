@@ -150,7 +150,8 @@ test("Editor uses the kit and removes the toolbar, headings, chip tabs and inlin
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLVideoElement>(".editor-bin video")].every(video => video.readyState >= 2));
   await snap(page, dir, info, "editor-v3-assets", false);
   await assets.getByRole("button", { name: "Audio", exact: true }).click();
-  await expect(assets.getByRole("button", { name: /Add sound · Studio bed/ })).toBeVisible();
+  // Each run seeds the sound again into the same data folder, so it may be listed more than once.
+  await expect(assets.getByRole("button", { name: /Add sound · Studio bed/ }).first()).toBeVisible();
   await assets.getByRole("button", { name: "Close project pane", exact: true }).click();
   await page.getByRole("button", { name: "Editor menu", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "Safe-area guides", exact: true }).click();
@@ -212,6 +213,33 @@ test("Play advances the picture, a click on the ruler seeks, and dragging the pl
   await slider.focus(); const before = Number(await slider.inputValue()); await page.keyboard.press("ArrowRight");
   await expect.poll(async () => Number(await slider.inputValue()) - before).toBeGreaterThan(30);
   await snap(page, dir, info, "editor-scrub");
+});
+
+test("while the clip plays, the drawn playhead keeps up with the picture, frame by frame", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  await page.waitForFunction(() => (document.querySelector(".editor-monitor video") as HTMLVideoElement | null)?.readyState === 4, null, { timeout: 60_000 });
+  const total = Number(await page.getByRole("slider", { name: "Sequence playhead", exact: true }).getAttribute("max"));
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => page.locator(".editor-monitor video").evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 10_000 }).toBeGreaterThan(0.2);
+  // Over about a second of playback, where the playhead is drawn against where the picture is, on each screen frame.
+  const gaps = await page.evaluate(async (totalMs) => {
+    const out: number[] = [];
+    const video = document.querySelector(".editor-monitor video") as HTMLVideoElement;
+    const ruler = document.querySelector("[data-timeline-ruler]")!.getBoundingClientRect();
+    const head = document.querySelector(".timeline-playhead")!;
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => requestAnimationFrame(r));
+      if (video.paused) break;
+      const drawnMs = (head.getBoundingClientRect().left + 1 - ruler.left) / ruler.width * totalMs;
+      out.push(Math.abs(drawnMs - video.currentTime * 1000));
+    }
+    return out;
+  }, total);
+  expect(gaps.length).toBeGreaterThan(20);
+  // A few frames behind at most; the old 80 ms slide, restarted on every frame, left it hundreds of milliseconds behind.
+  expect(Math.max(...gaps.slice(5))).toBeLessThan(120);
 });
 
 test("the clip still plays when its file comes from a storage link on another host that sends no CORS headers", async ({ page }) => {

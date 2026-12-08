@@ -156,7 +156,6 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const [markupTool, setMarkupTool] = useState<"arrow" | "note" | null>(null);
   const [noteText, setNoteText] = useState("");
   const [comparing, setComparing] = useState(review === "side");
-  const [reducedMotion, setReducedMotion] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   // What the saved sequence can undo or redo, as the server last said. Undo may be pressed while an edit is still saving:
   // the edit lands first, then this is read again, so an undo never goes out with nothing to undo.
@@ -248,14 +247,6 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     window.addEventListener("riff:project", onProject);
     return () => window.removeEventListener("riff:project", onProject);
   }, [load]);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
-    const onChange = () => setReducedMotion(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
 
   useEffect(() => watchJobs({ initial: data?.jobs ?? [], read: load, visible: () => !document.hidden }), [data?.jobs, load]);
 
@@ -840,7 +831,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     <ProjectAssets><EditorMediaBin media={data?.media ?? []} sounds={data?.sounds ?? []} disabled={editLocked} revision={binRevision} onAdd={id => { void addMedia(id); if (frame.narrow) frame.update({ project: false }); }} onImport={importFile}
       onEditStill={still => setImprove({ target: { media: "image", assetId: still.assetId, name: still.name }, clipId: null })} /></ProjectAssets>
     {data && shots.length ? <EditorTimeline working={working}
-      shots={shots} selectedId={selected?.id ?? null} playheadMs={playheadMs} reducedMotion={reducedMotion} overlays={data.overlays} music={data.music}
+      shots={shots} selectedId={selected?.id ?? null} playheadMs={playheadMs} overlays={data.overlays} music={data.music}
       onSelect={id => selectShot(id, false, true)} onOpenTrim={() => inspect("clip")} onOpenTracks={() => inspect("tracks")} onOpenEffects={() => inspect("effects")} onGenerative={() => setGenScope("all")}
       onClipMenu={(id, anchor) => { if (id !== selected?.id) selectShot(id); clipAnchor.current = anchor; setMenu("clip"); }} onDropMedia={id => void addMedia(id)}
       onSplit={(shot, atMs) => void post({ action: "sequence-edit", edit: { action: "split", clipId: shot.id, newId: newId("clip"), atMs } })}
