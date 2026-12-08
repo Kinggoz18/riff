@@ -1,7 +1,7 @@
 import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  assertEditPayload, buildEditInput, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
+  assertEditPayload, briefTitle, buildEditInput, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
   isLocalFix, isProviderKind, readPaidCheckpoint, RiffError, runPaid,
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditOp, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
@@ -250,7 +250,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         const posterPath = join(tmp, "poster.png");
         try { if (await extractPoster(outPath, posterPath)) { posterKey = `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/poster.png`; await putObjectFile(deps.storage, posterKey, posterPath, "image/png"); } } catch { posterKey = null; }
       }
-      const base = (payload.name || source?.name || (payload.op === "speech" ? "Voiceover" : payload.op === "music" ? "Music" : "Clip")).slice(0, 60);
+      // A voiceover with no name of its own is named for the words it says, shortened as a project is named from its brief.
+      const spoken = payload.op === "speech" ? briefTitle(payload.text ?? "") : "";
+      const base = (payload.name || spoken || source?.name || (payload.op === "speech" ? "Voiceover" : payload.op === "music" ? "Music" : "Clip")).slice(0, 60);
       const suffix: Record<EditOp, string> = { fix: "fixed", extend: "extended", bridge: "bridge", reframe: "reframed", sfx: "sound", speech: "voiceover", lipsync: "lip sync", upscale: "upscaled", music: "music" };
       // A voiceover and a music bed are new sounds, named for themselves; the rest are named for the clip they came from.
       const name = payload.op === "speech" || payload.op === "music" ? base : `${base} ${suffix[payload.op]}`.slice(0, 80);

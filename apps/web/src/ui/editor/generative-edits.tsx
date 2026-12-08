@@ -92,15 +92,15 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   // Extend makes only the seconds it adds; every other edit makes a clip as long as the one it works on.
   const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round((clip?.durationMs ?? 4000) / 1000)), ...(op === "speech" ? { characters: text.trim().length } : {}) } : null);
 
-  // A closed sheet starts over at the list next time.
-  useEffect(() => { if (!open) setPhase({ name: "pick" }); }, [open]);
+  // A closed sheet starts over at the list next time, with empty words: a draft lasts only while the sheet is open.
+  useEffect(() => { if (!open) { setPhase({ name: "pick" }); setPrompt(""); setText(""); } }, [open]);
 
   if (!open) return null;
 
   function build(): Record<string, unknown> | null {
     if (!op) return null;
     return {
-      op, assetId: op === "speech" ? null : clip?.assetId ?? null, name: clip?.title ?? "", prompt, text, voiceId: voice, consent,
+      op, assetId: op === "speech" ? null : clip?.assetId ?? null, name: op === "speech" ? "" : clip?.title ?? "", prompt, text, voiceId: voice, consent,
       ...(op === "fix" && box ? { region: box } : {}),
       ...(op === "extend" ? { seconds: extendValue } : {}),
       ...(op === "bridge" ? { secondAssetId: second || others[0]?.assetId } : {}),
@@ -118,7 +118,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
       if ("error" in got) { setPhase({ name: "failed", message: got.error }); return; }
       // The Editor follows the edit on its clip from here, so the sheet closes and another can be started at once.
       onStarted({ id: got.id, op, region: op === "fix" ? box : null });
-      setPrompt(""); setBox(null); setPhase({ name: "pick" });
+      setPrompt(""); setText(""); setBox(null); setPhase({ name: "pick" });
       onClose();
     } finally { setSending(false); }
   }

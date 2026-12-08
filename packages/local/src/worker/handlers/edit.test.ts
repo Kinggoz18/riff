@@ -124,6 +124,12 @@ describe("generative edits", () => {
     expect(await s.repository.getAsset(sfx.result.assetId)).toMatchObject({ kind: "audio", width: null, height: null });
     const speech = await run({ op: "speech", text: "We leave at dawn.", consent: true });
     expect(speech.result.kind).toBe("audio");
+    // A voiceover is named for the words it says, shortened as a project is named from its brief; a name it is given wins.
+    expect((await s.repository.getAsset(speech.result.assetId))?.name).toBe("We leave at dawn");
+    const long = await run({ op: "speech", text: "Somewhere inside the glass, a storm remembers how to wake, and the whole street hears it.", consent: true });
+    expect((await s.repository.getAsset(long.result.assetId))?.name).toBe("Somewhere inside the glass, a storm remembers how to wake");
+    const named = await run({ op: "speech", text: "Pack light.", consent: true, name: "Shot 1 voice" });
+    expect((await s.repository.getAsset(named.result.assetId))?.name).toBe("Shot 1 voice");
     // A music bed is named for itself, never with a word left blank.
     const music = await run({ op: "music", prompt: "a warm acoustic guitar bed", durationSec: 6, name: "Music" });
     expect(music.result.kind).toBe("audio");
