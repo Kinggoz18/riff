@@ -1400,7 +1400,8 @@ a.history-row-cells:hover { background: var(--hover); }
 .editor-bin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; list-style: none; padding: 0; margin: 0; }
 .editor-bin-grid .kit-card-meta { align-items: flex-start; flex-direction: column; gap: 0; }
 .editor-bin-grid .kit-card-meta > span:first-child { max-width: 100%; }
-.editor-bin-grid .kit-card-menu { background: var(--surface); }
+/* Preview is the kit's icon in the card's corner, as on the other cards, so the rest of the picture stays the Add clip target. */
+.editor-bin-grid .kit-card-menu .kit-icon { background-color: var(--surface); }
 .editor-audio-tile { display: grid; height: 100%; place-items: center; color: var(--volt); }
 .editor-v3 .editor-timeline { grid-area: 3 / 1; display: flex; flex-direction: column; padding: 0; min-height: 160px; resize: none; overflow: hidden; }
 .editor-v3 .timeline-toolbar { display: flex; flex-wrap: nowrap; gap: 0; height: 40px; min-height: 40px; padding: 0 24px; }

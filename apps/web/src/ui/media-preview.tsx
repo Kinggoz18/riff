@@ -27,7 +27,7 @@ export function MediaPreviewButton({ assetId, src, kind = "image", name = "Media
   const [open, setOpen] = useState(false);
   const url = src ?? `/api/media/${assetId}`;
   return <>
-    <button type="button" aria-label={`Preview ${name}`} className={className ?? "btn-outline cut label inline-flex min-h-11 items-center justify-center px-4 text-xs"} onClick={event => { event.stopPropagation(); onOpen?.(); setOpen(true); }}>{children ?? "Preview"}</button>
+    <button type="button" aria-label={`Preview ${name}`} title={className?.split(" ").includes("kit-icon") ? `Preview ${name}` : undefined} className={className ?? "btn-outline cut label inline-flex min-h-11 items-center justify-center px-4 text-xs"} onClick={event => { event.stopPropagation(); onOpen?.(); setOpen(true); }}>{children ?? "Preview"}</button>
     {open ? <MediaPreview src={url} kind={kind} name={name} onClose={() => setOpen(false)} /> : null}
   </>;
 }

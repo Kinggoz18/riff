@@ -233,6 +233,23 @@ test("the clip still plays when its file comes from a storage link on another ho
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime), { timeout: 10_000 }).toBeGreaterThan(0.4);
 });
 
+for (const width of [1440, 375]) {
+  test(`at ${width} px a pointer reaches Add clip on a media card, and its preview icon opens the preview`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await seedPlayable(page);
+    await page.setViewportSize({ width, height: width < 600 ? 812 : 900 });
+    await page.goto("/editor");
+    await expect(page.locator(".timeline-block")).toHaveCount(2, { timeout: 60_000 });
+    const pane = await openEditorAssets(page);
+    // A real click, which fails if anything sits over the button.
+    await pane.getByRole("button", { name: /^Add clip · /, exact: false }).first().click();
+    await expect(page.locator(".timeline-block")).toHaveCount(3);
+    const panel = await openEditorAssets(page);
+    await panel.getByRole("button", { name: /^Preview / }).first().click();
+    await expect(page.getByRole("dialog").last()).toBeVisible();
+  });
+}
+
 test("j selects the next shot", async ({ page }, info) => {
   test.setTimeout(120_000);
   await seedPlayable(page);

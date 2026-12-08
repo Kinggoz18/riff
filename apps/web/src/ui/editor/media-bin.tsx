@@ -7,6 +7,7 @@ import { getJson } from "@/settings/api";
 import { Card } from "../kit";
 import { VideoThumbnail } from "../video-thumbnail";
 import { MediaPreviewButton } from "../media-preview";
+import { SearchIcon } from "../nav-icons";
 import type { EditorMediaView } from "./types";
 
 const FILTERS = ["All", "Video", "Stills", "Audio"] as const;
@@ -55,7 +56,7 @@ export function EditorMediaBin({ media, sounds, disabled, revision = 0, onAdd, o
         picture={item.kind === "video" ? <VideoThumbnail assetId={item.assetId} hasPoster={Boolean(item.hasPoster)} className="h-full w-full" /> : item.kind === "image" ? <img src={`/api/media/${item.assetId}?poster=1`} loading="lazy" alt="" /> : <span className="editor-audio-tile" aria-hidden="true">♪</span>}
         onClick={() => { if (disabled) return; if (item.kind === "image") onEditStill({ assetId: item.assetId, name: item.name }); else onAdd(item.assetId); }}
         meta={item.durationMs ? <span className="font-mono">{formatTrimTc(item.durationMs)}</span> : null}
-        menu={item.kind !== "audio" ? <MediaPreviewButton assetId={item.assetId} name={item.name} kind={item.kind} /> : null} />
+        menu={item.kind !== "audio" ? <MediaPreviewButton assetId={item.assetId} name={item.name} kind={item.kind} className="kit-icon"><SearchIcon size={18} /></MediaPreviewButton> : null} />
     </li>)}</ul>}
     <Link href="/library" className="btn-quiet min-h-11 inline-flex items-center">Open Assets</Link>
   </div>;
