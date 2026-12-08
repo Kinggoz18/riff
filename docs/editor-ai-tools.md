@@ -12,6 +12,7 @@ On this page:
 
 - [Which model each tool uses](#which-model-each-tool-uses)
 - [How a request is built](#how-a-request-is-built)
+- [How many words an edit takes](#how-many-words-an-edit-takes)
 - [Lip sync](#lip-sync)
 - [Voiceover](#voiceover)
 - [Sound effects](#sound-effects)
@@ -49,6 +50,31 @@ The schemas Riff pins are recorded in two files:
 Clips and sounds reach a model as links from your storage bucket.
 Set one up in Settings, Storage; Riff on local disk alone says so before anything is sent.
 
+## How many words an edit takes
+
+Each edit takes as many words as its model does.
+The limit is read from the field the words go in: the number it lists, or the one its description states.
+
+Where Riff wraps your words in its own (a marked area, the seconds to add), that wording's room comes off the limit.
+
+When a model lists no limit, Riff uses a named fallback from `packages/core/src/jobs/limits.ts`:
+
+- 1,500 characters for an edit's words (`EDIT_PROMPT_MAX`);
+- 4,000 characters for a voiceover (`SPEECH_TEXT_MAX`).
+
+In the Editor, the count shows as you near the limit.
+Over it, the count says how much to remove and Let it rip waits.
+Nothing you type is ever cut: words over the limit are refused when the edit is queued, with the model named.
+
+Limits of the models Riff picks:
+
+- MiniMax Speech 02 Turbo: 10,000 characters, stated in its schema.
+- ElevenLabs Turbo v2.5: none listed, so 4,000.
+- Mirelo SFX 2.0: 2,000 characters.
+- MMAudio: none listed, so 1,500.
+- ElevenLabs Music: 4,100 characters.
+- Stable Audio 2.5: none listed, so 1,500.
+
 ## Lip sync
 
 Makes the people in a clip speak a sound, so the mouth follows the voice.
@@ -83,7 +109,7 @@ Reads words aloud in a voice you pick.
 
 In the Editor you give it:
 
-- the words to say (Riff keeps the first 4,000 characters);
+- the words to say, as many as the voice's model takes ([limits](#how-many-words-an-edit-takes));
 - a voice;
 - your confirmation that the voice is yours or used with permission.
 
@@ -137,7 +163,7 @@ Makes the sound of what happens in a clip: footsteps, doors, weather, a room.
 In the Editor you give it:
 
 - a clip on the timeline;
-- what it sounds like, up to 1,500 characters.
+- what it sounds like, as many words as the model takes ([limits](#how-many-words-an-edit-takes)).
 
 In the Planner it runs for each shot's clip, from the shot's own sounds.
 
