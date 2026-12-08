@@ -131,8 +131,8 @@ What is sent, where the model lists the field:
 
 What comes back: one sound.
 
-- In the Editor it goes on the sound track at the playhead. No captions are made from it.
-- In the Planner it goes under its shot, and Riff finds where the speech is in it, so the cut's captions follow the words.
+- In the Editor it goes on the sound track at the playhead, named for its words. No captions are made from it.
+- In the Planner it goes under its shot, named for the shot, and Riff finds where the speech is in it, so the cut's captions follow the words.
 
 ### Voices
 
@@ -159,6 +159,7 @@ Price: by the character of the words read.
 - ElevenLabs on fal: $0.05 for 1,000 characters.
 
 The price before Let it rip follows the words as you type them.
+Each time you open the sheet, Words to say starts empty.
 
 ## Sound effects
 
@@ -243,13 +244,25 @@ None of these checks calls a paid model.
 
 | Tool | Model | How it was checked |
 | --- | --- | --- |
-| Lip sync | `sync/lipsync-2` | checked against the schema |
+| Lip sync | `sync/lipsync-2` | checked against the schema and run live |
 | Lip sync | `fal-ai/sync-lipsync/v2` | checked against the schema, not run live |
-| Voiceover | `minimax/speech-02-turbo` | checked against the schema and its published voice list |
+| Voiceover | `minimax/speech-02-turbo` | checked against the schema and its published voice list, and run live |
 | Voiceover | `fal-ai/elevenlabs/tts/turbo-v2.5` | checked against the schema, not run live |
-| Sound effects | `zsxkib/mmaudio` | checked against the schema |
+| Sound effects | `zsxkib/mmaudio` | checked against the schema and run live |
 | Sound effects | `mirelo-ai/sfx2.0/video-to-audio` | checked against the schema, not run live |
 | Music | `stability-ai/stable-audio-2.5` | checked against the schema |
 | Music | `elevenlabs/music` | not checked: no published schema |
 | Music | `fal-ai/stable-audio-25/text-to-audio` | checked against the schema, not run live |
 | Music | `fal-ai/elevenlabs/music` | checked against the schema, not run live |
+
+### Live runs on Replicate
+
+Three tools were also run from the Editor on Replicate, with a real key, on one clip of about 5 seconds:
+
+| Tool | What came back | Price |
+| --- | --- | --- |
+| Voiceover | One MP3 of 5.26 seconds for a 58-character line, and one of 4.73 seconds for a 60-character line. | By the character, from the listed rate: $0.0035 for the 58-character line. |
+| Lip sync | A 1920x1080 clip of 5.04 seconds, speaking the line. | $0.25, as quoted before the run and recorded after it. |
+| Sound effects | One take at the clip's length, 5.042 seconds. It came back as a clip with the sound on it, and is kept as its sound alone. | $0.0077 a run |
+
+None of the fal models has been run live.
