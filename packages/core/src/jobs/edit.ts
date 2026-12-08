@@ -108,7 +108,7 @@ function asPlannerTag(raw: unknown): PlannerEditTag | null {
   return { projectId: r.projectId.slice(0, 80), shotId: r.shotId.slice(0, 80), use: r.use, line: typeof r.line === "number" && Number.isInteger(r.line) && r.line >= 0 ? r.line : 0 };
 }
 
-export type EditResult = { assetId: string; kind: "video" | "audio"; durationMs: number | null; model: string; op: EditOp; /** Voiceover: where speech was measured in the voice, in milliseconds, so captions follow the words. */ speech?: Array<[number, number]>; /** Lip sync: where the voice was really placed in the clip before it was synced. Absent when it was synced as it came. */ audioStartMs?: number; /** Improve a take: the new take's generation. */ generationId?: string };
+export type EditResult = { assetId: string; kind: "video" | "audio"; durationMs: number | null; model: string; op: EditOp; /** Voiceover: where speech was measured in the voice, in milliseconds, so captions follow the words. */ speech?: Array<[number, number]>; /** Lip sync: where the voice was really placed in the clip before it was synced. Absent when it was synced as it came. */ audioStartMs?: number; /** Improve a take: the new take's generation. */ generationId?: string; /** A part of the clip was sent: where it starts in the clip, in milliseconds, so a sound lands on it. */ spanStartMs?: number };
 
 export const VOICE_CONSENT_LINE = "I use my own voice, or a voice this provider lists for anyone to use, or I have permission.";
 
@@ -328,6 +328,26 @@ export function editVideoPlan(schema: OpenApiSchema | null | undefined): { field
  * nearest the clip's, the listed size nearest its height, a length the model lists that covers the seconds wanted, the clip's
  * own sound kept, and no new sound made. Only fields the schema lists are set.
  */
+/** The lengths a length field lists, in seconds, whether as numbers or as words like "5s" or "10 seconds". */
+function listedSeconds(prop: Parameters<typeof collectEnum>[0]): number[] {
+  return collectEnum(prop).map((value) => typeof value === "number" ? value : typeof value === "string" ? Number(/^\s*(\d+(?:\.\d+)?)\s*(?:s|sec|seconds?)?\s*$/i.exec(value)?.[1] ?? NaN) : NaN)
+    .filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+}
+
+/**
+ * The longest clip an edit that makes its clip again (Fix, Reframe) can give back, from its model's length field: the
+ * longest length it lists, or the field's maximum. A part longer than that would come back short, so it is the part's limit
+ * too. Null when the model lists none, as when its clip comes back as long as the one sent.
+ */
+export function editOutputLongest(schema: OpenApiSchema | null | undefined): number | null {
+  const props = inputProps(schema);
+  const length = props.duration ?? props.seconds;
+  if (!length) return null;
+  const listed = listedSeconds(length);
+  if (listed.length) return listed.at(-1)!;
+  return typeof length.maximum === "number" ? length.maximum : null;
+}
+
 export function outputAsks(schema: OpenApiSchema | null | undefined, want: { width: number; height: number; seconds: number }): Record<string, Json> {
   const props = inputProps(schema);
   const out: Record<string, Json> = {};
@@ -340,7 +360,7 @@ export function outputAsks(schema: OpenApiSchema | null | undefined, want: { wid
   const length = props.duration ?? props.seconds;
   if (length && want.seconds > 0) {
     const name = props.duration ? "duration" : "seconds";
-    const listed = collectEnum(length).map(Number).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    const listed = listedSeconds(length);
     const min = typeof length.minimum === "number" ? length.minimum : null, max = typeof length.maximum === "number" ? length.maximum : null;
     const whole = length.type === "integer" || listed.every(Number.isInteger) ? Math.ceil(want.seconds - 0.05) : Math.round(want.seconds * 10) / 10;
     const asked = listed.length ? listed.find((n) => n >= want.seconds - 0.05) ?? listed.at(-1)! : Math.min(max ?? Infinity, Math.max(min ?? 0, whole));
@@ -432,7 +452,8 @@ export function buildEditInput(
     if (count) input[count] = Math.max(1, typeof props[count]!.minimum === "number" ? props[count]!.minimum! : 1);
   }
   if (editPlan) Object.assign(input, editPlan.set);
-  if (payload.op === "fix" && urls.like) Object.assign(input, outputAsks(schema, urls.like));
+  // A clip made again is asked for at the length it replaces; Reframe's chosen shape is set below and wins.
+  if ((payload.op === "fix" || payload.op === "reframe") && urls.like) Object.assign(input, outputAsks(schema, urls.like));
   if (payload.fixKind === "motion" && (!field(schema, ["first_frame", "start_image", "first_frame_image", "image"]) || (urls.last && !field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"])))) {
     throw invalidInput(urls.last ? "This take's model cannot start and end on given frames, so part of the clip cannot be re-made on it." : "This take's model cannot start from a frame.", "Mark the seconds up to the end of the clip, or use Reshoot.");
   }
@@ -478,6 +499,35 @@ export function clipLengthMode(schema: OpenApiSchema | null | undefined): { fiel
 export const EXTEND_SECONDS_FALLBACK = [1, 2, 3, 4, 5, 6, 8, 10];
 
 /** What the edit model lets a person choose: Extend lengths and Reframe shapes. Null means it lists none, so the app's own choices stand. */
+/**
+ * Edits that send the clip itself, so they may send only the seconds the person chose. Fix and Lip sync put the changed part
+ * back into the whole clip; Sound effects makes sound for the part and lands on it; Upscale and Reframe return the part
+ * alone, because the picture they make is a different size or shape from the clip it came from.
+ */
+export const PART_OPS: readonly EditOp[] = ["fix", "lipsync", "sfx", "upscale", "reframe"];
+/** The shortest part an edit may send, in seconds. */
+export const PART_MIN_SEC = 1;
+
+/** The seconds of the clip an edit sends: the part chosen (`startMs` to `endMs`), or the whole clip. */
+export function editPartSec(payload: Pick<EditPayload, "op" | "startMs" | "endMs">, clipSec: number): number {
+  if (!PART_OPS.includes(payload.op) || payload.startMs === null || payload.endMs === null) return clipSec;
+  const start = Math.max(0, payload.startMs / 1000);
+  const end = clipSec > 0 ? Math.min(clipSec, payload.endMs / 1000) : payload.endMs / 1000;
+  return Math.max(0, Math.round((end - start) * 1000) / 1000);
+}
+
+/** The clip lengths an edit's model takes, from its schema and model page (`videoLimitsFromSchema`); null where it states none. */
+export type EditClipLimit = { minSec: number | null; maxSec: number | null };
+
+export function editClipLimit(model: { schema?: OpenApiSchema | null; caps: { sourceClip: { min: number | null; max: number | null; totalMax: number | null } } } | null | undefined, op?: EditOp): EditClipLimit {
+  const clip = model?.caps.sourceClip;
+  const taken = clip ? clip.max ?? clip.totalMax : null;
+  // Fix and Reframe make the part again: it can be no longer than the longest clip the model gives back.
+  const made = op === "fix" || op === "reframe" ? editOutputLongest(model?.schema) : null;
+  const maxSec = taken !== null && made !== null ? Math.min(taken, made) : taken ?? made;
+  return { minSec: clip?.min ?? null, maxSec };
+}
+
 export type EditChoices = { seconds: number[] | null; aspects: AspectRatio[] | null };
 
 /** Reads Extend lengths (a listed set, or a whole-second range) and Reframe shapes from the edit model's live schema. */

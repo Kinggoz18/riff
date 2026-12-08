@@ -1,4 +1,4 @@
-import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden } from "@riff/core";
+import { billingRouteHidden, catalogById, catalogPageHref, catalogShown, DEFAULT_BUDGET, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX, VIDEO_IMPORT_MAX_SEC, keyRouteHidden, linkState, toolShown, type Deployment, type DeploymentTool, budgetRouteHidden } from "@riff/core";
 import { deployment } from "@/brand";
 import { CONTRACT_ROWS, MODEL_SCHEMA_ROWS, PROVIDER_MANIFEST_ROWS, THEME_TOKEN_ROWS, TOOL_ROWS, referenceLines } from "./extension-reference";
 
@@ -666,6 +666,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
           "Select a clip, then open the ✦ button on the timeline toolbar (or press G). Each edit asks first with its price. Fix an area changes one marked part of the picture. Extend adds seconds that carry on from the last frame. Bridge makes a short clip from one clip into another. Reframe changes the shape and fills the new edges.",
           "Sound effects make a sound from a few words. Voiceover turns words into speech. Lip sync makes a face speak a sound you choose. Voiceover and lip sync ask you to confirm the voice is yours, a voice the provider lists for anyone, or used with permission. Upscale makes the clip sharper at a larger size. Music makes a music bed from a few words.",
           "The result arrives as a new clip after the others, or a new sound on the sound track. Nothing already on the timeline changes. One edit works at a time. The models come from Settings, Models: Video edit, Sound effects, Speech, Lip sync and Music.",
+          "Part to edit: Fix an area, Lip sync, Sound effects, Upscale and Reframe work on the seconds you choose with From and To. It starts on the part kept on the timeline, cut to the longest clip the edit's model takes, and the note under it says what goes to the model. Only that part is sent and priced. Fix and Lip sync put the changed part back into the whole clip; a sound lands under the part it was made for; Upscale and Reframe add the part as a new clip.",
           `Words: as long as the edit's model takes. When a model lists no limit, Riff allows ${EDIT_PROMPT_MAX.toLocaleString("en")} characters for an edit and ${SPEECH_TEXT_MAX.toLocaleString("en")} for a voiceover. The count shows as you near it, and Let it rip waits while the words are over. Nothing you type is cut.`,
         ],
         related: [toolLink("editor"), toolLink("audio-assets")],
@@ -1390,7 +1391,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
           "Overlay track: up to 6 clips. Sound track: up to 6 clips. Drag a bar to change its start. Anything past the end of the edit is cut off on export.",
           "Speed 0.25x to 4x. Volume 0 to 200%. Zoom 1x to 4x. Transitions last 0.2 to 2 seconds and cannot be on the first clip.",
           "Clip name: up to 80 characters. Trim In and Out stay inside the source, with Out after In.",
-          "Import uploads are up to 200 MB each. Marked frames and mark-up ride the Reshoot path.",
+          `Import uploads are up to 200 MB each, and a video up to ${VIDEO_IMPORT_MAX_SEC} seconds. Marked frames and mark-up ride the Reshoot path.`,
         ],
         related: [{ href: "/editor", label: "Open Editor" }],
       },

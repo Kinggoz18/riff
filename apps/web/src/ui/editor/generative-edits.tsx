@@ -1,7 +1,8 @@
 "use client";
 
 import { PromptCount } from "@/ui/prompt-count";
-import { EDIT_LABELS, EDIT_OPS, EDIT_RESULT, EXTEND_SECONDS_FALLBACK, VOICE_CONSENT_LINE, type EditOp, type EditRegion, type EditTextLimit } from "@riff/core";
+import { EDIT_LABELS, EDIT_OPS, EDIT_RESULT, EXTEND_SECONDS_FALLBACK, PART_OPS, VOICE_CONSENT_LINE, type EditOp, type EditRegion, type EditTextLimit } from "@riff/core";
+import { defaultPart, partProblem, PartFields, type EditPart, type PartLimit } from "./edit-part";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Sheet } from "@/ui/dialog";
 import { FieldLabel } from "@/ui/fields";
@@ -14,7 +15,7 @@ import { WORK_LIMIT } from "./clip-work";
 import type { EditorMediaView, EditorShotView } from "./types";
 
 /** What the sheet reads from the models set for its edits (`/api/editor/edit-choices`). */
-type EditSheetChoices = { seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<EditOp, EditTextLimit>> };
+type EditSheetChoices = { seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<EditOp, EditTextLimit>>; clips?: Partial<Record<EditOp, PartLimit>> };
 
 type Phase = { name: "pick" } | { name: "form"; op: EditOp } | { name: "failed"; message: string };
 
@@ -66,7 +67,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   }, [open]);
   // Extend lengths and Reframe shapes the edit model lists, the app's own choices when it lists none, and the words each
   // edit's model takes.
-  const [choices, setChoices] = useState<EditSheetChoices>({ seconds: null, aspects: null, limits: {} });
+  const [choices, setChoices] = useState<EditSheetChoices>({ seconds: null, aspects: null, limits: {}, clips: {} });
   useEffect(() => {
     if (!open) return;
     let live = true;
@@ -89,8 +90,19 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   const extendValue = extendSeconds.includes(Number(seconds)) ? Number(seconds) : extendSeconds.reduce((best, n) => Math.abs(n - Number(seconds)) < Math.abs(best - Number(seconds)) ? n : best, extendSeconds[0]!);
   const shapeValue = shapes.includes(aspect) ? aspect : shapes[0] ?? aspect;
   const others = shots.filter(s => s.id !== clip?.id && s.assetId && !s.missing);
-  // Extend makes only the seconds it adds; every other edit makes a clip as long as the one it works on.
-  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round((clip?.durationMs ?? 4000) / 1000)), ...(op === "speech" ? { characters: text.trim().length } : {}) } : null);
+  // The part of the clip an edit that sends the clip works on: the part kept on the timeline, cut to what its model takes.
+  const partOp = op !== null && PART_OPS.includes(op) && Boolean(clip?.assetId);
+  const partLimit = op ? choices.clips?.[op] ?? null : null;
+  const clipMs = clip?.durationMs ?? 0;
+  const [part, setPart] = useState<EditPart | null>(null);
+  const partKey = `${op ?? ""}|${clip?.id ?? ""}|${clip?.trimInMs ?? 0}|${clip?.trimOutMs ?? ""}|${partLimit?.maxSec ?? ""}`;
+  useEffect(() => { setPart(partOp && clip ? defaultPart(clip, partLimit) : null); }, [partKey]);
+  const partMin = op === "fix" ? 0.5 : undefined;
+  const partStuck = partOp && part ? partProblem(part, clipMs, partLimit, partMin) : null;
+  const wholePart = !part || (part.startMs <= 0 && part.endMs >= clipMs - 1);
+  // Extend makes only the seconds it adds; every other edit makes a clip as long as the part it works on.
+  const workedMs = partOp && part ? part.endMs - part.startMs : clip?.durationMs ?? 4000;
+  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round(workedMs / 1000)), ...(op === "speech" ? { characters: text.trim().length } : {}) } : null);
 
   // A closed sheet starts over at the list next time, with empty words: a draft lasts only while the sheet is open.
   useEffect(() => { if (!open) { setPhase({ name: "pick" }); setPrompt(""); setText(""); } }, [open]);
@@ -106,6 +118,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
       ...(op === "bridge" ? { secondAssetId: second || others[0]?.assetId } : {}),
       ...(op === "lipsync" ? { secondAssetId: soundId || sounds[0]?.assetId } : {}),
       ...(op === "reframe" ? { aspectRatio: shapeValue } : {}),
+      ...(partOp && part && !wholePart ? { startMs: Math.round(part.startMs), endMs: Math.round(part.endMs) } : {}),
     };
   }
 
@@ -132,7 +145,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
     <Sheet title={op ? EDIT_LABELS[op] : "Generative edits"} label="Generative edits" size="md" dismiss="light" onClose={onClose} footer={
       op ? <>
         <button type="button" className="btn-quiet" onClick={() => setPhase({ name: "pick" })}>Back</button>
-        <button type="button" className="btn-primary cut-sm btn-sized harness-go" disabled={sending || full || needsClip || over || ((op === "speech" || op === "lipsync") && !consent) || (op === "speech" && !text.trim()) || (op === "fix" && (!prompt.trim() || !box))} onClick={() => void start()}>Let it rip</button>
+        <button type="button" className="btn-primary cut-sm btn-sized harness-go" disabled={sending || full || needsClip || over || Boolean(partStuck) || ((op === "speech" || op === "lipsync") && !consent) || (op === "speech" && !text.trim()) || (op === "fix" && (!prompt.trim() || !box))} onClick={() => void start()}>Let it rip</button>
       </> : phase.name === "failed" ? <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPhase({ name: "pick" })}>Back</button> : null
     }>
       <div className="grid gap-3" data-generative-edits="">
@@ -160,6 +173,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
               </div>
               <AreaControls box={box} onClear={() => setBox(null)} onNudge={nudge} />
             </> : null}
+            {partOp && part ? <div><FieldLabel htmlFor="edit-part-from">Part to edit</FieldLabel><PartFields id="edit-part" clipMs={clipMs} part={part} limit={partLimit} onChange={setPart} minSec={partMin} /></div> : null}
             {op === "extend" ? <div><FieldLabel htmlFor="edit-seconds">Seconds to add</FieldLabel><Select id="edit-seconds" ariaLabel="Seconds to add" value={String(extendValue)} options={extendSeconds.map(n => ({ value: String(n), label: `${n} ${n === 1 ? "second" : "seconds"}` }))} onChange={setSeconds} /></div> : null}
             {op === "bridge" ? <div><FieldLabel htmlFor="edit-second">End on</FieldLabel><Select id="edit-second" ariaLabel="End on" value={second || others[0]?.assetId || ""} options={others.map(s => ({ value: s.assetId!, label: s.title || `Clip ${s.index + 1}` }))} onChange={setSecond} /></div> : null}
             {op === "reframe" ? <div><FieldLabel htmlFor="edit-aspect">New shape</FieldLabel><Select id="edit-aspect" ariaLabel="New shape" value={shapeValue} options={shapes.map(a => ({ value: a, label: a }))} onChange={setAspect} /></div> : null}

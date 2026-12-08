@@ -791,6 +791,23 @@ function listedModeDefaults(prop: JsonSchema | undefined, defaults: Record<strin
 }
 
 /** Input-video limits are independent from generated-video duration. Unknown bounds stay null. */
+/**
+ * The longest clip a sentence states in words the shorter patterns miss: "Maximum video duration is 30 seconds.",
+ * "Videos are limited to 5 minutes." Minutes come back as seconds, in the same shape as a match (`[text, seconds]`).
+ */
+function describedLongest(text: string): [string, string] | null {
+  const hit = /(?:max(?:imum)?\s+(?:video\s+|clip\s+|input\s+)?(?:duration|length)\s+(?:is|of)|(?:are|is)\s+limited\s+to)\s*(\d+(?:\.\d+)?)\s*(seconds?|s|minutes?|min)\b/i.exec(text);
+  if (!hit) return null;
+  const seconds = Number(hit[1]) * (/^min/i.test(hit[2]!) ? 60 : 1);
+  return [hit[0], String(seconds)];
+}
+
+/** What a schema says about its model as a whole: its title, description and the provider's about text. */
+function modelAboutText(schema: OpenApiSchema | null | undefined): string {
+  const info = (schema as { info?: { description?: unknown; "x-fal-metadata"?: { about?: unknown } } } | null | undefined)?.info;
+  return [info?.description, info?.["x-fal-metadata"]?.about].filter((part): part is string => typeof part === "string").join("\n");
+}
+
 export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, modelId = ""): VideoLimits {
   const props = inputProps(schema);
   const duration = props.duration ?? props.seconds;
@@ -824,9 +841,10 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
       if (total) sourceClip.totalMax = Number(range[2]);
       else sourceClip.max = Number(range[2]);
     }
-    const max = text.match(/(?:at most|up to|max(?:imum)?(?: duration)?[: ]*)\s*(\d+(?:\.\d+)?)\s*(?:seconds?|s)\b/i);
+    const max = text.match(/(?:at most|up to|max(?:imum)?(?: duration)?[: ]*)\s*(\d+(?:\.\d+)?)\s*(?:seconds?|s)\b/i) ?? describedLongest(text);
     if (max) { if (total) sourceClip.totalMax = Number(max[1]); else sourceClip.max = Number(max[1]); }
-    sourceClip.sizeMb ??= Number(text.match(/(\d+(?:\.\d+)?)\s*MB\b/i)?.[1]) || null;
+    // "a base64 data URI up to 8 MB" limits only a clip sent inline; Riff sends a link, so it is not the clip's limit.
+    sourceClip.sizeMb ??= Number(text.replace(/(?:base64|data\s*URI)[^.]*?\d+(?:\.\d+)?\s*MB\b/gi, "").match(/(\d+(?:\.\d+)?)\s*MB\b/i)?.[1]) || null;
     sourceClip.minFps ??= Number(text.match(/(?:at least|min(?:imum)?(?: fps)?[: ]*)\s*(\d+(?:\.\d+)?)\s*(?:fps|frames per second)\b/i)?.[1]) || null;
     const pixelRange = text.match(/(\d{3,4})\s*(?:-|to)\s*(\d{3,4})\s*(?:px|pixels)/i);
     // "~480p (640x640) and ~720p (834x1112)": the sizes in brackets are the limit; the p labels only name the tiers, so a portrait 720x1280 clip is a 720p clip.
@@ -879,6 +897,11 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
   // A schema that says its reference pictures do not go with an end frame.
   const notWithEnd = Object.entries(props).filter(([key]) => IMAGE_MANY.has(key)).some(([, prop]) => /(?:cannot|can't|not)\s+(?:be\s+)?(?:used|combined|sent|supported)\s+(?:together\s+)?with\s+(?:an?\s+|the\s+)?(?:end|last)[ _-]?(?:image|frame)/i.test(descriptionTree(prop)));
   if (notWithEnd && output.referenceSettings?.maxWithEndFrame === undefined) output.referenceSettings = { ...output.referenceSettings, maxWithEndFrame: 0 };
+  // A clip limit stated once for the whole model ("Videos are limited to 5 minutes." in its about text) holds for its clip input.
+  if (fields.length && sourceClip.max === null && sourceClip.totalMax === null) {
+    const about = describedLongest(modelAboutText(schema));
+    if (about) sourceClip.max = Number(about[1]);
+  }
   if (sourceClip.max === null && sourceClip.totalMax !== null) sourceClip.max = sourceClip.totalMax;
   return { sourceClip, output };
 }

@@ -13,6 +13,7 @@ On this page:
 - [Which model each tool uses](#which-model-each-tool-uses)
 - [How a request is built](#how-a-request-is-built)
 - [How many words an edit takes](#how-many-words-an-edit-takes)
+- [How much of a clip an edit takes](#how-much-of-a-clip-an-edit-takes)
 - [Lip sync](#lip-sync)
 - [Voiceover](#voiceover)
 - [Sound effects](#sound-effects)
@@ -75,6 +76,61 @@ Limits of the models Riff picks:
 - MMAudio: none listed, so 1,500.
 - ElevenLabs Music: 4,100 characters.
 - Stable Audio 2.5: none listed, so 1,500.
+
+## How much of a clip an edit takes
+
+This holds for every Editor edit that sends the clip itself: Fix an area, Lip sync, Sound effects, Upscale and Reframe.
+Extend and Bridge send a frame, not the clip, unless their model carries a clip on.
+
+Each edit takes as long a clip as its model does.
+The limit is read from the model's schema: the clip field's own description (for example "Maximum video duration is 30 seconds"), or a limit stated once for the whole model (for example "Videos are limited to 5 minutes").
+The reader is `videoLimitsFromSchema` in `packages/core/src/provider/schema.ts`.
+A size stated only for a clip sent inline, such as "a base64 data URI up to 8 MB", is not a limit, because Riff sends a link.
+
+Before anything is sent, the edit's sheet shows **Part to edit**:
+
+- It starts on the part of the clip kept on the timeline, cut to the longest clip the model takes.
+- From and To choose the seconds; a clip the model can take whole offers **Whole clip**.
+- The note under them says what goes to the model, or why the part cannot go, with the model named. Let it rip waits until the part fits.
+- The price is for the part, not the whole clip.
+
+When the edit is queued, the part is checked again against the model (`stepInputProblem`), so nothing the model would refuse is paid for.
+Fix and Reframe make the part again, so a part is also no longer than the longest clip their model makes (`editOutputLongest`).
+
+What happens to a part:
+
+| Edit | What is sent | What comes back |
+| --- | --- | --- |
+| Fix an area | The chosen seconds. | The changed seconds, put back into the whole clip at the same frames, under the clip's own sound. |
+| Lip sync | The chosen seconds, and the voice cut to the same length, starting where the part does. | The synced seconds, put back into the whole clip, speaking the voice there and keeping the clip's own sound around it. |
+| Sound effects | The chosen seconds. | A sound for those seconds, laid on the timeline under that part of the clip. |
+| Upscale, Reframe | The chosen seconds. | A new clip of those seconds alone, because the picture is a different size or shape and cannot go back into the clip. |
+
+Parts are at least 1 second; Fix's marked seconds may be half a second.
+
+### Clip limits of the models Riff picks
+
+Read from each model's schema and public page.
+"None stated" means neither the schema nor the page gives a limit, so Riff sends the whole clip unless you choose a part.
+
+| Edit | Model | Longest clip | Other limits |
+| --- | --- | --- | --- |
+| Fix, Reframe (Replicate) | Luma Modify Video, `luma/modify-video` | 30 seconds | 100 MB |
+| Fix, Reframe (fal) | Luma Ray 3.2, `luma/agent/ray/v3.2/video-to-video` | 10 seconds | It makes 5 or 10 seconds, so a longer part would come back short. Riff asks for the length that holds the part. |
+| Lip sync (Replicate) | Sync Lipsync 2, `sync/lipsync-2` | None stated | Sync's own service splits long clips into 30 to 40 second pieces |
+| Lip sync (fal) | Sync Lipsync 2, `fal-ai/sync-lipsync/v2` | None stated | |
+| Sound effects (Replicate) | MMAudio, `zsxkib/mmaudio` | None stated | Takes longer on longer clips |
+| Sound effects (fal) | Mirelo SFX 2.0, `mirelo-ai/sfx2.0/video-to-audio` | None stated; makes up to 600 seconds of sound | At least 1 second |
+| Upscale (Replicate, low) | Real-ESRGAN Video, `lucataco/real-esrgan-video` | None stated | MP4 only |
+| Upscale (Replicate, medium) | Topaz Video Upscale, `topazlabs/video-upscale` | None stated | Up to 60 fps |
+| Upscale (Replicate, high) | SeedVR2, `zsxkib/seedvr2` | None stated | Its page says it works on 121 frames and pads or cuts beyond that |
+| Upscale (fal, low) | ByteDance Upscaler, `fal-ai/bytedance-upscaler/upscale/video` | None stated | |
+| Upscale (fal, medium and high) | Topaz Precision and Generative, `topaz/upscale/video/precision` and `/generative` | 5 minutes | |
+
+SeedVR2's page says it works on 121 frames at a time; whether it keeps a longer clip whole or cuts it is unconfirmed.
+
+A video you import into Riff may be up to 80 seconds and 200 MB.
+Recast still takes 3 to 30 seconds of it: Trim cuts that part, and nothing is spent.
 
 ## Lip sync
 

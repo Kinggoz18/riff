@@ -397,7 +397,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const room = flight?.room ?? null;
   const promptCap = Math.max(0, Math.min(RECAST_PROMPT_MAX, room ?? roomGuess));
   const roomIssue = room === null ? null : recastRoomIssue(room, prompt.trim().length);
-  const inputIssue = roomIssue ? `${roomIssue.message} ${roomIssue.hint}` : prompt.length > promptCap ? `The direction is ${prompt.length - promptCap} characters over the limit. Shorten it.` : !source ? "Add a source clip." : source.durationSec < 3 ? "Kling Omni needs a source clip of at least 3 seconds." : (mode === "transfer" || mode === "restyle") && refs.length === 0 ? "Add a reference or an avatar." : null;
+  const inputIssue = roomIssue ? `${roomIssue.message} ${roomIssue.hint}` : prompt.length > promptCap ? `The direction is ${prompt.length - promptCap} characters over the limit. Shorten it.` : !source ? "Add a source clip." : source.durationSec < 3 ? "Kling Omni needs a source clip of at least 3 seconds." : source.durationSec > 30 ? "Recast takes up to 30 seconds. Use Trim to choose the part." : (mode === "transfer" || mode === "restyle") && refs.length === 0 ? "Add a reference or an avatar." : null;
   // A direction longer than its room can be tailored to fit: only then, and only when the clip itself leaves room.
   // Shown as soon as the direction is over the first figure, without waiting for the clip to be looked at: Tailor works out
   // the exact room itself when it runs. Not shown when the clip is known to leave no room at all.

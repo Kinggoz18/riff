@@ -2,7 +2,7 @@ import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertEditPayload, briefTitle, buildEditInput, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId,
-  isLocalFix, isProviderKind, readPaidCheckpoint, RiffError, runPaid,
+  isLocalFix, isProviderKind, PART_OPS, readPaidCheckpoint, RiffError, runPaid,
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditOp, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
 } from "@riff/core";
@@ -78,6 +78,8 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       let placedAt: number | undefined;
       /** Re-made seconds whose last frame was pinned to the clip's own frame. */
       let pinnedEnd = false;
+      /** Lip sync, Sound effects, Upscale and Reframe on a chosen part of the clip: only that part was sent. */
+      let partSpan: { startSec: number; endSec: number; info: Awaited<ReturnType<typeof probeMedia>> } | null = null;
       const derived = async (name: string, path: string, contentType = "image/png") => {
         const k = `tmp/edit/${job.id.toLowerCase()}/${name}`;
         const stored = await putObjectFile(deps.storage, k, path, contentType);
@@ -86,7 +88,21 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       if (source) {
         urls.video = await assetLink({ storage: deps.storage, storageKey: source.storageKey, assetId: source.id });
         const sourcePath = join(tmp, "source.mp4");
-        if (["extend", "bridge", "fix"].includes(payload.op)) await writeObjectFile(deps.storage, source.storageKey, sourcePath);
+        const partAsked = PART_OPS.includes(payload.op) && payload.op !== "fix" && payload.startMs !== null && payload.endMs !== null;
+        if (["extend", "bridge", "fix"].includes(payload.op) || partAsked) await writeObjectFile(deps.storage, source.storageKey, sourcePath);
+        if (partAsked) {
+          // Only the chosen seconds go to the model. Lip sync puts them back into the whole clip below; the others return them.
+          const info = await probeMedia(sourcePath);
+          const length = info.videoDurationSec ?? info.durationSec ?? 0;
+          const startSec = Math.max(0, payload.startMs! / 1000), endSec = Math.min(length, payload.endMs! / 1000);
+          if (length > 0 && endSec - startSec >= 0.5 && (startSec > 0.05 || endSec < length - 0.05)) {
+            const spanPath = join(tmp, "span.mp4");
+            if (!(await cutSpan(sourcePath, spanPath, startSec, endSec))) throw new RiffError("internal", "That part of the clip could not be cut out.", "Try a different start or end.");
+            urls.video = await derived("span.mp4", spanPath, "video/mp4");
+            partSpan = { startSec, endSec, info };
+            if (payload.op === "lipsync") span = partSpan;
+          }
+        }
         if (payload.op === "fix" && !local) {
           const info = await probeMedia(sourcePath);
           const length = info.videoDurationSec ?? info.durationSec ?? 0;
@@ -116,6 +132,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
             if (part) urls.video = await derived("span.mp4", spanPath, "video/mp4");
           }
         }
+        if (payload.op === "reframe") urls.like = { width: source.width ?? 1280, height: source.height ?? 720, seconds: partSpan ? partSpan.endSec - partSpan.startSec : source.durationSec ?? 0 };
         if (payload.op === "extend") { const f = join(tmp, "last.png"); if (await extractLastFrame(sourcePath, f)) urls.first = await derived("last.png", f); }
         if (payload.op === "bridge") {
           const f = join(tmp, "a-last.png"); if (await extractLastFrame(sourcePath, f)) urls.first = await derived("a-last.png", f);
@@ -132,16 +149,18 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         urls.audio = await assetLink({ storage: deps.storage, storageKey: second.storageKey, assetId: second.id });
         // The voice goes where the line starts in the shot, inside a sound as long as the clip: the mouth then moves when
         // the shot says, and the clip keeps its length whatever the model does with a sound shorter than its clip.
-        const clipSec = source?.durationSec ?? 0;
-        if (typeof payload.audioStartMs === "number" && clipSec > 0) {
+        // On a part, the sound is as long as the part and the voice starts where the part does, unless the shot says later.
+        const clipSec = partSpan ? partSpan.endSec - partSpan.startSec : source?.durationSec ?? 0;
+        const voiceAtMs = partSpan ? Math.max(0, (payload.audioStartMs ?? partSpan.startSec * 1000) - partSpan.startSec * 1000) : payload.audioStartMs;
+        if (typeof voiceAtMs === "number" && clipSec > 0) {
           const voicePath = join(tmp, `voice${/\.(wav|mp3|m4a|aac|ogg)$/i.exec(second.storageKey)?.[0] ?? ".mp3"}`);
           const placedPath = join(tmp, "voice-placed.wav");
           // A voice that cannot be laid out (a file ffmpeg cannot read) is synced as it came, and the result says so.
           try {
             await writeObjectFile(deps.storage, second.storageKey, voicePath);
-            await placeVoice(voicePath, placedPath, payload.audioStartMs, clipSec, signal);
+            await placeVoice(voicePath, placedPath, voiceAtMs, clipSec, signal);
             urls.audio = await derived("voice-placed.wav", placedPath, "audio/wav");
-            placedAt = payload.audioStartMs;
+            placedAt = partSpan ? Math.round(voiceAtMs + partSpan.startSec * 1000) : voiceAtMs;
           } catch (error) {
             if (signal.aborted) throw error;
           }
@@ -239,7 +258,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         const whole = join(tmp, "source.mp4");
         const spliced = join(tmp, "spliced.mp4");
         const info = span.info;
-        if (!(await spliceSpan(whole, outPath, spliced, span, { width: info.width ?? 1280, height: info.height ?? 720, fps: info.fps ?? 24, durationSec: info.videoDurationSec ?? info.durationSec ?? span.endSec, hasAudio: info.hasAudio }))) throw new RiffError("internal", "The changed part could not be put back into the clip.", "Try again.");
+        // Lip sync's part carries the voice it was synced to: that sound goes in under it, and the clip's own sound around it.
+        const voiced = payload.op === "lipsync" && Boolean((await probeMedia(outPath).catch(() => null))?.hasAudio);
+        if (!(await spliceSpan(whole, outPath, spliced, span, { width: info.width ?? 1280, height: info.height ?? 720, fps: info.fps ?? 24, durationSec: info.videoDurationSec ?? info.durationSec ?? span.endSec, hasAudio: info.hasAudio, editedAudio: voiced }))) throw new RiffError("internal", "The changed part could not be put back into the clip.", "Try again.");
         await rename(spliced, outPath);
       }
       let probe;
@@ -289,7 +310,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       await beat({ progress: { fraction: 1, label: LABEL, etaSec: null } });
       // A voice is listened to once, free: where its speech is, so captions follow the words and not an even split.
       const speech = payload.op === "speech" ? await speechSpans(outPath, signal).catch(() => []) : [];
-      const out: EditResult = { assetId, kind: resultKind, durationMs: probe.durationSec ? Math.round(probe.durationSec * 1000) : null, model: payload.modelId, op: payload.op, ...(speech.length ? { speech } : {}), ...(placedAt !== undefined ? { audioStartMs: placedAt } : {}), ...(generationId ? { generationId } : {}) };
+      const out: EditResult = { assetId, kind: resultKind, durationMs: probe.durationSec ? Math.round(probe.durationSec * 1000) : null, model: payload.modelId, op: payload.op, ...(speech.length ? { speech } : {}), ...(placedAt !== undefined ? { audioStartMs: placedAt } : {}), ...(partSpan ? { spanStartMs: Math.round(partSpan.startSec * 1000) } : {}), ...(generationId ? { generationId } : {}) };
       return out;
     } finally {
       await removeDir(tmp);

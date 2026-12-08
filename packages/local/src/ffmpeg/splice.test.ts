@@ -53,4 +53,24 @@ describe("change only a span of a clip", () => {
       expect((await probeMedia(out)).durationSec).toBeCloseTo(4, 0);
     }
   }, 60_000);
+  it("a lip-synced part keeps its voice, with the clip's own sound around it, or silence where the clip has none", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "riff-splice-")); dirs.push(dir);
+    const ff = (...args: string[]) => expect(spawnSync(resolveFfmpeg(), ["-y", ...args]).status).toBe(0);
+    const source = join(dir, "source.mp4"), quiet = join(dir, "quiet.mp4"), edited = join(dir, "edited.mp4");
+    ff("-f", "lavfi", "-i", "testsrc=size=320x180:rate=24:duration=6", "-f", "lavfi", "-i", "sine=frequency=300:duration=6", "-shortest", "-pix_fmt", "yuv420p", "-c:a", "aac", source);
+    ff("-f", "lavfi", "-i", "testsrc=size=320x180:rate=24:duration=6", "-pix_fmt", "yuv420p", quiet);
+    // The synced part's voice: a high tone, a little shorter than the part.
+    ff("-f", "lavfi", "-i", "color=red:size=320x180:rate=24:duration=2", "-f", "lavfi", "-i", "sine=frequency=2000:duration=1.8", "-pix_fmt", "yuv420p", "-c:a", "aac", edited);
+    // How loud the high tone is around a moment: only the voice has it.
+    const high = (file: string, t: number) => Number(/mean_volume: (-?[\d.]+) dB/.exec(spawnSync(resolveFfmpeg(), ["-v", "info", "-ss", String(t), "-t", "0.4", "-i", file, "-af", "highpass=f=1500,highpass=f=1500,volumedetect", "-f", "null", "-"]).stderr.toString())?.[1] ?? "-120");
+    for (const [from, hasAudio] of [[source, true], [quiet, false]] as const) {
+      const out = join(dir, `out-${hasAudio}.mp4`);
+      expect(await spliceSpan(from, edited, out, { startSec: 2, endSec: 4 }, { width: 320, height: 180, fps: 24, durationSec: 6, hasAudio, editedAudio: true })).toBe(true);
+      const done = await probeMedia(out);
+      expect(done.durationSec).toBeCloseTo(6, 0);
+      expect(done.hasAudio).toBe(true);
+      expect(high(out, 2.8)).toBeGreaterThan(high(out, 0.8) + 20);
+      expect(high(out, 2.8)).toBeGreaterThan(high(out, 5) + 20);
+    }
+  }, 60_000);
 });

@@ -21,7 +21,7 @@ export function cutSpan(input: string, out: string, startSec: number, endSec: nu
  * frame rate and held or cut to the span's exact length, so nothing after it moves, and the clip's own sound plays under all
  * of it. A model that returns a slightly shorter or longer clip still lands on the same frames.
  */
-export function spliceSpan(source: string, edited: string, out: string, span: { startSec: number; endSec: number }, info: { width: number; height: number; fps: number; durationSec: number; hasAudio: boolean }): Promise<boolean> {
+export function spliceSpan(source: string, edited: string, out: string, span: { startSec: number; endSec: number }, info: { width: number; height: number; fps: number; durationSec: number; hasAudio: boolean; /** The edited part's own sound goes under it (lip sync); the clip's sound, or silence, around it. */ editedAudio?: boolean }): Promise<boolean> {
   const { width: w, height: h } = info;
   const fps = info.fps > 0 ? info.fps : 24;
   const dur = span.endSec - span.startSec;
@@ -32,6 +32,20 @@ export function spliceSpan(source: string, edited: string, out: string, span: { 
   parts.push(`[1:v]${norm},tpad=stop_mode=clone:stop_duration=${secs(dur)},trim=duration=${secs(dur)},setpts=PTS-STARTPTS[b]`); labels.push("[b]");
   if (info.durationSec - span.endSec > 0.01) { parts.push(`[0:v]trim=start=${secs(span.endSec)},setpts=PTS-STARTPTS,${norm}[c]`); labels.push("[c]"); }
   const graph = `${parts.join(";")};${labels.join("")}concat=n=${labels.length}:v=1:a=0[v]`;
+  if (info.editedAudio) {
+    const fmt = "aformat=sample_rates=48000:channel_layouts=stereo";
+    const around = (label: string, from: number, to: number | null) => {
+      const d = (to ?? info.durationSec) - from;
+      return info.hasAudio ? `[0:a]atrim=start=${secs(from)}${to === null ? "" : `:end=${secs(to)}`},asetpts=PTS-STARTPTS,${fmt},apad,atrim=duration=${secs(d)}[${label}]` : `aevalsrc=0:c=stereo:s=48000:d=${secs(d)}[${label}]`;
+    };
+    const sound: string[] = [];
+    const soundLabels: string[] = [];
+    if (span.startSec > 0.01) { sound.push(around("sa", 0, span.startSec)); soundLabels.push("[sa]"); }
+    sound.push(`[1:a]${fmt},asetpts=PTS-STARTPTS,apad,atrim=duration=${secs(dur)}[sb]`); soundLabels.push("[sb]");
+    if (info.durationSec - span.endSec > 0.01) { sound.push(around("sc", span.endSec, null)); soundLabels.push("[sc]"); }
+    const both = `${graph};${sound.join(";")};${soundLabels.join("")}concat=n=${soundLabels.length}:v=0:a=1[s]`;
+    return run(["-y", "-i", source, "-i", edited, "-filter_complex", both, "-map", "[v]", "-map", "[s]", "-c:a", "aac", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
+  }
   return run(["-y", "-i", source, "-i", edited, "-filter_complex", graph, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
 }
 

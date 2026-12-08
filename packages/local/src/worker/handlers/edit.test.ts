@@ -85,6 +85,29 @@ describe("generative edits", () => {
     expect((await s.usage.total("local")) > 0).toBe(true);
   }, 120_000);
 
+  it("sends only the part chosen: lip sync goes back into the whole clip, sound lands on the part, upscale returns the part", async () => {
+    const inputs: Record<string, unknown>[] = [];
+    const { s, clip, sound, run } = await setup({ inputs });
+    await clip("ast_long"); await sound("ast_voice");
+    const part = { startMs: 500, endMs: 1500 };
+    for (const body of [{ op: "sfx", assetId: "ast_long", prompt: "rain on glass", ...part }, { op: "lipsync", assetId: "ast_long", secondAssetId: "ast_voice", consent: true, ...part }, { op: "upscale", assetId: "ast_long", ...part }]) {
+      inputs.length = 0;
+      const { job, result } = await run(body);
+      // Priced and sent as the part: one second, cut from the clip, not the clip itself.
+      expect(job.payload.durationSec).toBe(1);
+      expect(JSON.stringify(inputs)).toContain("span.mp4");
+      expect(result.spanStartMs).toBe(500);
+      const made = (await s.repository.getAsset(result.assetId))!;
+      if (body.op === "lipsync") expect(made.durationSec).toBeCloseTo(2, 0);
+    }
+    // The whole clip, with no part chosen, goes as it is.
+    inputs.length = 0;
+    const whole = await run({ op: "sfx", assetId: "ast_long", prompt: "wind" });
+    expect(JSON.stringify(inputs)).not.toContain("span.mp4");
+    expect(whole.result.spanStartMs).toBeUndefined();
+    await expect(run({ op: "sfx", assetId: "ast_long", prompt: "wind", startMs: 500, endMs: 1200 })).rejects.toThrow(/at least 1 second/);
+  }, 120_000);
+
   it("improving a take changes only its span, keeps who is in it, and becomes its shot's current take", async () => {
     const { s, clip, run } = await setup();
     await clip("ast_take");

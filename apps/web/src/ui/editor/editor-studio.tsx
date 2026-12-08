@@ -665,7 +665,19 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     } catch { return { error: "The edit could not start. Check your connection." }; }
   }
   /** The finished edit joins the timeline as a new clip or sound. Nothing already there is changed. */
-  async function finishEdit(result: { assetId: string; kind: "video" | "audio"; durationMs: number | null; name: string }) {
+  /**
+   * Where a sound made for a clip lands: under the clip it was made for, from the part it was made for (or the clip's start),
+   * with any of it that falls before the kept part trimmed off. A sound made for no clip lands at the playhead.
+   */
+  function soundPlace(clipId: string | null, spanStartMs: number | undefined): { atMs?: number; trimInMs?: number } {
+    const clip = clipId ? shotsRef.current.find(row => row.id === clipId) : null;
+    if (!clip) return {};
+    const madeFrom = spanStartMs ?? 0;
+    const from = Math.max(madeFrom, clip.trimInMs);
+    const at = positionInSequence(shotsRef.current, clip.id, from);
+    return at ? { atMs: at.timelineMs, trimInMs: from - madeFrom } : {};
+  }
+  async function finishEdit(result: { assetId: string; kind: "video" | "audio"; durationMs: number | null; name: string; atMs?: number; trimInMs?: number }) {
     if (result.kind === "video") {
       const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
       const added = await sendJson<{ projectId: string; shotId: string }>("/api/editor", "POST", { action: "add-clip", projectId: projectRef.current, assetId: result.assetId, name: result.name.slice(0, 80), groupId });
@@ -673,7 +685,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       else setError({ message: added.message, hint: added.hint });
       return;
     }
-    await post({ action: "sequence-edit", edit: { action: "musicAdd", music: { id: newId("clip"), assetId: result.assetId, title: result.name, sourceDurationMs: result.durationMs ?? 1000, trimInMs: 0, trimOutMs: null, startMs: Math.max(0, Math.round(playheadMs)), volume: 1 } } });
+    await post({ action: "sequence-edit", edit: { action: "musicAdd", music: { id: newId("clip"), assetId: result.assetId, title: result.name, sourceDurationMs: result.durationMs ?? 1000, trimInMs: Math.max(0, Math.round(result.trimInMs ?? 0)), trimOutMs: null, startMs: Math.max(0, Math.round(result.atMs ?? playheadMs)), volume: 1 } } });
     inspect("tracks");
   }
   /** Waits for the action in flight (a save, a reshoot) so a finished job's result is never dropped for being early. */
@@ -686,7 +698,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (work.land === "bin") { setBinRevision(value => value + 1); return; }
     await whenIdle();
     if (work.land === "add") {
-      if (result.assetId && (result.kind === "video" || result.kind === "audio")) await finishEdit({ assetId: result.assetId, kind: result.kind, durationMs: result.durationMs ?? null, name: work.name });
+      if (result.assetId && (result.kind === "video" || result.kind === "audio")) await finishEdit({ assetId: result.assetId, kind: result.kind, durationMs: result.durationMs ?? null, name: work.name, ...soundPlace(work.clipId, result.spanStartMs) });
       return;
     }
     // The clip shows the new take; Undo brings back the one it had. A take the server already put on the clip changes nothing.

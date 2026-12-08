@@ -76,3 +76,35 @@ test("Extend and Voiceover each ask with a price, then add a clip or a sound to 
   await go.click();
   await expect(page.getByRole("list", { name: "Sound track" })).toBeVisible({ timeout: 90_000 });
 });
+
+test("Sound effects works on the part chosen, says what goes to the model, and lands the sound under that part", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await seedShots(page);
+  await page.goto("/editor");
+  const blocks = page.locator(".timeline-block");
+  await expect(blocks).toHaveCount(2, { timeout: 60_000 });
+  await blocks.first().click();
+  await closeEditorControls(page);
+  await page.getByRole("toolbar", { name: "Timeline tools" }).getByRole("button", { name: "Generative edits", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Generative edits" });
+  await menu.getByRole("button", { name: /^Sound effects/ }).click();
+  const note = menu.locator("[data-edit-part-note]");
+  await expect(note).toHaveText("The whole clip goes to the model.");
+  await menu.getByLabel("What it sounds like").fill("rain on a tin roof");
+  await menu.getByLabel("From (s)").fill("0.5");
+  await menu.getByLabel("To (s)").fill("1.5");
+  await expect(note).toHaveText("Only 0.5–1.5 s goes to the model.");
+  await snap(page, dir, info, "sound-part");
+  // A part shorter than a second waits until it is longer; Whole clip brings the clip back.
+  await menu.getByLabel("To (s)").fill("0.8");
+  await expect(note).toHaveText("Choose at least 1 second.");
+  const go = menu.getByRole("button", { name: /^let it rip$/i });
+  await expect(go).toBeDisabled();
+  await menu.getByLabel("To (s)").fill("1.5");
+  await expect(go).toBeEnabled();
+  const sent = page.waitForRequest(request => request.url().includes("/api/editor") && request.method() === "POST" && (request.postData() ?? "").includes("edit-start"));
+  await go.click();
+  const body = JSON.parse((await sent).postData() ?? "{}") as { edit?: { op?: string; startMs?: number; endMs?: number } };
+  expect(body.edit).toMatchObject({ op: "sfx", startMs: 500, endMs: 1500 });
+  await expect(page.getByRole("list", { name: "Sound track" })).toBeVisible({ timeout: 90_000 });
+});

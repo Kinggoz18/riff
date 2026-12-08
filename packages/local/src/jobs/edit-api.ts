@@ -1,5 +1,5 @@
 import {
-  assertEditPayload, conflict, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
+  assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
   isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
@@ -32,7 +32,10 @@ async function readEditStep(opts: EditStepCheck): Promise<{ problem: string | nu
     // goes, so the model's clip limits do not apply, and a model with no way to start from a frame cannot do the step at all.
     const carry = opts.op === "extend" || opts.op === "bridge" ? continueClipFor(model.schema) : "send";
     if (carry === "cannot") return { problem: `${shortModelName(opts.pick.id)} takes a clip only as a reference, so it cannot carry one on.`, plan };
-    const problem = stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text })
+    // Fix and Reframe make the clip again: a clip longer than the model makes would come back short.
+    const made = (opts.op === "fix" || opts.op === "reframe") && opts.clip?.durationSec ? editOutputLongest(model.schema) : null;
+    const short = made !== null && opts.clip!.durationSec! > made + 0.05 ? `makes clips up to ${made} s; this part is ${Math.round(opts.clip!.durationSec! * 10) / 10} s` : null;
+    const problem = short ?? stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text })
       ?? (opts.words ? editTextProblem({ op: opts.op, ...opts.words }, editTextLimit(opts.op, model.schema)) : null);
     return { problem: problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null, plan };
   } catch {
@@ -94,13 +97,19 @@ export async function enqueueEditJob(opts: {
   };
   const source = await own(draft.assetId);
   await own(draft.secondAssetId);
+  // A part of the clip goes in place of the whole: it is what the model is checked against and what is priced.
+  const clipSec = source?.durationSec ?? 0;
+  const partSec = editPartSec(draft, clipSec);
+  const part = partSec !== clipSec;
+  if (part && draft.op !== "fix" && partSec < PART_MIN_SEC) throw invalidInput(`Choose at least ${PART_MIN_SEC} second to edit.`, "Move the end later.");
+  if (part && clipSec > 0 && (draft.startMs! / 1000 >= clipSec)) throw invalidInput("Choose a part inside the clip.", "Move the start earlier.");
   // Checked against this step's own model before it is queued: a clip or a line it does not take is refused here.
-  const step = local || draft.fixKind === "motion" ? { problem: null, plan: editRequestPlan(draft.op, null) } : await readEditStep({ op: draft.op, pick, clip: source?.kind === "video" ? source : null, text: draft.op === "speech" ? draft.text : null, words: { prompt: draft.prompt, text: draft.text }, settings: opts.settings, secrets: opts.secrets });
+  const step = local || draft.fixKind === "motion" ? { problem: null, plan: editRequestPlan(draft.op, null) } : await readEditStep({ op: draft.op, pick, clip: source?.kind === "video" ? (part ? { ...source, durationSec: partSec, bytes: undefined } : source) : null, text: draft.op === "speech" ? draft.text : null, words: { prompt: draft.prompt, text: draft.text }, settings: opts.settings, secrets: opts.secrets });
   if (step.problem) throw invalidInput(step.problem, EDIT_STEP_FIX);
   // As many edits at once as the worker runs side by side (the Editor shows each on its clip); one more waits its turn.
   const active = await opts.queue.list({ ownerId: opts.ownerId, kind: ["edit"], status: ["queued", "running"] }, { limit: JOB_CONCURRENCY });
   if (active.items.length >= JOB_CONCURRENCY && !opts.batch) throw conflict(`${JOB_CONCURRENCY} edits are already working.`, "Wait for one to finish, or cancel it.");
-  const payload = assertEditPayload({ ...opts.body, provider: pick.provider, modelId: pick.id, durationSec: source?.durationSec ?? draft.durationSec, name: draft.name || source?.name || "" });
+  const payload = assertEditPayload({ ...opts.body, provider: pick.provider, modelId: pick.id, durationSec: source ? partSec : draft.durationSec, name: draft.name || source?.name || "" });
   return opts.queue.enqueue<EditPayload>({
     ownerId: opts.ownerId, kind: "edit", payload, groupId,
     idempotencyKey: editIdempotencyKey(payload, opts.hash(), opts.again ? newId("job") : "", step.plan),
@@ -118,7 +127,9 @@ const choiceCache = new Map<string, { at: number; choices: EditSheetChoices }>()
 const WORDED_OPS: readonly EditOp[] = ["fix", "extend", "bridge", "reframe", "sfx", "speech"];
 
 /** What the Editor's sheet reads from the models set for its edits: Extend lengths, Reframe shapes, and each edit's word limit. */
-export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, EditTextLimit>> };
+export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, EditTextLimit>>;
+  /** The clip lengths each edit's model takes, so the sheet asks for a part before a clip it cannot take is sent. */
+  clips: Partial<Record<EditOp, EditClipLimit & { model: string }>> };
 
 /**
  * Extend lengths and Reframe shapes the Video edit model lists (nulls when it lists none), and the words each edit can take
@@ -126,20 +137,24 @@ export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, Ed
  */
 export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<EditSheetChoices> {
   const roles = opts.settings.getModelRoles();
-  const key = WORDED_OPS.map((op) => String(roles[EDIT_ROLE[op]] ?? "")).join("|");
+  const ops = [...new Set([...WORDED_OPS, ...PART_OPS])];
+  const key = ops.map((op) => String(roles[EDIT_ROLE[op]] ?? "")).join("|");
   const hit = choiceCache.get(key);
   if (hit && Date.now() - hit.at < 300_000) return hit.choices;
-  const schemaFor = async (op: EditOp) => {
+  const modelFor = async (op: EditOp) => {
     try {
       const { client, pick } = clientForRole({ roles, role: EDIT_ROLE[op], getKey: (kind) => opts.secrets.getText(kind) });
-      return (await loadRoleModel(client, pick)).schema;
+      return { model: await loadRoleModel(client, pick), name: shortModelName(pick.id) };
     } catch { return null; }
   };
-  const schemas = new Map<string, Awaited<ReturnType<typeof schemaFor>>>();
-  for (const op of WORDED_OPS) { const role = EDIT_ROLE[op]; if (!schemas.has(role)) schemas.set(role, await schemaFor(op)); }
+  const models = new Map<string, Awaited<ReturnType<typeof modelFor>>>();
+  for (const op of ops) { const role = EDIT_ROLE[op]; if (!models.has(role)) models.set(role, await modelFor(op)); }
+  const schemaOf = (op: EditOp) => models.get(EDIT_ROLE[op])?.model.schema ?? null;
   const limits: Partial<Record<EditOp, EditTextLimit>> = {};
-  for (const op of WORDED_OPS) { const limit = editTextLimit(op, schemas.get(EDIT_ROLE[op])); if (limit) limits[op] = limit; }
-  const choices: EditSheetChoices = { ...editChoices(schemas.get(EDIT_ROLE.extend)), limits };
+  for (const op of WORDED_OPS) { const limit = editTextLimit(op, schemaOf(op)); if (limit) limits[op] = limit; }
+  const clips: EditSheetChoices["clips"] = {};
+  for (const op of PART_OPS) { const got = models.get(EDIT_ROLE[op]); if (got) clips[op] = { ...editClipLimit(got.model, op), model: got.name }; }
+  const choices: EditSheetChoices = { ...editChoices(schemaOf("extend")), limits, clips };
   choiceCache.set(key, { at: Date.now(), choices });
   return choices;
 }

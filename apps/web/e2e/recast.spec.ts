@@ -546,14 +546,14 @@ test("the note on which model Recast uses is said once, and a failed take's reas
   await expect(page.locator("[data-recast-model-note]")).toHaveText([note]);
 });
 
-test("both video upload paths reject clips longer than 30 seconds", async ({ page }) => {
+test("both video upload paths take clips up to 80 seconds and refuse longer ones; Recast asks for Trim past 30", async ({ page }) => {
   await seed(page);
-  const buffer = readFileSync(makeClip(31));
-  const atLimit = readFileSync(makeClip(30));
+  const buffer = readFileSync(makeClip(81));
+  const atLimit = readFileSync(makeClip(80));
   for (const endpoint of ["/api/recast/source", "/api/uploads"]) {
     const response = await page.request.post(endpoint, { multipart: { file: { name: "too-long.mp4", mimeType: "video/mp4", buffer } } });
     expect(response.status()).toBe(400);
-    expect((await response.json()).message).toContain("30 seconds");
+    expect((await response.json()).message).toContain("80 seconds");
     const accepted = await page.request.post(endpoint, { multipart: { file: { name: "at-limit.mp4", mimeType: "video/mp4", buffer: atLimit } } });
     expect(accepted.ok(), await accepted.text()).toBe(true);
   }

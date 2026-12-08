@@ -121,3 +121,20 @@ describe("Kling 4.0", () => {
     expect(referenceHandles(pin!.schema, slots, "", undefined, "kwaivgi/kling-v4.0").get("naruto")).toBe("@image_1");
   });
 });
+
+describe("the clip an edit model takes, as its schema and page say it", () => {
+  it("reads every way a model states its longest clip, and never a limit meant for another way of sending", async () => {
+    const { REPLICATE_SCHEMA_SNAPSHOT } = await import("./replicate/snapshot.js");
+    const { FAL_SCHEMA_SNAPSHOT } = await import("./fal/snapshot.js");
+    // "Maximum video duration is 30 seconds." on the clip field.
+    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["luma/modify-video"], "luma/modify-video").sourceClip).toMatchObject({ max: 30, sizeMb: 100 });
+    // "Videos are limited to 5 minutes." once, in the model's about text.
+    for (const id of ["topaz/upscale/video/precision", "topaz/upscale/video/generative"]) expect(videoLimitsFromSchema(FAL_SCHEMA_SNAPSHOT[id], id).sourceClip.max).toBe(300);
+    // "a base64 data URI up to 8 MB" limits only an inline clip; Riff sends a link.
+    expect(videoLimitsFromSchema(FAL_SCHEMA_SNAPSHOT["mirelo-ai/sfx2.0/video-to-audio"], "mirelo-ai/sfx2.0/video-to-audio").sourceClip.sizeMb).toBeNull();
+    const field = (description: string) => ({ components: { schemas: { Input: { type: "object", properties: { video: { type: "string", format: "uri", description } } } } } });
+    expect(videoLimitsFromSchema(field("The clip. Max video length of 45 seconds.") as never).sourceClip.max).toBe(45);
+    expect(videoLimitsFromSchema(field("Clips are limited to 2 minutes.") as never).sourceClip.max).toBe(120);
+    expect(videoLimitsFromSchema(field("Any clip, as a URL or a data URI up to 10 MB.") as never).sourceClip.sizeMb).toBeNull();
+  });
+});

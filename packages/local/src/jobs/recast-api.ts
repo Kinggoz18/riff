@@ -21,7 +21,7 @@ import {
   notFound,
   recastIdempotencyKey,
   RECAST_JOB_TIMEOUT_MS,
-  RECAST_SOURCE_MAX_BYTES,
+  RECAST_SOURCE_MAX_BYTES, VIDEO_IMPORT_MAX_SEC,
   systemClock,
   type Clock,
   type HashFactory,
@@ -238,9 +238,9 @@ export async function saveSourceClip(opts: {
     throw invalidInput("Use a clip under 200 MB.", "Trim it, then try again.");
   }
   const intake = await probeUpload(opts.file, RECAST_SOURCE_MAX_BYTES, "video");
-  if ((intake.probe.videoDurationSec ?? intake.probe.durationSec ?? 0) > 30) {
+  if ((intake.probe.videoDurationSec ?? intake.probe.durationSec ?? 0) > VIDEO_IMPORT_MAX_SEC) {
     await intake.cleanup();
-    throw invalidInput("Video clips are limited to 30 seconds.", "Trim the clip before uploading it.");
+    throw invalidInput(`Video clips are limited to ${VIDEO_IMPORT_MAX_SEC} seconds.`, "Trim the clip before uploading it.");
   }
   const clock = opts.clock ?? systemClock;
   const id = newId("asset", clock);

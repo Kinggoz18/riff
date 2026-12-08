@@ -35,6 +35,11 @@ import { assertReferenceCombination, parseReferenceUses } from "../validate.js";
 export const RECAST_PROMPT_MAX = 4000;
 export const RECAST_JOB_TIMEOUT_MS = 20 * 60_000;
 export const RECAST_SOURCE_MAX_BYTES = 200 * 1024 * 1024;
+/**
+ * The longest video Riff imports. It bounds no model: each edit is checked against its own model and may send a part
+ * (`PART_OPS`), and Recast takes its own 3 to 30 seconds through Trim. It keeps imports, probes and exports quick.
+ */
+export const VIDEO_IMPORT_MAX_SEC = 80;
 export const RECAST_SOURCE_TYPES = ["video/mp4", "video/webm", "video/quicktime"] as const;
 export const RECAST_PREPARE_FPS = 24;
 export const RECAST_PREPARE_LONG_SIDE = 960;

@@ -20,7 +20,7 @@ export type ClipWork = {
   startedAt: number;
 };
 
-export type WorkResult = { assetId?: string; assetIds?: string[]; generationId?: string; kind?: "video" | "audio" | "image"; durationMs?: number | null };
+export type WorkResult = { assetId?: string; assetIds?: string[]; generationId?: string; kind?: "video" | "audio" | "image"; durationMs?: number | null; /** A part of the clip was edited: where it starts in the clip. */ spanStartMs?: number };
 type JobRead = { status?: string; result?: WorkResult | null; error?: { message?: string; hint?: string } | null };
 
 export const WORK_LIMIT = JOB_CONCURRENCY;
