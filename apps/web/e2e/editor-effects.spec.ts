@@ -22,7 +22,7 @@ async function setup(page: Page) {
     expect(made.status, made.stderr).toBe(0); return path;
   });
   await page.goto("/editor");
-  const chooser = page.waitForEvent("filechooser"); await page.getByRole("button", { name: "Import clips", exact: true }).first().click(); await (await chooser).setFiles(paths);
+  const chooser = page.waitForEvent("filechooser"); await page.getByRole("button", { name: "Import clips or photos", exact: true }).first().click(); await (await chooser).setFiles(paths);
   await expect(page.locator(".timeline-block")).toHaveCount(2, { timeout: 30_000 }); await saved(page);
   return scratch;
 }
@@ -41,7 +41,24 @@ test("speed, volume, crop, text, a transition, an overlay and a sound clip are s
     await expect.poll(async () => ((await current(page)).shots[0]!.effects?.texts as unknown[] | undefined)?.length).toBe(1);
     const words = page.getByLabel("Words", { exact: true }); await words.fill("Launch day"); await words.blur();
     await expect.poll(async () => ((await current(page)).shots[0]!.effects?.texts as Array<{ text: string }>)[0]!.text).toBe("Launch day");
+    // A font and a style of its own, shown in the preview as the export draws them.
+    await pickSelect(page, /^Text font$/, /^Display$/); await pickSelect(page, /^Text style$/, /^Box$/);
+    type Text = { text: string; x: number; y: number; font?: string; style?: string };
+    const firstText = async () => ((await current(page)).shots[0]!.effects?.texts as Text[])[0]!;
+    await expect.poll(async () => { const t = await firstText(); return [t.font, t.style]; }).toEqual(["display", "box"]);
     await closeEditorControls(page);
+    // Dragged on the picture to a new place, which is saved.
+    const onPicture = page.locator(".editor-preview-text", { hasText: "Launch day" });
+    await expect(onPicture).toHaveAttribute("data-style", "box");
+    const before = await firstText();
+    const at = (await onPicture.boundingBox())!, frame = (await page.locator(".editor-picture").first().boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 - frame.width * 0.2, at.y + at.height / 2 - frame.height * 0.3, { steps: 6 }); await page.mouse.up();
+    await expect.poll(async () => { const t = await firstText(); return t.x < before.x - 0.1 && t.y < before.y - 0.15; }).toBe(true);
+    await snap(page, dir, info, "text-dragged");
+    // The arrow keys nudge it too.
+    const moved = await firstText(); await onPicture.focus(); await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => Math.round(((await firstText()).x - moved.x) * 100)).toBe(1);
     await page.locator(".timeline-block").nth(1).click();
     await openEditorControls(page, "Effects");
     await pickSelect(page, /^Transition style$/, /^Fade$/);

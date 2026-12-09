@@ -21,7 +21,7 @@ async function setup(page: Page, count = 3) {
     expect(made.status, made.stderr).toBe(0); return path;
   });
   await page.goto("/editor");
-  const chooser = page.waitForEvent("filechooser"); await page.getByRole("button", { name: "Import clips", exact: true }).first().click(); await (await chooser).setFiles(paths);
+  const chooser = page.waitForEvent("filechooser"); await page.getByRole("button", { name: "Import clips or photos", exact: true }).first().click(); await (await chooser).setFiles(paths);
   await expect(page.locator(".timeline-block")).toHaveCount(count, { timeout: 30_000 }); await saved(page);
   return scratch;
 }

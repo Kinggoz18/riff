@@ -558,8 +558,8 @@ export type { DurationOptions, OutputCapabilities, StudioOutputCapabilities, Nat
 export { parseDeliveryCanvas, normalizeSequenceHistory, STILL_SOURCE_MS, STILL_DEFAULT_MS } from "./editor/sequence.js";
 export type { DeliveryCanvas, SequenceSnapshot } from "./editor/sequence.js";
 
-export { MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX, SPEED_MIN, TEXT_MAX_CHARS, TRANSITION_KINDS, TRANSITION_MAX_MS, TRANSITION_MIN_MS, VOLUME_MAX, mergeClipEffects, outputMs, parseClipEffects, parseCrop, parseSpeed, parseTexts, parseTransition, parseVolume, validateMusic, validateOverlay } from "./editor/effects.js";
-export type { ClipCrop, ClipEffects, ClipText, ClipTransition, MusicClip, OverlayClip, TransitionKind } from "./editor/effects.js";
+export { TEXT_FONTS, TEXT_STYLES, MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX, SPEED_MIN, TEXT_MAX_CHARS, TRANSITION_KINDS, TRANSITION_MAX_MS, TRANSITION_MIN_MS, VOLUME_MAX, mergeClipEffects, outputMs, parseClipEffects, parseCrop, parseSpeed, parseTexts, parseTransition, parseVolume, validateMusic, validateOverlay } from "./editor/effects.js";
+export type { ClipCrop, ClipEffects, ClipText, ClipTransition, MusicClip, OverlayClip, TextFont, TextStyle, TransitionKind } from "./editor/effects.js";
 export { WEBHOOK_FIRST_POLL_MS, WEBHOOK_SAFETY_POLL_MS, announceProviderEvent, expectProviderEvent, forgetProviderEvent, providerEventFor, providerWebhook, setProviderWebhook, waitForProviderEvent } from "./provider/events.js";
 export { INCOMING_UPLOADS_PREFIX, INCOMING_UPLOAD_MAX_AGE_MS, incomingUploadKey, isOwnIncomingUpload, isStaleIncomingUpload } from "./incoming-uploads.js";
 export { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterPicks, type ModelRoster } from "./provider/roster.js";

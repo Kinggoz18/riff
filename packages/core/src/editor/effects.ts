@@ -2,8 +2,24 @@ import { invalidInput } from "../errors.js";
 
 /** Pan and zoom inside the picture before it is fitted to the canvas. x and y place the crop window (0 left/top, 1 right/bottom). */
 export type ClipCrop = { zoom: number; x: number; y: number };
-/** Text shown over a clip. Times are on the clip's own output timeline, after speed. */
-export type ClipText = { id: string; text: string; startMs: number; endMs: number; x: number; y: number; size: number; color: string };
+/**
+ * The faces text can be set in. Each is drawn in the preview with the app's own web font and in an export with a font file
+ * made from it (`packages/local/assets/fonts`), so both look the same on any machine.
+ */
+export const TEXT_FONTS = {
+  sans: { label: "Riff Sans", family: "Riff Text Sans", file: "saira-extrabold.ttf", css: "\"Saira\", sans-serif", weight: 800 },
+  display: { label: "Display", family: "Riff Text Display", file: "chakra-petch-semibold.ttf", css: "\"Chakra Petch\", sans-serif", weight: 600 },
+  mono: { label: "Mono", family: "Riff Text Mono", file: "jetbrains-mono-medium.ttf", css: "\"JetBrains Mono\", monospace", weight: 500 },
+} as const;
+export type TextFont = keyof typeof TEXT_FONTS;
+/** How text stands off the picture: an outline all round, a soft shadow, a dark box behind it, or as it is. */
+export const TEXT_STYLES = ["outline", "shadow", "box", "plain"] as const;
+export type TextStyle = (typeof TEXT_STYLES)[number];
+/**
+ * Text shown over a clip. Times are on the clip's own output timeline, after speed. x and y place the centre of the text.
+ * `font` and `style` are left out for the first face (Riff Sans) and an outline, as text was before they could be chosen.
+ */
+export type ClipText = { id: string; text: string; startMs: number; endMs: number; x: number; y: number; size: number; color: string; font?: TextFont; style?: TextStyle };
 export type TransitionKind = "fade" | "dissolve" | "wipeleft" | "slideup";
 /** How a clip comes in from the one before it. Overlaps the two clips, so the edit gets shorter by this much. */
 export type ClipTransition = { kind: TransitionKind; durationMs: number };
@@ -101,7 +117,10 @@ export function parseTexts(value: unknown): ClipText[] {
     if (!unit(row.x) || !unit(row.y)) throw bad("The text position", "Keep the text inside the picture.");
     if (!num(row.size) || row.size < 0.02 || row.size > 0.3) throw bad("The text size", "Use a size from small to large.");
     if (typeof row.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(row.color)) throw bad("The text colour", "Use a six digit hex colour.");
-    return { id: row.id, text, startMs: row.startMs, endMs: row.endMs, x: row.x as number, y: row.y as number, size: Math.round(row.size * 1000) / 1000, color: row.color.toLowerCase() };
+    if (row.font !== undefined && !(typeof row.font === "string" && row.font in TEXT_FONTS)) throw bad("The text font", "Choose one of the fonts listed.");
+    if (row.style !== undefined && !(TEXT_STYLES as readonly unknown[]).includes(row.style)) throw bad("The text style", "Choose one of the styles listed.");
+    return { id: row.id, text, startMs: row.startMs, endMs: row.endMs, x: row.x as number, y: row.y as number, size: Math.round(row.size * 1000) / 1000, color: row.color.toLowerCase(),
+      ...(row.font && row.font !== "sans" ? { font: row.font as TextFont } : {}), ...(row.style && row.style !== "outline" ? { style: row.style as TextStyle } : {}) };
   });
 }
 export function parseTransition(value: unknown): ClipTransition | null {

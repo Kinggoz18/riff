@@ -840,7 +840,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
             downloadHref={!exporting && !linkedFile && data.stitchAssetId ? `/api/media/${data.stitchAssetId}?download=1` : null} effects={selected.effects}
             markup={selected.markup} markupTool={marking ? markupTool : null} noteText={noteText} onMarkupAdd={addMarkup}
             videoRef={videoRef} seekMs={seekMs} seekRevision={seekRevision} positionMs={playheadMs} totalMs={timelineDuration(shots)} onTime={mediaTime}
-            area={selectedWork.find(row => row.region)?.region ?? null} frameAction={frameAction} still={selected.media === "still"} />
+            area={selectedWork.find(row => row.region)?.region ?? null} frameAction={frameAction} still={selected.media === "still"}
+            onTextMove={editLocked ? undefined : (textId, x, y) => editEffects({ texts: (selected.effects?.texts ?? []).map(text => text.id === textId ? { ...text, x, y } : text) })} />
         </> : <EmptyState>Select a clip in the timeline.</EmptyState>}
       </div>}
     </Canvas>

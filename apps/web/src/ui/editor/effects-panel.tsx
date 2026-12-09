@@ -1,6 +1,6 @@
 "use client";
 
-import { newId, outputMs, TEXT_MAX_CHARS, type ClipText } from "@riff/core";
+import { newId, outputMs, TEXT_FONTS, TEXT_MAX_CHARS, type ClipText, type TextFont, type TextStyle } from "@riff/core";
 import { useEffect, useState } from "react";
 import { Select } from "@/ui/select";
 import type { EditorShotView } from "./types";
@@ -10,6 +10,8 @@ const TRANSITIONS = [{ value: "", label: "None (cut)" }, { value: "fade", label:
 const TRANSITION_TIMES = [300, 500, 800, 1000, 1500];
 const SIZES = [{ value: "0.05", label: "Small" }, { value: "0.08", label: "Medium" }, { value: "0.13", label: "Large" }];
 const POSITIONS = [{ value: "0.15", label: "Top" }, { value: "0.5", label: "Middle" }, { value: "0.85", label: "Bottom" }];
+const FONTS = (Object.keys(TEXT_FONTS) as TextFont[]).map(value => ({ value, label: TEXT_FONTS[value].label }));
+const STYLES: Array<{ value: TextStyle; label: string }> = [{ value: "outline", label: "Outline" }, { value: "shadow", label: "Shadow" }, { value: "box", label: "Box" }, { value: "plain", label: "Plain" }];
 const button = "btn-quiet justify-self-start";
 const sec = (ms: number) => (ms / 1000).toFixed(1);
 
@@ -82,6 +84,10 @@ export function EffectsPanel({ section, shot, index, disabled, finishAvailable, 
     {picked ? <>
       <div className="editor-inspector-group" data-page-section="">
         <label className="grid gap-1 text-xs" htmlFor={`${prefix}-words`}>Words<input id={`${prefix}-words`} className="field min-h-11 w-full text-sm" maxLength={TEXT_MAX_CHARS} value={words} disabled={disabled} onChange={event => setWords(event.target.value)} onBlur={() => words.trim() && words.trim() !== picked.text && patchText(picked.id, { text: words })} /></label>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-1 text-xs"><span>Font</span><Select id={`${prefix}-tfont`} ariaLabel="Text font" value={picked.font ?? "sans"} options={FONTS} disabled={disabled} onChange={value => patchText(picked.id, { font: value as TextFont })} /></div>
+          <div className="grid gap-1 text-xs"><span>Style</span><Select id={`${prefix}-tstyle`} ariaLabel="Text style" value={picked.style ?? "outline"} options={STYLES} disabled={disabled} onChange={value => patchText(picked.id, { style: value as TextStyle })} /></div>
+        </div>
         <div className="grid gap-1 text-xs"><span>Size</span><Select id={`${prefix}-tsize`} ariaLabel="Text size" value={SIZES.reduce((best, row) => (Math.abs(Number(row.value) - picked.size) < Math.abs(Number(best) - picked.size) ? row.value : best), SIZES[1]!.value)} options={SIZES} disabled={disabled} onChange={value => patchText(picked.id, { size: Number(value) })} /></div>
         <label className="flex items-center gap-2 text-xs" htmlFor={`${prefix}-tcolor`}>Colour<input id={`${prefix}-tcolor`} type="color" className="h-11 w-14" value={picked.color} disabled={disabled} onChange={event => patchText(picked.id, { color: event.target.value })} /></label>
       </div>
@@ -90,6 +96,7 @@ export function EffectsPanel({ section, shot, index, disabled, finishAvailable, 
           <label className="grid gap-1 text-xs" htmlFor={`${prefix}-tstart`}>Starts (s)<input id={`${prefix}-tstart`} className="field min-h-11 w-full font-mono text-sm" type="number" min={0} step={0.1} value={sec(picked.startMs)} disabled={disabled} onChange={event => { const ms = Math.round(Number(event.target.value) * 1000); if (Number.isFinite(ms) && ms >= 0 && ms < picked.endMs) patchText(picked.id, { startMs: ms }); }} /></label>
           <label className="grid gap-1 text-xs" htmlFor={`${prefix}-tend`}>Ends (s)<input id={`${prefix}-tend`} className="field min-h-11 w-full font-mono text-sm" type="number" min={0.1} max={length / 1000} step={0.1} value={sec(picked.endMs)} disabled={disabled} onChange={event => { const ms = Math.round(Number(event.target.value) * 1000); if (Number.isFinite(ms) && ms > picked.startMs && ms <= length) patchText(picked.id, { endMs: ms }); }} /></label>
         </div>
+        <p className="text-xs text-muted">Drag the text on the picture to place it, or pick a position here.</p>
         <div className="grid gap-1 text-xs"><span>Position</span><Select id={`${prefix}-tpos`} ariaLabel="Text position" value={POSITIONS.reduce((best, row) => (Math.abs(Number(row.value) - picked.y) < Math.abs(Number(best) - picked.y) ? row.value : best), POSITIONS[2]!.value)} options={POSITIONS} disabled={disabled} onChange={value => patchText(picked.id, { y: Number(value) })} /></div>
         <button type="button" className={button} disabled={disabled} onClick={() => { setPickedText(null); onEffects({ texts: texts.filter(row => row.id !== picked.id) }); }}>Remove text</button>
       </div>
