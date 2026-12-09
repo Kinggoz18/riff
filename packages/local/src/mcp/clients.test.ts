@@ -59,6 +59,7 @@ describe("MCP client blocks", () => {
     expect(JSON.parse(blocks["claude-desktop"]!.text)).toEqual({ mcpServers: { riff: server } });
     expect(JSON.parse(blocks.cursor!.text)).toEqual({ mcpServers: { riff: { type: "stdio", ...server } } });
     expect(JSON.parse(blocks.vscode!.text)).toEqual({ mcpServers: { riff: { type: "stdio", ...server, tools: ["*"] } } });
+    expect(JSON.parse(blocks.antigravity!.text)).toEqual({ mcpServers: { riff: server } });
   });
 
   it("puts a long command on several lines in macOS and Linux shells, and on one line for Windows", () => {
@@ -107,5 +108,7 @@ describe("MCP client blocks", () => {
     expect(JSON.parse(byId.cursor!.text)).toEqual({ mcpServers: { riff: { url } } });
     expect(JSON.parse(Buffer.from(new URL(byId.cursor!.link!.href).searchParams.get("config")!, "base64").toString("utf8"))).toEqual({ url });
     expect(JSON.parse(byId.vscode!.text)).toEqual({ mcpServers: { riff: { type: "http", url, tools: ["*"] } } });
+    // Antigravity reads a server on the web as serverUrl, and signs the person in itself.
+    expect(JSON.parse(byId.antigravity!.text)).toEqual({ mcpServers: { riff: { serverUrl: url } } });
   });
 });

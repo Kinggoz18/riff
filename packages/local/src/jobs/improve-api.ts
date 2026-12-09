@@ -118,6 +118,8 @@ export async function enqueueImproveTake(opts: Deps & {
   ownerId: string; groupId: string; jobId: string; change: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; assetId?: unknown; shotId?: unknown;
   /** A clip only: what kind of change (how it looks, how it moves, or a free cut or hold). Absent is a look change. */
   kind?: unknown;
+  /** Another app's own key for this request: the same key and request return the same job instead of a new one. */
+  replayKey?: string;
 }): Promise<Job> {
   const change = typeof opts.change === "string" ? opts.change.replace(/\s+/g, " ").trim() : "";
   const fixKind: FixKind = FIX_KINDS.find((kind) => kind === opts.kind) ?? "look";
@@ -140,7 +142,7 @@ export async function enqueueImproveTake(opts: Deps & {
         ...(take.aspectRatio ? { aspectRatio: take.aspectRatio } : {}),
         // A shot's improved picture is a new picture take of that shot; it waits for Use this picture.
         ...(known.shot ? { projectId: known.shot.projectId, shotId: known.shot.id, shotPicture: "first" } : {}),
-        retry: true, groupId: opts.groupId,
+        retry: true, groupId: opts.groupId, ...(opts.replayKey ? { idempotencyKey: opts.replayKey } : {}),
       },
       queue: opts.queue, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, hash: opts.hash,
     });
@@ -155,7 +157,7 @@ export async function enqueueImproveTake(opts: Deps & {
     // Cut the clip at a moment, or hold that frame to the end: made here, no model, no charge.
     if (startSec === null) throw invalidInput("Choose the moment.", "Move the start marker to where the clip should end or hold.");
     return enqueueEditJob({
-      ownerId: opts.ownerId, groupId: opts.groupId, again: true,
+      ownerId: opts.ownerId, groupId: opts.groupId, again: !opts.replayKey,
       body: { op: "fix", fixKind, assetId: take.assetId, name: asset?.name ?? "Take", prompt: fixKind === "cut" ? `End the clip at ${startSec.toFixed(1)} s` : `Hold the frame at ${startSec.toFixed(1)} s to the end`, startMs: Math.round(startSec * 1000), take: { sourceJobId: take.job.id, shotId: known.shot?.id ?? null, projectId: known.shot?.projectId ?? take.projectId } },
       queue: opts.queue, repository: opts.repository, settings: opts.settings, secrets: opts.secrets, hash: opts.hash,
     });
@@ -164,7 +166,7 @@ export async function enqueueImproveTake(opts: Deps & {
   const madeOn = fixKind === "motion" ? takeModel(take.job.kind === "edit" ? await opts.queue.get((take.job.payload as { take?: { sourceJobId?: string } }).take?.sourceJobId ?? "") : take.job) : null;
   if (fixKind === "motion" && !span) throw invalidInput("Mark the seconds that move wrong.", "To make the whole clip again, use Reshoot.");
   return enqueueEditJob({
-    ownerId: opts.ownerId, groupId: opts.groupId, again: true, onModel: madeOn,
+    ownerId: opts.ownerId, groupId: opts.groupId, again: !opts.replayKey, onModel: madeOn,
     body: {
       op: "fix", assetId: take.assetId, name: asset?.name ?? "Take", prompt: change, context: known.context,
       ...(fixKind === "motion" ? { fixKind } : {}),

@@ -6,6 +6,8 @@ import type { Ledger } from "../ledger/reservations.js";
 import type { AgentLog } from "../ledger/agent-log.js";
 import { enqueueEditJob, readEditChoices } from "../jobs/edit-api.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
+import { enqueueCutoutJob } from "../jobs/cutout-api.js";
+import { enqueueImproveTake } from "../jobs/improve-api.js";
 import { enqueueRecastJob, type EnqueueRecastBody } from "../jobs/recast-api.js";
 import { withToolWork } from "../jobs/tool-work.js";
 import { enqueueVideoJob } from "../jobs/video-api.js";
@@ -411,6 +413,121 @@ function spendingTools(deps: McpDeps): Tool[] {
             binds: ["recast_video", str(args.idempotencyKey)!, source.id, JSON.stringify(references), prompt],
             start: () => withToolWork(deps.queue, deps.ownerId, "recast", () => enqueueRecastJob({ ownerId: deps.ownerId, body, queue: deps.queue, hash: spend.hash, gates: spend.gates, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, storage: spend.storage, dataDir: deps.dataDir })),
           };
+        });
+      },
+    },
+    {
+      name: "remove_background",
+      description: [
+        "Take the background out of a picture or a clip in the library; the result is a new library item and the original stays as it was.",
+        ...guardWords(deps, "remove_background"),
+      ].join(" "),
+      inputSchema: { type: "object", properties: { assetId: { type: "string" }, ...limitProps(deps) }, required: ["assetId", limit, "idempotencyKey"] },
+      async run(args, deps) {
+        return startGuarded("remove_background", args, deps, async () => {
+          const id = str(args.assetId);
+          if (!id) throw bad("assetId is required.");
+          const row = await deps.repository.getAsset(id);
+          if (!row || row.ownerId !== deps.ownerId) throw notFound("The picture or clip in assetId");
+          if (row.kind !== "image" && row.kind !== "video") throw bad("assetId must be a picture or a clip from the library.");
+          const media = row.kind;
+          const durationSec = row.durationSec ?? 4;
+          const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: media === "video" ? "matte" : "cutout", durationSec, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+          const spend = deps.spend!;
+          return {
+            quote, main: media === "video" ? "Background removal" : "Still", video: media === "video",
+            binds: ["remove_background", str(args.idempotencyKey)!, row.id],
+            start: () => enqueueCutoutJob({ ownerId: deps.ownerId, assetId: row.id, name: row.name, groupId: "mcp", media, queue: deps.queue, repository: deps.repository, settings: deps.settings, secrets: spend.secrets, hash: spend.hash }),
+          };
+        });
+      },
+    },
+    {
+      name: "improve_take",
+      description: [
+        "Improve a finished take (its jobId from create_job, or a picture's assetId) with one change, as the app's Improve does; the result is a new take and the original stays.",
+        "kind, for a clip: look changes how something looks and keeps the motion (change, optional region as fractions of the frame, optional startSec and endSec); motion makes the marked seconds again on the take's own model (change, startSec and endSec); cut ends the clip at startSec and hold freezes the frame at startSec to the end, both free. A picture takes change and an optional region.",
+        ...guardWords(deps, "improve_take"),
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          jobId: { type: "string" }, assetId: { type: "string" }, kind: { type: "string", enum: ["look", "motion", "cut", "hold"] }, change: { type: "string" },
+          region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+          startSec: { type: "number" }, endSec: { type: "number" },
+          ...limitProps(deps),
+        },
+        required: [limit, "idempotencyKey"],
+      },
+      async run(args, deps) {
+        return startGuarded("improve_take", args, deps, async () => {
+          const jobId = str(args.jobId);
+          const assetId = str(args.assetId);
+          if (!jobId && !assetId) throw bad("Give jobId or assetId.");
+          const kind = str(args.kind) ?? "look";
+          if (!["look", "motion", "cut", "hold"].includes(kind)) throw bad("kind must be look, motion, cut or hold.");
+          const job = jobId ? await deps.queue.get(jobId) : null;
+          if (jobId && (!job || job.ownerId !== deps.ownerId)) throw notFound("The take in jobId");
+          const result = job?.result as { assetId?: string; assetIds?: string[] } | null;
+          const made = job ? (job.kind === "image" ? result?.assetIds?.[0] : result?.assetId) : assetId;
+          const row = made ? await deps.repository.getAsset(made) : null;
+          if (!row || row.ownerId !== deps.ownerId) throw notFound(job ? "The finished take in jobId" : "The picture in assetId");
+          if (row.kind !== "image" && row.kind !== "video") throw bad("Improve works on a picture or a clip.");
+          if (!job && row.kind === "video") throw bad("For a clip, give the jobId of the take that made it.");
+          const clip = row.kind === "video";
+          const start = typeof args.startSec === "number" ? args.startSec : null;
+          const end = typeof args.endSec === "number" ? args.endSec : null;
+          const spanSec = clip ? (start !== null && end !== null ? Math.max(0, end - start) : row.durationSec ?? 4) : 0;
+          const free = clip && (kind === "cut" || kind === "hold");
+          const priced = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)), shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } : { kind: "image-edit", durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+          // A cut or a hold is made on this computer or server with no model: it is free.
+          const quote: Quote = free ? { ...priced, oneTake: 0 as MicroUsd, upTo: 0 as MicroUsd, lines: [{ label: "Edit", model: "riff-local", microUsd: 0 as MicroUsd }] } : priced;
+          const spend = deps.spend!;
+          const key = str(args.idempotencyKey)!;
+          return {
+            quote, main: clip ? "Edit" : priced.lines[0]?.label ?? "Still", video: clip && !free,
+            binds: ["improve_take", key, row.id, kind, str(args.change) ?? "", String(start), String(end), JSON.stringify(args.region ?? null)],
+            start: () => enqueueImproveTake({
+              ownerId: deps.ownerId, groupId: "mcp", jobId: job?.id ?? "", assetId: job ? undefined : row.id, kind, change: args.change, region: args.region, startSec: args.startSec, endSec: args.endSec,
+              replayKey: `mcp:${key}`, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash,
+            }),
+          };
+        });
+      },
+    },
+    {
+      name: "reshoot",
+      description: [
+        "Make a take again from the same words and pictures (a jobId from create_job, a picture or a clip); the new take sits beside the first, which stays.",
+        ...guardWords(deps, "reshoot"),
+      ].join(" "),
+      inputSchema: { type: "object", properties: { jobId: { type: "string" }, ...limitProps(deps) }, required: ["jobId", limit, "idempotencyKey"] },
+      async run(args, deps) {
+        return startGuarded("reshoot", args, deps, async () => {
+          const id = str(args.jobId);
+          if (!id) throw bad("jobId is required.");
+          const job = await deps.queue.get(id);
+          if (!job || job.ownerId !== deps.ownerId) throw notFound("The take in jobId");
+          if (job.kind !== "video" && job.kind !== "image") throw bad("Reshoot makes a picture or a clip again: give the jobId of one.");
+          const p = (job.payload ?? {}) as Record<string, unknown>;
+          if (typeof p.prompt !== "string" || !p.prompt) throw bad("That take has no words to make again from.");
+          const key = str(args.idempotencyKey)!;
+          const spend = deps.spend!;
+          const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
+          if (job.kind === "image") {
+            const count = typeof p.n === "number" && p.n > 0 ? p.n : 1;
+            const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: "image", durationSec: 0, shots: 1, count, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+            const body = { retry: true, reshoot: job.id, groupId: "mcp", idempotencyKey: `mcp:${key}`, output: "still", mode: "text", prompt: p.prompt, resolution: p.resolution, n: p.n, viewAngleId: p.viewAngleId, useAs: p.useAs ?? "keyframe", aspectRatio: p.aspectRatio ?? "16:9", stylePresetId: p.stylePresetId ?? null, stylePackId: p.stylePackId ?? null, references: p.references ?? [] };
+            return { quote, main: "Still", video: false, binds: ["reshoot", key, job.id], start: () => enqueueImageJob({ ...common, body: body as never }) };
+          }
+          const durationSec = typeof p.durationSec === "number" ? p.durationSec : 4;
+          const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: "reshoot", jobId: job.id, durationSec, aspectRatio: typeof p.aspectRatio === "string" ? p.aspectRatio : undefined, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false, hasAudio: p.generateAudio === true } as never });
+          const body = {
+            retry: true, reshoot: job.id, groupId: "mcp", chainKey: `mcp:reshoot:${key}`, prompt: p.prompt, mode: p.mode === "image" || p.mode === "style" ? p.mode : "text", resolution: p.resolution, durationSec, aspectRatio: p.aspectRatio ?? "16:9",
+            startImageAssetId: p.startImageAssetId ?? null, lastImageAssetId: p.lastImageAssetId ?? null, cameraPresetId: p.cameraPresetId ?? null, stylePresetId: p.stylePresetId ?? null,
+            generateAudio: p.generateAudio === true, motionGuide: p.motionGuide ?? null, references: p.references ?? [],
+          };
+          return { quote, main: "Draft", video: true, binds: ["reshoot", key, job.id], start: () => enqueueVideoJob({ ...common, body: body as never, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log }) };
         });
       },
     },

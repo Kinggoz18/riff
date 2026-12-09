@@ -321,7 +321,7 @@ test("Connect apps gives each AI app its own entry, with this install's paths", 
 
   await pick("Cursor");
   await expect(page.getByRole("link", { name: "Add to Cursor" })).toHaveAttribute("href", /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=riff&config=/);
-  for (const name of ["Codex", "VS Code"]) {
+  for (const name of ["Codex", "VS Code", "Antigravity"]) {
     await pick(name);
     await expect(entry).toContainText("scripts/mcp.mjs");
   }

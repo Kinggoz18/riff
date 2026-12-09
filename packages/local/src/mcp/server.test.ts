@@ -79,7 +79,7 @@ describe("MCP server", () => {
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
 
     s.settings.set("mcpSpend", true);
-    expect(await names()).toEqual(["list_assets", "get_asset", "estimate", "job_status", "create_job", "edit_clip", "recast_video", "cancel_job"]);
+    expect(await names()).toEqual(["list_assets", "get_asset", "estimate", "job_status", "create_job", "edit_clip", "recast_video", "remove_background", "improve_take", "reshoot", "cancel_job"]);
     for (const bad of [{ prompt: "x", maxUsd: 1, idempotencyKey: "k" }, { kind: "video", prompt: "x", idempotencyKey: "k" }, { kind: "video", prompt: "x", maxUsd: 1 }, { kind: "video", prompt: "x", maxUsd: 0, idempotencyKey: "k" }]) {
       expect((await handle(call(3, "create_job", bad)))!.error?.code).toBe(-32602);
     }
@@ -242,6 +242,41 @@ describe("MCP server, as the online service answers", () => {
     expect((await s.jobQueue.list({ ownerId: "local" })).items.map((job) => job.kind).sort()).toEqual(["edit", "edit", "recast"]);
     // A note under the price may say "the model"; a model's or provider's name, or a model field, may not.
     for (const answer of [quote, raw, recast]) expect(JSON.stringify(answer)).not.toMatch(/model\\?"|luma|minimax|h3-max|kling|mmaudio|\bfal\b|replicate|microUsd/i);
+    s.db.close();
+  });
+
+  it("improves a take, removes a background and reshoots, priced in credits, replayed by key, and only on the caller's own items", async () => {
+    const { s, handle } = await online();
+    const names = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["remove_background", "improve_take", "reshoot"]));
+
+    // A finished take to improve and reshoot.
+    const made = text(await handle(call(2, "create_job", { kind: "video", prompt: "A cat on a wall", durationSec: 2, maxCredits: 50, idempotencyKey: "v1" })));
+    const claimed = (await s.jobQueue.claim())!;
+    expect(claimed.id).toBe(made.job.id);
+    await s.jobQueue.complete(claimed.id, claimed.claimToken, { assetId: "clip" });
+
+    // A cut is made without a model: free, and the same key returns the same job.
+    const cut = { jobId: made.job.id, kind: "cut", startSec: 1, maxCredits: 5, idempotencyKey: "cut1" };
+    const first = text(await handle(call(2, "improve_take", cut)));
+    expect(first.job).toMatchObject({ kind: "edit" });
+    expect(first.estimate.lines).toEqual([{ label: "Edit", price: { credits: 0 } }]);
+    expect(text(await handle(call(3, "improve_take", cut))).job.id).toBe(first.job.id);
+    // A look change is priced by the seconds marked.
+    const look = text(await handle(call(4, "improve_take", { jobId: made.job.id, kind: "look", change: "a red coat", startSec: 0, endSec: 1, maxCredits: 50, idempotencyKey: "look1" })));
+    expect(look.estimate.lines).toEqual([{ label: "Edit", price: { credits: 10 } }]);
+    expect((await handle(call(5, "improve_take", { assetId: "theirs", change: "brighter", maxCredits: 50, idempotencyKey: "x" })))!.result).toMatchObject({ isError: true });
+
+    const bg = await handle(call(6, "remove_background", { assetId: "face", maxCredits: 50, idempotencyKey: "bg1" }));
+    expect(JSON.stringify(bg)).not.toMatch(/model\\?"|\bfal\b|replicate|microUsd/i);
+    expect((await handle(call(7, "remove_background", { assetId: "theirs", maxCredits: 50, idempotencyKey: "bg2" })))!.result).toMatchObject({ isError: true });
+
+    expect((await handle(call(8, "improve_take", { assetId: "clip", change: "brighter", maxCredits: 50, idempotencyKey: "y" })))!.error?.message).toMatch(/jobId of the take/);
+    const again = text(await handle(call(9, "reshoot", { jobId: made.job.id, maxCredits: 50, idempotencyKey: "rs1" })));
+    expect(again.job).toMatchObject({ kind: "video", status: "queued" });
+    expect(again.job.id).not.toBe(made.job.id);
+    expect(text(await handle(call(10, "reshoot", { jobId: made.job.id, maxCredits: 50, idempotencyKey: "rs1" }))).job.id).toBe(again.job.id);
+    for (const answer of [first, look, again]) expect(JSON.stringify(answer)).not.toMatch(/luma|minimax|h3-max|wan|\bfal\b|replicate|microUsd/i);
     s.db.close();
   });
 

@@ -1181,7 +1181,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         title: "Use Riff from another app",
         summary: "Riff speaks MCP over stdin and stdout. No port opens.",
         body: [
-          "Any app that can launch an MCP server can use Riff. Open Settings, Extensions, Connect apps, pick your app (Claude Code, Claude Desktop, Cursor, Codex or VS Code) and copy its entry. It already holds this install's own paths. A command goes in a terminal. A file entry goes under mcpServers in the file named above it; keep the other servers there.",
+          "Any app that can launch an MCP server can use Riff. Open Settings, Extensions, Connect apps, pick your app (Claude Code, Claude Desktop, Cursor, Codex, VS Code or Antigravity) and copy its entry. It already holds this install's own paths. A command goes in a terminal. A file entry goes under mcpServers in the file named above it; keep the other servers there.",
           "The entry runs node with scripts/mcp.mjs from your Riff folder, and RIFF_DATA_DIR names your data folder:",
           code({"mcpServers": {"riff": {"command": "/path/to/node", "args": ["/path/to/riff/scripts/mcp.mjs"], "env": {"RIFF_DATA_DIR": "/path/to/riff/data"}}}}),
           "Node is named by its full path, because apps opened from the Dock or the Start menu do not get your terminal's PATH. Use node directly, not npm run, which prints a banner that breaks the protocol. The packaged build does not include this launcher.",

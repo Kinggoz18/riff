@@ -1,6 +1,6 @@
 /**
  * How each AI app adds Riff's MCP server, with this install's own paths filled in. Settings (Connect apps), the launcher's
- * `--print` and the docs' examples all come from here, so the five apps' entries never drift apart.
+ * `--print` and the docs' examples all come from here, so the apps' entries never drift apart.
  *
  * Each app's syntax follows its own current docs:
  * - Claude Code: `claude mcp add [options] <name> -- <command> [args...]`, with at least one option between `--env` and the name.
@@ -8,14 +8,16 @@
  * - Cursor: `mcpServers` in `~/.cursor/mcp.json`, or an install link carrying the server's own entry, base64 then URL-encoded.
  * - Codex: `codex mcp add <name> --env KEY=VALUE -- <command> [args...]`; the CLI, the IDE extension and the desktop app share it.
  * - VS Code: `mcpServers` in the Copilot user file `~/.copilot/mcp-config.json`, with `type` and `tools`.
+ * - Antigravity: `mcpServers` in `~/.gemini/config/mcp_config.json` (Manage MCP Servers, View raw config); a server on the
+ *   web is `serverUrl`, and Antigravity signs the person in itself.
  */
 
 export type McpEntry = { command: string; args: string[]; env: Record<string, string> };
 
-export const MCP_CLIENT_IDS = ["claude-code", "claude-desktop", "cursor", "codex", "vscode"] as const;
+export const MCP_CLIENT_IDS = ["claude-code", "claude-desktop", "cursor", "codex", "vscode", "antigravity"] as const;
 export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
 
-export const MCP_REMOTE_CLIENT_IDS = ["claude", "claude-code", "cursor", "codex", "vscode"] as const;
+export const MCP_REMOTE_CLIENT_IDS = ["claude", "claude-code", "cursor", "codex", "vscode", "antigravity"] as const;
 export type McpRemoteClientId = (typeof MCP_REMOTE_CLIENT_IDS)[number];
 
 export type McpClientBlock = {
@@ -103,6 +105,13 @@ export function mcpClientBlocks(entry: McpEntry, platform: Platform): McpClientB
       where: "Paste it in ~/.copilot/mcp-config.json.",
       text: json({ mcpServers: { [name]: { type: "stdio", ...server, tools: ["*"] } } }),
     },
+    {
+      id: "antigravity",
+      label: "Antigravity",
+      kind: "file",
+      where: "In Antigravity, open Manage MCP Servers, View raw config, paste it, then refresh.",
+      text: json({ mcpServers: { [name]: server } }),
+    },
   ];
 }
 
@@ -149,6 +158,13 @@ export function mcpRemoteBlocks(url: string, platform: Platform): McpClientBlock
       kind: "file",
       where: "Paste it in ~/.copilot/mcp-config.json. VS Code asks you to sign in to Riff.",
       text: json({ mcpServers: { [name]: { type: "http", url, tools: ["*"] } } }),
+    },
+    {
+      id: "antigravity",
+      label: "Antigravity",
+      kind: "file",
+      where: "In Antigravity, open Manage MCP Servers, View raw config, paste it, then refresh. Antigravity asks you to sign in to Riff.",
+      text: json({ mcpServers: { [name]: { serverUrl: url } } }),
     },
   ];
 }

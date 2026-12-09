@@ -196,7 +196,23 @@ Add this to `~/.copilot/mcp-config.json`, the Copilot user file. For one workspa
 }
 ```
 
-The tools: `list_assets`, `get_asset`, `estimate`, `job_status`, and, when paid jobs are on, `create_job` (pictures and clips), `edit_clip` (the Editor's generative edits, except Voiceover and Lip sync, which need the person's own consent), `recast_video` (on the one-step Recast model) and `cancel_job`.
+**Antigravity**
+
+In Antigravity, open Manage MCP Servers, then View raw config (`~/.gemini/config/mcp_config.json`), and add:
+
+```json
+{
+  "mcpServers": {
+    "riff": {
+      "command": "/path/to/node",
+      "args": ["/path/to/riff/scripts/mcp.mjs"],
+      "env": { "RIFF_DATA_DIR": "/path/to/riff/data" }
+    }
+  }
+}
+```
+
+The tools: `list_assets`, `get_asset`, `estimate`, `job_status`, and, when paid jobs are on, `create_job` (pictures and clips), `edit_clip` (the Editor's generative edits on a whole clip or a part of it, except Voiceover and Lip sync, which need the person's own consent), `recast_video` (on the one-step Recast model), `remove_background` (a picture or a clip), `improve_take` (the Improve fixes: how it looks, how it moves, a free cut or hold), `reshoot` and `cancel_job`.
 
 ## Extensions and local models
 
