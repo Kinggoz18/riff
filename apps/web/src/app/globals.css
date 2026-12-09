@@ -489,11 +489,14 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 
 /* Home composer and project cards. */
 .kit-workspace.home-workspace { grid-template-rows: 0 minmax(0, 1fr) 0; }
+/* Home's gradient, and the film grain below: the beam's shader (ui/home/backdrop/beam.ts) works out what quiet text sits on from
+   both, to keep it readable however bright the light gets, so change them together. */
 .home-canvas { display: flex; flex-direction: column; background:
   radial-gradient(56% 46% at 28% 0%, color-mix(in srgb, var(--hot) 11%, transparent), transparent 72%),
   radial-gradient(48% 42% at 76% 4%, color-mix(in srgb, var(--volt) 6%, transparent), transparent 72%); }
 .home-canvas { position: relative; isolation: isolate; }
-/* Home's projector beam sits behind Home's content, over its gradient, and fades in once it has drawn a frame. It takes no clicks. */
+/* Home's projector beam sits behind Home's content, over its gradient, and fades in once it has drawn a frame. It takes no clicks: it
+   hears the pointer on the document as events pass. */
 .home-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.6s var(--ease); }
 .home-backdrop:is([data-ready], [data-still]) { opacity: 1; }
 .home-backdrop canvas { display: block; width: 100%; height: 100%; }
