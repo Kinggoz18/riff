@@ -34,19 +34,30 @@ export function useModalLifecycle(ref: RefObject<HTMLDialogElement | null>) {
   }, [ref]);
 }
 
-/** Opens the dialog just under `anchor` (its trigger), kept inside the viewport, instead of centred or in a corner. */
+/**
+ * Opens the dialog beside `anchor` (its trigger), kept inside the viewport, instead of centred or in a corner. It lines up
+ * with the trigger's nearer side, so a trigger at the right of the screen opens its dialog leftwards, over its own area
+ * rather than the panel next to it, and it follows the trigger if the layout moves it (a panel opening, a slider in the
+ * dialog resizing the area it sits in).
+ */
 function useAnchor(ref: RefObject<HTMLDialogElement | null>, anchor: RefObject<HTMLElement | null> | undefined) {
   // Runs after useModalLifecycle has opened the dialog, so its width is known.
   useEffect(() => {
     const node = ref.current;
     const target = anchor?.current;
     if (!node || !target) return;
+    let last = "";
     const place = () => {
       const at = target.getBoundingClientRect();
       const width = node.offsetWidth;
       const height = node.offsetHeight;
+      const key = `${at.left},${at.top},${at.right},${at.bottom},${width},${height},${window.innerWidth},${window.innerHeight}`;
+      if (key === last) return;
+      last = key;
       const gutter = 8;
-      const left = Math.min(Math.max(gutter, at.left), Math.max(gutter, window.innerWidth - width - gutter));
+      const fromRight = at.left + at.width / 2 > window.innerWidth / 2;
+      const wanted = fromRight ? at.right - width : at.left;
+      const left = Math.min(Math.max(gutter, wanted), Math.max(gutter, window.innerWidth - width - gutter));
       // Below the trigger when it fits, above it when the trigger sits low (a composer at the bottom of the screen).
       const below = at.bottom + 4;
       const top = below + height > window.innerHeight - gutter && at.top - height - 4 >= gutter ? at.top - height - 4 : Math.max(gutter, Math.min(below, window.innerHeight - height - gutter));
@@ -54,8 +65,9 @@ function useAnchor(ref: RefObject<HTMLDialogElement | null>, anchor: RefObject<H
       node.style.inset = `${Math.round(top)}px auto auto ${Math.round(left)}px`;
     };
     place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    // A frame-by-frame look costs nothing while nothing moves, and catches every way the trigger can move.
+    let frame = requestAnimationFrame(function watch() { place(); frame = requestAnimationFrame(watch); });
+    return () => cancelAnimationFrame(frame);
   }, [ref, anchor]);
 }
 

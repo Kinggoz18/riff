@@ -103,12 +103,24 @@ test("scrubbing, trim gestures, keyboard commands and workspace preferences are 
     await page.locator(".timeline-block").first().click(); await openEditorControls(page, "Generation"); await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("A red card turns slowly"); await closeEditorControls(page);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await page.locator(".timeline-snap").click();
-    await page.getByRole("button", { name: "Timeline options", exact: true }).click();
+    const optionsButton = page.getByRole("button", { name: "Timeline options", exact: true });
+    await optionsButton.click();
     const options = page.getByRole("dialog", { name: "Timeline options", exact: true });
+    // It opens beside its button, lined up with the button's right edge (or the whole width on a phone), never over the
+    // inspector, and stays beside it when the timeline's height changes under it.
+    const beside = async () => {
+      const b = (await optionsButton.boundingBox())!, d = (await options.locator(".sheet").boundingBox())!;
+      const lined = Math.abs(d.x + d.width - (b.x + b.width)) <= 2 || d.x <= 9;
+      const touching = Math.abs(d.y + d.height - b.y) <= 6 || Math.abs(d.y - (b.y + b.height)) <= 6;
+      return lined && touching;
+    };
+    await expect.poll(beside).toBe(true);
+    await snap(page, dir, info, "timeline-options");
     const zoom = options.getByRole("slider", { name: "Timeline zoom", exact: true });
     await zoom.focus(); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await expect(zoom).toHaveValue("2");
     const height = options.getByRole("slider", { name: "Timeline height", exact: true });
     await height.focus(); await page.keyboard.press("ArrowRight"); await expect(height).toHaveValue("248");
+    await expect.poll(beside).toBe(true);
     await options.getByRole("button", { name: "Close", exact: true }).click();
     await page.reload(); await expect(page.getByRole("switch", { name: "Snap to edges", exact: true })).not.toBeChecked();
     await page.getByRole("button", { name: "Timeline options", exact: true }).click();
