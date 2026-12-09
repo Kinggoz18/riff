@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 const TYPING_MS = 1500;
 
 /**
- * Home's moving background: a projector beam with dust drifting through it. The page draws its CSS gradient first; once the page
+ * Home's moving background: a projector beam with dust drifting through it, which leans toward the mouse, pools light around it and
+ * stirs the dust it passes (a finger, more gently, while it touches). The page draws its CSS gradient first; once the page
  * has loaded and gone idle, the beam's code downloads and the canvas fades in over the gradient, so first paint, LCP and typing are
  * not touched. It pauses while a dialog is open over Home and while the person types in the composer, and settles to a still frame
  * when the page has had no input for a while (`IDLE_MS` in the runner). Without WebGL the beam is a
