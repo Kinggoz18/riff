@@ -1,5 +1,6 @@
 "use client";
 
+import { StartCard } from "./start-card";
 import { Dialog } from "./dialog";
 import Link from "next/link";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -144,6 +145,7 @@ export function AppShell({ children, current, visitor: publicVisitor = false, gu
       <Suspense fallback={null}><LoadingIndicator /></Suspense>
       {showDefaultHeader ? <div className="kit-default-header"><CanvasHeader /></div> : null}
       <div className="kit-legacy">{children}</div>
+      <StartCard />
     </AppFrame>
 
       {menu ? (

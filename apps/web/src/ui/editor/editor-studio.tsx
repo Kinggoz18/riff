@@ -39,6 +39,7 @@ import { CloseIcon } from "@/ui/nav-icons";
 import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
 import { CutoutDialog } from "@/ui/library/asset-actions";
 import { StillTools } from "./still-tools";
+import { START_FILES_EVENT, type StartFiles } from "@/ui/start-card";
 import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode, type HdMode } from "@/ui/hd-request";
 import type { EditorData, EditorJobView, EditorShotView } from "./types";
 import { postUpload } from "@/ui/upload-file";
@@ -134,7 +135,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const frameBlob = useRef<Blob | null>(null);
   const [improve, setImprove] = useState<{ target: ImproveTarget; clipId: string | null } | null>(null);
   // Remove background on a photo in the edit: the cutout takes the photo's place.
-  const [cutout, setCutout] = useState<{ assetId: string; name: string; clipId: string } | null>(null);
+  const [cutout, setCutout] = useState<{ assetId: string; name: string; clipId: string; kind: "image" | "video" } | null>(null);
   // Photos the media bin lists, by id, so one dropped on the timeline is added as a photo with its name.
   const stillNames = useRef(new Map<string, string>());
   const [binRevision, setBinRevision] = useState(0);
@@ -742,9 +743,10 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (ok && action === "remove") { setSelectedId(null); setPlaying(false); writeShotQuery(null); }
     if (ok && "newId" in edit && typeof edit.newId === "string") { setSelectedId(edit.newId); writeShotQuery(edit.newId); setPlaying(false); setSeekMs(action === "split" ? splitAtMs() : selected!.trimInMs); }
   }
-  async function importClips(files: FileList | null) {
-    if (!files?.length || importAbort.current || lock.current) return;
-    if (!await edits.flush()) return;
+  async function importClips(files: FileList | File[] | null): Promise<{ assetId: string; clipId: string; name: string } | null> {
+    if (!files?.length || importAbort.current || lock.current) return null;
+    if (!await edits.flush()) return null;
+    let lastStill: { assetId: string; clipId: string; name: string } | null = null;
     const controller = new AbortController(); importAbort.current = controller; setImporting(true); setError(null);
     try {
       for (const file of Array.from(files)) {
@@ -752,7 +754,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         const result = await upload.json() as { assetId?: string; message?: string; hint?: string };
         if (!upload.ok || !result.assetId) throw new Error(result.message ?? "The clip could not be imported.");
         if (controller.signal.aborted) break;
-        if (file.type.startsWith("image/")) { await addStill(result.assetId, file.name.replace(/\.[a-z0-9]+$/i, "")); setBinRevision(value => value + 1); continue; }
+        if (file.type.startsWith("image/")) { const name = file.name.replace(/\.[a-z0-9]+$/i, ""); const clipId = await addStill(result.assetId, name); if (clipId) lastStill = { assetId: result.assetId, clipId, name }; setBinRevision(value => value + 1); continue; }
         const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
         const added = await sendJson<{ projectId: string; shotId: string }>("/api/editor", "POST", { action: "add-clip", projectId: projectRef.current, assetId: result.assetId, name: file.name.slice(0, 80), groupId });
         if (!added.ok) throw new Error(added.message);
@@ -760,7 +762,19 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       }
     } catch (cause) { if (!controller.signal.aborted) setError({ message: cause instanceof Error ? cause.message : "The clip could not be imported.", hint: "Check the file and try again. Clips already imported are still here." }); }
     finally { importAbort.current = null; setImporting(false); if (importRef.current) importRef.current.value = ""; }
+    return lastStill;
   }
+  // Files from a start card (someone arriving from a tool page): imported as if chosen here, then the step the card promised.
+  const importRef2 = useRef(importClips);
+  importRef2.current = importClips;
+  useEffect(() => {
+    const take = (event: Event) => {
+      const { files, then } = (event as CustomEvent<StartFiles>).detail;
+      void importRef2.current(files).then(still => { if (then === "remove-background" && still) setCutout({ ...still, kind: "image" }); });
+    };
+    window.addEventListener(START_FILES_EVENT, take);
+    return () => window.removeEventListener(START_FILES_EVENT, take);
+  }, []);
   async function addMedia(assetId: string) {
     const sound = data?.sounds?.find(item => item.assetId === assetId);
     if (sound) { await addTrackClip("music", sound); return; }
@@ -769,9 +783,11 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     await post({ action: "sequence-edit", edit: { action: "add", clip: { id: newId("clip"), shotId: media.shotId, generationId: media.generationId, assetId, title: media.title, followShot: false, sourceDurationMs: media.durationMs, trimInMs: 0, trimOutMs: null } } });
   }
   /** A photo on the timeline: it holds for three seconds at first, and is trimmed like any clip. */
-  async function addStill(assetId: string, name: string) {
+  async function addStill(assetId: string, name: string): Promise<string | null> {
     const id = newId("clip");
-    if (await post({ action: "sequence-edit", edit: { action: "add", clip: { id, shotId: null, generationId: null, assetId, title: (name || "Photo").slice(0, 80), media: "still", followShot: false, sourceDurationMs: STILL_SOURCE_MS, trimInMs: 0, trimOutMs: STILL_DEFAULT_MS } } })) { setSelectedId(id); writeShotQuery(id); }
+    if (!await post({ action: "sequence-edit", edit: { action: "add", clip: { id, shotId: null, generationId: null, assetId, title: (name || "Photo").slice(0, 80), media: "still", followShot: false, sourceDurationMs: STILL_SOURCE_MS, trimInMs: 0, trimOutMs: STILL_DEFAULT_MS } } })) return null;
+    setSelectedId(id); writeShotQuery(id);
+    return id;
   }
 
   function moveClip(id: string, toIndex: number) {
@@ -861,7 +877,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         clip={selected.media === "still" ? <StillTools shot={selected} disabled={editLocked || !selected.assetId || selected.missing}
           onHold={ms => onTrim(selected.id, 0, ms)}
           onImprove={() => selected.assetId && setImprove({ target: { media: "image", assetId: selected.assetId, name: selected.title || "Photo" }, clipId: selected.id })}
-          onRemoveBackground={() => selected.assetId && setCutout({ assetId: selected.assetId, name: selected.title || "Photo", clipId: selected.id })} />
+          onRemoveBackground={() => selected.assetId && setCutout({ assetId: selected.assetId, name: selected.title || "Photo", clipId: selected.id, kind: "image" })} />
           : <><EffectsPanel section="clip" {...effectsProps} /><TrimFields clip={selected} draft={trim} disabled={editLocked} onChange={next => {
           setTrimDraft(next);
           const range = parseTrim(next, selected.durationMs);
@@ -888,6 +904,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         { label: "Move earlier", shortcut: "Alt+ArrowLeft", disabled: editLocked ? "Wait for the current change." : selectedIndex <= 0 ? "This is the first clip." : null, onSelect: () => moveClip(selected.id, selectedIndex - 1) },
         { label: "Move later", shortcut: "Alt+ArrowRight", disabled: editLocked ? "Wait for the current change." : selectedIndex >= shots.length - 1 ? "This is the last clip." : null, onSelect: () => moveClip(selected.id, selectedIndex + 1) },
         selected.media === "still" ? null : { label: "Save trimmed clip to Assets", disabled: reviewLocked || !selected.assetId || selected.missing ? "This clip has no media to save." : null, onSelect: () => setMenu("save") },
+        selected.media === "still" ? null : { label: "Remove background", disabled: !selected.assetId || selected.missing ? "This clip has no media." : null, onSelect: () => { if (selected.assetId) setCutout({ assetId: selected.assetId, name: selected.title || "Clip", clipId: selected.id, kind: "video" }); } },
         selected.media === "still" ? null : { label: "Recast this clip", disabled: !selected.assetId || selected.missing ? "This clip has no media to recast." : null, href: recastHref(selected) },
       ] },
       { items: [{ label: "Remove from timeline", tone: "danger", shortcut: "Delete", disabled: editLocked ? "Wait for the current change." : null, onSelect: () => void command("remove") }] },
@@ -919,7 +936,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       onStart={startEdit} onStarted={started => clipWork.add({ id: started.id, clipId: started.op === "speech" ? null : selected?.id ?? null, land: "add", name: selected?.title || "Edit", region: started.region })} />
     {improve ? <ImproveTake target={improve.target} groupId={groupRef.current ?? sessionId()} onClose={() => setImprove(null)}
       onStarted={id => clipWork.add({ id, clipId: improve.clipId, land: improve.target.media === "image" ? (improve.clipId ? "still" : "bin") : "take", name: improve.target.name })} /> : null}
-    {cutout ? <CutoutDialog asset={{ assetId: cutout.assetId, name: cutout.name, kind: "image" }} onClose={() => setCutout(null)}
-      onSaved={assetId => { setBinRevision(value => value + 1); if (assetId) void replaceStill(cutout.clipId, assetId); }} /> : null}
+    {cutout ? <CutoutDialog asset={{ assetId: cutout.assetId, name: cutout.name, kind: cutout.kind }} onClose={() => setCutout(null)}
+      onSaved={assetId => { setBinRevision(value => value + 1); if (assetId && cutout.kind === "image") void replaceStill(cutout.clipId, assetId); }} /> : null}
   </Workspace>;
 }

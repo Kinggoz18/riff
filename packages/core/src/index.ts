@@ -670,3 +670,5 @@ export type { BrowserEvent, BrowserEventKind, EmailChoices, EmailClick, Engageme
 export type { AutoReload, AutoReloadInput, AutoReloadPause, BillingMeta, BillingService, BillingSummary, CreditWorth, CurrentPlan, LoadAmount, LoadQuote, PayCurrency, PlanInterval, PlanOffer, PlanStatus, QuoteLine, Statement, StatementLine, StorageDetail } from "./billing.js";
 
 export { REPORT_REPOSITORY_URL, CONTENT_REPORT_REASONS, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, failureIssueUrl, failureReportText, isContentReportReason, type ContentReportReason, type FailureReport, CONTACT_TOPICS, MAX_CONTACT_MESSAGE, MAX_CONTACT_LINK, MAX_EMAIL, isContactTopic, contactTopicLabel, ticketRef, looksLikeEmail, parseContactLink, contactLinkText, type ContactLink, type ContactLinkParse, type ContactTopic, type ContactMessage, type SupportDesk } from "./support.js";
+export { START_CARDS, startCardFor } from "./tools/starts.js";
+export type { StartAction, StartCard, StartThen } from "./tools/starts.js";
