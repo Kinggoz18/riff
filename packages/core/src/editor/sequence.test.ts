@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryRepository } from "../testing/memory-repository.js";
-import { applySequenceEdit, normalizeSequenceHistory, sequenceView, type SequenceHistory } from "./sequence.js";
+import { applySequenceEdit, normalizeSequenceHistory, sequenceView, STILL_DEFAULT_MS, STILL_SOURCE_MS, validateSequenceLinks, type SequenceHistory } from "./sequence.js";
 
 const clip = { id: "clip", shotId: null, generationId: null, assetId: "asset", title: "Clip", sourceDurationMs: 2000, trimInMs: 0, trimOutMs: null };
 const initial = (): SequenceHistory => ({ revision: 0, clips: [clip], canvas: null, overlays: [], music: [], past: [], future: [] });
@@ -74,4 +74,29 @@ it("memory repository preserves isolated canvas snapshots and clears redo after 
   const result = await repository.getSequence("u", "p");
   expect(result?.canvas).toBeNull();
   expect(result?.canRedo).toBe(false);
+});
+
+describe("a photo on the timeline", () => {
+  const asset = (id: string, kind: "image" | "video", ownerId = "u1") => ({ id, ownerId, kind, durationSec: kind === "video" ? 2 : null }) as never;
+  const records = (rows: Record<string, ReturnType<typeof asset>>) => ({ asset: (id: string) => rows[id] ?? null, generation: () => null, shot: () => null });
+  const still = { id: "p1", shotId: null, generationId: null, assetId: "pic", title: "Photo", media: "still" as const, sourceDurationMs: STILL_SOURCE_MS, trimInMs: 0, trimOutMs: STILL_DEFAULT_MS };
+
+  it("holds an owned picture for its trimmed length, beside a clip", () => {
+    expect(() => validateSequenceLinks("u1", "p", [clip, still], records({ asset: asset("asset", "video"), pic: asset("pic", "image") }))).not.toThrow();
+    const longer = applySequenceEdit({ ...initial(), clips: [clip, still] }, 0, { action: "trim", clipId: "p1", trimInMs: 0, trimOutMs: 5000 });
+    expect(longer.clips[1]).toMatchObject({ media: "still", trimOutMs: 5000 });
+  });
+
+  it("refuses a picture that is not a photo clip, a clip marked as a photo, and a photo of the wrong source length", () => {
+    expect(() => validateSequenceLinks("u1", "p", [{ ...clip, assetId: "pic" }], records({ pic: asset("pic", "image") }))).toThrow(/does not belong/);
+    expect(() => validateSequenceLinks("u1", "p", [{ ...still, assetId: "asset" }], records({ asset: asset("asset", "video") }))).toThrow(/does not belong/);
+    expect(() => validateSequenceLinks("u1", "p", [{ ...still, sourceDurationMs: 4000, trimOutMs: 3000 }], records({ pic: asset("pic", "image") }))).toThrow(/length/);
+    expect(() => validateSequenceLinks("u1", "p", [still], records({ pic: asset("pic", "image", "u2") }))).toThrow(/does not belong/);
+    expect(() => normalizeSequenceHistory({ ...initial(), clips: [{ ...still, media: "gif" }] })).toThrow(/not valid/);
+  });
+
+  it("keeps its length and mark when a new picture takes its place", () => {
+    const placed = applySequenceEdit({ ...initial(), clips: [still] }, 0, { action: "replace", clipId: "p1", assetId: "cutout", generationId: null, sourceDurationMs: STILL_SOURCE_MS });
+    expect(placed.clips[0]).toMatchObject({ assetId: "cutout", media: "still", trimOutMs: STILL_DEFAULT_MS });
+  });
 });

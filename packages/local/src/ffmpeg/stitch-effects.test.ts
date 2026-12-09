@@ -7,7 +7,7 @@ import { resolveFfmpeg } from "./bin.js";
 import { probeMedia } from "./poster.js";
 import { cropFilter, stitch, tempoChain } from "./stitch.js";
 import { sampleFrames } from "../media/metrics.js";
-import { flattenAlpha, trimAudio } from "./trim.js";
+import { flattenAlpha, stillToClip, trimAudio } from "./trim.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -204,5 +204,24 @@ describe("transparent clip on the main track", () => {
     expect(pixel(green, 118)[1]).toBeGreaterThan(110); expect(pixel(green, 118)[0]).toBeLessThan(60);
     expect(Math.max(...pixel(black, 118))).toBeLessThan(40);
     expect((await probeMedia(green)).width).toBe(128);
+  }, 60_000);
+
+  it("makes a photo into a silent clip of the length it holds, with its transparent part on the chosen colour", async () => {
+    const dir = scratch("still");
+    const picture = path.join(dir, "cutout.png");
+    // A red half on the left; the right half is transparent, with the old backdrop's blue still under it.
+    const rgba = Buffer.alloc(128 * 72 * 4);
+    for (let y = 0; y < 72; y++) for (let x = 0; x < 128; x++) { const at = (y * 128 + x) * 4; rgba.set(x < 64 ? [220, 20, 20, 255] : [20, 20, 220, 0], at); }
+    const { default: sharp } = await import("sharp");
+    await sharp(rgba, { raw: { width: 128, height: 72, channels: 4 } }).png().toFile(picture);
+    const clip = path.join(dir, "still.mp4");
+    await stillToClip(picture, clip, 2500, "#00b140", 128, 72);
+    const probe = await probeMedia(clip);
+    expect(probe.durationSec).toBeGreaterThan(2.4); expect(probe.durationSec).toBeLessThan(2.6);
+    expect([probe.width, probe.height, probe.hasAudio]).toEqual([128, 72, false]);
+    const pixel = (x: number) => spawnSync(resolveFfmpeg(), ["-i", clip, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { maxBuffer: 1 << 24 }).stdout.subarray((36 * 128 + x) * 3, (36 * 128 + x) * 3 + 3);
+    expect(pixel(10)[0]).toBeGreaterThan(150);
+    // The green it was set on, not the blue left under the transparent part.
+    expect(pixel(118)[1]).toBeGreaterThan(110); expect(pixel(118)[2]).toBeLessThan(90);
   }, 60_000);
 });

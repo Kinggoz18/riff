@@ -9,11 +9,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * - `add`: a new clip or sound on the timeline (generative edits)
  * - `take`: the clip itself shows the new take (HD, Improve); Undo brings the old one back
  * - `bin`: a new picture in the media bin (a still edit)
+ * - `still`: a new picture that takes a photo's place on the timeline; Undo brings the old one back
  */
 export type ClipWork = {
   id: string;
   clipId: string | null;
-  land: "add" | "take" | "bin";
+  land: "add" | "take" | "bin" | "still";
   name: string;
   /** The area a Fix changes, drawn over the player while it runs. */
   region?: EditRegion | null;

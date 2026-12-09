@@ -50,7 +50,7 @@ const STRENGTHS = [{ value: "low", label: "Gentle" }, { value: "medium", label: 
  * Any background sends the picture to the connected provider's background-removal model; the price shows first.
  * Either way the original stays as it is and the result is a new transparent PNG in Generated.
  */
-export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; onClose: () => void; onSaved: () => void }) {
+export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; onClose: () => void; /** Told the new picture's id once it is saved. */ onSaved: (assetId?: string) => void }) {
   const isVideo = asset.kind === "video";
   // Where the service chooses the models and offers none for pictures, only the plain backdrop is offered.
   const modelOffered = rosterCutout(useModelRoster().roster, "image") !== null;
@@ -100,7 +100,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
       const res = await fetch("/api/library/cutout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assetId: asset.assetId, strength, refine, name: asset.name }) });
       const body = (await res.json().catch(() => ({}))) as { name?: string; assetId?: string; message?: string; hint?: string };
       if (!res.ok) { setError(`${body.message ?? "The cutout could not be saved."} ${body.hint ?? ""}`.trim()); setState("idle"); return; }
-      setSavedName(body.name ?? null); setState("saved"); onSaved();
+      setSavedName(body.name ?? null); setState("saved"); onSaved(body.assetId);
     } catch { setError("The cutout could not be saved. Try again."); setState("idle"); }
   }
 
@@ -114,7 +114,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
       for (let i = 0; i < 400 && !request.signal.aborted; i++) {
         const got = await fetch(`/api/jobs/${queued.jobId}`, { cache: "no-store", signal: request.signal });
         const job = (await got.json().catch(() => ({}))) as { status?: string; result?: { assetId?: string } | null; error?: { message?: string; hint?: string } | null };
-        if (job.status === "succeeded" && job.result?.assetId) { setResultAsset(job.result.assetId); setSavedName(`${asset.name} cutout`); setState("saved"); onSaved(); return; }
+        if (job.status === "succeeded" && job.result?.assetId) { setResultAsset(job.result.assetId); setSavedName(`${asset.name} cutout`); setState("saved"); onSaved(job.result.assetId); return; }
         if (job.status === "failed" || job.status === "cancelled") { setError(`${job.error?.message ?? "The model could not remove the background."} ${job.error?.hint ?? ""}`.trim()); setState("idle"); return; }
         await new Promise(resolve => setTimeout(resolve, 1000));
       }

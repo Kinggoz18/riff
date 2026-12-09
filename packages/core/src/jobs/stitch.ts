@@ -22,6 +22,8 @@ export type StitchFrozenClip = ClipEffects & {
   outMs: number | null;
   /** Set when this clip continues straight from the one before it, which ends on this clip's first frame. */
   joinIn?: "continue";
+  /** A photo: made into video of `sourceDurationMs` before it joins the cut. */
+  still?: true;
 };
 
 /**
@@ -131,7 +133,8 @@ function parseFrozenClips(raw: unknown): StitchFrozenClip[] | undefined {
     const sourceDurationMs = typeof rec.sourceDurationMs === "number" && Number.isSafeInteger(rec.sourceDurationMs) && rec.sourceDurationMs > 0 ? rec.sourceDurationMs : undefined;
     if (clipId && (outMs !== null && outMs <= inMs || sourceDurationMs !== undefined && (inMs >= sourceDurationMs || (outMs ?? sourceDurationMs) > sourceDurationMs))) throw invalidInput("The frozen clip range is not valid.", "Review the source trim before exporting.");
     const effects = parseClipEffects(rec);
-    clips.push({ shotId, assetId, inMs, outMs, ...effects, ...(rec.joinIn === "continue" ? { joinIn: "continue" as const } : {}), ...(clipId ? { clipId } : {}), ...(storageKey ? { storageKey } : {}), ...(sourceDurationMs ? { sourceDurationMs } : {}), ...(rec.generationId === null || typeof rec.generationId === "string" ? { generationId: rec.generationId as string | null } : {}) });
+    if (rec.still === true && sourceDurationMs === undefined) throw invalidInput("The photo's length is not valid.", "Export the edit again.");
+    clips.push({ shotId, assetId, inMs, outMs, ...effects, ...(rec.still === true ? { still: true as const } : {}), ...(rec.joinIn === "continue" ? { joinIn: "continue" as const } : {}), ...(clipId ? { clipId } : {}), ...(storageKey ? { storageKey } : {}), ...(sourceDurationMs ? { sourceDurationMs } : {}), ...(rec.generationId === null || typeof rec.generationId === "string" ? { generationId: rec.generationId as string | null } : {}) });
   }
   return clips.length > 0 ? clips : undefined;
 }

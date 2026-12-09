@@ -32,17 +32,18 @@ export function EditorInspector({ mode, shot, clip, look, sound, aspect, disable
 }) {
   const blocking = shotBlocking.use(CAN_BLOCK);
   return <>
-    <InspectorSection label="Clip" summary={shot.effects?.speed ? `${shot.effects.speed}x` : "1x"} open={mode === "clip"}>{clip}</InspectorSection>
+    {shot.media === "still" ? <InspectorSection label="Photo" summary={`${Math.round(((shot.trimOutMs ?? shot.durationMs) - shot.trimInMs) / 100) / 10} s`} open={mode === "clip" || mode === "generation"}>{clip}</InspectorSection>
+      : <InspectorSection label="Clip" summary={shot.effects?.speed ? `${shot.effects.speed}x` : "1x"} open={mode === "clip"}>{clip}</InspectorSection>}
     <InspectorSection label="Look" summary={shot.effects?.crop || shot.effects?.transitionIn ? "Adjusted" : "Original"} open={mode === "effects"}>{look}</InspectorSection>
-    <InspectorSection label="Fix" summary="Prompt and picture" open={mode === "generation"}>
+    {shot.media === "still" ? null : <InspectorSection label="Fix" summary="Prompt and picture" open={mode === "generation"}>
       <div><FieldLabel htmlFor="editor-prompt">Prompt</FieldLabel><textarea id="editor-prompt" value={shot.prompt} onChange={event => onPrompt(event.target.value)} onBlur={onPromptCommit} className="field-area min-h-24 w-full font-mono" /></div>
       <CameraRow value={shot.cameraPresetId} onChange={onCamera} />
       {CAN_BLOCK && blocking ? <blocking.ShotBlocking shot={{ ...shot, durationSec: shot.authoredDurationSec ?? shot.durationSec }} aspect={aspect} busy={disabled} groupId="group_editor_blocking" onPatch={onBlocking} /> : null}
       <button type="button" className="btn-quiet min-h-11" disabled={disabled || !shot.assetId || shot.missing} onClick={() => onGenerative("picture")}>Picture edits</button>
-    </InspectorSection>
+    </InspectorSection>}
     <InspectorSection label="Sound" summary="Tracks and voices" open={mode === "tracks"}>
       {sound}
-      <button type="button" className="btn-quiet min-h-11" disabled={disabled} onClick={() => onGenerative("sound")}>Sound effects, voiceover and lip sync</button>
+      {shot.media === "still" ? null : <button type="button" className="btn-quiet min-h-11" disabled={disabled} onClick={() => onGenerative("sound")}>Sound effects, voiceover and lip sync</button>}
     </InspectorSection>
   </>;
 }

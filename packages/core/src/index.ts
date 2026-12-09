@@ -555,7 +555,7 @@ export { ASPECT_RATIOS, isAspectRatio } from "./types.js";
 export { outputCapabilities, outputIssue, requireNativeOutput, defaultNativeOutput, FALLBACK_MAX_SEC } from "./provider/output-settings.js";
 export type { DurationOptions, OutputCapabilities, StudioOutputCapabilities, NativeOutput, OutputIssue } from "./provider/output-settings.js";
 
-export { parseDeliveryCanvas, normalizeSequenceHistory } from "./editor/sequence.js";
+export { parseDeliveryCanvas, normalizeSequenceHistory, STILL_SOURCE_MS, STILL_DEFAULT_MS } from "./editor/sequence.js";
 export type { DeliveryCanvas, SequenceSnapshot } from "./editor/sequence.js";
 
 export { MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX, SPEED_MIN, TEXT_MAX_CHARS, TRANSITION_KINDS, TRANSITION_MAX_MS, TRANSITION_MIN_MS, VOLUME_MAX, mergeClipEffects, outputMs, parseClipEffects, parseCrop, parseSpeed, parseTexts, parseTransition, parseVolume, validateMusic, validateOverlay } from "./editor/effects.js";

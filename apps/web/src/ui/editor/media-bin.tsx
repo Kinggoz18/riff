@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatTrimTc } from "@riff/core";
 import { getJson } from "@/settings/api";
 import { Card } from "../kit";
@@ -16,19 +16,22 @@ type Still = { assetIds: string[]; name: string };
 type Item = { assetId: string; name: string; kind: "video" | "audio" | "image"; hasPoster?: boolean; durationMs?: number };
 
 /**
- * Clips, stills and sounds to use in the edit. A clip or sound is added to the timeline; a still opens Improve this picture
- * here, and the new picture comes back into this bin (`revision` changes when it is ready).
+ * Clips, photos and sounds to use in the edit. Each is added to the timeline by a click or by dragging it there: a clip and a
+ * photo to the video track (a photo holds for a few seconds, and its picture tools are in the inspector), a sound to the
+ * sound track. `revision` changes when a new picture is ready, so it shows here.
  */
-export function EditorMediaBin({ media, sounds, disabled, revision = 0, onAdd, onImport, onEditStill }: { media: EditorMediaView[]; sounds: EditorMediaView[]; disabled: boolean; revision?: number; onAdd: (assetId: string) => void; onImport: () => void; onEditStill: (still: { assetId: string; name: string }) => void }) {
+export function EditorMediaBin({ media, sounds, disabled, revision = 0, onAdd, onImport, onStills }: { media: EditorMediaView[]; sounds: EditorMediaView[]; disabled: boolean; revision?: number; onAdd: (assetId: string) => void; onImport: () => void; onStills: (stills: Array<{ assetId: string; name: string }>) => void }) {
   const [filter, setFilter] = useState<Filter>("All");
   const [query, setQuery] = useState("");
   const [stills, setStills] = useState<Still[]>([]);
   const [failed, setFailed] = useState(false);
+  const told = useRef(onStills);
+  told.current = onStills;
   useEffect(() => {
     let active = true;
     void getJson<{ items: Still[] }>("/api/library/generated?kind=still&limit=50").then(result => {
       if (!active) return;
-      if (result.ok) setStills(result.data.items);
+      if (result.ok) { setStills(result.data.items); told.current(result.data.items.flatMap(row => row.assetIds[0] ? [{ assetId: row.assetIds[0], name: row.name }] : [])); }
       else setFailed(true);
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
@@ -43,18 +46,18 @@ export function EditorMediaBin({ media, sounds, disabled, revision = 0, onAdd, o
     <div className="editor-bin-search">
       <label className="sr-only" htmlFor="editor-media-search">Search clips</label>
       <input id="editor-media-search" className="field w-full" type="search" placeholder="Search media…" value={query} onChange={event => setQuery(event.target.value)} />
-      <button type="button" className="kit-icon" aria-label="Import clips" title="Import clips" disabled={disabled} onClick={onImport}><span aria-hidden="true">＋</span></button>
+      <button type="button" className="kit-icon" aria-label="Import clips or photos" title="Import clips or photos" disabled={disabled} onClick={onImport}><span aria-hidden="true">＋</span></button>
     </div>
     <div className="editor-bin-filters" role="group" aria-label="Media type">{FILTERS.map(value => <button key={value} type="button" aria-pressed={filter === value} className="btn-quiet min-h-11" onClick={() => setFilter(value)}>{value}</button>)}</div>
     {failed && (filter === "All" || filter === "Stills") ? <p role="status" className="text-muted">Stills could not be loaded.</p> : null}
-    {!matches.length ? <p className="text-muted">{query ? "No matching media." : "No media in this view."}</p> : <ul className="editor-bin-grid">{matches.map(item => <li key={item.assetId} draggable={!disabled && item.kind !== "image"} onDragStart={event => {
-      if (disabled || item.kind === "image") { event.preventDefault(); return; }
+    {!matches.length ? <p className="text-muted">{query ? "No matching media." : "No media in this view."}</p> : <ul className="editor-bin-grid">{matches.map(item => <li key={item.assetId} draggable={!disabled} onDragStart={event => {
+      if (disabled) { event.preventDefault(); return; }
       event.dataTransfer.setData("application/x-riff-editor-asset", item.assetId);
       event.dataTransfer.effectAllowed = "copy";
     }}>
-      <Card name={item.name} label={item.kind === "image" ? `Edit ${item.name}` : `Add ${item.kind === "audio" ? "sound" : "clip"} · ${item.name}`}
+      <Card name={item.name} label={`Add ${item.kind === "audio" ? "sound" : item.kind === "image" ? "photo" : "clip"} · ${item.name}`}
         picture={item.kind === "video" ? <VideoThumbnail assetId={item.assetId} hasPoster={Boolean(item.hasPoster)} className="h-full w-full" /> : item.kind === "image" ? <img src={`/api/media/${item.assetId}?poster=1`} loading="lazy" alt="" /> : <span className="editor-audio-tile" aria-hidden="true">♪</span>}
-        onClick={() => { if (disabled) return; if (item.kind === "image") onEditStill({ assetId: item.assetId, name: item.name }); else onAdd(item.assetId); }}
+        onClick={() => { if (!disabled) onAdd(item.assetId); }}
         meta={item.durationMs ? <span className="font-mono">{formatTrimTc(item.durationMs)}</span> : null}
         menu={item.kind !== "audio" ? <MediaPreviewButton assetId={item.assetId} name={item.name} kind={item.kind} className="kit-icon"><SearchIcon size={18} /></MediaPreviewButton> : null} />
     </li>)}</ul>}

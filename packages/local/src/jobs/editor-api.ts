@@ -57,6 +57,8 @@ export type EditorShot = Shot & {
   markup: MarkupItem[];
   takes: EditorTake[];
   effects: ClipEffects;
+  /** A photo on the timeline (`SequenceClip.media`); absent for video. */
+  media?: "still";
 };
 
 const clipEffectsOf = (clip: ClipEffects): ClipEffects => ({
@@ -263,6 +265,7 @@ export async function readEditor(opts: {
       })(),
       takes,
       effects: clipEffectsOf(clip),
+      ...(clip.media === "still" ? { media: "still" as const } : {}),
     });
   }
   return {
@@ -501,8 +504,15 @@ export async function enqueueEditorExport(opts: {
     if (clip.legacyTrim) throw invalidInput(`Review clip ${i + 1} before exporting.`, "Set In and Out inside its source.");
     if (!clip.assetId) throw invalidInput(`Shot ${i + 1} has no clip yet.`, "Let that shot finish, then stitch.");
     const asset = await opts.repository.getAsset(clip.assetId);
-    if (!asset || asset.ownerId !== opts.ownerId || asset.kind !== "video") {
-      throw invalidInput(`Shot ${i + 1} has no clip yet.`, "Let that shot finish, then stitch.");
+    const still = clip.media === "still";
+    if (!asset || asset.ownerId !== opts.ownerId || asset.kind !== (still ? "image" : "video")) {
+      throw invalidInput(still ? `The photo in place ${i + 1} is missing.` : `Shot ${i + 1} has no clip yet.`, still ? "Remove it or add it again." : "Let that shot finish, then stitch.");
+    }
+    if (still) {
+      // A photo holds for as long as it is trimmed to; it is made into exactly that much video, so it needs no trim.
+      const holdMs = (clip.trimOutMs ?? clip.sourceDurationMs) - clip.trimInMs;
+      frozen.push({ clipId: clip.id, generationId: null, storageKey: asset.storageKey, sourceDurationMs: holdMs, shotId: clip.id, assetId: asset.id, inMs: 0, outMs: null, still: true, ...clipEffectsOf(clip) });
+      continue;
     }
     frozen.push({
       clipId: clip.id, generationId: clip.generationId, storageKey: asset.storageKey, sourceDurationMs: clip.sourceDurationMs,

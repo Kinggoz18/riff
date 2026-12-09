@@ -204,11 +204,12 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") stop(false); };
     window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp); window.addEventListener("pointercancel", onCancel); window.addEventListener("keydown", onKey);
   }
+  const selectedStill = shots.find(shot => shot.id === selectedId)?.media === "still";
   return <Dock variant="timeline" height={height} className="editor-timeline">
     <div className="timeline-toolbar" role="toolbar" aria-label="Timeline tools">
       {TOOLS.map(item => <button key={item.name} type="button" className="kit-icon" aria-label={item.name} aria-keyshortcuts={item.key} title={`${item.name} (${item.key})`} aria-pressed={tool === item.name} disabled={shots.length === 0} onClick={() => { setTool(item.name); if (item.name === "Trim" && selectedId) onOpenTrim(); }}><span aria-hidden="true">{item.glyph}</span></button>)}
       <button type="button" className="kit-icon" aria-label="Text" title="Text" disabled={!selectedId} onClick={onOpenEffects}><span aria-hidden="true">T</span></button>
-      <button type="button" className="kit-icon" aria-label="Generative edits" aria-haspopup="dialog" title="Generative edits (G)" aria-keyshortcuts="G" disabled={disabled || !selectedId} onClick={onGenerative}><span aria-hidden="true">✦</span></button>
+      <button type="button" className="kit-icon" aria-label="Generative edits" aria-haspopup="dialog" title={selectedStill ? "Generative edits are for video clips. A photo's picture tools are in the inspector." : "Generative edits (G)"} aria-keyshortcuts="G" disabled={disabled || !selectedId || selectedStill} onClick={onGenerative}><span aria-hidden="true">✦</span></button>
       <label className="timeline-snap kit-icon" title="Snap to edges"><input type="checkbox" role="switch" aria-label="Snap to edges" checked={snapping} onChange={event => setSnapping(event.target.checked)} /><span aria-hidden="true">⌁</span></label>
       <button ref={optionsButton} type="button" className="kit-icon timeline-options" aria-label="Timeline options" aria-haspopup="dialog" title="Zoom and height" onClick={() => showOptions(true)}><span aria-hidden="true">⌕</span></button>
       {options ? <Sheet title="Timeline options" size="sm" dismiss="light" anchor={optionsButton} onClose={() => showOptions(false)}>
@@ -237,7 +238,7 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
               onSelect(shot.id);
               if (tool === "Trim") onOpenTrim();
             }}>
-              {shot.assetId && !shot.missing ? <VideoThumbnail assetId={shot.assetId} hasPoster={Boolean(shot.posterAssetId)} startMs={shot.trimInMs} className="h-6 w-full" /> : <span className="grid w-full place-items-center bg-surface-2 text-xs text-muted">{shot.missing ? "Missing clip" : String(i + 1).padStart(2,"0")}</span>}
+              {shot.assetId && !shot.missing && shot.media === "still" ? <img src={`/api/media/${shot.assetId}?poster=1`} alt="" loading="lazy" className="h-6 w-full object-cover" data-timeline-still="" /> : shot.assetId && !shot.missing ? <VideoThumbnail assetId={shot.assetId} hasPoster={Boolean(shot.posterAssetId)} startMs={shot.trimInMs} className="h-6 w-full" /> : <span className="grid w-full place-items-center bg-surface-2 text-xs text-muted">{shot.missing ? "Missing clip" : String(i + 1).padStart(2,"0")}</span>}
               <span className="timeline-clip-name">{shot.title || `Clip ${i + 1}`}</span>
               {block === "queued" || block === "generating" || block === "failed" ? <span className="label">{block === "generating" ? "Working" : block === "queued" ? "Queued" : "Failed"}</span> : null}
             </button>

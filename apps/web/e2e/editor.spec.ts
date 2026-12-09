@@ -83,8 +83,8 @@ test("editor empty state", async ({ page }, info) => {
   await page.request.post("/api/planner", { data: { action: "reset" } });
   await page.goto("/editor");
   await expect(page.getByRole("heading", { name: /^editor$/i })).toHaveClass(/sr-only/);
-  await expect(page.getByText("No shots yet.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Import clips", exact: true })).toBeVisible();
+  await expect(page.getByText("Nothing in the edit yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import clips or photos", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
   await snap(page, dir, info, "editor-empty", false);
   await page.getByRole("button", { name: "Editor menu", exact: true }).click();
@@ -144,7 +144,7 @@ test("Editor uses the kit and removes the toolbar, headings, chip tabs and inlin
   expect(issues.violations, JSON.stringify(issues.violations, null, 2)).toEqual([]);
   await snap(page, dir, info, "editor-v3-inspector", false);
   const assets = await openEditorAssets(page);
-  await expect(assets.getByRole("button", { name: "Import clips", exact: true })).toBeVisible();
+  await expect(assets.getByRole("button", { name: "Import clips or photos", exact: true })).toBeVisible();
   await assets.getByRole("button", { name: "Video", exact: true }).click();
   await expect(assets.locator(".kit-card")).toHaveCount(3);
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLVideoElement>(".editor-bin video")].every(video => video.readyState >= 2));
@@ -482,7 +482,7 @@ test("only one Import clips button is visible at a time at every desktop width",
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/editor");
     await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
-    const buttons = page.getByRole("button", { name: /^import clips$/i });
+    const buttons = page.getByRole("button", { name: /^import clips or photos$/i });
     let visible = 0;
     for (let i = 0; i < await buttons.count(); i++) if (await buttons.nth(i).isVisible()) visible += 1;
     expect(visible, `visible Import clips buttons at ${width}px`).toBeLessThanOrEqual(1);
@@ -513,6 +513,49 @@ test("an uploaded sound goes on the sound track and the export carries it", asyn
   const res = await page.request.get((await download.getAttribute("href"))!);
   expect(res.ok()).toBe(true);
   expect((await res.body()).byteLength).toBeGreaterThan(1000);
+});
+
+test("a photo goes on the timeline, holds for the time set, and the export carries it", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await seedPlayable(page);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
+  const { default: sharp } = await import("sharp");
+  const png = await sharp({ create: { width: 320, height: 180, channels: 3, background: "#2050d0" } }).png().toBuffer();
+  await page.locator('input[aria-label="Import clips or photos"]').setInputFiles({ name: "Poster.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator("[data-timeline-still]")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator("[data-editor-still]")).toBeVisible();
+  // A photo's own tools: how long it holds, Improve and Remove background; generative edits are for clips.
+  await openEditorControls(page, "Photo");
+  const hold = page.getByLabel("Holds for (s)", { exact: true });
+  await expect(hold).toHaveValue("3");
+  await expect(page.getByRole("button", { name: "Remove background", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Improve this picture", exact: true })).toBeEnabled();
+  await hold.fill("2"); await hold.press("Enter");
+  type Shots = { shots: Array<{ media?: string; trimInMs: number; trimOutMs: number | null; durationMs: number; effects?: { speed?: number } }> };
+  const played = (shot: Shots["shots"][number]) => ((shot.trimOutMs ?? shot.durationMs) - shot.trimInMs) / (shot.effects?.speed || 1);
+  await expect.poll(async () => { const data = await (await page.request.get("/api/editor")).json() as Shots; const still = data.shots.find(shot => shot.media === "still"); return still ? played(still) : 0; }).toBe(2000);
+  await snap(page, dir, info, "editor-photo", false);
+  await closeEditorControls(page);
+  await expect(page.getByRole("button", { name: "Generative edits", exact: true })).toBeDisabled();
+  const expected = ((await (await page.request.get("/api/editor")).json()) as Shots).shots.reduce((sum, shot) => sum + played(shot), 0) / 1000;
+  await exportEditor(page);
+  const download = page.getByRole("link", { name: /^download$/i });
+  await expect(download).toBeVisible({ timeout: 120_000 });
+  const res = await page.request.get((await download.getAttribute("href"))!);
+  expect(res.ok()).toBe(true);
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const { default: ffprobe } = await import("ffprobe-static");
+  const scratch = mkdtempSync(join(tmpdir(), "riff-photo-export-"));
+  try {
+    const file = join(scratch, "export.mp4");
+    writeFileSync(file, await res.body());
+    const length = Number(spawnSync(ffprobe.path, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { encoding: "utf8" }).stdout.trim());
+    expect(Math.abs(length - expected)).toBeLessThan(0.3);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
 test("compare shows two variants", async ({ page }) => {

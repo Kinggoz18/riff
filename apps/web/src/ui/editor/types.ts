@@ -18,6 +18,8 @@ export type EditorShotView = Shot & {
   markup: MarkupItem[];
   takes: EditorTakeView[];
   effects?: ClipEffects;
+  /** A photo on the timeline: it holds for its length and offers picture tools instead of a clip's. */
+  media?: "still";
   /** Mirrors of effects the shared timeline helpers read. */
   speed?: number;
   transitionMs?: number;

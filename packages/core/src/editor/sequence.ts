@@ -14,7 +14,16 @@ export type SequenceClip = ClipEffects & {
   trimOutMs: number | null;
   /** Original bounds when a legacy range exceeded the playable source. */
   legacyTrim?: { trimInMs: number; trimOutMs: number | null };
+  /**
+   * A photo on the timeline: it holds for as long as its trim says, made into video when the edit is exported. Its source
+   * runs `STILL_SOURCE_MS`, so its length is set and trimmed like any clip's.
+   */
+  media?: "still";
 };
+
+/** How long a photo may hold on the timeline, and how long it holds when first added. */
+export const STILL_SOURCE_MS = 60_000;
+export const STILL_DEFAULT_MS = 3_000;
 export type DeliveryCanvas = { width: number; height: number; fit: "crop" | "pad" };
 export type SequenceSnapshot = { clips: SequenceClip[]; canvas: DeliveryCanvas | null; overlays: OverlayClip[]; music: MusicClip[] };
 export type Sequence = SequenceSnapshot & { projectId: string; revision: number; canUndo: boolean; canRedo: boolean };
@@ -81,6 +90,7 @@ export function validateSequenceClips(clips: SequenceClip[]): void {
     for (const id of [clip.shotId, clip.assetId, clip.generationId]) if (id !== null && (typeof id !== "string" || !id)) throw invalidInput("The clip is not valid.", "Reload the edit.");
     if (typeof clip.title !== "string" || !clip.title.trim()) throw invalidInput("The clip needs a name.", "Name the clip.");
     if (clip.followShot !== undefined && typeof clip.followShot !== "boolean") throw invalidInput("The clip selection is not valid.", "Reload the edit.");
+    if (clip.media !== undefined && clip.media !== "still") throw invalidInput("The clip is not valid.", "Reload the edit.");
     const end = clip.trimOutMs ?? clip.sourceDurationMs;
     if (!integer(clip.sourceDurationMs) || clip.sourceDurationMs < 1 || !integer(clip.trimInMs) || clip.trimInMs < 0 || !integer(end) || end > clip.sourceDurationMs || end <= clip.trimInMs) {
       throw invalidInput("The trim is outside this clip.", "Keep In and Out inside the source, with Out after In.");
@@ -198,9 +208,10 @@ export function validateSequenceLinks(ownerId: string, projectId: string, clips:
       const provenance = clip.generationId ? records.generation(clip.generationId) : null;
       const ownedMissingOutput = provenance?.ownerId === ownerId && provenance.outputAssetId === clip.assetId;
       if (!asset && !knownAssets.has(clip.assetId) && !ownedMissingOutput) throw invalidInput("This clip is missing.", "Choose another clip.");
-      if (asset && (asset.ownerId !== ownerId || asset.kind !== "video")) throw invalidInput("The clip does not belong to this edit.", "Choose an owned video.");
-      if (asset?.durationSec && Math.round(asset.durationSec * 1000) !== clip.sourceDurationMs) throw invalidInput("The clip duration changed.", "Reload the source before trimming.");
-      if (asset && !asset.durationSec && !knownAssets.has(clip.assetId)) throw invalidInput("The clip duration is missing.", "Import the clip again.");
+      if (asset && (asset.ownerId !== ownerId || asset.kind !== (clip.media === "still" ? "image" : "video"))) throw invalidInput("The clip does not belong to this edit.", "Choose an owned video or photo.");
+      if (clip.media === "still" && clip.sourceDurationMs !== STILL_SOURCE_MS) throw invalidInput("The photo's length is not valid.", "Add the photo again.");
+      if (clip.media !== "still" && asset?.durationSec && Math.round(asset.durationSec * 1000) !== clip.sourceDurationMs) throw invalidInput("The clip duration changed.", "Reload the source before trimming.");
+      if (clip.media !== "still" && asset && !asset.durationSec && !knownAssets.has(clip.assetId)) throw invalidInput("The clip duration is missing.", "Import the clip again.");
     }
     if (clip.generationId) {
       const generation = records.generation(clip.generationId);

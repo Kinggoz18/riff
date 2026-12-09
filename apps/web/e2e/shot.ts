@@ -42,13 +42,13 @@ export async function snap(page: Page, dir: string, info: TestInfo, stem: string
   await page.screenshot({ path: join(dir, name), fullPage });
 }
 
-export async function openEditorControls(page: Page, group: "Clip" | "Effects" | "Tracks" | "Generation" | "Review") {
+export async function openEditorControls(page: Page, group: "Clip" | "Effects" | "Tracks" | "Generation" | "Review" | "Photo") {
   await page.locator(".editor-v3.editor-ready").waitFor();
   const inspector = page.locator(".kit-inspector");
   const toggle = page.getByRole("button", { name: "Inspector", exact: true });
   if (await toggle.getAttribute("aria-pressed") !== "true") await toggle.click();
   await inspector.getByRole("tab", { name: group === "Review" ? "Review" : "Settings", exact: true }).click();
-  const sections = group === "Effects" ? ["Clip", "Look"] : group === "Tracks" ? ["Sound"] : group === "Generation" ? ["Fix"] : group === "Clip" ? ["Clip"] : [];
+  const sections = group === "Effects" ? ["Clip", "Look"] : group === "Tracks" ? ["Sound"] : group === "Generation" ? ["Fix"] : group === "Clip" ? ["Clip"] : group === "Photo" ? ["Photo"] : [];
   for (const label of sections) {
     const section = inspector.locator("details.kit-inspector-section").filter({ has: page.locator("summary > .label", { hasText: new RegExp(`^${label}$`) }) });
     if (await section.getAttribute("open") === null) await section.locator("summary").click();

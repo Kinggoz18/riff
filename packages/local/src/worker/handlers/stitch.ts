@@ -28,7 +28,7 @@ import { extractPoster, probeMedia } from "../../ffmpeg/poster.js";
 import type { AgentLog } from "../../ledger/agent-log.js";
 import { finishWithGuard, planClipFinish } from "../../ffmpeg/finish.js";
 import { stitch } from "../../ffmpeg/stitch.js";
-import { dropFirstFrame, flattenAlpha, trimAudio, trimClip } from "../../ffmpeg/trim.js";
+import { dropFirstFrame, flattenAlpha, stillToClip, trimAudio, trimClip } from "../../ffmpeg/trim.js";
 import { measureJoin } from "../../ffmpeg/join-check.js";
 import { applyGain, measureSound, speechSpans } from "../../ffmpeg/sound.js";
 import { captionChunks, CAPTION_STYLE, MAX_CLIP_TEXTS } from "../../jobs/planner-sound.js";
@@ -109,7 +109,13 @@ export function createStitchHandler(getDeps: () => StitchHandlerDeps): JobHandle
         const dest = join(tmp, `${stem}.mp4`);
         if (!(prior.phase === "encode" && (await exists(dest)))) {
           const key = spec.storageKey ?? asset!.storageKey;
-          if (/\.webm$/i.test(key)) {
+          if (spec.still) {
+            // A photo on the timeline: made into a clip as long as it holds, over its background where it is transparent.
+            const picture = join(tmp, `${stem}-still${/\.(png|jpe?g|webp)$/i.exec(key)?.[0] ?? ".png"}`);
+            await writeObjectFile(deps.storage, key, picture);
+            const size = await probeMedia(picture);
+            await stillToClip(picture, dest, spec.sourceDurationMs ?? 3000, spec.background ?? "#000000", size.width ?? 1280, size.height ?? 720, signal);
+          } else if (/\.webm$/i.test(key)) {
             // A transparent clip on the main track is laid over its background colour first (black unless set).
             const alpha = join(tmp, `${stem}-alpha.webm`);
             await writeObjectFile(deps.storage, key, alpha);

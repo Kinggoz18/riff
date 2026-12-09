@@ -29,6 +29,7 @@ export function EditorPlayer({
   fit = "pad",
   area,
   frameAction,
+  still = false,
 }: {
   assetId: string | null;
   missing: boolean;
@@ -55,6 +56,8 @@ export function EditorPlayer({
   area?: EditRegion | null;
   /** An action on the frame in view, beside Play. */
   frameAction?: ReactNode;
+  /** A photo on the timeline: shown as it is, held for its length on its own clock, with the same crop, zoom and text. */
+  still?: boolean;
 }) {
   const localRef = useRef<HTMLVideoElement>(null);
   const videoRefUsed = videoRef ?? localRef;
@@ -93,9 +96,26 @@ export function EditorPlayer({
     return () => cancelAnimationFrame(raf);
   }, [playing, hasText, videoRefUsed, trimInMs, endMs]);
 
+  // A photo has no media clock: it holds on this one, from where the playhead is to the end of its length.
+  const stillAt = useRef(seekMs ?? trimInMs);
+  useEffect(() => {
+    if (!still || !playing) return;
+    let raf = 0, last = performance.now();
+    const tick = (now: number) => {
+      stillAt.current = Math.min(endMs, stillAt.current + (now - last)); last = now;
+      const t = stillAt.current;
+      setLiveMs(t); setSourceTime(t); onTimeRef.current?.(t);
+      if (t >= endMs) { stillAt.current = trimInMs; finishClip(); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [still, playing, trimInMs, endMs]);
+
   useEffect(() => {
     ended.current = false;
     setSourceTime(seekMs ?? trimInMs);
+    if (still) { stillAt.current = Math.max(trimInMs, Math.min(endMs, seekMs ?? trimInMs)); setLiveMs(stillAt.current); }
   }, [assetId, trimInMs, trimOutMs, seekRevision]);
 
   useEffect(() => {
@@ -155,7 +175,13 @@ export function EditorPlayer({
           </div>
         ) : assetId ? (
           <>
-            <video
+            {still ? <img
+              src={`/api/media/${assetId}`}
+              alt=""
+              data-editor-still=""
+              className="aspect-video w-full bg-black"
+              style={{ objectFit: fit === "crop" ? "cover" : "contain", ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
+            /> : <video
               ref={videoRefUsed}
               src={`/api/media/${assetId}`}
               className="aspect-video w-full bg-black"
@@ -170,11 +196,11 @@ export function EditorPlayer({
                 onPlaying(false);
               }}
               onEnded={finishClip}
-            />
+            />}
             {(effects?.texts ?? []).filter(text => { const at = (liveMs - trimInMs) / speed; return at >= text.startMs && at < text.endMs; }).map(text => (
               <span key={text.id} className="editor-preview-text" style={{ top: `${text.y * 100}%`, fontSize: Math.max(10, text.size * frameHeight), color: text.color }}>{text.text}</span>
             ))}
-            {onMarkupAdd ? (
+            {onMarkupAdd && !still ? (
               <MarkupOverlay items={markup ?? []} tool={markupTool ?? null} noteText={noteText ?? ""} onAdd={onMarkupAdd} />
             ) : null}
             {area ? <AreaBox box={area} quiet /> : null}

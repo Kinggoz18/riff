@@ -91,6 +91,18 @@ export async function flattenAlpha(input: string, output: string, background: st
 }
 
 /**
+ * A photo as a clip of `durationMs`, at its own size (made even), over `background` where it is transparent (a cutout), at
+ * 30 frames a second and with no sound, so the edit treats it like any other clip.
+ */
+export async function stillToClip(input: string, output: string, durationMs: number, background: string, width: number, height: number, signal?: AbortSignal): Promise<void> {
+  const colour = /^#[0-9a-f]{6}$/i.test(background) ? background.slice(1) : "000000";
+  const w = Math.max(2, Math.round(width / 2) * 2), h = Math.max(2, Math.round(height / 2) * 2);
+  await run(["-y", "-f", "lavfi", "-i", `color=c=0x${colour}:s=${w}x${h}:r=30`, "-loop", "1", "-framerate", "30", "-i", input,
+    "-filter_complex", `[1:v]scale=${w}:${h},format=rgba[fg];[0:v][fg]overlay=0:0:format=auto,format=yuv420p[v]`, "-map", "[v]",
+    "-t", (Math.max(1, durationMs) / 1000).toFixed(3), "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output], signal);
+}
+
+/**
  * A voice laid into a sound of a set length: silence up to `startMs`, the voice, then silence to `totalSec`. A voice that
  * would run past the end is kept whole from the start it fits at. Mono or stereo as it came, 48 kHz WAV.
  */
