@@ -1,5 +1,6 @@
 "use client";
 
+import { AppPicker } from "./app-picker";
 import { offerUndo } from "@/ui/undo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { extensionCallUsd, usdToMicros, type Estimate, type ExtensionCost, type ExtensionInput } from "@riff/core";
@@ -321,9 +322,9 @@ export function SettingsExtensions() {
               <span className="inline-flex items-center gap-2" data-paid-jobs={snap?.mcpSpend ? "on" : "off"}><span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${snap?.mcpSpend ? "bg-volt" : "bg-muted"}`} />Paid jobs are {snap?.mcpSpend ? "on" : "off"}</span>
             </p>
           </div>
-          <div>
-            <FieldLabel htmlFor="connect-app">Your AI app</FieldLabel>
-            <Select id="connect-app" ariaLabel="Your AI app" value={client?.id ?? ""} disabled={!launch} emptyLabel="Choose" options={(launch?.clients ?? []).map((row) => ({ value: row.id, label: row.label }))} onChange={(next) => { setClientId(next); setCopied(false); }} />
+          <div className="grid gap-2">
+            <p className="label text-xs">Your AI app</p>
+            <AppPicker apps={launch?.clients ?? []} value={client?.id ?? null} disabled={!launch} onChange={(next) => { setClientId(next); setCopied(false); }} />
           </div>
           {client ? <p className="text-xs text-muted">{launch?.ready ? "" : "Replace the paths with your Riff folder. "}{client.where}</p> : null}
           <pre className="guide-code min-w-0 max-w-full" data-mcp-config="" data-mcp-client={client?.id ?? ""} data-mcp-ready={launch?.ready ? "true" : "false"} tabIndex={0}>{client?.text ?? ""}</pre>

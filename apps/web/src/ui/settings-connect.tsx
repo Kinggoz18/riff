@@ -1,10 +1,10 @@
 "use client";
 
+import { AppPicker } from "./app-picker";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
-import { Select } from "./select";
 
 type Block = { id: string; label: string; kind: "command" | "file" | "address"; where: string; text: string; link?: { label: string; href: string } };
 type Grant = { id: string; name: string; scopes: string[]; dailyCapMicroUsd: number | null; lastUsedAt: string | null; createdAt: string };
@@ -78,9 +78,9 @@ export function SettingsConnect() {
               {data?.apps.length ? `${data.apps.length} ${data.apps.length === 1 ? "app" : "apps"} connected` : "No app yet"}
             </p>
           </div>
-          <div>
-            <FieldLabel htmlFor="connect-app">Your AI app</FieldLabel>
-            <Select id="connect-app" ariaLabel="Your AI app" value={client?.id ?? ""} disabled={!data} emptyLabel="Choose" options={(data?.clients ?? []).map((row) => ({ value: row.id, label: row.label }))} onChange={(next) => { setClientId(next); setCopied(false); }} />
+          <div className="grid gap-2">
+            <p className="label text-xs">Your AI app</p>
+            <AppPicker apps={data?.clients ?? []} value={client?.id ?? null} disabled={!data} onChange={(next) => { setClientId(next); setCopied(false); }} />
           </div>
           {client ? <p className="text-xs text-muted">{client.where}</p> : null}
           <pre className="guide-code min-w-0 max-w-full" data-mcp-remote={client?.id ?? ""} tabIndex={0}>{client?.text ?? ""}</pre>

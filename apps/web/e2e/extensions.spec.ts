@@ -1,6 +1,7 @@
 import { cpSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./test";
+import { shotDir } from "./shot";
 
 const SERVER = `let b="";process.stdin.on("data",c=>{b+=c;let i;while((i=b.indexOf("\\n"))>=0){const l=b.slice(0,i);b=b.slice(i+1);if(!l.trim())continue;const m=JSON.parse(l);if(m.id===undefined)continue;const r=x=>process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result:x})+"\\n");m.method==="initialize"?r({protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"fake"}}):r({content:[{type:"text",text:"noted: "+m.params.arguments.prompt}]})}});`;
 
@@ -307,9 +308,12 @@ test("Connect apps gives each AI app its own entry, with this install's paths", 
   expect(command).not.toContain("/path/to/");
   await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
 
+  // Each app is a button with its mark and name, chosen in one click.
+  const apps = page.getByRole("radiogroup", { name: "Your AI app" });
+  await expect(apps.getByRole("radio", { name: "Claude Code", exact: true })).toHaveAttribute("aria-checked", "true");
   const pick = async (name: string) => {
-    await page.getByRole("combobox", { name: "Your AI app" }).click();
-    await page.getByRole("option", { name }).click();
+    await apps.getByRole("radio", { name, exact: true }).click();
+    await expect(apps.getByRole("radio", { name, exact: true })).toHaveAttribute("aria-checked", "true");
   };
   await pick("Claude Desktop");
   await expect(entry).toHaveAttribute("data-mcp-client", "claude-desktop");
@@ -325,4 +329,5 @@ test("Connect apps gives each AI app its own entry, with this install's paths", 
     await pick(name);
     await expect(entry).toContainText("scripts/mcp.mjs");
   }
+  await apps.screenshot({ path: join(shotDir("extensions"), `app-picker-${page.viewportSize()?.width ?? 0}.png`) });
 });
