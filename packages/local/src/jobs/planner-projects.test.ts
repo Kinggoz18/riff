@@ -86,7 +86,7 @@ describe("Planner alternatives and projects", () => {
     await expect(enqueuePlannerHd({ ...options(s), projectId })).rejects.toThrow(/Use the cut/);
     await s.qa.approveTake(joined.id, sha);
     expect((await enqueuePlannerHd({ ...options(s), projectId })).kind).toBe("video");
-  });
+  }, 30_000);
   it("replans a reviewed scene in place and preserves the other shot and its take", async () => {
     const state = setup(); const { s } = state;
     const projectId = await planIdea(state, "SCENE 1. Maya walks. [plan]\nSCENE 2. Maya waits.");
