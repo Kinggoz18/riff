@@ -535,6 +535,14 @@ test("a photo goes on the timeline, holds for the time set, and the export carri
   type Shots = { shots: Array<{ media?: string; trimInMs: number; trimOutMs: number | null; durationMs: number; effects?: { speed?: number } }> };
   const played = (shot: Shots["shots"][number]) => ((shot.trimOutMs ?? shot.durationMs) - shot.trimInMs) / (shot.effects?.speed || 1);
   await expect.poll(async () => { const data = await (await page.request.get("/api/editor")).json() as Shots; const still = data.shots.find(shot => shot.media === "still"); return still ? played(still) : 0; }).toBe(2000);
+  // Saved as a picture of its own, at its size, beside the original in Assets.
+  await page.getByRole("button", { name: "Save to Assets", exact: true }).click();
+  const savedLine = page.getByRole("status").filter({ hasText: "Saved as Poster edited" });
+  await expect(savedLine).toBeVisible({ timeout: 30_000 });
+  const savedId = new URL((await savedLine.getByRole("link", { name: "See it in Assets" }).getAttribute("href"))!, page.url()).searchParams.get("id")!;
+  const savedPicture = await page.request.get(`/api/media/${savedId}`);
+  expect(savedPicture.ok()).toBe(true);
+  expect(await sharp(await savedPicture.body()).metadata()).toMatchObject({ width: 320, height: 180, format: "png" });
   await snap(page, dir, info, "editor-photo", false);
   await closeEditorControls(page);
   await expect(page.getByRole("button", { name: "Generative edits", exact: true })).toBeDisabled();

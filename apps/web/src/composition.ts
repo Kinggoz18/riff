@@ -1615,6 +1615,10 @@ export async function runEditorAction(body: {
       repository: s.repository,
     });
   }
+  if (action === "save-picture") {
+    // A photo on the timeline, as the preview shows it, saved as a picture in Assets. Made here; nothing is spent.
+    return rt.saveEditorPicture({ ownerId: user.id, projectId, clipId: typeof body.clipId === "string" ? body.clipId : "", repository: s.repository, storage: s.getStorage() });
+  }
   if (action === "save-markup") {
     return rt.saveEditorMarkup({
       ownerId: user.id,

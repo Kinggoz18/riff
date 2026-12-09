@@ -877,7 +877,14 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         clip={selected.media === "still" ? <StillTools shot={selected} disabled={editLocked || !selected.assetId || selected.missing}
           onHold={ms => onTrim(selected.id, 0, ms)}
           onImprove={() => selected.assetId && setImprove({ target: { media: "image", assetId: selected.assetId, name: selected.title || "Photo" }, clipId: selected.id })}
-          onRemoveBackground={() => selected.assetId && setCutout({ assetId: selected.assetId, name: selected.title || "Photo", clipId: selected.id, kind: "image" })} />
+          onRemoveBackground={() => selected.assetId && setCutout({ assetId: selected.assetId, name: selected.title || "Photo", clipId: selected.id, kind: "image" })}
+          onSavePicture={async () => {
+            if (!await edits.flush()) return { error: "The edit could not be saved. Try again." };
+            const got = await sendJson<{ assetId: string; name: string }>("/api/editor", "POST", { action: "save-picture", projectId: projectRef.current, clipId: selected.id });
+            if (!got.ok) return { error: `${got.message} ${got.hint}`.trim() };
+            setBinRevision(value => value + 1);
+            return got.data;
+          }} />
           : <><EffectsPanel section="clip" {...effectsProps} /><TrimFields clip={selected} draft={trim} disabled={editLocked} onChange={next => {
           setTrimDraft(next);
           const range = parseTrim(next, selected.durationMs);

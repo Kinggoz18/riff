@@ -150,7 +150,11 @@ export function textSvg(text: ClipText, width: number, height: number, dir: stri
  * looks as the preview does on any machine, whatever fonts it has.
  */
 export async function renderTextImage(path: string, text: ClipText, width: number, height: number, dir = textFontsDir()): Promise<void> {
+  await writeFile(path, await textImage(text, width, height, dir));
+}
+
+/** The same text picture as a PNG in memory, for laying over a still (Save as a picture). */
+export async function textImage(text: ClipText, width: number, height: number, dir = textFontsDir()): Promise<Buffer> {
   const { default: sharp } = await import("sharp");
-  const png = dir ? await sharp(Buffer.from(textSvg(text, width, height, dir))).png().toBuffer() : await systemTextImage(text, width, height);
-  await writeFile(path, png);
+  return dir ? sharp(Buffer.from(textSvg(text, width, height, dir))).png().toBuffer() : systemTextImage(text, width, height);
 }
