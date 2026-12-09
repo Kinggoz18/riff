@@ -1,10 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { EDIT_RESULT, LOCAL, RECAST_MODELS, assertEditPayload, creditsToMicroUsd, microUsdToCredits, notFound, usdToMicros, type Deployment, type EditOp, type HashFactory, type JobQueue, type MicroUsd, type ReferenceUse, type Repository, type Storage, type UsageMeter } from "@riff/core";
+import { EDIT_RESULT, PART_MIN_SEC, PART_OPS, editPartSec, LOCAL, RECAST_MODELS, assertEditPayload, creditsToMicroUsd, microUsdToCredits, notFound, usdToMicros, type Deployment, type EditOp, type HashFactory, type JobQueue, type MicroUsd, type ReferenceUse, type Repository, type Storage, type UsageMeter } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
 import type { AgentLog } from "../ledger/agent-log.js";
-import { enqueueEditJob } from "../jobs/edit-api.js";
+import { enqueueEditJob, readEditChoices } from "../jobs/edit-api.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
 import { enqueueRecastJob, type EnqueueRecastBody } from "../jobs/recast-api.js";
 import { withToolWork } from "../jobs/tool-work.js";
@@ -177,6 +177,27 @@ function confirmationValid(deps: McpDeps, fields: string[], token: string): bool
  */
 export const MCP_EDIT_OPS = ["fix", "extend", "bridge", "reframe", "upscale", "sfx", "music"] as const satisfies readonly EditOp[];
 type McpEditOp = (typeof MCP_EDIT_OPS)[number];
+/** The edits that may work on a part of a clip (`PART_OPS`): only that part is sent to the model and priced. */
+export const MCP_PART_OPS: readonly McpEditOp[] = MCP_EDIT_OPS.filter((op) => PART_OPS.includes(op));
+
+/** The longest part each edit's model takes now, read as the Editor's sheet reads it; null where it states none. */
+async function partLimits(deps: McpDeps): Promise<Partial<Record<McpEditOp, { minSec: number | null; maxSec: number | null }>>> {
+  if (!deps.spend) return {};
+  try {
+    const read = readEditChoices({ settings: deps.settings, secrets: deps.spend.secrets });
+    const choices = await Promise.race([read, new Promise<null>((done) => setTimeout(() => done(null), 3000))]);
+    const out: Partial<Record<McpEditOp, { minSec: number | null; maxSec: number | null }>> = {};
+    for (const op of MCP_PART_OPS) { const clip = choices?.clips[op]; if (clip) out[op] = { minSec: clip.minSec, maxSec: clip.maxSec }; }
+    return out;
+  } catch { return {}; }
+}
+
+/** One line for edit_clip's description: the longest part each edit takes now, so an app chooses a part before it asks. */
+async function partLimitsLine(deps: McpDeps): Promise<string> {
+  const limits = await partLimits(deps);
+  const said = MCP_PART_OPS.flatMap((op) => (limits[op]?.maxSec ? [`${op} up to ${limits[op]!.maxSec} s`] : []));
+  return said.length ? `The longest part each takes at a time: ${said.join(", ")}.` : "";
+}
 
 /** What one spending call would start: its quote, the line that must be priced, whether it makes video, and how to start it. */
 type SpendPlan = {
@@ -304,7 +325,8 @@ function spendingTools(deps: McpDeps): Tool[] {
       name: "edit_clip",
       description: [
         "Change a clip in the library with one of the Editor's edits; the result is a new library item and the clip stays as it was.",
-        "op: fix changes how a marked area looks (prompt, region as fractions of the frame, startMs and endMs); extend adds seconds (1 or more) to the end; bridge makes a clip from assetId to secondAssetId; reframe changes the shape (aspectRatio); upscale makes it sharper; sfx makes sound effects for it (prompt); music makes an instrumental bed from prompt and durationSec, with no clip.",
+        "op: fix changes how a marked area looks (prompt, region as fractions of the frame); extend adds seconds (1 or more) to the end; bridge makes a clip from assetId to secondAssetId; reframe changes the shape (aspectRatio); upscale makes it sharper; sfx makes sound effects for it (prompt); music makes an instrumental bed from prompt and durationSec, with no clip.",
+        `startMs and endMs, in the clip's own time, choose the part to edit for ${MCP_PART_OPS.join(", ")}: only that part is sent and priced (at least ${PART_MIN_SEC} s). Fix puts the change back into the whole clip, and a sound lands under its part; reframe and upscale make the part a new clip.`,
         ...guardWords(deps, "edit_clip"),
       ].join(" "),
       inputSchema: {
@@ -324,10 +346,16 @@ function spendingTools(deps: McpDeps): Tool[] {
           if (!op) throw bad(`op must be one of ${MCP_EDIT_OPS.join(", ")}.`);
           const source = op === "music" ? null : await ownAsset(deps, args.assetId, "video", "assetId");
           if (op === "bridge") await ownAsset(deps, args.secondAssetId, "video", "secondAssetId");
-          const durationSec = source ? source.durationSec ?? 4 : typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 30;
+          const clipSec = source ? source.durationSec ?? 4 : typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 30;
+          const part = { op, startMs: typeof args.startMs === "number" ? args.startMs : null, endMs: typeof args.endMs === "number" ? args.endMs : null };
+          // A part goes in place of the whole: it is what is priced, and what must fit the model.
+          const durationSec = source ? editPartSec(part, clipSec) : clipSec;
+          const limit = source && MCP_PART_OPS.includes(op) ? (await partLimits(deps))[op] : undefined;
+          if (limit?.maxSec && durationSec > limit.maxSec + 0.05) throw toolError(`This edit takes up to ${limit.maxSec} s at a time, and ${part.startMs === null ? "the clip" : "this part"} is ${Math.round(durationSec * 10) / 10} s. Give startMs and endMs for a part of at most ${limit.maxSec} s.`);
+          if (limit?.minSec && durationSec < limit.minSec) throw toolError(`This edit needs at least ${limit.minSec} s. Give startMs and endMs for a longer part.`);
           const body: Record<string, unknown> = {
             op, assetId: source?.id ?? null, secondAssetId: op === "bridge" ? str(args.secondAssetId) : null, prompt: str(args.prompt) ?? "",
-            seconds: args.seconds, aspectRatio: args.aspectRatio, region: args.region, startMs: args.startMs, endMs: args.endMs, durationSec,
+            seconds: args.seconds, aspectRatio: args.aspectRatio, region: args.region, startMs: args.startMs, endMs: args.endMs, durationSec: clipSec,
           };
           // The edit's own rules (a prompt for a fix, a shape for reframe, and so on) are checked before it is priced.
           assertEditPayload({ ...body, provider: "check", modelId: "check" });
@@ -422,7 +450,10 @@ export function createMcpHandler(deps: McpDeps, extraTools: Tool[] = []) {
       case "ping":
         return ok({});
       case "tools/list":
-        return ok({ tools: all().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
+      {
+        const limits = all().some((t) => t.name === "edit_clip") ? await partLimitsLine(deps) : "";
+        return ok({ tools: all().map((t) => ({ name: t.name, description: t.name === "edit_clip" && limits ? `${t.description} ${limits}` : t.description, inputSchema: t.inputSchema })) });
+      }
       case "tools/call": {
         const name = str(msg.params?.name);
         const tool = [...all(), ...spending].find((t) => t.name === name);

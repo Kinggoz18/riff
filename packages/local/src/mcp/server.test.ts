@@ -231,11 +231,15 @@ describe("MCP server, as the online service answers", () => {
     expect((await handle(call(7, "edit_clip", { op: "speech", assetId: "clip", maxCredits: 50, idempotencyKey: "e4" })))!.error?.code).toBe(-32602);
     expect((await handle(call(8, "edit_clip", { op: "upscale", assetId: "face", maxCredits: 50, idempotencyKey: "e5" })))!.error?.code).toBe(-32602);
 
+    // A part of a clip is what is sent and priced, and the description says which edits take one.
+    expect(edit.description).toMatch(/startMs and endMs[^.]*fix, reframe, upscale, sfx/);
+    const part = text(await handle(call(11, "edit_clip", { op: "reframe", assetId: "clip", aspectRatio: "9:16", startMs: 0, endMs: 1000, maxCredits: 50, idempotencyKey: "p1" })));
+    expect(part.estimate.lines).toEqual([{ label: "Edit", price: { credits: 10 } }]);
     const recast = await handle(call(9, "recast_video", { sourceAssetId: "clip", people: [{ assetId: "face", name: "Ada" }], prompt: "The woman becomes Ada.", maxCredits: 50, idempotencyKey: "r1" }));
     expect(text(recast).job).toMatchObject({ kind: "recast", status: "queued" });
     const notTheirs = await handle(call(10, "recast_video", { sourceAssetId: "clip", people: [{ assetId: "theirs" }], maxCredits: 50, idempotencyKey: "r2" }));
     expect(notTheirs!.result).toMatchObject({ isError: true });
-    expect((await s.jobQueue.list({ ownerId: "local" })).items.map((job) => job.kind).sort()).toEqual(["edit", "recast"]);
+    expect((await s.jobQueue.list({ ownerId: "local" })).items.map((job) => job.kind).sort()).toEqual(["edit", "edit", "recast"]);
     // A note under the price may say "the model"; a model's or provider's name, or a model field, may not.
     for (const answer of [quote, raw, recast]) expect(JSON.stringify(answer)).not.toMatch(/model\\?"|luma|minimax|h3-max|kling|mmaudio|\bfal\b|replicate|microUsd/i);
     s.db.close();
