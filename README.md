@@ -80,7 +80,7 @@ For live calls from a checkout, run `npm run setup`, then `npm start`. Setup dow
 
 - **Home:** one prompt box, starting formats and your recent projects.
 - **Create:** video and images, with cast, references, camera moves and style packs.
-- **Editor:** a timeline with trim, text, sound, generative edits, Compare and export.
+- **Editor:** a timeline of clips and photos with trim, text you drag into place (three fonts, four styles), sound, generative edits, Remove background, Compare and export; a photo can also be saved as a picture.
 - **Recast:** keeps a clip's motion and swaps who or what is in it. The one-step H3 Recast is a normal mode.
 - **Assets:** everything you upload and make, and the cast members you reuse.
 - **History:** every take, its model and its cost. Settings, Budget sets call and retry caps.

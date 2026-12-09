@@ -50,7 +50,7 @@ Colors and fonts are CSS variables in `apps/web/src/app/globals.css`, mapped to 
 
 ## Tools and worker paths
 
-Generate owns video, stills and style mode. Avatars reuse the image handler for views. Planner owns shot lists, storyboard sheets and last-frame chaining. Stitch and export preserve sound; Editor owns trim, mark-up and comparison. Recast uses the same queue, artifact store, paid-call wrapper and draft-to-HD gate.
+Generate owns video, stills and style mode. Avatars reuse the image handler for views. Planner owns shot lists, storyboard sheets and last-frame chaining. Stitch and export preserve sound; Editor owns trim, mark-up and comparison; photos on its timeline are made into video at export (`stillToClip`), and text is drawn as shapes from the bundled letter outlines (`packages/local/assets/fonts`, `text-image.ts`), so exports match the preview on any machine. Recast uses the same queue, artifact store, paid-call wrapper and draft-to-HD gate.
 
 Calls use the provider selected for their model role. Visual inputs (refs, packs, avatars, frames, QA) pick a connected model whose schema accepts those stills. Live adapters submit on the ordinary endpoint. A role with no face-capable model stops before HTTP and names the role. The fake provider tags those requests with a distinct prediction id. Masked Describe frames retain their vision path.
 

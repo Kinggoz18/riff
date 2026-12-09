@@ -125,7 +125,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     kind: "tool",
     id: "editor",
     name: "Editor",
-    what: "Edit your film, then fix, extend, reframe, voice or sound any shot with AI, right on the timeline.",
+    what: "Edit clips and photos into a film, then fix, extend, reframe, voice or sound any shot with AI, right on the timeline.",
     goodFor: "Rescuing a take without a reshoot, giving a scene its voice and sound, or finishing a cut ready to post.",
     owner: "editor",
     href: "/editor",
