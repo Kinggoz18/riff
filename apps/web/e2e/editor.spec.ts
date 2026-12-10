@@ -190,6 +190,43 @@ test("space toggles play", async ({ page }, info) => {
   await snap(page, dir, info, "editor-player");
 });
 
+test("Space pressed at a cut, as the next clip starts, still pauses", async ({ page }) => {
+  test.setTimeout(180_000);
+  await onboard(page);
+  await page.request.post("/api/planner", { data: { action: "reset" } });
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const ffmpeg = [join(process.cwd(), "node_modules/ffmpeg-static/ffmpeg"), join(process.cwd(), "packages/local/node_modules/ffmpeg-static/ffmpeg")].find(existsSync) ?? "ffmpeg";
+  const scratch = mkdtempSync(join(tmpdir(), "riff-cut-space-"));
+  const clips = ["First", "Second"].map((name, i) => {
+    const path = join(scratch, `${name}.mp4`);
+    expect(spawnSync(ffmpeg, ["-y", "-f", "lavfi", "-i", `${i ? "smptebars" : "testsrc2"}=d=2:s=320x180:r=25`, "-pix_fmt", "yuv420p", path]).status).toBe(0);
+    return path;
+  });
+  await page.goto("/editor");
+  await page.getByRole("button", { name: "Add clips or photos", exact: true }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("dialog", { name: "Add to your edit", exact: true }).getByRole("button", { name: "Upload from this device", exact: true }).click();
+  await (await chooser).setFiles(clips);
+  await expect(page.locator(".timeline-block")).toHaveCount(2, { timeout: 30_000 });
+  // The next clip's own "play" arrives after the press that paused it; the press must win, at and around the cut.
+  for (const at of [1950, 2000, 2000, 2050]) {
+    await page.locator(".timeline-block").first().click();
+    await expect(page.getByRole("button", { name: /^play$/i })).toBeVisible();
+    await page.locator(".editor-monitor").focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: /^pause$/i })).toBeVisible();
+    await page.waitForTimeout(at);
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: /^play$/i })).toBeVisible();
+    await page.waitForTimeout(800);
+    await expect(page.getByRole("button", { name: /^play$/i }), `still paused after a press ${at} ms in`).toBeVisible();
+    expect(await page.locator(".editor-monitor video").evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
+  }
+});
+
 test("Play advances the picture, a click on the ruler seeks, and dragging the playhead scrubs with the frame following", async ({ page }, info) => {
   test.setTimeout(120_000);
   await seedPlayable(page);

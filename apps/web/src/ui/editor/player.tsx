@@ -156,11 +156,15 @@ export function EditorPlayer({
     }
   }, [assetId, trimInMs, videoRefUsed]);
 
+  // What was last asked of the video. Its play and pause events arrive later than the calls that cause them, so a late
+  // event never overrules a newer ask: Space pressed at a cut, as the next clip starts, still pauses it.
+  const wantPlay = useRef(playing);
   useEffect(() => {
     const el = videoRefUsed.current;
     if (!el || !assetId) return;
+    wantPlay.current = playing;
     if (playing) {
-      void el.play().catch(() => onPlaying(false));
+      void el.play().catch(() => { if (wantPlay.current) onPlaying(false); });
     } else {
       el.pause();
     }
@@ -221,9 +225,9 @@ export function EditorPlayer({
               preload="auto"
               onTimeUpdate={updateTime}
               onLoadedMetadata={event => { event.currentTarget.currentTime = Math.max(trimInMs, Math.min(endMs - 1, seekMs ?? trimInMs)) / 1000; }}
-              onPlay={() => onPlaying(true)}
+              onPlay={event => { if (!wantPlay.current) { event.currentTarget.pause(); return; } onPlaying(true); }}
               onPause={() => {
-                if (playing) return;
+                if (wantPlay.current) return;
                 onPlaying(false);
               }}
               onEnded={finishClip}
