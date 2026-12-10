@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
-import { applyStyle, picksForTier, resolveRole } from "@riff/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyStyle, clearProviderCache, createProviderClient, FAL_PRICES, picksForTier, resolveRole, RiffError, type ProviderClient } from "@riff/core";
 import { fakeStillBytes, createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
@@ -571,6 +571,54 @@ describe("image handler", () => {
     expect(b?.startImageAssetId).toBeTruthy();
     expect(a?.startFrom).toBe("image");
     s.db.close();
+  }, 45_000);
+});
+
+describe("a picture with a reference on the online service's default picture model", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    clearProviderCache();
+  });
+
+  // Riff Online refuses to run a call with no price (its ledger needs an "up to" to hold), so a model with none failed every
+  // picture: "Make the reference image more cyberpunk like", one reference picture, Auto, on a free generation.
+  it("is priced from the model's recorded page when Fal's price list and schema pages are down, and runs", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    try {
+      s.secrets.set("fal", Buffer.from("fake-token"));
+      await s.getStorage().put("assets/local/ast_ref/original.png", (async function* () { yield fakeStillBytes(); })(), { contentType: "image/png" });
+      await s.repository.saveAsset({ id: "ast_ref", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/ast_ref/original.png", contentType: "image/png", bytes: 3, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+      const pick = { provider: "fal" as const, id: "google/nano-banana-2.1/edit", version: null };
+      // The real Fal adapter, with every read of Fal failing: its price list and its schema pages.
+      vi.stubEnv("VITEST", "false");
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("RIFF_E2E", "");
+      vi.stubEnv("RIFF_FAKE_PROVIDER", "");
+      clearProviderCache();
+      const asked: string[] = [];
+      const fal = createProviderClient({ key: "fake-token", kind: "fal", fetch: (async (input: string | URL | Request) => { asked.push(String(input)); return new Response("down", { status: 503 }); }) as typeof fetch });
+      vi.unstubAllEnvs();
+      const base = createFakeProvider({ kind: "fal" });
+      const captured: { input: Record<string, unknown> } = { input: {} };
+      const client: ProviderClient = { ...base, getModel: (id, signal) => fal.getModel(id, signal), getVersion: (id, version, signal) => fal.getVersion(id, version, signal),
+        submit: async (body, signal) => { captured.input = body.input ?? {}; return base.submit(body, signal); } };
+      // The online ledger's rule: a call with no "up to" price is refused before it runs.
+      const held: Array<number | null | undefined> = [];
+      const ledger = new Proxy(s.ledger, { get: (target, key, receiver) => key === "reserve"
+        ? async (input: Parameters<typeof s.ledger.reserve>[0]) => { held.push(input.upToMicroUsd); if (input.upToMicroUsd === null || input.upToMicroUsd === undefined) throw new RiffError("unsupported", "No price.", "Choose another model."); return target.reserve(input); }
+        : Reflect.get(target, key, receiver) });
+      const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+      await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(pick.id, { prompt: "Make the reference image more cyberpunk like", aspectRatio: "16:9", references: [{ source: { type: "asset", id: "ast_ref" }, role: "object", strength: 1 }] }) });
+      const job = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+      const result = await handler(job, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal) as { assetIds: string[] };
+      expect(result.assetIds).toHaveLength(1);
+      // Held at the recorded "up to" for one picture of a size not named: the top of the model's range.
+      expect(held).toEqual([180_000]);
+      expect(captured.input.image_urls).toEqual(["https://files.example/fake/assets/ast_ref"]);
+      // Fal's price list was never asked: the recorded price stands, so a call does not spend a read of it.
+      expect(asked.filter((url) => url.includes(FAL_PRICES))).toEqual([]);
+    } finally { s.db.close(); }
   }, 45_000);
 });
 

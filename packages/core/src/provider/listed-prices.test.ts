@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFalAdapter, FAL_PRICES } from "./fal/adapter.js";
-import { falTariff, parseFalPriceList, replicateListedRates, REPLICATE_LISTED_RATES } from "./listed-prices.js";
+import { falListedRates, falTariff, hasListedPrice, parseFalPriceList, replicateListedRates, REPLICATE_LISTED_RATES } from "./listed-prices.js";
 import { parseCatalogModel } from "./models.js";
 import { providerPresets } from "./presets.js";
 import { listedRateFromRaw } from "../usage/estimate.js";
@@ -24,27 +24,43 @@ describe("Fal price list", () => {
     expect(price("image", 0.1, "EUR")).toEqual({});
   });
 
-  it("fetches prices with the saved key and feeds them into getModel rates", async () => {
+  it("fetches prices with the saved key and feeds them into getModel rates for a model with no recorded price", async () => {
     const seen: string[] = [];
     const fetchFn = (async (input: RequestInfo | URL) => {
       const url = String(input);
       seen.push(url);
       if (url.includes(FAL_PRICES)) {
-        return Response.json({ prices: [{ endpoint_id: "fal-ai/demucs", unit_price: 0.03, unit: "video", currency: "USD" }], next_cursor: null });
+        return Response.json({ prices: [{ endpoint_id: "someone/unrecorded", unit_price: 0.03, unit: "video", currency: "USD" }], next_cursor: null });
       }
       return Response.json({ openapi: "3.0.0", paths: {}, components: { schemas: {} } });
     }) as typeof fetch;
     const client = createFalAdapter({ key: "k", fetch: fetchFn, timeoutMs: 5000, cache: new Map(), cacheMs: 1000, stamp: "price-test" });
-    expect(await client.listPrices!(["fal-ai/demucs"])).toEqual({ "fal-ai/demucs": { usd_per_run: "0.03" } });
-    expect(seen[0]).toContain("endpoint_id=fal-ai%2Fdemucs");
-    const model = await client.getModel("fal-ai/demucs");
+    expect(await client.listPrices!(["someone/unrecorded"])).toEqual({ "someone/unrecorded": { usd_per_run: "0.03" } });
+    expect(seen[0]).toContain("endpoint_id=someone%2Funrecorded");
+    const model = await client.getModel("someone/unrecorded");
     expect(model.rates).toEqual({ usd_per_run: "0.03" });
   });
 
   it("still loads a model when the price list call fails", async () => {
     const fetchFn = (async (input: RequestInfo | URL) => String(input).includes(FAL_PRICES) ? new Response("no", { status: 500 }) : Response.json({ openapi: "3.0.0", paths: {}, components: { schemas: {} } })) as typeof fetch;
     const client = createFalAdapter({ key: "k", fetch: fetchFn, timeoutMs: 5000, cache: new Map(), cacheMs: 1000, stamp: "price-fail" });
-    expect((await client.getModel("fal-ai/demucs")).rates).toEqual({});
+    expect((await client.getModel("someone/unrecorded")).rates).toEqual({});
+  });
+
+  it("prices a model from what its page recorded, without asking the price list, and keeps that price when the list is down", async () => {
+    for (const down of [false, true]) {
+      const seen: string[] = [];
+      const fetchFn = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        seen.push(url);
+        if (url.includes(FAL_PRICES)) return down ? new Response("no", { status: 500 }) : Response.json({ prices: [{ endpoint_id: "fal-ai/demucs", unit_price: 9, unit: "seconds", currency: "USD" }], next_cursor: null });
+        return Response.json({ openapi: "3.0.0", paths: {}, components: { schemas: {} } });
+      }) as typeof fetch;
+      const client = createFalAdapter({ key: "k", fetch: fetchFn, timeoutMs: 5000, cache: new Map(), cacheMs: 1000, stamp: `recorded-${down}` });
+      expect((await client.getModel("fal-ai/demucs")).rates).toEqual(falListedRates("fal-ai/demucs"));
+      expect(hasListedPrice(falListedRates("fal-ai/demucs"))).toBe(true);
+      expect(seen.filter((url) => url.includes(FAL_PRICES))).toEqual([]);
+    }
   });
 });
 

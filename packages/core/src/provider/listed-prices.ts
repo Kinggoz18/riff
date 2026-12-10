@@ -1,3 +1,4 @@
+import { FAL_PAGE_RATES } from "./fal/page-rates.js";
 import { REPLICATE_PAGE_RATES, REPLICATE_PAGE_TIERS } from "./replicate/page-rates.js";
 import type { PageTierRow } from "./replicate/page.js";
 
@@ -95,11 +96,62 @@ export const FAL_LISTED_RATES: Record<string, Record<string, string>> = {
   // not taken off, so the figure is slightly high. "Each recast shot counts as at least 2.5 s" is not modelled.
   "minimax/h3-max/recast": { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17", min_billed_seconds: "5", usd_per_input_second: "0.1485" },
   "fal-ai/sam-audio/separate": { usd_per_second: "0.001667", billed_step_seconds: "30" },
+  // https://fal.ai/models/google/nano-banana-2.1/edit fetched 2026-12-10: billed by the tokens a request uses ($1.764 per 1M in,
+  // $8.823 out for text and thinking, $35.294 out for the picture). The page's own table for one picture edited from two 1K
+  // pictures: $0.044 at 1K, $0.063 at 2K, $0.138 at 4K. A call here is priced at an upper bound of a typical one: that row, plus
+  // twelve more pictures sent at about $0.002 each (the page: each picture sent is about 1,120 tokens) and 1,500 thinking tokens
+  // at the default level (about $0.013), rounded up. The bare key is the top, for a call that names no size.
+  "google/nano-banana-2.1/edit": { usd_per_image: "0.18", usd_per_image_1k: "0.09", usd_per_image_2k: "0.11", usd_per_image_4k: "0.18" },
+  // https://fal.ai/models/fal-ai/nano-banana-pro/edit fetched 2026-12-10: "$0.15 per image", and 4K outputs are charged at double
+  // the standard rate.
+  "fal-ai/nano-banana-pro/edit": { usd_per_image: "0.30", usd_per_image_1k: "0.15", usd_per_image_2k: "0.15", usd_per_image_4k: "0.30" },
+  // https://fal.ai/models/openai/gpt-image-2 fetched 2026-12-10: billed by tokens; the page's table at the default (high)
+  // quality runs from $0.145 (1024 x 768) to $0.401 (3840 x 2160). The top, rounded up.
+  "openai/gpt-image-2": { usd_per_image: "0.41" },
+  // https://fal.ai/models/openai/gpt-image-2/edit fetched 2026-12-10: the same table with one picture sent, $0.151 to $0.413 at
+  // high quality. Each further picture sent adds about $0.008 (the edit row less the text row at 1024 x 1024), up to the 16 the
+  // schema takes: $0.413 + 15 x $0.008, rounded up.
+  "openai/gpt-image-2/edit": { usd_per_image: "0.54" },
+  // https://fal.ai/models/bytedance/seedance-2.0/reference-to-video fetched 2026-12-10: $0.014 per 1,000 video tokens, tokens being
+  // height x width x (seconds sent + seconds made) x 24 / 1024 (the fast page's formula), $0.008 per 1,000 at 4K. A second made:
+  // 480p (854 x 480) $0.1345, 720p $0.3024, 1080p $0.6804, 4K $1.5552. A second of clip sent is billed with the output at the
+  // lower rate for video references ($0.0086016 per 1,000; $0.0048 at 4K); the output keeps the full rate, so this over-reports.
+  "bytedance/seedance-2.0/reference-to-video": {
+    usd_per_second_480p: "0.1345", usd_per_second_720p: "0.3024", usd_per_second_1080p: "0.6804", usd_per_second_4k: "1.5552",
+    usd_per_input_second_480p: "0.0827", usd_per_input_second_720p: "0.1858", usd_per_input_second_1080p: "0.418", usd_per_input_second_4k: "0.9332",
+  },
+  // https://fal.ai/models/bytedance/seedance-2.0/fast/reference-to-video fetched 2026-12-10: $0.0112 per 1,000 tokens by the same
+  // formula ($0.2419 a second at 720p, as the page says), so $0.1076 at 480p; with clips sent the price is multiplied by 0.6.
+  "bytedance/seedance-2.0/fast/reference-to-video": { usd_per_second_480p: "0.1076", usd_per_second_720p: "0.2419", usd_per_input_second_480p: "0.0646", usd_per_input_second_720p: "0.14515" },
+  // https://fal.ai/models/luma/agent/ray/v3.2/video-to-video fetched 2026-12-10: $1.44 for 10 s at 540p, $2.16 at 720p, $4.32 at
+  // 1080p (5 s is half). HDR, which Riff does not ask for, costs more.
+  "luma/agent/ray/v3.2/video-to-video": { usd_per_second_540p: "0.144", usd_per_second_720p: "0.216", usd_per_second_1080p: "0.432" },
+  // https://fal.ai/models/topaz/upscale/video/generative fetched 2026-12-10: at 30 fps, 10 seconds costs $1.20 up to 1080p or
+  // $2.60 at 4K with the quality models (the default, Starlight Precise 2.6, is one); 60 fps doubles it.
+  "topaz/upscale/video/generative": { usd_per_second_720p: "0.12", usd_per_second_1080p: "0.12", usd_per_second_4k: "0.26" },
 };
 
-/** A fal endpoint's rates: the named source's, then whatever fal's own price list gives for it. */
+/**
+ * A fal endpoint's rates: what its public page lists (`FAL_PAGE_RATES`, read by scripts/fal-model-pages.mjs), then the
+ * hand-kept entries above, then whatever fal's own price list gives for it. Each later source wins for any key it gives.
+ */
 export function falListedRates(endpointId: string, listed: Record<string, string> = {}): Record<string, string> {
-  return { ...(FAL_LISTED_RATES[endpointId] ?? {}), ...listed };
+  return { ...(FAL_PAGE_RATES[endpointId] ?? {}), ...(FAL_LISTED_RATES[endpointId] ?? {}), ...listed };
+}
+
+/** Whether a model's rates hold a price in dollars, of any kind (`usd_per_…`). */
+export function hasListedPrice(rates: Record<string, string> | null | undefined): boolean {
+  return Object.entries(rates ?? {}).some(([key, value]) => key.startsWith("usd_") && Number(value) > 0);
+}
+
+/**
+ * A fal endpoint's rates for a call. What Riff recorded from the model's page (and the hand-kept table) stands when it lists a
+ * price, so a call never depends on fal's price list answering and never asks it for a model already priced; fal's price list
+ * fills in only a model with no recorded price. `live` is that list's entry, where it was read.
+ */
+export function falCallRates(endpointId: string, live?: Record<string, string>): Record<string, string> {
+  const recorded = falListedRates(endpointId);
+  return hasListedPrice(recorded) ? recorded : falListedRates(endpointId, live);
 }
 
 export type FalPrice = { endpointId: string; unitPrice: number; unit: string; currency: string };

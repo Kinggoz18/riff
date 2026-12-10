@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { REPLICATE_LISTED_RATES, REPLICATE_PAGE_RATES, replicateListedRates, createProviderClient, liveProviderAllowed, listedRateFromRaw, providerPresets, PROVIDER_KINDS, type ListedRate, type ProviderClient, type ProviderKind, type RateTable, RECAST_MODELS, falListedRates } from "@riff/core";
+import { REPLICATE_LISTED_RATES, REPLICATE_PAGE_RATES, replicateListedRates, createProviderClient, liveProviderAllowed, listedRateFromRaw, providerPresets, PROVIDER_KINDS, type ListedRate, type ProviderClient, type ProviderKind, type RateTable, RECAST_MODELS, falCallRates, hasListedPrice } from "@riff/core";
 
 
 const DAY_MS = 86_400_000;
@@ -82,22 +82,31 @@ async function liveRates(dataDir: string): Promise<{ rates: RateTable; complete:
   if (!source) return { rates, complete: false };
   // Every provider other than Replicate publishes its prices through `listPrices`, in the tariff keys of the price schema.
   let complete = false;
+  const falIds = [...new Set([...providerPresets().filter((p) => p.provider === "fal").map((p) => p.id), ...recastIds("fal"), ...(source.extraIds?.() ?? [])])];
+  let falLive: Record<string, Record<string, string>> = {};
   for (const kind of PROVIDER_KINDS) {
     if (kind === "replicate") continue;
     const key = await Promise.resolve(source.getKey(kind)).catch(() => null);
     if (!key) continue;
-    const ids = [...new Set([...providerPresets().filter((p) => p.provider === kind).map((p) => p.id), ...recastIds(kind), ...(kind === "fal" ? source.extraIds?.() ?? [] : [])])];
+    const ids = kind === "fal" ? falIds : [...new Set([...providerPresets().filter((p) => p.provider === kind).map((p) => p.id), ...recastIds(kind)])];
     try {
       const client = createProviderClient({ key, kind });
       const prices = (await client.listPrices?.(ids)) ?? {};
+      if (kind === "fal") falLive = prices;
       for (const [id, tariffs] of Object.entries(prices)) addRates(rates, id, tariffs);
       complete = true;
     } catch {
       /* One provider's price list failing leaves the others. */
     }
   }
+  // A Fal model is priced as a call is (`falCallRates`): from what its page recorded, the price list filling in only a model
+  // with none. So the estimate shown is what is held, and a Fal price list that is down leaves every recorded model priced.
+  for (const id of falIds) {
+    const tariffs = falCallRates(id, falLive[id]);
+    if (hasListedPrice(tariffs)) addRates(rates, id, tariffs);
+  }
   // A Recast model is called by name, not through a role: its page price stands when the price list gives none.
-  for (const kind of PROVIDER_KINDS) for (const id of recastIds(kind)) if (!rates[id]) addRates(rates, id, kind === "fal" ? falListedRates(id) : replicateListedRates(id));
+  for (const id of recastIds("replicate")) if (!rates[id]) addRates(rates, id, replicateListedRates(id));
   return { rates, complete };
 }
 

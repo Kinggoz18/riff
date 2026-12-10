@@ -1,7 +1,7 @@
 import { invalidInput, isRiffError, RiffError } from "../../errors.js";
 import { assertHttpsMediaInputs } from "../https-media.js";
 import { jsonRequest } from "../http.js";
-import { falListedRates, falTariff, parseFalPriceList } from "../listed-prices.js";
+import { falCallRates, falListedRates, falTariff, hasListedPrice, parseFalPriceList } from "../listed-prices.js";
 import { parseModelId, type CatalogModel } from "../models.js";
 import { capabilitiesFromSchema } from "../schema.js";
 import { streamUrl } from "../stream.js";
@@ -149,8 +149,9 @@ export function createFalAdapter(opts: {
       cached(`fal:model:${id}:${modelId}`, async () => {
         const endpoint = assertEndpoint(modelId);
         const schema = await openApiFor(endpoint, signal);
-        // A failed price lookup must not stop the model from loading; the estimate just has no rate.
-        const listed = await pricesFor([endpoint], signal).catch(() => ({}) as Record<string, Record<string, string>>);
+        // A model whose page price Riff recorded (scripts/fal-model-pages.mjs) is priced from that record, with no call to
+        // fal's price list. Only a model with none asks the list, and a failed lookup must not stop the model from loading.
+        const listed = hasListedPrice(falListedRates(endpoint)) ? {} : await pricesFor([endpoint], signal).catch(() => ({}) as Record<string, Record<string, string>>);
         return {
           id: endpoint,
           name: endpoint,
@@ -158,7 +159,7 @@ export function createFalAdapter(opts: {
           versionId: endpoint,
           schema,
           caps: capabilitiesFromSchema(schema, endpoint),
-          rates: falListedRates(endpoint, listed[endpoint]),
+          rates: falCallRates(endpoint, listed[endpoint]),
           provider: "fal" as const,
         };
       }),

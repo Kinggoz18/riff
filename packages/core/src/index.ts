@@ -52,7 +52,7 @@ export { LOCAL_MODULE, LOCAL_NO_KEY, LOCAL_VERSION, LOCAL_MODEL_KINDS, createLoc
 export { providerDescriptor, providerDescriptors, registerProvider, unregisterProvider, type ProviderClientContext, type ProviderDescriptor } from "./provider/registry.js";
 export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef } from "./provider/models.js";
 export { estimateVideo, estimateForModel, PIXEL_PRICE_FALLBACK } from "./provider/rates.js";
-export { REPLICATE_LISTED_RATES, replicateListedRates, replicatePageTiers, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates } from "./provider/listed-prices.js";
+export { REPLICATE_LISTED_RATES, replicateListedRates, replicatePageTiers, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates, falCallRates, hasListedPrice } from "./provider/listed-prices.js";
 export { FAL_PRICES } from "./provider/fal/adapter.js";
 export type { FalPrice } from "./provider/listed-prices.js";
 export { parseModelPage, readModelPage, ratesFromTiers, ratesFromNote, parseUsd, unitsPerPrice, tierRows, costFromMetrics, costFromGpuTime, MODEL_PAGE_BASE, GPU_SECOND_KEY, PIXEL_KEY, MEGAPIXEL_SECOND_KEY, PIXEL_FPS_KEY, PIXEL_HEIGHT_KEY } from "./provider/replicate/page.js";
@@ -661,6 +661,8 @@ export { safeDelivery, singlesOutWord, DELIVERY_RULE } from "./harness/delivery.
 
 export { inputProblems, type InputProblem } from "./provider/input-check.js";
 export { FAL_SCHEMA_SNAPSHOT } from "./provider/fal/snapshot.js";
+export { FAL_PAGE_BASE, falPageRates, falRatesFromNote, parseFalModelPage, readFalModelPage, type FalPageModel } from "./provider/fal/page.js";
+export { FAL_PAGE_RATES, FAL_PAGE_READ_ON } from "./provider/fal/page-rates.js";
 export { REPLICATE_SCHEMA_SNAPSHOT } from "./provider/replicate/snapshot.js";
 export { shotPlaces, settingWithPlace } from "./planner/shot-place.js";
 export { requiredSettingFrom, withRequiredSettings, settingLearned, resetRequiredSettingsForTests, type RequiredSetting } from "./provider/required-settings.js";

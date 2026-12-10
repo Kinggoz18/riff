@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { clearProviderCache, FAL_PRICES, providerPresets } from "@riff/core";
+import { clearProviderCache, FAL_PRICES, falListedRates, providerPresets } from "@riff/core";
 import { loadRates, setRatesKeySource } from "./rates-cache.js";
 
 const dirs: string[] = [];
@@ -29,19 +29,21 @@ it("live mode prices Replicate from the table without a key", async () => {
   expect(rates["openai/gpt-oss-120b"]).toMatchObject({ unit: "run", microUsd: 3_600 });
 });
 
-it("live mode adds Fal prices when a key is saved, and the key reaches the price list call", async () => {
+it("live mode adds Fal prices when a key is saved: the price list fills in a model with no recorded price, and the key reaches it", async () => {
   const dir = tmp();
-  const fal = providerPresets().find((p) => p.provider === "fal")!.id;
+  const recorded = providerPresets().find((p) => p.provider === "fal")!.id;
   const headers: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     expect(String(input)).toContain(FAL_PRICES);
     headers.push(String((init?.headers as Record<string, string>).Authorization));
-    return Response.json({ prices: [{ endpoint_id: fal, unit_price: 0.1, unit: "seconds", currency: "USD" }], next_cursor: null });
+    return Response.json({ prices: [{ endpoint_id: "someone/unrecorded", unit_price: 0.1, unit: "seconds", currency: "USD" }, { endpoint_id: recorded, unit_price: 9, unit: "seconds", currency: "USD" }], next_cursor: null });
   }));
-  setRatesKeySource(dir, { getKey: (kind) => (kind === "fal" ? "secret" : null) });
+  setRatesKeySource(dir, { getKey: (kind) => (kind === "fal" ? "secret" : null), extraIds: () => ["someone/unrecorded"] });
   const rates = await loadRates(dir);
   expect(headers[0]).toBe("Key secret");
-  expect(rates[fal]).toMatchObject({ unit: "second", microUsd: 100_000 });
+  expect(rates["someone/unrecorded"]).toMatchObject({ unit: "second", microUsd: 100_000 });
+  // A model whose page price is recorded is priced as its calls are held: from that record.
+  expect(rates[recorded]?.tariffs).toEqual(falListedRates(recorded));
   expect(rates["alibaba/qwen-image-3"]).toBeDefined();
 });
 
@@ -51,6 +53,8 @@ it("keeps the Replicate table and retries soon when the Fal price list call fail
   setRatesKeySource(dir, { getKey: () => "secret" });
   const rates = await loadRates(dir);
   expect(rates["bytedance/seedream-4.5"]).toBeDefined();
-  // Only the Recast models' page prices stand for fal: they are called by name, and their pages were read.
-  expect(Object.keys(rates).filter((id) => id.startsWith("fal-ai/")).sort()).toEqual(["fal-ai/kling-video/o3/pro/video-to-video/edit", "fal-ai/kling-video/o3/standard/video-to-video/edit"]);
+  // Every Fal model whose page price is recorded keeps it: Fal's own default picture model included, and the Recast models.
+  expect(rates["google/nano-banana-2.1/edit"]).toMatchObject({ unit: "image", microUsd: 180_000 });
+  expect(rates["fal-ai/kling-video/o3/standard/video-to-video/edit"]).toBeDefined();
+  for (const preset of providerPresets().filter((p) => p.provider === "fal" && !p.id.startsWith("fal-ai/birefnet"))) expect(rates[preset.id], preset.id).toBeDefined();
 });
