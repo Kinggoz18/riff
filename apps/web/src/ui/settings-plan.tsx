@@ -48,6 +48,12 @@ export function worthWords(microUsd: number, worth: CreditWorth, opts: { imagesO
 const capitalised = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
 
 /** Why someone cannot pay, with the hint as a link where it points somewhere (the free app). */
+/** How the payment page lets them pay, said before they leave for it: "Card or Google Pay" where it offers Google Pay. */
+export function PayWays({ wallets }: { wallets?: BillingSummary["wallets"] }) {
+  if (!wallets?.includes("google_pay")) return null;
+  return <p className="text-xs text-muted" data-pay-ways="">Card or Google Pay</p>;
+}
+
 function CannotPay({ why, size = "text-xs" }: { why: NonNullable<BillingSummary["cannotPay"]>; size?: "text-xs" | "text-sm" }) {
   return (
     <p className={`${size} text-muted`} role="status">
@@ -311,6 +317,7 @@ function AddCredit({ billing, onBack }: { billing: Billing; onBack: () => void }
           <button type="button" className="btn-primary cut label min-h-11 w-fit px-8 text-sm" disabled={busy || !fresh || refused !== null} onClick={() => void pay()}>{busy ? "Opening…" : "Continue to payment"}</button>
           <button type="button" className="btn-quiet min-h-11" onClick={onBack}>Back</button>
         </div>
+        <PayWays wallets={billing.summary.wallets} />
         {problem ? <ErrorLine message={problem.message} hint={problem.hint} /> : null}
       </section>
     </div>
@@ -448,6 +455,7 @@ function ChoosePlan({ billing, link, onBack, onChanged }: { billing: Billing; li
           })}
         </div>
         <p className="text-xs text-muted">{ahead ? "The months follow any time you already have on the plan." : "A plan renews until you cancel it, then runs to the end of what you paid for."}</p>
+        <PayWays wallets={billing.summary.wallets} />
         <button type="button" className="btn-quiet settings-plan-back min-h-11 w-fit" onClick={onBack}>Back</button>
         {problem ? <ErrorLine message={problem.message} hint={problem.hint} /> : null}
       </section>

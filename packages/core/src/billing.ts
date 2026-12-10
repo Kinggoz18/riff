@@ -111,6 +111,8 @@ export type BillingSummary = {
    * `href`, when set, is where the hint points (the free app, for a country where this is not sold).
    */
   cannotPay: { reason: "region" | "unconfirmed" | "closed"; message: string; hint: string; href?: string | null } | null;
+  /** Ways to pay beside a card on this person's payment page, said under Pay; absent or empty for card only. */
+  wallets?: Array<"google_pay">;
 };
 
 /**
