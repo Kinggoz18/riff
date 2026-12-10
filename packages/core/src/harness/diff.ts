@@ -25,9 +25,3 @@ export function sentDiff(userText: string, sent: string): DiffPart[] {
   while (j < m) push(b[j++]!, "added");
   return out;
 }
-
-/** The short "Riff adds: …" line: the plain additions, or null when nothing is added. */
-export function addsLine(added: readonly string[]): string | null {
-  const parts = added.map((t) => t.trim().replace(/[.]+$/, "")).filter(Boolean);
-  return parts.length ? `Riff adds: ${parts.join(", ").toLowerCase()}` : null;
-}

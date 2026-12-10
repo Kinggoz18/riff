@@ -128,7 +128,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         summary: "One prompt box and your recent projects.",
         body: [
           "Describe what you want and press Let it rip. Create opens and starts the take, with the same checks as in Create. The price shows beside the button first.",
-          "The chip under the prompt opens the output options: Video, Still or Sequence, then the shape, the length and the model your Settings use. Shape and length list only what that model makes. Sequence opens Planner with your brief instead of making one take.",
+          "The chip under the prompt opens the output options: Video, Still or Sequence, then the shape, the length, and Quality with a model of that quality for this take. Shape and length list only what that model makes. Sequence opens Planner with your brief instead of making one take.",
           "The paperclip attaches pictures or cast to this take. Block the shot with a 3D layout, in the output options, opens Create with stand-ins and a camera to place.",
           "Recent shows your latest projects. All projects opens the project menu, where you can search, switch and start a new one.",
         ],
@@ -180,7 +180,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         body: [
           "The selected take fills the stage. The prompt card floats under it, and your takes sit in a strip along the bottom.",
           "Write what you want to see. Type @ to name someone from the project cast. The paperclip attaches pictures or cast to this take only.",
-          "The chip in the prompt card, for example Video · 16:9 · 4 s · Auto, opens the output options: Video or Image, shape, length and size, and Model and Quality for this job. They list only what the chosen model makes.",
+          "The chip in the prompt card, for example Video · 16:9 · 4 s · Auto, opens the output options: Video or Image, shape, length and size, and Quality, then a model of that quality, for this job. Shape, length and size list only what the chosen model makes.",
           "✦ Improve rewrites your prompt before anything is made. It keeps the people, product and place your project already has, writes a picture prompt for a still and a motion prompt for a clip, and stays within the model's length. Nothing changes until you Accept.",
           "The price sits beside Let it rip. Spent so far in Create is what the takes listed here have cost, their checks included.",
           "Open the inspector with the button at the top right, or the ] key. Its Settings tab holds Shot (shot type, camera, viewpoint and lens), Cast & references, Frames, Look and Advanced, and remembers which sections you left open. Advanced holds Seed, Native sound and Send my words as written.",
@@ -1026,7 +1026,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
           "After a draft clip with photos, Review shows Identity and Style as two digits. Motion is shown and does not gate.",
           "With Fast chosen in Settings, Quality, nothing is remade for you. A miss shows Identity 62, under 70. with Reshoot and Keep this take.",
           "Choose Careful to remake a failed take up to the cap without waiting. The same why line stays on screen, plus Reshooting · take 2 of 3. Keep this take stops the loop.",
-          "Model and Quality are in Create's output options. They change this job only: Quality sets the Low, Medium or High pick for the role, Model picks any listed model from a provider with a saved key. Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
+          "Quality and Model are in Create's output options. They change this job only: Quality sets the Low, Medium or High pick for the role, and Model lists the models of that quality you can use. Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
           // Advanced is the person's own settings; where the service owns them there is no such page (`OWN_SETTINGS_ROUTES`).
           (ed) => (ed.settings === "person" ? "Choose models for me, in Settings, Advanced, lets Create and Planner pick a model for each shot. How Riff picks a model, in this guide, explains the rules." : null),
           "Make it HD has two ways. Finish this take enlarges the exact draft you approved and costs a fraction of a re-render; it is the default for a draft of 720 lines or more. Re-render in HD makes the clip again on the final model; it is the default for a smaller draft, where an enlarged picture would look soft. Both show their price, and the one you pick is frozen in the job.",
@@ -1077,7 +1077,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         body: [
           "Making a film is several different jobs: planning the shots, making pictures, editing pictures, making draft clips, making final clips, checking results, describing pictures, and making sound. Riff calls each one a role and uses one model for it.",
           "Settings, Models sets them. Low, Medium and High choose every role at once. Custom lets you choose the model for one role from any provider with a saved key, or paste a model id.",
-          "Model and Quality, in Create's output options, change the pick for one job only. Your Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
+          "Quality and Model, in Create's output options, change the pick for one job only. Your Settings stay as they are, the price follows the pick, and Make it HD and Reshoot of that take reuse it.",
           "Recast has its own choice, Recast video model, on the same page.",
         ],
         related: [{ href: "/settings/models", label: "Open Models" }, { href: "/guide/quality#presets", label: "Quality presets" }],

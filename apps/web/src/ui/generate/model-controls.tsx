@@ -179,21 +179,8 @@ export function ModelControls({
   const apply = (next: ModelOverride | null) => onChange(next ? effectiveOverride({ [role]: settingsPick } as Record<ModelRole, string>, role, next) : null);
   const choose = (next: ModelOverride) => (overrideRoleValue(next) === settingsPick ? onChange(null) : apply(next));
   return (
+    // Quality comes first: it decides which models the Model list beside or under it offers.
     <div className="create-model-controls" role="group" aria-label="Model for this job">
-      <div className="create-model-field">
-        <FieldLabel htmlFor="create-model">Model</FieldLabel>
-        <Select
-          id="create-model"
-          value={chosen}
-          options={modelOptions}
-          disabled={disabled}
-          onChange={(next) => {
-            if (next === DEFAULT) return onChange(null);
-            const pick = parseRolePick(next);
-            if (pick) choose({ provider: pick.provider, id: pick.id });
-          }}
-        />
-      </div>
       <div className="create-model-field">
         <FieldLabel htmlFor="create-quality">Quality</FieldLabel>
         <Select
@@ -210,6 +197,20 @@ export function ModelControls({
             // The Settings model stays the choice when it is on the chosen tier.
             if (modelTiers(role, settingsPick).includes(t) && open(settingsPick) && overrideRoleValue(pick) === settingsPick) return onChange(null);
             choose(pick);
+          }}
+        />
+      </div>
+      <div className="create-model-field">
+        <FieldLabel htmlFor="create-model">Model</FieldLabel>
+        <Select
+          id="create-model"
+          value={chosen}
+          options={modelOptions}
+          disabled={disabled}
+          onChange={(next) => {
+            if (next === DEFAULT) return onChange(null);
+            const pick = parseRolePick(next);
+            if (pick) choose({ provider: pick.provider, id: pick.id });
           }}
         />
       </div>

@@ -93,7 +93,7 @@ export interface CompileInput {
   /** The project's look notes and bible apply. False when the take overrides the look. */
   projectLook?: boolean;
   /**
-   * Picture rules for a take made in Create (see `takeRuleLines`): added as listed additions, so "Riff adds" shows them, they
+   * Picture rules for a take made in Create (see `takeRuleLines`): added as listed additions, so the Sent view marks them, they
    * are the first to go when the model's prompt has no room, and "send as written" leaves them out.
    */
   rules?: readonly string[];

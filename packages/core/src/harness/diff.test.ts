@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addsLine, sentDiff } from "./diff.js";
+import { sentDiff } from "./diff.js";
 
 describe("sent diff", () => {
   it("leaves the user's words plain and marks only additions", () => {
@@ -18,9 +18,5 @@ describe("sent diff", () => {
     const parts = sentDiff("one two three", "one three four");
     expect(parts.filter((p) => p.kind !== "added").map((p) => p.text).join("")).toBe("one two three");
     expect(parts.filter((p) => p.kind !== "removed").map((p) => p.text).join("")).toBe("one three four");
-  });
-  it("writes the Riff adds line", () => {
-    expect(addsLine(["Medium shot.", "Camera: slow dolly back."])).toBe("Riff adds: medium shot, camera: slow dolly back");
-    expect(addsLine([])).toBeNull();
   });
 });

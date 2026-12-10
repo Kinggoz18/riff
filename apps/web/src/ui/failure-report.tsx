@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { MAX_FAILURE_NOTE, failureIssueUrl, failureReportText, type FailureReport as Report } from "@riff/core";
 import { deployment } from "@/brand";
 import { getJson, sendJson, type Fail } from "@/settings/api";
@@ -15,8 +15,13 @@ const QUESTION = "Tell us what you were trying to make.";
  * Riff makes a ticket with the job attached and their words as its first message, and answers the failed-job question when
  * it is waiting. The free app sends nothing by itself: the same box opens a filled-in issue on the public repository, or
  * copies the report.
+ *
+ * `fold`: where the box sits on a stage that may be too short for it (Create on a phone), it waits behind one quiet
+ * "Tell us what happened" button under the failure message, so the first view is never a box cut off at the stage's edge.
+ * The stage decides by its height (CSS): on a tall stage the button is hidden and the box shows as it is. Opening it
+ * brings the whole box into view, its send button included.
  */
-export function FailureReport({ jobId }: { jobId: string }) {
+export function FailureReport({ jobId, fold = false }: { jobId: string; fold?: boolean }) {
   const inbox = deployment.support === "inbox";
   const view = useEngagement();
   const question = view?.questions.find((q) => q.key === "failed-job" && (q.jobId === null || q.jobId === jobId)) ?? null;
@@ -27,6 +32,16 @@ export function FailureReport({ jobId }: { jobId: string }) {
   const [error, setError] = useState<Fail | null>(null);
   // The free app's report, read ahead so Report on GitHub is a plain link the browser opens at once.
   const [report, setReport] = useState<Report | null>(null);
+  const [open, setOpen] = useState(false);
+  const formId = useId();
+  const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    // The stage scrolls; "nearest" moves only as far as needed, so the whole box, its send button included, is in view.
+    form.current?.scrollIntoView({ block: "nearest" });
+    form.current?.querySelector<HTMLInputElement>("input:not([type=checkbox])")?.focus({ preventScroll: true });
+  }, [open]);
 
   useEffect(() => {
     if (question && !asked.current) {
@@ -69,8 +84,8 @@ export function FailureReport({ jobId }: { jobId: string }) {
 
   if (state === "sent") return <p className="eng-question eng-thanks failure-report-done" role="status">Sent. Thank you.</p>;
   const busy = state === "busy";
-  return (
-    <form className="eng-question failure-report" aria-label={QUESTION} onSubmit={(event) => void send(event)}>
+  const box = (
+    <form ref={form} id={formId} className="eng-question failure-report" aria-label={QUESTION} onSubmit={(event) => void send(event)}>
       <div className="eng-question-head">
         <p className="eng-question-text">{QUESTION}</p>
       </div>
@@ -91,5 +106,12 @@ export function FailureReport({ jobId }: { jobId: string }) {
       </div>
       {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
     </form>
+  );
+  if (!fold) return box;
+  return (
+    <div className="failure-report-fold" data-open={open || undefined}>
+      <button type="button" className="btn-quiet min-h-11 failure-report-open" aria-expanded={open} aria-controls={formId} onClick={() => setOpen(true)}>Tell us what happened</button>
+      {box}
+    </div>
   );
 }

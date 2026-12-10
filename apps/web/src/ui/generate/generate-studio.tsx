@@ -10,9 +10,7 @@ import { UploadStatus } from "@/ui/upload-status";
 import { watchJobs } from "../job-polling";
 
 import {
-  addsLine,
   pictureFaultNote,
-  cameraPhrase,
   parseMemory,
   defaultNativeOutput,
   outputIssue,
@@ -913,7 +911,7 @@ export function GenerateStudio({
   // A guest has no project yet; their Let it rip only asks them to sign in, so it needs none.
   const enabled = !needsCredit && allowed && (visitor || (projectData.state === "ready" && Boolean(projectData.project))) && Boolean(reviewEstimate) && !busy && !working && !loading && !pickerOpen && !inputIssue && (output === "still" || !motionFile);
 
-  // What Riff adds, previewed with the same pure compile the server runs. Only what the person set is sent as the spec.
+  // What will be sent, previewed with the same pure compile the server runs (See what's sent). Only what the person set is sent as the spec.
   const harnessBody = useMemo(() => ({
     spec: { ...(harness.shotType ? { shotType: harness.shotType } : {}), camera: { motion: "static", ...(cameraPresetId ? { presetId: cameraPresetId } : {}), ...(viewpoint ? { viewpoint } : {}), ...(lens ? { lens } : {}) }, subjects: projectData.cast.filter(item => selectedCast.includes(item.id)).map(item => ({ castId: item.id, label: item.name, action: "" })) },
     ...(harness.sendAsWritten ? { sendAsWritten: true } : {}),
@@ -1286,7 +1284,7 @@ export function GenerateStudio({
         <Dock variant="composer"><Composer prompt={prompt} cap={promptLimit} capFrom={promptCaps?.status === "ready" ? promptCaps.promptFrom : "riff"} output={output} busy={locked} onPrompt={setPrompt} onOpenRefs={openRefs} cast={projectData.cast}
           improve={<ImproveButton prompt={prompt} model={previewParsed.id || null} media={output === "still" ? "image" : "video"} projectId={projectData.project?.id ?? null} onAccept={setPrompt} groupId={groupRef.current ?? "group_improve"} disabled={locked} />}
           chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
-          line={<p data-harness-line>{harness.sendAsWritten ? "Sent as written." : addsLine([...(compiled?.additions.map(a => a.text) ?? []), ...(cameraPhrase(cameraPresetId) ? [cameraPhrase(cameraPresetId)!] : [])]) ?? "Nothing added to your words."} · <button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
+          line={<p data-harness-line><button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
           blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} disabled={locked} /> : undefined}
           action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}{needsCredit ? <span className="price-line font-mono text-xs text-muted" data-needs-credit="">{output === "video" ? "Videos need credit" : "No free generations left"} · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></span> : <PriceLine estimate={shownEstimate} compact freeLeft={freeLeft} />}<button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
         </Dock>

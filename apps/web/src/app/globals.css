@@ -719,7 +719,7 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 .pin-toggle:disabled { opacity: .5; }
 .pin-toggle:focus-visible, .pane-link:focus-visible { outline: 2px solid var(--hot); outline-offset: 0; }
 
-/* Create: what Riff adds, shot options, Sent diff. */
+/* Create: shot options, Improve, Sent diff. */
 .harness-bar { display: grid; gap: .5rem; }
 .harness-check { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; font-size: var(--fs-small); }
 .harness-go { min-height: 44px; padding: 0 1rem; font-size: var(--fs-small); font-weight: 600; }
@@ -1247,6 +1247,11 @@ a.history-row-cells:hover { background: var(--hover); }
 .create-take-stage { width: 100%; height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
 .create-take-stage > img { width: 100%; height: 100%; object-fit: contain; }
 .create-take-stage > video { width: min(100cqw, calc(100cqh * var(--take-aspect))); aspect-ratio: var(--take-aspect); object-fit: contain; }
+/* A waiting or failed take shows words, not media: its note and report can be taller than a phone's stage. The stage grows
+   with them from the top and scrolls, so nothing is cut off under the composer; when they fit they stay centred. */
+.create-canvas:has(> .create-take-stage > .kit-empty) { align-items: flex-start; overflow-y: auto; container: create-stage / size; }
+.create-take-stage:has(> .kit-empty) { height: auto; min-height: 100%; container-type: normal; }
+.create-take-stage > .kit-empty { height: auto; }
 .create-docks { grid-area: 3 / 1; min-width: 0; }
 /* The composer is one rounded card that floats over the bottom of the stage: words on top, options and the start button beneath. */
 .create-compose { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 4px; width: min(100%, 920px); margin-inline: auto; padding: 12px 12px 8px 16px; background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-2xl); box-shadow: var(--elev-2); transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
@@ -1996,6 +2001,14 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .failure-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .kit-empty .failure-report-done { text-align: center; }
 .editor-notice .failure-report { flex: 1 1 100%; }
+/* A folded report (Create's stage): where the stage is tall enough the box shows as it is; on a short stage, a phone's,
+   one quiet button under the failure message stands in for it until it is opened, so no box is ever cut off at first. */
+.failure-report-fold { display: contents; }
+.failure-report-open { display: none; }
+@container create-stage (max-height: 439px) {
+  .failure-report-fold:not([data-open]) > .failure-report { display: none; }
+  .failure-report-fold:not([data-open]) > .failure-report-open { display: inline-flex; align-items: center; padding-inline: 16px; }
+}
 
 /* The AI apps that connect over MCP, each a button with its mark and name (ui/app-picker.tsx). */
 .app-picker { display: flex; flex-wrap: wrap; gap: 8px; }

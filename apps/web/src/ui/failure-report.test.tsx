@@ -104,3 +104,26 @@ it("in the free app, reads the report with the prompt only once the box is ticke
   expect(calls.at(-1)!.url).toBe("/api/support/failure/job_1?prompt=1");
   expect(new URL(view!.root.findByType("a").props.href as string).searchParams.get("body")).toContain("Prompt:\nA fox");
 });
+
+it("folded, waits behind one Tell us what happened button that opens the same box, and still thanks in place", async () => {
+  state.support = "inbox";
+  await act(async () => { view = create(<FailureReport jobId="job_1" fold />, { createNodeMock: () => ({ scrollIntoView() {}, querySelector: () => null }) }); });
+  const opener = () => view!.root.findByProps({ className: "btn-quiet min-h-11 failure-report-open" });
+  expect(opener().props.children).toBe("Tell us what happened");
+  expect(opener().props["aria-expanded"]).toBe(false);
+  // The box is there for a tall stage (CSS hides it on a short one until it is opened), and the button names it.
+  expect(opener().props["aria-controls"]).toBe(view!.root.findByType("form").props.id);
+  await act(async () => { opener().props.onClick(); });
+  expect(opener().props["aria-expanded"]).toBe(true);
+  expect(view!.root.findByProps({ className: "failure-report-fold" }).props["data-open"]).toBe(true);
+  await type("A fox");
+  await act(async () => { view!.root.findByType("form").props.onSubmit({ preventDefault() {} }); });
+  expect(text()).toContain("Sent. Thank you.");
+  expect(text()).not.toContain("Tell us what happened");
+});
+
+it("unfolded elsewhere (Recast, Usage, the Editor), shows the box with no extra button", async () => {
+  state.support = "inbox";
+  await act(async () => { view = create(<FailureReport jobId="job_1" />); });
+  expect(text()).not.toContain("Tell us what happened");
+});
