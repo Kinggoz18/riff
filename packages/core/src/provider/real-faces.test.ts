@@ -51,6 +51,7 @@ describe("realFaces table", () => {
       "fal bytedance/seedance-2.0/fast/reference-to-video no",
       "replicate bytedance/seedance-2.0-fast no",
       "replicate bytedance/seedance-2.0 no",
+      "replicate kwaivgi/kling-v4-flash yes",
       "replicate kwaivgi/kling-v3-omni-video yes",
       "fal fal-ai/kling-video/o3/standard/reference-to-video yes",
       "fal bytedance/seedance-2.0/reference-to-video no",

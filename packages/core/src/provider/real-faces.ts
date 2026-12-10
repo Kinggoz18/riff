@@ -48,7 +48,9 @@ const EXPLICIT: ReadonlyArray<RealFacesRow> = [
   { provider: "fal", id: "alibaba/wan-3.0/reference-to-video", value: "yes", source: WAN_SOURCE },
   { provider: "replicate", id: "kwaivgi/kling-v3-omni-video", value: "yes", source: OMNI_SOURCE },
   { provider: "replicate", id: "kwaivgi/kling-v4.0", value: "unknown", source: KLING_4_SOURCE },
-  { provider: "replicate", id: "kwaivgi/kling-v4-flash", value: "unknown", source: KLING_4_SOURCE },
+  // Counted as taking real faces by the owner's decision, so it can serve drafts with people in them; one live run with a real
+  // face is still to confirm it.
+  { provider: "replicate", id: "kwaivgi/kling-v4-flash", value: "yes", source: `${KLING_4_SOURCE} Taken as yes by the owner's decision; a live check is still to confirm it.` },
   { provider: "replicate", id: "kwaivgi/kling-o1", value: "unknown", source: KLING_O1_SOURCE },
   { provider: "replicate", id: "google/gemini-omni-1.2-flash", value: "unknown", source: GEMINI_OMNI_SOURCE },
   { provider: "replicate", id: "google/nano-banana-2.1", value: "unknown", source: NANO_BANANA_SOURCE },
