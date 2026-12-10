@@ -4,7 +4,7 @@
  * it and look around. Keyed by the site's page slugs (riff-studio-landing `TOOL_PAGES`); an unknown key shows nothing.
  */
 export type StartAction = "upload-video" | "upload-photo" | "begin";
-/** What follows the upload by itself: Remove background opens on the new photo. */
+/** What follows the upload by itself: Remove background opens on the new photo or clip. */
 export type StartThen = "remove-background";
 export type StartCard = { title: string; says: string; step: StartAction; then?: StartThen };
 
@@ -14,7 +14,7 @@ export const START_CARDS: Readonly<Record<string, StartCard>> = {
   "image-to-video": { title: "Turn a photo into a video", says: "Add your photo as the start frame, write how it should move, and see the price before you make it.", step: "begin" },
   "ai-image-generator": { title: "Make a picture", says: "Write the picture you want. Add photos for the model to match if you have them.", step: "begin" },
   "image-background-remover": { title: "Remove a background", says: "Upload a photo. Then press Remove background, see the cutout beside it, and save it or keep editing.", step: "upload-photo", then: "remove-background" },
-  "video-background-remover": { title: "Remove a video's background", says: "Upload a clip. Then open its ⋯ menu on the timeline and choose Remove background.", step: "upload-video" },
+  "video-background-remover": { title: "Remove a video's background", says: "Upload a clip. Remove background opens on it with its price. Press Let it rip, and the transparent clip takes its place on the timeline.", step: "upload-video", then: "remove-background" },
   "video-speed-changer": { title: "Change a video's speed", says: "Upload a clip. Then select it and set Speed under Clip, from slow motion to fast forward.", step: "upload-video" },
   "add-text-to-video": { title: "Add text to a video", says: "Upload a clip. Then choose T on the timeline, type your words, and drag them into place.", step: "upload-video" },
   "resize-video-for-reels-shorts": { title: "Resize for Reels and Shorts", says: "Upload a clip. Then choose Portrait 9:16 when you export, and fill or fit the frame.", step: "upload-video" },

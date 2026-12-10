@@ -97,6 +97,8 @@ export function EditorPlayer({
   };
   const speed = effects?.speed ?? 1;
   const crop = effects?.crop ?? null;
+  // A transparent clip or photo shows the colour chosen in Look behind it, as the export lays it on that colour.
+  const behind = effects?.background ? { backgroundColor: effects.background } : {};
   useEffect(() => {
     const node = frame.current; if (!node) return;
     const observer = new ResizeObserver(() => setFrameHeight(node.getBoundingClientRect().height));
@@ -214,13 +216,13 @@ export function EditorPlayer({
               data-editor-still=""
               onClick={onSelect ? () => onSelect({ kind: "picture" }) : undefined}
               className="aspect-video w-full bg-black"
-              style={{ objectFit: fit === "crop" ? "cover" : "contain", ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
+              style={{ objectFit: fit === "crop" ? "cover" : "contain", ...behind, ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
             /> : <video
               ref={videoRefUsed}
               src={`/api/media/${assetId}`}
               onClick={onSelect && !playing ? () => onSelect({ kind: "picture" }) : undefined}
               className="aspect-video w-full bg-black"
-              style={{ objectFit: fit === "crop" ? "cover" : "contain", ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
+              style={{ objectFit: fit === "crop" ? "cover" : "contain", ...behind, ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
               playsInline
               preload="auto"
               onTimeUpdate={updateTime}

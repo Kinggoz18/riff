@@ -4,10 +4,11 @@ import { JOB_CONCURRENCY, type EditRegion } from "@riff/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * AI work started from the Editor on a clip: a generative edit, Make it HD, Improve, or a still edit from the media bin.
- * Each runs as its own job, so several can run at once, up to what the worker runs side by side. Where its result goes:
+ * AI work started from the Editor on a clip: a generative edit, Make it HD, Improve, Remove background, or a still edit from
+ * the media bin. Each runs as its own job, so several can run at once, up to what the worker runs side by side. Where its
+ * result goes:
  * - `add`: a new clip or sound on the timeline (generative edits)
- * - `take`: the clip itself shows the new take (HD, Improve); Undo brings the old one back
+ * - `take`: the clip itself shows the new take (HD, Improve, a clip's Remove background); Undo brings the old one back
  * - `bin`: a new picture in the media bin (a still edit)
  * - `still`: a new picture that takes a photo's place on the timeline; Undo brings the old one back
  */
@@ -18,6 +19,8 @@ export type ClipWork = {
   name: string;
   /** The area a Fix changes, drawn over the player while it runs. */
   region?: EditRegion | null;
+  /** One line said once the result is on the timeline, such as where to go next. */
+  done?: string;
   startedAt: number;
 };
 

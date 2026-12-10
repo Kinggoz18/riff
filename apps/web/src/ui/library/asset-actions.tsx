@@ -58,9 +58,12 @@ const STRENGTHS = [{ value: "low", label: "Gentle" }, { value: "medium", label: 
  * Remove a background two ways. Plain backdrop runs on this computer, costs nothing and previews before saving.
  * Any background sends the picture to the connected provider's background-removal model; the price shows first.
  * Either way the original stays as it is and the result is a new transparent PNG in Generated.
+ * `inEdit`: opened on a photo or clip in the Editor, where the result takes its place on the timeline, so the lines say so.
+ * `onStarted`: told the model job's id as soon as it is queued, so the caller can follow it after this closes.
  */
-export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; onClose: () => void; /** Told the new picture's id once it is saved. */ onSaved: (assetId?: string) => void }) {
+export function CutoutDialog({ asset, onClose, onSaved, onStarted, inEdit = false }: { asset: AssetTile; onClose: () => void; /** Told the new picture's id once it is saved. */ onSaved: (assetId?: string) => void; onStarted?: (jobId: string) => void; inEdit?: boolean }) {
   const isVideo = asset.kind === "video";
+  const noun = isVideo ? "clip" : "photo";
   // Where the service chooses the models and offers none for pictures, only the plain backdrop is offered.
   const modelOffered = rosterCutout(useModelRoster().roster, "image") !== null;
   const [method, setMethod] = useState<"plain" | "model">(isVideo ? "model" : "plain");
@@ -124,6 +127,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
       const res = await fetch("/api/library/cutout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assetId: asset.assetId, name: asset.name, mode: "model", again: true, media: isVideo ? "video" : "image" }), signal: request.signal });
       const queued = (await res.json().catch(() => ({}))) as { jobId?: string; message?: string; hint?: string };
       if (!res.ok || !queued.jobId) { setError(`${queued.message ?? "The cutout could not be started."} ${queued.hint ?? ""}`.trim()); setState("idle"); return; }
+      onStarted?.(queued.jobId);
       for (let i = 0; i < 400 && !request.signal.aborted; i++) {
         const got = await fetch(`/api/jobs/${queued.jobId}`, { cache: "no-store", signal: request.signal });
         const job = (await got.json().catch(() => ({}))) as { status?: string; result?: { assetId?: string } | null; error?: { message?: string; hint?: string } | null };
@@ -139,7 +143,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
   // One line that always says where you are and what to do next.
   const next = state === "saved" ? null
     : state === "saving" ? "Saving the cutout…"
-    : state === "working" ? (method === "model" ? "Removing the background. You can close this: the cutout still saves to Assets when it is ready." : preview ? "Updating the cutout…" : "Removing the background…")
+    : state === "working" ? (method === "model" ? `Removing the background. You can close this: ${inEdit ? `the cutout takes this ${noun}’s place when it is ready.` : "the cutout still saves to Assets when it is ready."}` : preview ? "Updating the cutout…" : "Removing the background…")
     : method === "plain" ? (preview ? "Looks right? Save the cutout. Change the strength or the edge to adjust it first." : "Press Remove background to see the cutout here. Nothing is saved until you press Save.")
     : "Press Let it rip to remove the background with the model.";
   return (
@@ -183,11 +187,11 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
           <p className="text-xs text-muted">For pictures on a plain or studio backdrop. Nothing is spent. Save adds a new transparent PNG to Generated.</p>
         </> : <>
           <PriceLine estimate={estimate} />
-          <p className="text-xs text-muted">{isVideo ? "Sends this clip to your provider’s video background-removal model and saves a transparent WebM to Generated. It is billed per second of video and can take a few minutes. Use it as an overlay in Editor to place the subject over other footage." : "Sends this picture to your provider’s background-removal model, so it works on busy backgrounds too. It is billed like one still and the result is saved to Generated automatically."}</p>
+          <p className="text-xs text-muted">{isVideo ? `Sends this clip to your provider’s video background-removal model and saves a transparent WebM to Generated. It is billed per second of video and can take a few minutes. ${inEdit ? "It takes this clip’s place on the timeline, and Undo brings the original back." : "Use it as an overlay in Editor to place the subject over other footage."}` : "Sends this picture to your provider’s background-removal model, so it works on busy backgrounds too. It is billed like one still and the result is saved to Generated automatically."}</p>
         </>}
         {error ? <p role="alert" className="text-sm text-[color:var(--blood-text)]">{error}</p> : null}
         {tooBusy && method === "plain" ? <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" onClick={() => setMethod("model")}>Use the model instead</button> : null}
-        {state === "saved" ? <p role="status" className="text-sm" data-cutout-saved="">Saved as “{savedName}” in Assets. {resultAsset || savedAsset ? <a className="underline" href={`/library?id=${encodeURIComponent((resultAsset ?? savedAsset)!)}`}>See it in Assets</a> : null}</p> : null}
+        {state === "saved" ? <p role="status" className="text-sm" data-cutout-saved="">Saved as “{savedName}” in Assets.{inEdit ? ` It takes this ${noun}’s place on the timeline.` : ""} {resultAsset || savedAsset ? <a className="underline" href={`/library?id=${encodeURIComponent((resultAsset ?? savedAsset)!)}`}>See it in Assets</a> : null}</p> : null}
       </div>
     </Sheet>
   );

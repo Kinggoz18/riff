@@ -42,3 +42,19 @@ it("shows nothing for a page it does not know", () => {
   vi.stubGlobal("window", { location: { href: "http://localhost/editor?start=nope", pathname: "/editor", search: "?start=nope" }, history: { state: null, replaceState() {} } });
   expect(render().toJSON()).toBeNull();
 });
+
+it("the video background remover takes a clip and asks the Editor to open Remove background on it", () => {
+  const dispatchEvent = vi.fn();
+  vi.stubGlobal("CustomEvent", class { constructor(public type: string, public init: { detail: unknown }) {} });
+  vi.stubGlobal("window", { location: { href: "http://localhost/editor?start=video-background-remover", pathname: "/editor", search: "?start=video-background-remover" }, history: { state: null, replaceState: (_: unknown, __: string, url: string) => replaced.push(url) }, dispatchEvent });
+  const r = render();
+  expect(button(r, "Upload a clip")).toBeTruthy();
+  const input = r.root.findAll(node => node.type === "input")[0]!;
+  expect(input.props.accept).toContain("video/mp4");
+  const clip = { name: "Dancer.mp4", type: "video/mp4" };
+  act(() => input.props.onChange({ target: { files: [clip] } }));
+  expect(dispatchEvent).toHaveBeenCalledTimes(1);
+  expect(dispatchEvent.mock.calls[0]![0].init.detail).toEqual({ files: [clip], then: "remove-background" });
+  // The card leaves the address once the clip is on its way.
+  expect(replaced).toEqual(["/editor"]);
+});
