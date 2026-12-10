@@ -27,12 +27,18 @@ test("Remove background previews a cutout, saves it as a new PNG in Generated an
   await page.getByRole("menuitem", { name: "Remove background", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Remove background", exact: true });
   await expect(dialog).toBeVisible();
+  // Nothing starts on its own: the dialog says what to press, and the cutout waits for it.
+  await expect(dialog.locator("[data-cutout-next]")).toContainText("Press Remove background");
+  await expect(dialog.getByRole("img", { name: "Background removed", exact: true })).toHaveCount(0);
+  await snap(page, dir, info, "cutout-waiting");
+  await dialog.getByRole("button", { name: "Remove background", exact: true }).click();
   await expect(dialog.getByRole("img", { name: "Background removed", exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.locator("[data-cutout-next]")).toContainText("Save the cutout");
   await expect(dialog.getByText("Nothing is spent")).toBeVisible();
   await snap(page, dir, info, "cutout-dialog");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dialog.getByRole("button", { name: "Save cutout", exact: true }).click();
-  await expect(dialog.getByRole("status")).toContainText(`${name} cutout`);
+  await expect(dialog.locator("[data-cutout-saved]")).toContainText(`${name} cutout`);
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   const listed = (await (await page.request.get("/api/library/generated?limit=200&kind=still")).json()) as { items: Array<{ id: string; name?: string; assetId?: string }> };
   const saved = listed.items.find(row => (row.name ?? "").startsWith(`${name} cutout`));
@@ -55,12 +61,13 @@ test("edge sliders change the saved cutout: tighter removes subject pixels, soft
     await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
     await page.getByRole("menuitem", { name: "Remove background", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Remove background", exact: true });
+    await dialog.getByRole("button", { name: "Remove background", exact: true }).click();
     await expect(dialog.getByRole("img", { name: "Background removed", exact: true })).toBeVisible({ timeout: 20_000 });
     if (feather !== "None") await pickSelect(page, /^soften edge$/i, new RegExp(`^${feather}$`));
     if (choke !== "As cut") await pickSelect(page, /^edge position$/i, new RegExp(`^${choke}$`));
     await expect(dialog.getByRole("img", { name: "Background removed", exact: true })).toBeVisible({ timeout: 20_000 });
     await dialog.getByRole("button", { name: "Save cutout", exact: true }).click();
-    await expect(dialog.getByRole("status")).toContainText(`${name} cutout`);
+    await expect(dialog.locator("[data-cutout-saved]")).toContainText(`${name} cutout`);
     const listed = (await (await page.request.get("/api/library/generated?limit=200&kind=still")).json()) as { items: Array<{ id: string; name?: string; assetIds?: string[] }> };
     const newest = listed.items.filter(row => (row.name ?? "").startsWith(`${name} cutout`))[0]!;
     const raw = await sharp(await (await page.request.get(`/api/media/${newest.assetIds?.[0] ?? newest.id}`)).body()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -89,8 +96,11 @@ test("a busy background is refused with a plain reason and nothing is saved", as
   await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove background", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Remove background", exact: true });
+  await dialog.getByRole("button", { name: "Remove background", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("not plain enough", { timeout: 20_000 });
-  await expect(dialog.getByRole("button", { name: "Save cutout", exact: true })).toBeDisabled();
+  // No cutout to save; it can be tried again, or with the model.
+  await expect(dialog.getByRole("button", { name: "Save cutout", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Remove background", exact: true })).toBeEnabled();
   await pickSelect(page, /^Strength$/, /^Strong$/);
   await expect(dialog.getByRole("alert")).toBeVisible();
   const res = await page.request.post("/api/library/cutout", { data: { assetId, strength: "medium" } });
@@ -111,12 +121,15 @@ test("AI background removal sends the picture to the model, shows a price first 
   await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
   await page.getByRole("menuitem", { name: "Remove background", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Remove background", exact: true });
+  await dialog.getByRole("button", { name: "Remove background", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("not plain enough", { timeout: 20_000 });
   await dialog.getByRole("button", { name: "Use the model instead", exact: true }).click();
   await expect(dialog.getByRole("radio", { name: /AI background removal/ })).toBeChecked();
   await expect(dialog.locator("[data-price-line]")).toContainText(/About|No price listed/, { timeout: 20_000 });
   await dialog.getByRole("button", { name: "Let it rip", exact: true }).click();
-  await expect(dialog.getByRole("status")).toContainText(`${name} cutout`, { timeout: 60_000 });
+  // While it works, the panel says so and counts the time.
+  await expect(dialog.locator("[data-cutout-working]").or(dialog.locator("[data-cutout-saved]"))).toBeVisible();
+  await expect(dialog.locator("[data-cutout-saved]")).toContainText(`${name} cutout`, { timeout: 60_000 });
   await expect(dialog.getByRole("img", { name: "Background removed", exact: true })).toBeVisible();
   const listed = (await (await page.request.get("/api/library/generated?limit=200&kind=still")).json()) as { items: Array<{ name?: string }> };
   expect(listed.items.some(row => (row.name ?? "").startsWith(`${name} cutout`))).toBe(true);

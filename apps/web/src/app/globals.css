@@ -2001,3 +2001,9 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .app-mark svg { width: 100%; height: 100%; display: block; }
 .app-mark-type { border-radius: 5px; background: var(--color-text); color: var(--color-surface); font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace; }
 @media (prefers-reduced-motion: reduce) { .app-pick { transition: none; } }
+
+/* The cutout being made: what it is doing, over the checkerboard, until the picture is ready. */
+.cutout-checker { position: relative; }
+.cutout-working { position: absolute; inset: 0 0 1.5rem; display: grid; align-content: center; justify-items: stretch; gap: 0.25rem; padding: 1rem; background: color-mix(in oklab, var(--color-bg) 78%, transparent); }
+.cutout-working [role="status"] { margin: 0; text-align: center; }
+.cutout-working [data-cutout-elapsed] { text-align: center; }

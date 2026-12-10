@@ -13,7 +13,7 @@ export const START_CARDS: Readonly<Record<string, StartCard>> = {
   "free-ai-video-generator": { title: "Make a video", says: "Write what happens in the shot. Add a photo of your character if you have one, then see the price and make it.", step: "begin" },
   "image-to-video": { title: "Turn a photo into a video", says: "Add your photo as the start frame, write how it should move, and see the price before you make it.", step: "begin" },
   "ai-image-generator": { title: "Make a picture", says: "Write the picture you want. Add photos for the model to match if you have them.", step: "begin" },
-  "image-background-remover": { title: "Remove a background", says: "Upload a photo. The background comes off right away, and you can save it or keep editing.", step: "upload-photo", then: "remove-background" },
+  "image-background-remover": { title: "Remove a background", says: "Upload a photo. Then press Remove background, see the cutout beside it, and save it or keep editing.", step: "upload-photo", then: "remove-background" },
   "video-background-remover": { title: "Remove a video's background", says: "Upload a clip. Then open its ⋯ menu on the timeline and choose Remove background.", step: "upload-video" },
   "video-speed-changer": { title: "Change a video's speed", says: "Upload a clip. Then select it and set Speed under Clip, from slow motion to fast forward.", step: "upload-video" },
   "add-text-to-video": { title: "Add text to a video", says: "Upload a clip. Then choose T on the timeline, type your words, and drag them into place.", step: "upload-video" },

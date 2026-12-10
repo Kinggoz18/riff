@@ -7,6 +7,8 @@ import { PriceLine } from "@/ui/price-line";
 import { useEstimate } from "@/ui/use-estimate";
 import { Sheet } from "@/ui/dialog";
 import { Select } from "@/ui/select";
+import { JobToy, elapsedLine } from "@/ui/job-loader/job-loader";
+import { UploadStatus } from "@/ui/upload-status";
 
 export type AssetTile = { assetId: string; name: string; kind: "image" | "video"; referenceId?: string };
 
@@ -43,6 +45,13 @@ export function AssetActionsMenu({ name, onExport, onRemoveBackground, onDelete 
   );
 }
 
+/** How long something has been working ("0:42"), kept current once a second. */
+function ElapsedSince({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(id); }, []);
+  return <p className="font-mono text-xs text-muted" data-cutout-elapsed="">{elapsedLine(Math.max(0, now - startedAt))}</p>;
+}
+
 const STRENGTHS = [{ value: "low", label: "Gentle" }, { value: "medium", label: "Standard" }, { value: "high", label: "Strong" }];
 
 /**
@@ -64,8 +73,12 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
   const [state, setState] = useState<"working" | "saving" | "saved" | "idle">("idle");
   const [savedName, setSavedName] = useState<string | null>(null);
   const [resultAsset, setResultAsset] = useState<string | null>(null);
+  const [savedAsset, setSavedAsset] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tooBusy, setTooBusy] = useState(false);
+  // Nothing runs until asked: the free preview starts on Remove background, then follows the settings while you adjust them.
+  const [runs, setRuns] = useState(0);
+  const [startedAt, setStartedAt] = useState(() => Date.now());
   const estimate = useEstimate(method !== "model" ? null : isVideo ? (duration === null ? null : { kind: "matte", durationSec: duration }) : { kind: "cutout" });
   useEffect(() => {
     if (!isVideo) return;
@@ -79,9 +92,9 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
   useEffect(() => () => abort.current?.abort(), []);
 
   useEffect(() => {
-    if (method !== "plain") return;
+    if (method !== "plain" || runs === 0) return;
     const request = new AbortController();
-    setState("working"); setError(null); setTooBusy(false);
+    setState("working"); setStartedAt(Date.now()); setError(null); setTooBusy(false);
     void (async () => {
       try {
         const res = await fetch("/api/library/cutout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assetId: asset.assetId, strength, refine: { feather: Number(feather), choke: Number(choke) }, preview: true }), signal: request.signal });
@@ -92,7 +105,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
       } catch { if (!request.signal.aborted) { setPreview(null); setError("The background could not be removed. Check your connection and try again."); setState("idle"); } }
     })();
     return () => request.abort();
-  }, [asset.assetId, strength, feather, choke, method]);
+  }, [asset.assetId, strength, feather, choke, method, runs]);
 
   async function savePlain() {
     setState("saving"); setError(null);
@@ -100,13 +113,13 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
       const res = await fetch("/api/library/cutout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assetId: asset.assetId, strength, refine, name: asset.name }) });
       const body = (await res.json().catch(() => ({}))) as { name?: string; assetId?: string; message?: string; hint?: string };
       if (!res.ok) { setError(`${body.message ?? "The cutout could not be saved."} ${body.hint ?? ""}`.trim()); setState("idle"); return; }
-      setSavedName(body.name ?? null); setState("saved"); onSaved(body.assetId);
+      setSavedName(body.name ?? null); setSavedAsset(body.assetId ?? null); setState("saved"); onSaved(body.assetId);
     } catch { setError("The cutout could not be saved. Try again."); setState("idle"); }
   }
 
   async function runModel() {
     const request = new AbortController(); abort.current = request;
-    setState("working"); setError(null); setPreview(null); setResultAsset(null);
+    setState("working"); setStartedAt(Date.now()); setError(null); setPreview(null); setResultAsset(null);
     try {
       const res = await fetch("/api/library/cutout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assetId: asset.assetId, name: asset.name, mode: "model", again: true, media: isVideo ? "video" : "image" }), signal: request.signal });
       const queued = (await res.json().catch(() => ({}))) as { jobId?: string; message?: string; hint?: string };
@@ -123,25 +136,43 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
 
   const busy = state === "working" || state === "saving";
   const shown = method === "model" ? (resultAsset ? `/api/media/${resultAsset}` : null) : preview;
+  // One line that always says where you are and what to do next.
+  const next = state === "saved" ? null
+    : state === "saving" ? "Saving the cutout…"
+    : state === "working" ? (method === "model" ? "Removing the background. You can close this: the cutout still saves to Assets when it is ready." : preview ? "Updating the cutout…" : "Removing the background…")
+    : method === "plain" ? (preview ? "Looks right? Save the cutout. Change the strength or the edge to adjust it first." : "Press Remove background to see the cutout here. Nothing is saved until you press Save.")
+    : "Press Let it rip to remove the background with the model.";
   return (
     <Sheet title="Remove background" size="lg" onClose={onClose} footer={<>
       <button type="button" className="btn-quiet" data-dialog-initial="" onClick={onClose}>{state === "saved" ? "Done" : "Cancel"}</button>
       {method === "plain"
-        ? <button type="button" className="btn-primary cut-sm btn-sized" disabled={busy || !preview || state === "saved"} onClick={() => void savePlain()}>{state === "saving" ? "Saving…" : "Save cutout"}</button>
+        ? (preview || state === "saving" || state === "saved"
+          ? <button type="button" className="btn-primary cut-sm btn-sized" disabled={busy || !preview || state === "saved"} onClick={() => void savePlain()}>{state === "saving" ? "Saving…" : "Save cutout"}</button>
+          : <button type="button" className="btn-primary cut-sm btn-sized" disabled={busy} onClick={() => setRuns(value => value + 1)}>{state === "working" ? "Removing…" : "Remove background"}</button>)
         : <button type="button" className="btn-primary cut-sm btn-sized" disabled={busy || state === "saved" || !estimate || Boolean(estimate.reviewError)} onClick={() => void runModel()}>{state === "working" ? "Working…" : "Let it rip"}</button>}
     </>}>
       <div className="grid gap-5">
         <p className="truncate text-sm text-muted" title={asset.name}>{asset.name}</p>
+        {next ? <p className="text-sm" data-cutout-next="">{next}</p> : null}
         {isVideo || !modelOffered ? null : <div role="radiogroup" aria-label="Method" className="grid grid-cols-2 gap-2">
           {([["plain", "Plain backdrop", "Free, on this computer"], ["model", "AI background removal", "Any background, uses a model"]] as const).map(([value, label, hint]) => (
-            <button key={value} type="button" role="radio" aria-checked={method === value} disabled={busy} className={method === value ? "aspect-tile aspect-tile-on cut-sm" : "aspect-tile cut-sm"} onClick={() => { setMethod(value); setError(null); setSavedName(null); setState("idle"); }}>
+            <button key={value} type="button" role="radio" aria-checked={method === value} disabled={busy} className={method === value ? "aspect-tile aspect-tile-on cut-sm" : "aspect-tile cut-sm"} onClick={() => { setMethod(value); setError(null); setSavedName(null); setPreview(null); setRuns(0); setState("idle"); }}>
               <span className="label text-[11px]">{label}</span><span className="text-[11px]">{hint}</span>
             </button>
           ))}
         </div>}
         <div className="cutout-compare">
           <figure>{isVideo ? <video src={`/api/media/${asset.assetId}`} aria-label="Original" controls muted playsInline preload="metadata" /> : <img src={`/api/media/${asset.assetId}`} alt="Original" />}<figcaption className="label text-[11px] text-muted">Original</figcaption></figure>
-          <figure className="cutout-checker">{shown ? (isVideo ? <video src={shown} aria-label="Background removed" controls playsInline preload="metadata" /> : <img src={shown} alt="Background removed" />) : <span className="grid h-full place-items-center text-xs text-muted">{state === "working" ? "Working…" : method === "model" ? "Not run yet" : "No preview"}</span>}<figcaption className="label text-[11px] text-muted">Cutout</figcaption></figure>
+          <figure className="cutout-checker" data-working={state === "working" || undefined}>
+            {shown ? (isVideo ? <video src={shown} aria-label="Background removed" controls playsInline preload="metadata" /> : <img src={shown} alt="Background removed" />) : null}
+            {state === "working" ? <div className="cutout-working" data-cutout-working="">
+              <JobToy job={{ status: "running", startedAt }} />
+              <UploadStatus message={method === "model" ? "Removing the background…" : shown ? "Updating…" : "Removing the background…"} />
+              {method === "model" ? <ElapsedSince startedAt={startedAt} /> : null}
+            </div> : null}
+            {shown ? null : <span className="grid aspect-square place-items-center p-4 text-center text-xs text-muted">{state === "working" ? "" : "The cutout shows here."}</span>}
+            <figcaption className="label text-[11px] text-muted">Cutout</figcaption>
+          </figure>
         </div>
         {method === "plain" ? <>
           <div className="grid gap-1 text-xs"><span className="label text-muted">Strength</span><Select id="cutout-strength" ariaLabel="Strength" value={strength} options={STRENGTHS} disabled={busy} onChange={setStrength} /></div>
@@ -156,7 +187,7 @@ export function CutoutDialog({ asset, onClose, onSaved }: { asset: AssetTile; on
         </>}
         {error ? <p role="alert" className="text-sm text-[color:var(--blood-text)]">{error}</p> : null}
         {tooBusy && method === "plain" ? <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" onClick={() => setMethod("model")}>Use the model instead</button> : null}
-        {state === "saved" ? <p role="status" className="text-sm">Saved as “{savedName}” in Library &gt; Generated.</p> : null}
+        {state === "saved" ? <p role="status" className="text-sm" data-cutout-saved="">Saved as “{savedName}” in Assets. {resultAsset || savedAsset ? <a className="underline" href={`/library?id=${encodeURIComponent((resultAsset ?? savedAsset)!)}`}>See it in Assets</a> : null}</p> : null}
       </div>
     </Sheet>
   );
@@ -181,12 +212,13 @@ export function ExportDialog({ asset, onClose }: { asset: AssetTile; onClose: ()
   const [fit, setFit] = useState<"crop" | "pad">("crop");
   const [format, setFormat] = useState<"png" | "jpeg">("png");
   const [size, setSize] = useState(1080);
-  const [state, setState] = useState<{ kind: "idle" | "working" } | { kind: "error"; message: string }>({ kind: "idle" });
+  const [state, setState] = useState<{ kind: "idle" | "working" | "done" } | { kind: "error"; message: string }>({ kind: "idle" });
   const chosen = PRESETS.find(row => row.id === preset)!;
   const video = asset.kind === "video";
 
   async function run() {
-    if (video || !chosen.ratio) { window.location.href = `/api/media/${asset.assetId}?download=1`; onClose(); return; }
+    // The download starts and the sheet says so, rather than closing with nothing said.
+    if (video || !chosen.ratio) { window.location.href = `/api/media/${asset.assetId}?download=1`; setState({ kind: "done" }); return; }
     setState({ kind: "working" });
     try {
       const img = new Image();
@@ -212,7 +244,7 @@ export function ExportDialog({ asset, onClose }: { asset: AssetTile; onClose: ()
       link.href = url; link.download = `${asset.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "image"}-${chosen.id}.${format === "png" ? "png" : "jpg"}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
-      onClose();
+      setState({ kind: "done" });
     } catch {
       setState({ kind: "error", message: "This image could not be resized. Download the original instead." });
     }
@@ -220,8 +252,8 @@ export function ExportDialog({ asset, onClose }: { asset: AssetTile; onClose: ()
 
   return (
     <Sheet title="Export" size="md" onClose={onClose} footer={<>
-      <button type="button" className="btn-quiet" data-dialog-initial="" onClick={onClose}>Cancel</button>
-      <button type="button" className="btn-primary cut-sm btn-sized" disabled={state.kind === "working"} onClick={() => void run()}>{state.kind === "working" ? "Exporting…" : video || !chosen.ratio ? "Download" : "Export"}</button>
+      <button type="button" className="btn-quiet" data-dialog-initial="" onClick={onClose}>{state.kind === "done" ? "Done" : "Cancel"}</button>
+      <button type="button" className="btn-primary cut-sm btn-sized" disabled={state.kind === "working"} onClick={() => void run()}>{state.kind === "working" ? "Exporting…" : state.kind === "done" ? "Download again" : video || !chosen.ratio ? "Download" : "Export"}</button>
     </>}>
       <div className="grid gap-5">
         <p className="truncate text-sm text-muted" title={asset.name}>{asset.name}</p>
@@ -251,6 +283,7 @@ export function ExportDialog({ asset, onClose }: { asset: AssetTile; onClose: ()
           <p className="text-xs text-muted">Resizing happens on this computer. Nothing is generated or spent.</p>
         </> : null}
         {state.kind === "error" ? <p role="alert" className="text-sm text-[color:var(--blood-text)]">{state.message}</p> : null}
+        {state.kind === "done" ? <p role="status" className="text-sm" data-export-started="">Your download has started. It goes to your downloads folder.</p> : null}
       </div>
     </Sheet>
   );

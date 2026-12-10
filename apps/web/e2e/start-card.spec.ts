@@ -24,7 +24,13 @@ test("the background remover's start card takes a photo and opens Remove backgro
   await expect(card).toBeHidden();
   // The photo goes on the timeline and Remove background opens on it.
   await expect(page.locator("[data-timeline-still]")).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.getByRole("dialog", { name: "Remove background", exact: true })).toBeVisible({ timeout: 15_000 });
+  const remover = page.getByRole("dialog", { name: "Remove background", exact: true });
+  await expect(remover).toBeVisible({ timeout: 15_000 });
+  // It waits for you: the next step is named, and the cutout starts on the button.
+  await expect(remover.locator("[data-cutout-next]")).toContainText("Press Remove background");
+  await remover.getByRole("button", { name: "Remove background", exact: true }).click();
+  await expect(remover.getByRole("img", { name: "Background removed", exact: true })).toBeVisible({ timeout: 20_000 });
+  await snap(page, dir, info, "remove-background-ready");
   expect(new URL(page.url()).searchParams.get("start")).toBeNull();
 });
 
