@@ -3,13 +3,13 @@ import { expect, test, type Page } from "./test";
 import { openInspector, pickSelect, shotDir, snap } from "./shot";
 
 const MEDIUM_ROLES = {
-  planner: "replicate:deepseek-ai/deepseek-v3.1",
+  planner: "replicate:openai/gpt-5.4",
   image: "replicate:bytedance/seedream-4.5",
   imageEdit: "replicate:bytedance/seedream-4.5",
   videoPreview: "fal:alibaba/wan-3.0/reference-to-video",
   videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
-  qaVision: "replicate:google/gemini-3-flash",
-  describe: "replicate:google/gemini-3-flash",
+  qaVision: "replicate:google/gemini-3-pro",
+  describe: "replicate:google/gemini-3-pro",
   depth: "fal:fal-ai/depth-anything-video",
   segment: "fal:fal-ai/sam-3/video",
   stemSplit: "fal:fal-ai/demucs",
@@ -154,9 +154,11 @@ test("Quality and Model change this job only", async ({ page }) => {
   await expect(page.getByText("Ready")).toBeVisible({ timeout: 60_000 });
   const settings = await (await page.request.get("/api/settings")).json();
   expect(settings.modelRoles.videoPreview).toBe(MEDIUM_ROLES.videoPreview);
-  // Back to the default clears the override for the next job.
+  // Back to the default clears the override for the next job: Quality back to the tier of the Settings model, whose Model
+  // list offers the Settings default.
   await createOutput(page);
-  await pickSelect(page, /^quality$/i, /^settings default$/i);
+  await pickSelect(page, /^quality$/i, /^medium$/i);
+  await pickSelect(page, /^model$/i, /^settings default$/i);
   await expect(page.getByRole("combobox", { name: /^model$/i })).toContainText(/settings default/i);
 });
 

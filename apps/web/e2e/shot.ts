@@ -18,6 +18,26 @@ export async function pickSelect(page: Page, label: RegExp, option: RegExp) {
   await opt.click();
 }
 
+/**
+ * Checks the Spent figure. A phone's top bar keeps the provider dot and count, and the figure is in the Activity tray there,
+ * which is opened for the check and closed after it.
+ */
+export async function expectSpent(page: Page, text: string | RegExp, opts: { not?: boolean; timeout?: number } = {}) {
+  const phone = page.viewportSize()!.width < 600;
+  const tray = page.getByRole("dialog", { name: "Activity", exact: true });
+  if (phone) await page.getByRole("banner").getByRole("button", { name: /^activity\b/i }).click();
+  const figure = (phone ? tray : page.getByRole("banner")).locator("[data-spent]");
+  try {
+    if (opts.not) await expect(figure).not.toContainText(text, { timeout: opts.timeout });
+    else await expect(figure).toContainText(text, { timeout: opts.timeout });
+  } finally {
+    if (phone) {
+      await tray.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(tray).toBeHidden();
+    }
+  }
+}
+
 /** Pick a custom Select option by its value attribute. */
 export async function pickSelectValue(page: Page, label: RegExp, value: string, within?: string) {
   const box = (within ? page.locator(within) : page).getByRole("combobox", { name: label });

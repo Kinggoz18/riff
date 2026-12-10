@@ -16,7 +16,7 @@ const capture = async (page: Page, name: string) => {
  * Screen structure: each screen must not bring back controls that were taken out. Run on populated data,
  * so the guards measure the real screen and not an empty one.
  */
-const SETTINGS = { onboarded: true, autoTagNewItems: false, storage: { kind: "local", localDir: "files" }, replicateKey: "fake-token", falKey: "fake-token", modelRoles: { planner: "replicate:deepseek-ai/deepseek-v3.1", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5", videoPreview: "replicate:kwaivgi/kling-v4.0", videoFinal: "replicate:kwaivgi/kling-v3-omni-video", qaVision: "replicate:google/gemini-3-flash", describe: "replicate:google/gemini-3-flash", depth: "fal:fal-ai/depth-anything-video", segment: "fal:fal-ai/sam-3/video", stemSplit: "fal:fal-ai/demucs", upscale: "replicate:topazlabs/video-upscale" } };
+const SETTINGS = { onboarded: true, autoTagNewItems: false, storage: { kind: "local", localDir: "files" }, replicateKey: "fake-token", falKey: "fake-token", modelRoles: { planner: "replicate:openai/gpt-5.4", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5", videoPreview: "replicate:kwaivgi/kling-v4.0", videoFinal: "replicate:kwaivgi/kling-v3-omni-video", qaVision: "replicate:google/gemini-3-pro", describe: "replicate:google/gemini-3-pro", depth: "fal:fal-ai/depth-anything-video", segment: "fal:fal-ai/sam-3/video", stemSplit: "fal:fal-ai/demucs", upscale: "replicate:topazlabs/video-upscale" } };
 
 
 const gone = async (page: Page, names: Array<string | RegExp>) => {

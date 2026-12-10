@@ -12,13 +12,13 @@ const PNG = Buffer.from(
 );
 
 const MEDIUM_ROLES = {
-  planner: "replicate:deepseek-ai/deepseek-v3.1",
+  planner: "replicate:openai/gpt-5.4",
   image: "replicate:bytedance/seedream-4.5",
   imageEdit: "replicate:bytedance/seedream-4.5",
   videoPreview: "fal:alibaba/wan-3.0/reference-to-video",
   videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
-  qaVision: "replicate:google/gemini-3-flash",
-  describe: "replicate:google/gemini-3-flash",
+  qaVision: "replicate:google/gemini-3-pro",
+  describe: "replicate:google/gemini-3-pro",
   depth: "fal:fal-ai/depth-anything-video",
   segment: "fal:fal-ai/sam-3/video",
   stemSplit: "fal:fal-ai/demucs",
@@ -308,17 +308,19 @@ test("Assets shows real mixed media and links selected pictures to the project",
   await page.addInitScript(id => sessionStorage.setItem("riff.project", id), projectId);
   await page.goto("/library");
   const grid = page.locator(".asset-grid");
-  await expect(grid.getByRole("button", { name: "Stage rehearsal" })).toBeVisible();
-  await expect(grid.getByRole("button", { name: "Room tone" })).toBeVisible();
+  // Another width's run may have left its own copies of the same files (Download selected keeps them), so the checks take
+  // the first card of each name.
+  await expect(grid.getByRole("button", { name: "Stage rehearsal" }).first()).toBeVisible();
+  await expect(grid.getByRole("button", { name: "Room tone" }).first()).toBeVisible();
   const windowCard = grid.getByRole("button", { name: "Window light Location" });
-  await expect(windowCard).toBeVisible();
-  await expect(grid.locator(".kit-card", { hasText: "Stage rehearsal" }).locator(".asset-duration")).toContainText("0:04");
+  await expect(windowCard.first()).toBeVisible();
+  await expect(grid.locator(".kit-card", { hasText: "Stage rehearsal" }).first().locator(".asset-duration")).toContainText("0:04");
   for (const name of ["Window light", "Stage colours", "Ink outlines", "Colour wash"]) {
-    const picture = grid.locator(".kit-card", { hasText: name }).locator("img");
+    const picture = grid.locator(".kit-card", { hasText: name }).first().locator("img");
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   }
   await snap(page, dir, info, "populated");
-  await windowCard.click();
+  await windowCard.first().click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByRole("link", { name: "Shot 1", exact: true })).toHaveAttribute("href", new RegExp(`shot=${shotId}`));
   await inspector.getByRole("button", { name: "Use as scene", exact: true }).click();
@@ -338,13 +340,13 @@ test("Assets shows real mixed media and links selected pictures to the project",
   await search.fill("Stage rehearsal");
   await search.press("Enter");
   await expect(page).toHaveURL(/q=Stage\+rehearsal/);
-  await expect(grid.getByRole("button", { name: "Stage rehearsal" })).toBeVisible();
+  await expect(grid.getByRole("button", { name: "Stage rehearsal" }).first()).toBeVisible();
   await expect(windowCard).toHaveCount(0);
   await page.getByRole("button", { name: "Asset tools", exact: true }).click();
   await page.getByRole("menuitem", { name: "Select items", exact: true }).click();
   await page.getByRole("button", { name: "Select page", exact: true }).click();
   await page.getByRole("button", { name: "Delete selected", exact: true }).click();
-  await page.getByRole("dialog", { name: "Delete this clip?" }).getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog", { name: /^Delete (this clip|\d+ items)\?$/ }).getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("No matches.", { exact: true })).toBeVisible();
 });
 

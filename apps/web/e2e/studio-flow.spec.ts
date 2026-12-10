@@ -3,9 +3,9 @@ import { closeInspector, rip, exportEditor, openPlanTools, openReview, openEdito
 import { expect, test } from "./test";
 
 const ROLES = {
-  planner: "replicate:deepseek-ai/deepseek-v3.1", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5",
+  planner: "replicate:openai/gpt-5.4", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5",
   videoPreview: "fal:alibaba/wan-3.0/reference-to-video", videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
-  qaVision: "replicate:google/gemini-3-flash", describe: "replicate:google/gemini-3-flash",
+  qaVision: "replicate:google/gemini-3-pro", describe: "replicate:google/gemini-3-pro",
   depth: "fal:fal-ai/depth-anything-video", segment: "fal:fal-ai/sam-3/video", stemSplit: "fal:fal-ai/demucs", upscale: "replicate:topazlabs/video-upscale",
 };
 

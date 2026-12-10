@@ -86,9 +86,9 @@ test("settings without a key shows the default tier and model guidance", async (
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(qualityChoice(page, "Medium")).toBeChecked();
   // Medium plans with the High planner.
-  await expect(page.locator("[data-preset-models]")).toContainText("Claude Opus 4.6");
+  await expect(page.locator("[data-preset-models]")).toContainText("GPT-5.6 Sol");
   await qualityChoice(page, "Custom").click();
-  await expect(page.getByText("Claude Opus 4.6", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("GPT-5.6 Sol", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/add a key to browse models/i)).toBeVisible();
   await expect(page.getByText("No Replicate key is saved.")).toHaveCount(0);
   await expect(page.getByText("The key was rejected.")).toHaveCount(0);
@@ -105,7 +105,7 @@ test("quality high sets every role", async ({ page }, info) => {
   await expect.poll(async () => {
     const { modelRoles } = await (await page.request.get("/api/settings")).json() as { modelRoles: Record<keyof typeof emptyRoles, string> };
     return { missing: Object.keys(emptyRoles).filter(role => !modelRoles[role as keyof typeof emptyRoles]), planner: modelRoles.planner, videoFinal: modelRoles.videoFinal };
-  }).toEqual({ missing: [], planner: "replicate:anthropic/claude-opus-4.6", videoFinal: "replicate:google/veo-3.1" });
+  }).toEqual({ missing: [], planner: "replicate:openai/gpt-5.6-sol", videoFinal: "replicate:google/veo-3.1" });
   await snap(page, modelsShotDir, info, "settings-quality-high");
 });
 

@@ -1,17 +1,17 @@
 import { createSection, closeCreateInspector, createLook, createReview } from "./shot";
 import { expect, test, type Page } from "./test";
-import { shotDir, snap } from "./shot";
+import { openInspector, shotDir, snap } from "./shot";
 
 const dir = shotDir("qa-retries");
 
 const MEDIUM_ROLES = {
-  planner: "replicate:deepseek-ai/deepseek-v3.1",
+  planner: "replicate:openai/gpt-5.4",
   image: "replicate:bytedance/seedream-4.5",
   imageEdit: "replicate:bytedance/seedream-4.5",
   videoPreview: "fal:alibaba/wan-3.0/reference-to-video",
   videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
-  qaVision: "replicate:google/gemini-3-flash",
-  describe: "replicate:google/gemini-3-flash",
+  qaVision: "replicate:google/gemini-3-pro",
+  describe: "replicate:google/gemini-3-pro",
   depth: "fal:fal-ai/depth-anything-video",
   segment: "fal:fal-ai/sam-3/video",
   stemSplit: "fal:fal-ai/demucs",
@@ -92,6 +92,8 @@ test("Needs you opens the exact take with automatic reshoots off", async ({ page
   await expect(page).toHaveURL(new RegExp(`/generate\\?.*job=${jobId}`));
   await expect(page.locator(`[data-take='${jobId}'] button[aria-pressed=true]`)).toBeVisible();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("riff.project"))).toBe(original.payload.projectId);
+  // The link points the Inspector at the take's review; on a phone the Inspector is a sheet the person opens.
+  await openInspector(page);
   await expect(page.getByRole("complementary", { name: "Inspector" }).getByRole("tab", { name: "Review" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: /^keep this take$/i })).toBeVisible();
   await snap(page, dir, info, "qa-auto-off");

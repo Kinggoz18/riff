@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./test";
-import { shotDir, snap } from "./shot";
+import { expectSpent, openInspector, shotDir, snap } from "./shot";
 import { wipeUsageEntries } from "./wipe-usage";
 import { plannerSetup, seedPlan } from "./planner-fixture";
 import { seedEditorMedia } from "./editor-fixture";
@@ -7,13 +7,13 @@ import { seedEditorMedia } from "./editor-fixture";
 const dir = shotDir("usage");
 
 const MEDIUM_ROLES = {
-  planner: "replicate:deepseek-ai/deepseek-v3.1",
+  planner: "replicate:openai/gpt-5.4",
   image: "replicate:bytedance/seedream-4.5",
   imageEdit: "replicate:bytedance/seedream-4.5",
   videoPreview: "fal:alibaba/wan-3.0/reference-to-video",
   videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
-  qaVision: "replicate:google/gemini-3-flash",
-  describe: "replicate:google/gemini-3-flash",
+  qaVision: "replicate:google/gemini-3-pro",
+  describe: "replicate:google/gemini-3-pro",
   depth: "fal:fal-ai/depth-anything-video",
   segment: "fal:fal-ai/sam-3/video",
   stemSplit: "fal:fal-ai/demucs",
@@ -65,7 +65,7 @@ test("finished fake job reports actual cost in the ledger and header", async ({ 
   });
   wipeUsageEntries();
   await page.goto("/generate");
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).toContainText(/Spent/);
+  await expectSpent(page, /Spent/);
   await page.getByLabel(/^prompt$/i).fill(`A paper boat in the rain ${Date.now()}`);
   const started = page.waitForResponse(response => new URL(response.url()).pathname === "/api/jobs" && response.request().method() === "POST");
   await page.getByRole("button", { name: /^let it rip$/i }).click();
@@ -85,7 +85,8 @@ test("finished fake job reports actual cost in the ledger and header", async ({ 
   await expect(page.locator("[data-history-summary]")).toContainText(/\d+ takes?/);
   const takeRow = page.locator(`[data-history-row='${startedId}']`);
   await expect(takeRow).toBeVisible();
-  expect((await takeRow.boundingBox())?.height).toBe(56);
+  // One fixed-height row per take (`.history-row`), however long its name, model or cost.
+  expect((await takeRow.boundingBox())?.height).toBe(60);
   await expect(takeRow).toContainText("Paper boat in rain");
   await expect.poll(() => takeRow.locator(".history-thumb").evaluate(node => {
     const image = node.querySelector("img");
@@ -105,7 +106,7 @@ test("finished fake job reports actual cost in the ledger and header", async ({ 
   await expect(ledgerCost.locator("[data-history-cost]")).toHaveText(/^\$\d/);
   const body = await page.locator("main").innerText();
   expect(body.toLowerCase()).not.toMatch(/price unavailable/);
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).toContainText(/Spent \$\d/);
+  await expectSpent(page, /Spent \$\d/);
   expect(body).not.toContain("No price listed");
   expect(body).not.toMatch(/\best\./);
   const rows = (await (await page.request.get("/api/usage")).json()).rows as Array<{ jobId: string; provider: string }>;
@@ -167,6 +168,9 @@ test("History opens a saved plan and export in their exact projects", async ({ p
   await page.goto(`/usage?job=${planId}`);
   await inspector.getByRole("link", { name: "Open in Planner", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/planner\\?project=${plan.project.id}&job=${planId}`));
+  // The link points the Inspector at the plan's review (a dot on its toggle); the person opens it.
+  await expect(page.getByRole("button", { name: "Inspector", exact: true })).toHaveAttribute("data-attention", "true");
+  await openInspector(page);
   await expect(inspector.getByRole("tab", { name: "Review" })).toHaveAttribute("aria-selected", "true");
   await inspector.getByRole("tab", { name: "Sent" }).click();
   await expect(inspector.locator("[data-sent-panel]")).toContainText(brief);
@@ -180,6 +184,7 @@ test("History opens a saved plan and export in their exact projects", async ({ p
   await page.goto(`/usage?job=${exportId}`);
   await inspector.getByRole("link", { name: "Open in Editor", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/editor\\?project=${editId}&job=${exportId}`));
+  await openInspector(page);
   await expect(inspector.getByRole("tab", { name: "Review" })).toHaveAttribute("aria-selected", "true");
   await expect(inspector.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", `/api/media/${result.assetId}?download=1`);
 });

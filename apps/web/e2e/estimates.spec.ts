@@ -1,18 +1,18 @@
 import { seedCreateDraft } from "./create-fixture";
 import { expect, test, type Page } from "./test";
-import { createReview, shotDir, snap } from "./shot";
+import { createReview, expectSpent, shotDir, snap } from "./shot";
 import { wipeUsageEntries } from "./wipe-usage";
 
 const dir = shotDir("estimates");
 
 const MEDIUM_ROLES = {
-  planner: "replicate:deepseek-ai/deepseek-v3.1",
+  planner: "replicate:openai/gpt-5.4",
   image: "replicate:bytedance/seedream-4.5",
   imageEdit: "replicate:bytedance/seedream-4.5",
   videoPreview: "fal:alibaba/wan-3.0/reference-to-video",
   videoFinal: "replicate:kwaivgi/kling-v3-omni-video",
-  qaVision: "replicate:google/gemini-3-flash",
-  describe: "replicate:google/gemini-3-flash",
+  qaVision: "replicate:google/gemini-3-pro",
+  describe: "replicate:google/gemini-3-pro",
   depth: "fal:fal-ai/depth-anything-video",
   segment: "fal:fal-ai/sam-3/video",
   stemSplit: "fal:fal-ai/demucs",
@@ -75,10 +75,10 @@ test("header total updates after a fake call and shows est.", async ({ page }, i
   test.setTimeout(90_000);
   await seed(page, { autoTagNewItems: false });
   await page.goto("/generate");
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).toContainText(/Spent/);
+  await expectSpent(page, /Spent/);
   await page.getByLabel(/^prompt$/i).fill(`estimate boat [no-cost] ${Date.now()}`);
   await page.getByRole("button", { name: /^let it rip$/i }).click();
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).toContainText(/est\./, { timeout: 60_000 });
+  await expectSpent(page, /est\./, { timeout: 60_000 });
   await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await snap(page, dir, info, "spent-est");
 });
@@ -92,7 +92,7 @@ test("est. clears when a reported cost settles", async ({ page }, info) => {
   const empty = (await (await page.request.get("/api/usage")).json()) as { rows: unknown[] };
   expect(empty.rows, "ledger wipe").toHaveLength(0);
   await page.goto("/generate");
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).toContainText("Spent $0.00");
+  await expectSpent(page, "Spent $0.00");
   await page.getByLabel(/^prompt$/i).fill(`estimate boat [cost] ${Date.now()}`);
   await page.getByRole("button", { name: /^let it rip$/i }).click();
   await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
@@ -103,8 +103,10 @@ test("est. clears when a reported cost settles", async ({ page }, info) => {
   const settled = await listed();
   expect(settled.rows.find((row) => row.costSource === "reported")?.costMicroUsd, JSON.stringify(settled.rows)).toBe(200_000);
   await expect.poll(async () => { const now = await listed(); return now.estimated ? JSON.stringify(now.rows) : false; }, { timeout: 30_000 }).toBe(false);
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).toContainText(/Spent \$/, { timeout: 15_000 });
-  await expect(page.locator("[data-spent]").filter({ visible: true }).first()).not.toContainText("est.", { timeout: 15_000 });
+  await expectSpent(page, /Spent \$/, { timeout: 15_000 });
+  await expectSpent(page, "est.", { not: true, timeout: 15_000 });
+  // Create's own line follows the same settled cost, with no reload and no change to its takes.
+  await expect(page.locator("[data-create-spent]")).toHaveText("Spent so far in Create: $0.20", { timeout: 15_000 });
   await snap(page, dir, info, "spent-reported");
 });
 

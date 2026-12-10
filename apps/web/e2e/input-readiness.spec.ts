@@ -1,4 +1,4 @@
-import { createSection, closeCreateInspector, createLook, createReview, confirmCreate, openShotSection, rip, openInspector } from "./shot";
+import { createSection, closeCreateInspector, closeInspector, createLook, createReview, confirmCreate, openShotSection, rip, openInspector } from "./shot";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,8 +11,8 @@ const png = { name: "start.png", mimeType: "image/png", buffer: Buffer.from("iVB
 
 test.beforeEach(async ({ page }) => {
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, replicateKey: "fake-token", falKey: "fake-token", modelRoles: {
-      planner: "replicate:deepseek-ai/deepseek-v3.1", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5",
-      videoPreview: "fal:alibaba/wan-3.0/reference-to-video", videoFinal: "replicate:kwaivgi/kling-v3-omni-video", qaVision: "replicate:google/gemini-3-flash", describe: "replicate:google/gemini-3-flash",
+      planner: "replicate:openai/gpt-5.4", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5",
+      videoPreview: "fal:alibaba/wan-3.0/reference-to-video", videoFinal: "replicate:kwaivgi/kling-v3-omni-video", qaVision: "replicate:google/gemini-3-pro", describe: "replicate:google/gemini-3-pro",
       depth: "fal:fal-ai/depth-anything-video", segment: "fal:fal-ai/sam-3/video", stemSplit: "fal:fal-ai/demucs", upscale: "replicate:topazlabs/video-upscale",
     } } });
 });
@@ -154,6 +154,8 @@ test("Recast requires a source and the references required by its mode", async (
   await openInspector(page);
   await page.getByRole("tab", { name: "Restyle", exact: true }).click();
   await expect(rip).toBeDisabled();
+  // On a phone the Inspector is a sheet over the page: it is closed to reach the cast.
+  await closeInspector(page);
   await chooseReference(page, ref.name, "Add cast, products or outfits");
   await expect(rip).toBeEnabled();
   await snap(page, dir, info, "recast-ready");
