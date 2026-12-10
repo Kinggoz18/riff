@@ -136,3 +136,28 @@ test("the first clip has nothing to blend from and a bad effect is refused witho
     expect((await current(page)).sequenceRevision).toBe(before.sequenceRevision);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
+
+test("a tall delivery keeps the play controls readable, and exporting the same edit again says it is ready at once", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const scratch = await setup(page);
+  try {
+    const edit = await current(page);
+    await page.request.post("/api/editor", { data: { action: "sequence-edit", projectId: edit.project.id, expectedRevision: edit.sequenceRevision, edit: { action: "canvas", canvas: { width: 1080, height: 1920, fit: "pad" } } } });
+    await page.reload(); await expect(page.locator(".timeline-block")).toHaveCount(2);
+    // The time reads on one line, and the delivery size is named beside Play and opens Export, where it changes.
+    const time = page.locator(".editor-monitor [data-playback-position]");
+    const box = (await time.boundingBox())!;
+    expect(box.height).toBeLessThan(30);
+    expect(box.width).toBeGreaterThan(60);
+    await expect(page.locator("[data-delivery-chip]")).toHaveText("Portrait 9:16");
+    await snap(page, dir, info, "tall-delivery");
+    await exportEditor(page);
+    const ready = page.locator("[data-editor-note]");
+    await expect(ready).toContainText("Your video is ready.", { timeout: 60_000 });
+    await ready.getByRole("button", { name: "Dismiss" }).click();
+    // The same edit again: the export already made is ready at once, and says so.
+    await exportEditor(page);
+    await expect(ready).toContainText("Your video is ready.", { timeout: 10_000 });
+    await expect(ready.getByRole("link", { name: "Download the video", exact: true })).toBeVisible();
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});

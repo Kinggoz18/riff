@@ -9,7 +9,7 @@ import { UploadStatus } from "@/ui/upload-status";
 import { onProjectChange, registerProjectSave, rememberProject, selectedProject, syncProjectQuery } from "../project-context";
 import { OrderedSave } from "../ordered-save";
 import { SaveStatus } from "../save-status";
-import { DeliveryControl } from "./delivery-control";
+import { DeliveryControl, deliveryLabel } from "./delivery-control";
 import { FinishControl } from "./finish-control";
 import Link from "next/link";
 import { ASPECT_RATIOS, aspectValue, newId, STILL_DEFAULT_MS, STILL_SOURCE_MS, markupNote, positionInSequence, nextPlayableShotId, shotSpanMs, clipStartsMs, timelineDuration, type FinishOptions, type MarkupItem, type SceneSpec } from "@riff/core";
@@ -152,6 +152,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   // A paid run being started from its confirmation: the sheet stays, saying so, until it has started.
   const [starting, setStarting] = useState(false);
   const watchedJobs = useRef<Set<string>>(new Set());
+  // What the last request to the Editor answered (an export's job), for the step that sent it.
+  const posted = useRef<unknown>(null);
   const [genScope, setGenScope] = useState<"all" | "picture" | "sound" | null>(null);
   const [menu, setMenu] = useState<"clip" | "save" | "export" | null>(null);
   const clipAnchor = useRef<HTMLElement | null>(null);
@@ -297,7 +299,10 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     for (const row of data?.jobs ?? []) {
       if (row.kind !== "trim" && row.kind !== "stitch" && row.kind !== "export") continue;
       if (row.status === "queued" || row.status === "running") { watchedJobs.current.add(row.id); continue; }
-      if (!watchedJobs.current.delete(row.id) || row.status !== "succeeded") continue;
+      if (!watchedJobs.current.delete(row.id)) continue;
+      // A save or export that failed says so, with its reason and a way to report it, instead of just stopping.
+      if (row.status === "failed") { setError({ message: row.error?.message ?? (row.kind === "trim" ? "The clip could not be saved." : "The video could not be exported."), hint: row.error?.hint ?? "Try again.", jobId: row.id }); continue; }
+      if (row.status !== "succeeded") continue;
       if (row.kind === "trim") setNote({ text: "The trimmed clip is saved to Assets.", href: "/library", link: "See it in Assets" });
       else if (data?.stitchAssetId) setNote({ text: "Your video is ready.", href: `/api/media/${data.stitchAssetId}?download=1`, link: "Download the video" });
     }
@@ -471,6 +476,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         setError({ message: got.message, hint: got.hint });
         return false;
       }
+      posted.current = got.data ?? null;
       if (typeof got.data?.revision === "number") sequenceRevision.current = got.data.revision;
       edits.invalidateReads();
       setError(null);
@@ -495,7 +501,15 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (exportDisabled) return;
     setExporting(true);
     const ok = await post({ action: "export", ...(finish ? { finish } : {}) });
-    if (!ok) setExporting(false);
+    if (!ok) { setExporting(false); return; }
+    // The export the server answered with: a new one is watched until it ends; one already made for this same edit is
+    // ready at once, and one that failed says why. Either way the person is told, never left with nothing.
+    const job = posted.current as { id?: string; status?: string; result?: { assetId?: string } | null; error?: { message?: string; hint?: string } | null } | null;
+    if (!job?.id) return;
+    if (job.status === "queued" || job.status === "running") { watchedJobs.current.add(job.id); return; }
+    setExporting(false);
+    if (job.status === "succeeded" && job.result?.assetId) setNote({ text: "Your video is ready.", href: `/api/media/${job.result.assetId}?download=1`, link: "Download the video" });
+    else if (job.status === "failed") setError({ message: job.error?.message ?? "The video could not be exported.", hint: job.error?.hint ?? "Try again.", jobId: job.id });
   }
 
   function onTrim(shotId: string, trimInMs: number, trimOutMs: number | null) {
@@ -963,6 +977,9 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const cutoutRunning = selectedWork.some(row => cutoutJobs.current.has(row.id));
   const clipCutoutTarget = selected?.assetId ? { assetId: selected.assetId, name: selected.title || "Clip", clipId: selected.id, kind: "video" as const } : null;
   const frameReason = !data?.canGenerate ? "Add a draft video key in Settings." : reviewLocked ? "Wait for the current change." : !selected?.prompt.trim() ? "Describe the shot in Fix first." : null;
+  // A delivery size reshapes the monitor; it is named beside Play, and opens Export, where it changes, back to Native too.
+  const shapeName = deliveryLabel(data?.canvas);
+  const shapeChip = shapeName ? <button type="button" className="btn-quiet min-h-11 whitespace-nowrap px-2 text-xs" data-delivery-chip="" title="Delivery size: change it in Export" aria-label={`Delivery size ${shapeName}. Change it in Export.`} onClick={() => { setExportAs("video"); setMenu("export"); }}>{shapeName}</button> : null;
   const frameAction = selected?.assetId && !selected.missing && !comparing && selected.media !== "still" ? <Menu label="Use this frame" align="start" groups={[{ items: [
     { label: "Reshoot from this frame", disabled: frameReason, onSelect: () => void takeFrame("reshoot") },
     { label: "Make a view in Create", disabled: uploading ? "Wait for the upload." : null, onSelect: () => void takeFrame("view") },
@@ -996,7 +1013,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
             downloadHref={!exporting && !linkedFile && data.stitchAssetId ? `/api/media/${data.stitchAssetId}?download=1` : null} effects={selected.effects}
             markup={selected.markup} markupTool={marking ? markupTool : null} noteText={noteText} onMarkupAdd={addMarkup}
             videoRef={videoRef} seekMs={seekMs} seekRevision={seekRevision} positionMs={playheadMs} totalMs={timelineDuration(shots)} onTime={mediaTime}
-            area={selectedWork.find(row => row.region)?.region ?? null} frameAction={frameAction} still={selected.media === "still"}
+            area={selectedWork.find(row => row.region)?.region ?? null} frameAction={<>{frameAction}{shapeChip}</>} still={selected.media === "still"}
             onTextMove={editLocked ? undefined : (textId, x, y) => editEffects({ texts: (selected.effects?.texts ?? []).map(text => text.id === textId ? { ...text, x, y } : text) })}
             onSelect={pickOnCanvas} overlays={data.overlays ?? []} selectedOverlay={canvasPick?.kind === "overlay" ? canvasPick.id : null}
             onOverlayChange={editLocked ? undefined : (id, place) => updateTrackClip("overlay", id, place)} />

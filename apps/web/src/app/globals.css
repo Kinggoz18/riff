@@ -1423,11 +1423,15 @@ a.history-row-cells:hover { background: var(--hover); }
 .editor-notice-dismiss > span { flex: 1; min-width: 0; }
 .editor-monitor { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; container-type: size; }
 .editor-monitor:focus { outline: none; }
-.editor-monitor .editor-player { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: min(100cqw, calc((100cqh - 52px) * var(--delivery-aspect))); }
-.editor-monitor .editor-picture { position: relative; width: 100%; height: auto; aspect-ratio: var(--delivery-aspect); background: var(--surface); border-radius: var(--r-lg); overflow: hidden; }
+/* The player keeps room for its controls (at least 24rem) however tall the frame; the picture keeps the frame's shape, centred. */
+.editor-monitor .editor-player { --controls-room: 52px; display: flex; flex-direction: column; gap: 8px; min-width: 0; width: min(100cqw, max(24rem, calc((100cqh - var(--controls-room)) * var(--delivery-aspect)))); }
+/* Narrow monitors can wrap the controls onto a second line, so the picture leaves room for it. */
+@container (max-width: 30rem) { .editor-monitor .editor-player { --controls-room: 104px; } }
+.editor-monitor .editor-picture { position: relative; width: min(100%, calc((100cqh - var(--controls-room)) * var(--delivery-aspect))); margin-inline: auto; height: auto; aspect-ratio: var(--delivery-aspect); background: var(--surface); border-radius: var(--r-lg); overflow: hidden; }
 .editor-monitor .editor-picture video { position: absolute; inset: 0; width: 100%; height: 100%; }
 .editor-monitor[data-guides=true] .editor-picture::after { content: ""; position: absolute; inset: 8%; border: 1px dashed #fff9; box-shadow: 0 0 0 1px #0005; pointer-events: none; }
-.editor-playback { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.editor-playback { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
+.editor-playback [data-playback-position] { white-space: nowrap; }
 .editor-playback > a { margin-left: auto; order: 1; }
 .editor-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; width: 100%; }
 .editor-compare .editor-player { width: min(100%, calc((100cqh - 52px) * var(--delivery-aspect))); margin-inline: auto; }
