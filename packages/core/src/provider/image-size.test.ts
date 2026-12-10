@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildImageInput, emptyImagePayload, imageResolution } from "../jobs/image.js";
 import { lineCost, listedRateFromRaw, priceCallPlan } from "../usage/estimate.js";
 import { FAL_SCHEMA_SNAPSHOT } from "./fal/snapshot.js";
-import { defaultSizeTier, imageSizeTiers, pricedImageSize, requestedImageSize, sizeTierEdge } from "./image-size.js";
+import { atDefaultImageSize, defaultSizeTier, imageSizeTiers, pricedImageSize, requestedImageSize, sizeTierEdge, withinDefaultSize } from "./image-size.js";
 import { falCallRates, replicateListedRates } from "./listed-prices.js";
 import { outputCapabilities } from "./output-settings.js";
 import { providerPresets } from "./presets.js";
@@ -150,5 +150,23 @@ describe("a picture's choices follow the model picked", () => {
     expect(qwen.resolutions).toEqual([]);
     expect(qwen.defaultResolution).toBe("model default");
     expect(held("replicate", "alibaba/qwen-image-3", fitted(qwen.resolutions, "1K", qwen.defaultResolution)).sent).toBeUndefined();
+  });
+});
+
+describe("the default size, for free pictures", () => {
+  it("is the default tier or smaller, on every pinned model; a model with no tiers is always at its default", () => {
+    for (const key of Object.keys(EXPECTED)) {
+      const [provider, id] = key.split(" ") as [string, string];
+      const schema = schemaOf(provider, id);
+      const input = (resolution: string) => buildImageInput(schema, { ...emptyImagePayload(), prompt: "x", resolution, aspectRatio: "16:9" }, {});
+      expect(atDefaultImageSize(schema, input(imageResolution(schema))), key).toBe(true);
+      const tiers = imageSizeTiers(schema);
+      if (!tiers.length) { expect(atDefaultImageSize(schema, input("4K")), key).toBe(true); continue; }
+      const top = [...tiers].sort((a, b) => sizeTierEdge(b)! - sizeTierEdge(a)!)[0]!;
+      expect(atDefaultImageSize(schema, input(top)), `${key} ${top}`).toBe(top === EXPECTED[key]!.size);
+    }
+    expect(withinDefaultSize(["1K", "2K", "4K"], "1K")).toBe(true);
+    expect(withinDefaultSize(["1K", "2K", "4K"], "4K")).toBe(false);
+    expect(withinDefaultSize([], "model default")).toBe(true);
   });
 });

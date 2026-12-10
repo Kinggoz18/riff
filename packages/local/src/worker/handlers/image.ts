@@ -3,6 +3,7 @@ import { crowdedPictures } from "../../face-track/inputs.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  atDefaultImageSize,
   requestedImageSize,
   assertInputFits,
   parsePick,
@@ -272,6 +273,8 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
               provider: pick.provider,
               model: pick.id,
               upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: requestedImages(input), resolution: sentSize }),
+              // Free pictures are made at the model's default size only; a larger one is paid from credit.
+              atDefaultSize: atDefaultImageSize(model.schema, input),
             });
             return { id: row.id };
           },

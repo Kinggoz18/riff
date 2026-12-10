@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { BillingSummary } from "@riff/core";
+import { defaultSizeTier, withinDefaultSize, type BillingSummary } from "@riff/core";
 import { deployment } from "@/brand";
 import { getJson } from "@/settings/api";
 import { useGuest } from "./guest";
@@ -91,4 +91,27 @@ export function usesFreeGeneration(free: FreeGenerations | null, pick: string | 
 /** "3 free generations left", "1 free generation left", "No free generations left". */
 export function freeGenerationsLeft(left: number): string {
   return left <= 0 ? "No free generations left" : `${left} free ${left === 1 ? "generation" : "generations"} left`;
+}
+
+/**
+ * A picture's size and the free generations. Free pictures are made at the model's default size or smaller; a larger one is
+ * paid from credit. `freeLeft` is the count to show when this picture uses a free generation (null when it does not),
+ * `upTo` the largest free size when the model is a free one (null otherwise), and `needsCredit` true when a larger size is
+ * chosen by someone with no credit of their own.
+ */
+export type FreeSize = { freeLeft: number | null; upTo: string | null; locked: boolean; needsCredit: boolean };
+
+export function freeAtSize(free: FreeGenerations | null, lock: ModelLock | null, pick: string | null | undefined, sizes: readonly string[], size: string | null | undefined): FreeSize {
+  const onFree = usesFreeGeneration(free, pick);
+  const within = withinDefaultSize(sizes, size);
+  return {
+    freeLeft: onFree && within ? free!.left : null,
+    upTo: onFree ? defaultSizeTier(sizes) : null,
+    locked: lock !== null,
+    needsCredit: onFree && !within && lock !== null,
+  };
+}
+
+export function useFreeAtSize(pick: string | null | undefined, sizes: readonly string[], size: string | null | undefined): FreeSize {
+  return freeAtSize(useFreeGenerations(), useModelLock(), pick, sizes, size);
 }

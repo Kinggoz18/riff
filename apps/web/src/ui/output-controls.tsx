@@ -6,8 +6,10 @@ import { Select } from "./select";
 import { SizeSelect } from "./size-select";
 import { useModelLock } from "./model-access";
 const aspectLabel = (value: string) => ({ "16:9": "Landscape · 16:9", "9:16": "Portrait · 9:16", "1:1": "Square · 1:1", "4:5": "Portrait · 4:5", "4:3": "Landscape · 4:3", "3:4": "Portrait · 3:4", "21:9": "Wide · 21:9" })[value] ?? value;
-export function OutputControls({ caps, value, onChange, hasReferences = false, disabled = false, compact = false, delivery = "ready" }: {
+export function OutputControls({ caps, value, onChange, hasReferences = false, disabled = false, compact = false, delivery = "ready", free = null }: {
  caps: OutputCapabilities; value: NativeOutput; onChange: (value: NativeOutput) => void; hasReferences?: boolean; disabled?: boolean; compact?: boolean;
+ /** A picture that would use a free generation: the sizes past the free one are marked as needing credit. */
+ free?: { upTo: string | null; locked: boolean } | null;
  /** Delivery size is an Editor setting for a clip: offered once there is a clip to deliver, and left out for an image. */
  delivery?: "ready" | "locked" | "none";
 }) {
@@ -23,7 +25,7 @@ export function OutputControls({ caps, value, onChange, hasReferences = false, d
  return <div className="grid min-w-0 gap-4" data-output-controls="">
   <div>{!compact ? <><p className="label mb-2 text-xs text-muted">Model</p><p className="break-words font-mono text-xs">{caps.model.id || "Not set"}</p></> : null}{locked ? null : <Link href="/settings/models" className="mt-1 inline-flex min-h-11 items-center text-xs text-muted underline">Change models in Settings</Link>}</div>
   {aspects.length ? <AspectTiles aspects={aspects} value={value.aspectRatio} disabled={disabled} onChange={aspectRatio => onChange({ ...value, aspectRatio })} /> : <p className="text-sm text-muted">Aspect ratio is set by the model or source.</p>}
-  <SizeSelect id="native-resolution" label="Native resolution" sizes={sizes} value={value.resolution} onChange={resolution => onChange({ ...value, resolution })} disabled={disabled} />
+  <SizeSelect id="native-resolution" label="Native resolution" sizes={sizes} value={value.resolution} onChange={resolution => onChange({ ...value, resolution })} disabled={disabled} free={free} />
   {durations ? <div><FieldLabel htmlFor="native-duration">Duration</FieldLabel><Select id="native-duration" value={String(value.durationSec)} options={choices(durations.map(String), String(value.durationSec), value => `${value} seconds`)} onChange={duration => onChange({ ...value, durationSec: Number(duration) })} disabled={disabled} /></div> : caps.duration?.kind === "range" ? <div><FieldLabel htmlFor="native-duration">Duration (seconds)</FieldLabel><input id="native-duration" className="field min-h-11 w-full font-mono text-sm" type="number" min={caps.duration.min} max={caps.duration.max} step={caps.duration.step} value={value.durationSec ?? ""} onChange={event => onChange({ ...value, durationSec: Number(event.target.value) })} disabled={disabled} />{!compact ? <p className="mt-2 text-xs text-muted">{caps.duration.min}–{caps.duration.max} seconds · one native request</p> : null}</div> : caps.duration ? <p className="text-sm text-muted">Duration is set by the model.</p> : null}
   {rule?.aspectRatio || rule?.durationSec ? <p className="text-xs text-muted">Attached references use {rule.durationSec ? `${rule.durationSec} seconds` : "the native duration"}{rule.aspectRatio ? ` at ${rule.aspectRatio}` : ""}.</p> : null}
   {delivery === "none" ? null : delivery === "locked" ? <div data-delivery="locked"><button type="button" className="btn-quiet min-h-11" disabled>Delivery size in Editor</button><p className="text-xs text-muted">Make a clip first. Its delivery size is then set in the Editor.</p></div>

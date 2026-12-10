@@ -79,3 +79,25 @@ export function pricedImageSize(schema: OpenApiSchema | null | undefined, chosen
   const sent = schemaScalar(inputProps(schema)[field.key], wanted);
   return typeof sent === "string" && field.tiers.includes(sent) ? sent : undefined;
 }
+
+/**
+ * Whether a built picture request is at the model's default size or smaller (the size `defaultImageSize` picks). A model
+ * that lists no size tiers is always at its default. A request that names no listed size on a model that lists some is
+ * not: the model then makes a size Riff did not choose.
+ */
+export function atDefaultImageSize(schema: OpenApiSchema | null | undefined, input: unknown): boolean {
+  const field = tierField(inputProps(schema));
+  if (!field) return true;
+  const sent = requestedImageSize(schema, input);
+  const fallback = defaultSizeTier(field.tiers);
+  if (!sent || !fallback) return false;
+  return sizeTierEdge(sent)! <= sizeTierEdge(fallback)!;
+}
+
+/** Whether a size chosen on screen is at most the default among the sizes a model lists (true when it lists none). */
+export function withinDefaultSize(sizes: readonly string[], value: string | null | undefined): boolean {
+  const fallback = defaultSizeTier(sizes);
+  if (!fallback) return true;
+  const edge = sizeTierEdge(value);
+  return edge !== null && sizes.includes(value!) && edge <= sizeTierEdge(fallback)!;
+}

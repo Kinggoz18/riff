@@ -7,6 +7,7 @@ import { FieldLabel } from "@/ui/fields";
 import { PriceLine } from "@/ui/price-line";
 import { useEstimate } from "@/ui/use-estimate";
 import { SizeSelect, fittedSize } from "@/ui/size-select";
+import { useFreeAtSize } from "@/ui/model-access";
 import { AreaBox, AreaControls, useMarkedArea } from "./marked-area";
 
 /** The take being improved: a finished picture or clip. A shot picture with no job behind it is named by its shot. */
@@ -75,19 +76,21 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
   const changeMax = options?.promptMax ? Math.min(CHANGE_MAX, options.promptMax) : CHANGE_MAX;
   const spanSec = clip && (marking || motion) ? Math.max(0.5, to - from) : length;
   // A picture: the sizes the picture edit model lists, the default chosen first. A clip keeps its own size.
-  const [sizes, setSizes] = useState<{ values: string[]; fallback: string } | null>(null);
+  const [sizes, setSizes] = useState<{ values: string[]; fallback: string; pick: string } | null>(null);
   const [size, setSize] = useState<string | null>(null);
   useEffect(() => {
     if (clip) return;
     let live = true;
     fetch("/api/generate/caps").then(r => (r.ok ? r.json() : null)).then((got: { outputs?: StudioOutputCapabilities } | null) => {
       const caps = got?.outputs?.imageEdit;
-      if (live && caps?.status === "ready") setSizes({ values: caps.resolutions, fallback: caps.defaultResolution });
+      if (live && caps?.status === "ready") setSizes({ values: caps.resolutions, fallback: caps.defaultResolution, pick: `${caps.model.provider}:${caps.model.id}` });
     }).catch(() => undefined);
     return () => { live = false; };
   }, [clip]);
   const resolution = sizes ? fittedSize(sizes.values, size ?? undefined, sizes.fallback) : undefined;
   const sized = resolution && resolution !== "model default" ? { resolution } : {};
+  // Free pictures are made at the model's default size or smaller; a larger one is paid from credit.
+  const freeSize = useFreeAtSize(clip ? null : sizes?.pick, sizes?.values ?? [], resolution);
   const estimate = useEstimate(clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)) } : { kind: "image-edit", count: 1, ...sized });
   // The picture's own shape once it loads (a take may differ from the project's), so a marked area lands where it was drawn.
   const [aspect, setAspect] = useState(aspectValue(target.aspectRatio ?? "16:9") ?? 16 / 9);
@@ -102,7 +105,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
     : options.clipMaxSec !== null && sentSec > options.clipMaxSec + 0.05 ? `This model takes up to ${sec(options.clipMaxSec)} s of clip.${marking ? " Choose a shorter span." : " Mark a span of that length."}`
     : options.clipMinSec !== null && sentSec < options.clipMinSec - 0.05 ? `This model needs at least ${sec(options.clipMinSec)} s of clip.${marking ? " Choose a longer span." : ""}`
     : null;
-  const ready = free ? !freeProblem && !sending : change.trim().length > 0 && change.length <= changeMax && (!marking || box !== null) && spanOk && !lengthProblem && !motionProblem && !sending;
+  const ready = free ? !freeProblem && !sending : !freeSize.needsCredit && change.trim().length > 0 && change.length <= changeMax && (!marking || box !== null) && spanOk && !lengthProblem && !motionProblem && !sending;
 
   useEffect(() => { setTo(length); }, [length]);
 
@@ -179,9 +182,9 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
           <p className="text-xs text-muted">{change.length}/{changeMax}</p>
         </div>}
         <p className="text-sm text-muted">{free ? "Made on this computer. No model, no charge. It comes back as a new take of this shot." : motion ? "Made on the model this take was made on, so it looks the same. It comes back as a new take of this shot." : `Only this take is sent. The people, product and place it shows are kept by name. ${clip ? "It comes back as a new take of this shot, at the clip's own size and length." : "It comes back as a new picture take."}`}</p>
-        {!clip && sizes && resolution ? <SizeSelect id="improve-size" label="Size" sizes={sizes.values} value={resolution} onChange={setSize} disabled={sending} /> : null}
+        {!clip && sizes && resolution ? <SizeSelect id="improve-size" label="Size" sizes={sizes.values} value={resolution} onChange={setSize} disabled={sending} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} /> : null}
         {lengthProblem ? <p className="text-sm" role="alert">{lengthProblem}</p> : null}
-        {free ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Free</p> : motion ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Priced as {Math.max(1, Math.ceil(to - from))} s or more of this take's own model. The price is on the take when it is done.</p> : <PriceLine estimate={estimate} />}
+        {free ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Free</p> : motion ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Priced as {Math.max(1, Math.ceil(to - from))} s or more of this take's own model. The price is on the take when it is done.</p> : freeSize.needsCredit ? <p className="price-line font-mono text-xs text-muted" data-price-line="" data-needs-credit="">Larger sizes need credit · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></p> : <PriceLine estimate={estimate} freeLeft={freeSize.freeLeft} />}
         {error ? <p className="text-sm" role="alert">{error}</p> : null}
       </div>
     </Sheet>

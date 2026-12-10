@@ -658,8 +658,9 @@ describe("a picture is held at the size its request names", () => {
           const model = await client.getModel(row.id);
           const resolution = chosen === "default" ? imageResolution(model.schema) : chosen;
           const held: Array<number | null | undefined> = [];
+          const atDefault: Array<boolean | undefined> = [];
           const ledger = new Proxy(s.ledger, { get: (target, key, receiver) => key === "reserve"
-            ? async (input: Parameters<typeof s.ledger.reserve>[0]) => { held.push(input.upToMicroUsd); return target.reserve(input); }
+            ? async (input: Parameters<typeof s.ledger.reserve>[0]) => { held.push(input.upToMicroUsd); atDefault.push(input.atDefaultSize); return target.reserve(input); }
             : Reflect.get(target, key, receiver) });
           const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
           await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(row.id, { resolution }) });
@@ -667,6 +668,8 @@ describe("a picture is held at the size its request names", () => {
           await handler(job, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal);
           expect(captured.input.resolution).toBe(chosen === "default" ? "2K" : chosen);
           expect(held).toEqual([price]);
+          // Free pictures are made at the default size only: the ledger is told which this is.
+          expect(atDefault).toEqual([chosen === "default"]);
         } finally { s.db.close(); }
       }, 45_000);
     }

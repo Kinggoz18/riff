@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 
-vi.mock("./select", () => ({ Select: (props: { id: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; disabled?: boolean }) => <select id={props.id} value={props.value} disabled={props.disabled} onChange={event => props.onChange((event as unknown as { target: { value: string } }).target.value)}>{props.options.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}</select> }));
+vi.mock("./select", () => ({ LockGlyph: () => <i data-lock="" />, Select: (props: { id: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; disabled?: boolean }) => <select id={props.id} value={props.value} disabled={props.disabled} onChange={event => props.onChange((event as unknown as { target: { value: string } }).target.value)}>{props.options.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}</select> }));
 vi.mock("./fields", () => ({ FieldLabel: ({ htmlFor, children }: { htmlFor: string; children: string }) => <label htmlFor={htmlFor}>{children}</label> }));
 import { defaultSizeTier } from "@riff/core";
 import { SizeSelect, fittedSize } from "./size-select";
@@ -35,4 +35,17 @@ it("names a saved size the model does not list instead of swapping it, and says 
   const none = render(<SizeSelect id="s" label="Size" sizes={[]} value="model default" onChange={() => undefined} />);
   expect(none.root.findAllByType("select")).toHaveLength(0);
   expect(none.root.findByProps({ "data-size-select": "model" }).children.join("")).toBe("Size · Model default");
+});
+
+it("marks the sizes past the free one as needing credit while the picture would be free", () => {
+  const sizes = ["1K", "2K", "4K"];
+  const r = render(<SizeSelect id="s" label="Size" sizes={sizes} value="2K" onChange={() => undefined} free={{ upTo: "2K", locked: true }} />);
+  expect(options(r)).toEqual(["1K", "2K", "4K · needs credit"]);
+  const line = r.root.findByProps({ "data-free-size": "" });
+  const text = (node: unknown): string => typeof node === "string" ? node : (node as { children?: unknown[] }).children?.map(text).join("") ?? "";
+  expect(text(line)).toBe("Free at 2K ·  larger sizes need credit · Add credit");
+  act(() => r.unmount()); renderer = null;
+  // With credit of one's own, the larger sizes are paid from it: no lock, no link.
+  const paid = render(<SizeSelect id="s" label="Size" sizes={sizes} value="4K" onChange={() => undefined} free={{ upTo: "2K", locked: false }} />);
+  expect(text(paid.root.findByProps({ "data-free-size": "" }))).toBe("Free at 2K ·  larger sizes use credit");
 });

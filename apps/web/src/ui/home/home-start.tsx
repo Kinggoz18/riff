@@ -31,6 +31,7 @@ import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 import { StartList, TipLine } from "@/ui/engagement/engagement-ui";
 import { useGuest } from "@/ui/guest";
+import { useFreeAtSize } from "@/ui/model-access";
 
 // Planner and blocking are parts of a deployment: where one is left out, Home offers none of its starts (`deployment.ts`).
 const CAN_PLAN = toolShown(deployment, "planner");
@@ -154,6 +155,8 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   // The size sent and priced: the one chosen when this model lists it, else this model's own default.
   const sizes = caps.status === "ready" ? caps.resolutions : [];
   const format = { ...formats[takeOutput], resolution: fittedSize(sizes, formats[takeOutput].resolution, caps.status === "ready" ? caps.defaultResolution : "model default") };
+  // Free pictures are made at the model's default size or smaller; a larger one is paid from credit.
+  const freeSize = useFreeAtSize(takeOutput === "still" ? (ownPick ? overrideRoleValue(ownPick) : settingsPicks[pickRole]) : null, sizes, format.resolution);
   const setFormat = (patch: Partial<NativeOutput>) => setFormats(current => ({ ...current, [takeOutput]: { ...current[takeOutput], ...patch } }));
   const referenceQuote = { references: refs.map(row => row.use), hasReferences: refs.length > 0 };
   const estimate = useEstimate(sequence ? null : output === "video" ? { kind: "video", ...format, ...referenceQuote, modelOverride: ownPick } : { kind: "image", ...format, ...referenceQuote, imageTask: refs.length ? "edit" : "keyframe", count: 1, modelOverride: ownPick });
@@ -174,6 +177,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   else if (!keyed) blocked = deployment.providerNames === "hidden" && caps.status === "ready" ? { text: missingKeyLine(deployment, caps.model.provider).message } : { text: `Add a ${caps.status === "ready" ? PROVIDER_LABELS[caps.model.provider] : "provider"} key to start.`, href: "/settings/keys", link: "Add a key" };
   else if (issue) blocked = { text: issue.message };
   else if (overBy > 0) blocked = { text: `The prompt is ${overBy} characters over this model's limit. Shorten it to start.` };
+  else if (freeSize.needsCredit) blocked = { text: "Larger sizes need credit.", href: "/settings/plan", link: "Add credit" };
   // Clips start a film from one of the starts below, never a single take.
   const ready = prompt.trim().length > 0 && !starting && !bringing && clips.length === 0 && (sequence || (!blocked && Boolean(estimate && !estimate.reviewError)));
   const handoffRefs: HandoffRef[] = refs.map(({ use, name, thumb }) => ({ use, name, thumb }));
@@ -374,7 +378,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
                   <SummaryChip label="Output options" summary={summary} onOpen={() => setOptionsOpen(true)} />
                 </div>
                 <div className="home-go">
-                  {!sequence && !blocked && !estimate?.reviewError && !blocking && !clips.length ? <PriceLine estimate={estimate} compact quietUnpriced={!prompt.trim()} /> : null}
+                  {!sequence && !blocked && !estimate?.reviewError && !blocking && !clips.length ? <PriceLine estimate={estimate} compact quietUnpriced={!prompt.trim()} freeLeft={freeSize.freeLeft} /> : null}
                   <button type="submit" className="btn-primary cut label inline-flex min-h-11 items-center justify-center gap-2 px-4" disabled={!ready} aria-describedby="home-context">
                     <PlayIcon />
                     {starting ? "Starting…" : blocking ? "Block the shot" : "Let it rip"}
@@ -441,7 +445,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
               ) : null}
               {!sequence && caps.status === "ready" ? (
                 <div className="home-field">
-                  <SizeSelect id="home-size" label="Size" sizes={sizes} value={format.resolution} onChange={resolution => setFormat({ resolution })} />
+                  <SizeSelect id="home-size" label="Size" sizes={sizes} value={format.resolution} onChange={resolution => setFormat({ resolution })} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} />
                 </div>
               ) : null}
               {output === "video" && CAN_BLOCK ? <label className="harness-check"><input type="checkbox" checked={blockShot} onChange={event => setBlockShot(event.target.checked)} />Block the shot with a 3D layout</label> : null}

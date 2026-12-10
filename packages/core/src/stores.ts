@@ -45,10 +45,12 @@ export type Reservation = {
  *   and gives the sum back when the call is released. The free app's ledger keeps the figure with the reservation.
  * - `model` is the model's id at `provider`, for a ledger that treats some models apart (the online service's free
  *   images); a ledger that does not ignores it.
+ * - `atDefaultSize` says whether a picture call is at its model's default size or smaller (`atDefaultImageSize`), for a
+ *   ledger that covers only default-size pictures as free; absent for any other call, and ignored by a ledger that does not.
  */
 export interface CallLedger {
   openCount(scope: { jobId?: Id; projectId?: Id | null; kind: CapKind }): Promise<number>;
-  reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null; model?: string | null; upToMicroUsd?: MicroUsd | null }): Promise<Reservation>;
+  reserve(opts: { jobId: Id; projectId: Id | null; kind?: CapKind; caps: BudgetCaps; provider?: string | null; model?: string | null; upToMicroUsd?: MicroUsd | null; atDefaultSize?: boolean }): Promise<Reservation>;
   settle(id: Id, costMicroUsd: MicroUsd, predictionId: string): Promise<void>;
   release(id: Id): Promise<void>;
   releaseHeldForJob(jobId: Id): Promise<number>;

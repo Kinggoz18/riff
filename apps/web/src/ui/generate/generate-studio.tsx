@@ -59,7 +59,7 @@ import { useProject } from "@/ui/use-project";
 import { Sheet } from "@/ui/dialog";
 import { Select } from "@/ui/select";
 import { PriceLine } from "@/ui/price-line";
-import { refreshFreeGenerations, useFreeGenerations, useModelLock, usesFreeGeneration } from "@/ui/model-access";
+import { freeAtSize, refreshFreeGenerations, useFreeGenerations, useModelLock } from "@/ui/model-access";
 import { AddToEdit } from "@/ui/add-to-edit";
 import { parseSceneSpec, type AspectRatio } from "@riff/core";
 import { BLOCKING_OFF, type BlockingState } from "@/ui/blocking/blocking-switch";
@@ -379,10 +379,14 @@ export function GenerateStudio({
   useOpenModels(overrideRole, settingsPicks?.[overrideRole] ?? "", ownPick, setOwnPick, false);
   // A picture on one of the free generations' models says so in place of its price (where models depend on credit).
   const freeGenerations = useFreeGenerations();
-  const freeLeft = output === "still" && usesFreeGeneration(freeGenerations, ownPick ? overrideRoleValue(ownPick) : settingsPicks?.[overrideRole]) ? freeGenerations!.left : null;
   // With no credit of one's own, a video or a picture after the free generations waits for credit (Locked until ready).
   const modelLock = useModelLock();
-  const needsCredit = modelLock !== null && (output === "video" || modelLock.freeLeft <= 0);
+  // Free pictures are made at the model's default size or smaller; a larger one is paid from credit.
+  const stillCaps = outputs?.[useAs === "edit" ? "imageEdit" : "image"];
+  const freeSize = freeAtSize(freeGenerations, modelLock, ownPick ? overrideRoleValue(ownPick) : settingsPicks?.[overrideRole], stillCaps?.status === "ready" ? stillCaps.resolutions : [], formats.still.resolution);
+  const freeLeft = output === "still" ? freeSize.freeLeft : null;
+  const largerNeedsCredit = output === "still" && freeSize.needsCredit;
+  const needsCredit = modelLock !== null && (output === "video" || modelLock.freeLeft <= 0 || largerNeedsCredit);
   const [viewAngleId, setViewAngleId] = useState<string | null>(initialView ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryRow[]>([]);
@@ -1286,7 +1290,7 @@ export function GenerateStudio({
           chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
           line={<p data-harness-line><button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
           blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} disabled={locked} /> : undefined}
-          action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}{needsCredit ? <span className="price-line font-mono text-xs text-muted" data-needs-credit="">{output === "video" ? "Videos need credit" : "No free generations left"} · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></span> : <PriceLine estimate={shownEstimate} compact freeLeft={freeLeft} />}<button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
+          action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}{needsCredit ? <span className="price-line font-mono text-xs text-muted" data-needs-credit="">{output === "video" ? "Videos need credit" : largerNeedsCredit ? "Larger sizes need credit" : "No free generations left"} · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></span> : <PriceLine estimate={shownEstimate} compact freeLeft={freeLeft} />}<button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
         </Dock>
         {showLayout && !visibleJobs.length && !loading ? null : <Dock variant="takes"><TakeStrip jobs={jobs} selectedId={selectedId} loading={loading} error={error} onSelect={id => { setSelectedId(id); setSentPreview(false); }} onStartFrom={startFromTake} /></Dock>}
       </div>
@@ -1315,7 +1319,7 @@ export function GenerateStudio({
     {summaryOpen && sheets ? <Sheet title="Output settings" size="sm" dismiss="light" onClose={() => setSummaryOpen(false)} footer={<button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" data-dialog-initial="" onClick={() => setSummaryOpen(false)}>Done</button>}>
       <Select id="create-output" ariaLabel="Output" value={output} options={[{ value: "video", label: "Video" }, { value: "still", label: "Image" }]} onChange={value => goOutput(value as GenerateOutput)} disabled={locked} />
       <ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />
-      {outputCaps ? <sheets.OutputControls compact caps={outputCaps} value={format} onChange={value => setFormats(current => ({ ...current, [output]: value }))} hasReferences={hasReferences} disabled={locked} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
+      {outputCaps ? <sheets.OutputControls compact caps={outputCaps} value={format} onChange={value => setFormats(current => ({ ...current, [output]: value }))} hasReferences={hasReferences} disabled={locked} free={output === "still" && freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
     </Sheet> : null}
     {sheets ? <sheets.CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} freeLeft={freeLeft} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} /> : null}
     {improveTarget && sheets ? <sheets.ImproveTake target={improveTarget} groupId={groupRef.current ?? "group_improve"} onClose={() => setImproveTarget(null)} onStarted={id => { setNotice("Improving. The new take appears here when it is ready."); setSelectedId(id); void refresh(); }} /> : null}
