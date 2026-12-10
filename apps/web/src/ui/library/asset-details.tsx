@@ -65,27 +65,28 @@ export function AssetUses({ ids }: { ids: string[] }) {
 
 export function ProjectAssetActions({ name, id, source, assetIds, notes = "", product = false, scene = true }: { name: string; id: string; source: ReferenceUse["source"]["type"]; assetIds: string[]; notes?: string; product?: boolean; scene?: boolean }) {
   const project = useProject();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"cast" | "product" | "scene" | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const picture = assetIds[0];
   const inCast = project.cast.some(item => item.sourceId === id);
   const inScene = project.memory?.sceneReferences.some(use => use.source.type === "asset" && use.source.id === picture);
   async function apply(place: "cast" | "scene", asProduct = product) {
     if (!project.memory || busy || !picture) return;
-    setBusy(true);
+    setBusy(place === "scene" ? "scene" : asProduct && !product ? "product" : "cast");
     setMessage(null);
     try {
       const saved = place === "scene"
         ? await project.save({ sceneReferences: [...project.memory.sceneReferences, { source: { type: "asset", id: picture }, role: "scene", strength: 1 }] })
         : await project.save({ cast: [...project.cast, { id: `cast_${id}`, name, kind: asProduct ? "product" : "person", sourceId: id, references: [{ source: { type: source, id }, role: asProduct ? "object" : "identity", strength: 1, character: name }], sheetAssetId: picture, viewAssetIds: assetIds.slice(1), description: notes.slice(0, 200), pin: "named", identityAssets: [] }] });
-      setMessage({ text: saved ? place === "scene" ? "Added to the project scene." : "Added to the project cast." : "The project changed. Review it and try again.", error: !saved });
+      setMessage({ text: saved ? place === "scene" ? "Added to your scene." : "Added to your cast." : "The project changed. Review it and try again.", error: !saved });
       if (saved) window.dispatchEvent(new Event("riff:asset-links"));
-    } finally { setBusy(false); }
+    } finally { setBusy(null); }
   }
+  // The line under the buttons says what was saved, on a row of its own after the other links.
   return <>
-    <button type="button" className="btn-quiet" disabled={!project.memory || inCast || busy} onClick={() => void apply("cast")}>{inCast ? "In cast" : product ? "Add to cast as a product" : "Add to cast"}</button>
-    {!product && !inCast && source === "asset" ? <button type="button" className="btn-quiet" disabled={!project.memory || busy} onClick={() => void apply("cast", true)}>Add to cast as a product</button> : null}
-    {scene ? <button type="button" className="btn-quiet" disabled={!project.memory || inScene || busy} onClick={() => void apply("scene")}>{inScene ? "In scene" : "Use as scene"}</button> : null}
-    {message ? <p role="status" className={message.error ? "text-muted" : "sr-only"}>{message.text}</p> : null}
+    <button type="button" className="btn-quiet" disabled={!project.memory || inCast || Boolean(busy)} aria-busy={busy === "cast" || undefined} onClick={() => void apply("cast")}>{busy === "cast" ? "Adding…" : inCast ? "In cast" : product ? "Add to cast as a product" : "Add to cast"}</button>
+    {!product && !inCast && source === "asset" ? <button type="button" className="btn-quiet" disabled={!project.memory || Boolean(busy)} aria-busy={busy === "product" || undefined} onClick={() => void apply("cast", true)}>{busy === "product" ? "Adding…" : "Add to cast as a product"}</button> : null}
+    {scene ? <button type="button" className="btn-quiet" disabled={!project.memory || inScene || Boolean(busy)} aria-busy={busy === "scene" || undefined} onClick={() => void apply("scene")}>{busy === "scene" ? "Adding…" : inScene ? "In scene" : "Use as scene"}</button> : null}
+    {message ? <p role="status" className={message.error ? "order-last basis-full text-xs text-muted" : "order-last basis-full text-xs"}>{message.text}</p> : null}
   </>;
 }

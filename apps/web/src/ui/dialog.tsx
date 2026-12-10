@@ -121,11 +121,12 @@ export type ConfirmTone = "primary" | "danger";
  * Asked only before spending money, deleting a project or plan, replacing a plan, or stopping work in progress.
  * Everything else runs at once and offers Undo. Focus starts on Cancel.
  */
-export function ConfirmDialog({ title, children, action, tone = "primary", busy = false, onConfirm, onCancel }: { title: string; children: ReactNode; action: string; tone?: ConfirmTone; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
+/** `busy`: the action is running; both buttons wait and the action says so (`busyAction`, else "Working…"). */
+export function ConfirmDialog({ title, children, action, busyAction, tone = "primary", busy = false, onConfirm, onCancel }: { title: string; children: ReactNode; action: string; busyAction?: string; tone?: ConfirmTone; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
   return (
     <Sheet title={title} size="sm" onClose={onCancel} footer={<>
       <button type="button" className="btn-quiet" data-dialog-initial="" disabled={busy} onClick={onCancel}>Cancel</button>
-      <button type="button" className={tone === "danger" ? "btn-danger cut-sm" : "btn-primary cut-sm btn-sized"} disabled={busy} onClick={onConfirm}>{action}</button>
+      <button type="button" className={tone === "danger" ? "btn-danger cut-sm" : "btn-primary cut-sm btn-sized"} disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>{busy ? busyAction ?? "Working…" : action}</button>
     </>}>
       {children}
     </Sheet>

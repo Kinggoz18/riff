@@ -123,6 +123,8 @@ export function AvatarsStudio({
   const [traits, setTraits] = useState<{ [id: string]: string }>(emptyTraits);
   const [formReady, setFormReady] = useState(!initialNew);
   const [busy, setBusy] = useState(false);
+  /** The change to the open cast member being saved, said on its own button. */
+  const [doing, setDoing] = useState<"lock" | "unlock" | "delete" | "rename" | null>(null);
   const [err, setErr] = useState<{ message: string; hint?: string } | null>(null);
   const [confirm, setConfirm] = useState<"unlock" | "delete" | null>(null);
   const [rename, setRename] = useState<string | null>(null);
@@ -336,7 +338,7 @@ export function AvatarsStudio({
 
   async function onUnlock() {
     if (!selectedId || busy) return;
-    setBusy(true);
+    setBusy(true); setDoing("unlock");
     try {
       const got = await sendJson<AvatarRow>(`/api/library/avatars/${selectedId}`, "PUT", { locked: false });
       setConfirm(null);
@@ -346,13 +348,13 @@ export function AvatarsStudio({
       }
       await refresh();
     } finally {
-      setBusy(false);
+      setBusy(false); setDoing(null);
     }
   }
 
   async function renameMember() {
     if (!selected || !rename?.trim() || busy) return;
-    setBusy(true);
+    setBusy(true); setDoing("rename");
     setErr(null);
     try {
       const got = await sendJson<AvatarRow>(`/api/library/avatars/${encodeURIComponent(selected.id)}`, "PUT", { name: rename.trim() });
@@ -361,12 +363,12 @@ export function AvatarsStudio({
       setOutsidePage(got.data);
       setRename(null);
       await refresh();
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setDoing(null); }
   }
 
   async function onLock() {
     if (!selectedId || busy) return;
-    setBusy(true);
+    setBusy(true); setDoing("lock");
     try {
       const got = await sendJson<AvatarRow>(`/api/library/avatars/${selectedId}`, "PUT", { locked: true });
       if (!got.ok) {
@@ -375,13 +377,13 @@ export function AvatarsStudio({
       }
       await refresh();
     } finally {
-      setBusy(false);
+      setBusy(false); setDoing(null);
     }
   }
 
   async function onDelete() {
     if (!selectedId || busy) return;
-    setBusy(true);
+    setBusy(true); setDoing("delete");
     try {
       const got = await sendJson(`/api/library/avatars/${selectedId}`, "DELETE");
       setConfirm(null);
@@ -392,7 +394,7 @@ export function AvatarsStudio({
       await refresh();
       goGrid();
     } finally {
-      setBusy(false);
+      setBusy(false); setDoing(null);
     }
   }
 
@@ -575,12 +577,12 @@ export function AvatarsStudio({
                 </>
               ) : null}
               {selected.locked ? (
-                <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center justify-center px-4 text-xs" onClick={() => setConfirm("unlock")}>
+                <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center justify-center px-4 text-xs" disabled={busy} onClick={() => setConfirm("unlock")}>
                   Unlock
                 </button>
               ) : (
-                <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center justify-center px-4 text-xs" onClick={() => void onLock()}>
-                  Lock
+                <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center justify-center px-4 text-xs" disabled={busy} aria-busy={doing === "lock" || undefined} onClick={() => void onLock()}>
+                  {doing === "lock" ? "Locking…" : "Lock"}
                 </button>
               )}
               {selected.views.length > 1 ? <ul className="asset-views" aria-label="Cast views">{selected.views.filter(view => view.assetId && view.id !== sheetView?.id).map(view => <li key={view.id}>
@@ -732,8 +734,8 @@ export function AvatarsStudio({
       </LibraryWorkspace>
 
       {rename !== null ? <Sheet title="Rename cast member" size="sm" onClose={() => setRename(null)} footer={<>
-        <button type="button" className="btn-quiet" onClick={() => setRename(null)}>Cancel</button>
-        <button type="submit" form="cast-rename" className="btn-primary cut-sm btn-sized" disabled={busy || !rename.trim()}>Save</button>
+        <button type="button" className="btn-quiet" disabled={doing === "rename"} onClick={() => setRename(null)}>Cancel</button>
+        <button type="submit" form="cast-rename" className="btn-primary cut-sm btn-sized" disabled={busy || !rename.trim()} aria-busy={doing === "rename" || undefined}>{doing === "rename" ? "Saving…" : "Save"}</button>
       </>}>
         <form id="cast-rename" className="grid gap-2" onSubmit={event => { event.preventDefault(); void renameMember(); }}>
           <FieldLabel htmlFor="cast-name">Name</FieldLabel><input id="cast-name" className="field" value={rename} maxLength={80} data-dialog-initial="" onChange={event => setRename(event.target.value)} />
@@ -759,13 +761,13 @@ export function AvatarsStudio({
       />
 
       {confirm === "unlock" ? (
-        <ConfirmDialog title="Unlock this avatar?" action="Unlock" onConfirm={() => void onUnlock()} onCancel={() => setConfirm(null)}>
+        <ConfirmDialog title="Unlock this avatar?" action="Unlock" busy={doing === "unlock"} busyAction="Unlocking…" onConfirm={() => void onUnlock()} onCancel={() => setConfirm(null)}>
           <p className="text-sm text-muted">Later shots can change the face and body.</p>
         </ConfirmDialog>
       ) : null}
 
       {confirm === "delete" ? (
-        <ConfirmDialog title="Delete this avatar?" action="Delete" tone="danger" onConfirm={() => void onDelete()} onCancel={() => setConfirm(null)}>
+        <ConfirmDialog title="Delete this avatar?" action="Delete" busyAction="Deleting…" tone="danger" busy={doing === "delete"} onConfirm={() => void onDelete()} onCancel={() => setConfirm(null)}>
           <p className="text-sm text-muted">Shots that used it keep the saved list.</p>
         </ConfirmDialog>
       ) : null}

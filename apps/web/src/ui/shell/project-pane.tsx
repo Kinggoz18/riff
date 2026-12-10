@@ -61,12 +61,21 @@ type CastVoice = { castId: string; assetId: string | null; durationMs: number; w
 function SavedVoice({ projectId, item, voice, sounds, onChange }: { projectId: string; item: CastItem; voice: CastVoice | undefined; sounds: Array<{ id: string; name: string }>; onChange: (items: CastVoice[]) => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // What is being saved, then that it was: a sound or the words save at once, so the line under them says so.
+  const [said, setSaid] = useState<{ remove: boolean; done: boolean } | null>(null);
+  useEffect(() => {
+    if (!said?.done) return;
+    const timer = setTimeout(() => setSaid(null), 4000);
+    return () => clearTimeout(timer);
+  }, [said]);
   const send = async (patch: { assetId?: string | null; words?: string }) => {
-    setBusy(true); setProblem(null);
+    const remove = patch.assetId === null;
+    setBusy(true); setProblem(null); setSaid({ remove, done: false });
     const res = await fetch("/api/planner/cast-voices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, castId: item.id, ...patch }) }).catch(() => null);
     const data = res ? await res.json().catch(() => null) as { items?: CastVoice[]; message?: string; hint?: string } | null : null;
     setBusy(false);
-    if (res?.ok && data?.items) onChange(data.items); else setProblem([data?.message ?? "The voice could not be saved.", data?.hint].filter(Boolean).join(" "));
+    if (res?.ok && data?.items) { onChange(data.items); setSaid({ remove, done: true }); }
+    else { setSaid(null); setProblem([data?.message ?? "The voice could not be saved.", data?.hint].filter(Boolean).join(" ")); }
   };
   return <div className="pane-voice" data-cast-voice={item.id}>
     <p className="label text-xs text-muted">Saved voice</p>
@@ -81,8 +90,9 @@ function SavedVoice({ projectId, item, voice, sounds, onChange }: { projectId: s
       {sounds.length ? <Select id={`voice-replace-${item.id}`} ariaLabel={`Replace ${item.name}'s voice with a sound from Assets`} value="" emptyLabel={voice?.assetId ? "Replace with a sound…" : "Use a sound from Assets…"} disabled={busy}
         options={[{ value: "", label: voice?.assetId ? "Replace with a sound…" : "Use a sound from Assets…" }, ...sounds.map(row => ({ value: row.id, label: row.name }))]}
         onChange={value => { if (value) void send({ assetId: value }); }} /> : null}
-      {voice?.assetId ? <button type="button" className="pane-link" disabled={busy} aria-label={`Remove ${item.name}'s saved voice`} onClick={() => void send({ assetId: null })}>Remove saved voice</button> : null}
+      {voice?.assetId ? <button type="button" className="pane-link" disabled={busy} aria-busy={busy && said?.remove === true || undefined} aria-label={`Remove ${item.name}'s saved voice`} onClick={() => void send({ assetId: null })}>{busy && said?.remove ? "Removing…" : "Remove saved voice"}</button> : null}
     </div> : null}
+    {said && (said.done || !said.remove) ? <p className="pane-note" role="status">{!said.done ? "Saving…" : said.remove ? "Removed." : "Saved."}</p> : null}
     {problem ? <p className="pane-note" role="alert">{problem}</p> : null}
   </div>;
 }

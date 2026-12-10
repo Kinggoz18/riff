@@ -26,6 +26,9 @@ export type QaView = {
   progress: { fraction: number; label: string; etaSec: number | null } | null;
 };
 
+/** A decision on the take that is being saved: its button says so and every decision waits. */
+export type QaAction = "keep" | "use" | "score";
+
 const CHECK_NAMES: Record<string, string> = { shotType: "Shot size", cast: "Who is in it", camera: "Camera move", endState: "How it ends", rules: "Rules", product: "Product" };
 
 function digits(n: number | null): string {
@@ -44,6 +47,7 @@ export function QaBlock({
   scoreAgainLabel = "Score again",
   showReshootEstimate = true,
   onScoreAgain,
+  busy = null,
 }: {
   qa: QaView;
   onKeep?: () => void;
@@ -54,6 +58,8 @@ export function QaBlock({
   scoreAgainLabel?: string;
   showReshootEstimate?: boolean;
   onScoreAgain?: () => void;
+  /** The running action: "keep", "use" and "score" name a button here, which says so; any other value only holds them. */
+  busy?: QaAction | (string & {}) | null;
 }) {
   const percent = Math.round((qa.progress?.fraction ?? 0) * 100);
   const reshootEstimate = useEstimate({ kind: "reshoot", durationSec: 4 });
@@ -129,7 +135,7 @@ export function QaBlock({
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {(qa.status === "fail" || qa.status === "held") && !qa.autoReshoot && onReshoot ? (
-          <button type="button" data-dialog-initial="" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={reshootDisabled} onClick={onReshoot}>
+          <button type="button" data-dialog-initial="" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={reshootDisabled || Boolean(busy)} onClick={onReshoot}>
             {reshootLabel}
           </button>
         ) : null}
@@ -142,19 +148,21 @@ export function QaBlock({
                 ? "label inline-flex min-h-11 items-center px-4 text-xs text-muted"
                 : "btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs"
             }
+            disabled={Boolean(busy)}
+            aria-busy={busy === "keep" || undefined}
             onClick={onKeep}
           >
-            Keep this take
+            {busy === "keep" ? "Keeping…" : "Keep this take"}
           </button>
         ) : null}
         {(qa.status === "held" || qa.status === "unreadable" || qa.status === "capped") && onUse ? (
-          <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" onClick={onUse}>
-            Use this take
+          <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={Boolean(busy)} aria-busy={busy === "use" || undefined} onClick={onUse}>
+            {busy === "use" ? "Using…" : "Use this take"}
           </button>
         ) : null}
         {qa.status === "unreadable" && onScoreAgain ? (
-          <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" onClick={onScoreAgain}>
-            {scoreAgainLabel}
+          <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={Boolean(busy)} aria-busy={busy === "score" || undefined} onClick={onScoreAgain}>
+            {busy === "score" ? "Scoring…" : scoreAgainLabel}
           </button>
         ) : null}
       </div>

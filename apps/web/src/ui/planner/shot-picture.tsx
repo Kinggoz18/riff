@@ -22,7 +22,7 @@ function Still({ assetId, name }: { assetId: string; name: string }) {
  * The Picture view of one shot. A hard cut shows the picture its clip starts from, with every take it has made.
  * A continue shot shows where it picks up from, and an optional preview that is never sent as a start frame.
  */
-export function ShotPicture({ shot, prev, prevLastAssetId, versions, working, canImage, disabled, onMake, onPreview, onUse }: {
+export function ShotPicture({ shot, prev, prevLastAssetId, versions, working, canImage, disabled, busyKey = null, onMake, onPreview, onUse }: {
   shot: Shot;
   prev: Shot | null;
   prevLastAssetId: string | null;
@@ -31,6 +31,8 @@ export function ShotPicture({ shot, prev, prevLastAssetId, versions, working, ca
   working: boolean;
   canImage: boolean;
   disabled: boolean;
+  /** The picture version being put in use while it is saved; its button says so. */
+  busyKey?: string | null;
   onMake: () => void;
   onPreview: () => void;
   onUse: (assetId: string | null) => void;
@@ -64,7 +66,7 @@ export function ShotPicture({ shot, prev, prevLastAssetId, versions, working, ca
       {shot.startImageAssetId ? <div className="mt-2"><Still assetId={shot.startImageAssetId} name={`Shot ${number} picture`} /></div> : <p className="mt-1 text-sm text-muted">No picture yet. This shot starts from text only.</p>}
       {shot.startImageAssetId && shot.spec?.pictureNote?.assetId === shot.startImageAssetId ? <p className="mt-2 text-sm" role="status" data-picture-note="">{shot.spec.pictureNote.note} Make another picture, or improve this one.</p> : null}
     </div>
-    <Versions title="Picture versions" versions={versions} disabled={disabled} onUse={key => onUse(key)} />
+    <Versions title="Picture versions" versions={versions} disabled={disabled} busyKey={busyKey} onUse={key => onUse(key)} />
     <div className="flex flex-wrap gap-2">
       <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={disabled || working || !canImage || !shot.prompt.trim()} onClick={onMake}>{shot.startImageAssetId || versions.length ? "Make another picture" : "Make picture"}</button>
     </div>

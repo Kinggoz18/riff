@@ -42,3 +42,17 @@ it("shows what the free checks found, or that they found nothing", () => {
   expect(text({ ...base, measures: { lines: [], motion: "Gentle movement" } })).toContain("No dead time, blank frames or stray cuts.");
   expect(text({ ...base, measures: { error: "The take could not be measured on this computer." } })).toContain("could not be measured");
 });
+
+it("says which decision is being saved and holds the others", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let view!: ReturnType<typeof create>;
+  act(() => { view = create(<QaBlock qa={{ ...base, status: "fail" }} onKeep={() => undefined} onReshoot={() => undefined} busy="keep" />); });
+  const buttons = view.root.findAllByType("button");
+  const keep = buttons.find(button => JSON.stringify(button.props.children) === '"Keeping…"');
+  expect(keep?.props.disabled).toBe(true);
+  expect(buttons.every(button => button.props.disabled === true)).toBe(true);
+  act(() => { view.update(<QaBlock qa={{ ...base, status: "held" }} onUse={() => undefined} busy="hd" />); });
+  const use = view.root.findAllByType("button")[0]!;
+  expect(use.props.children).toBe("Use this take");
+  expect(use.props.disabled).toBe(true);
+});

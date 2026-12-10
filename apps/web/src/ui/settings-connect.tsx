@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
+import { useBusy } from "./use-busy";
 
 type Block = { id: string; label: string; kind: "command" | "file" | "address"; where: string; text: string; link?: { label: string; href: string } };
 type Grant = { id: string; name: string; scopes: string[]; dailyCapMicroUsd: number | null; lastUsedAt: string | null; createdAt: string };
@@ -57,11 +58,15 @@ export function SettingsConnect() {
     return () => clearInterval(timer);
   }, [waiting, load]);
 
-  async function act(action: string, body: Record<string, unknown>) {
-    const got = await sendJson("/api/mcp/" + action, "POST", body);
-    if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
-    setError(null);
-    await load();
+  // One removal at a time, said on its own button until the list shows it gone.
+  const { busy: removing, run } = useBusy<string>();
+  async function act(action: string, body: { id: string }) {
+    await run(body.id, async () => {
+      const got = await sendJson("/api/mcp/" + action, "POST", body);
+      if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
+      setError(null);
+      await load();
+    });
   }
 
   const client = data?.clients.find((row) => row.id === clientId) ?? data?.clients[0] ?? null;
@@ -102,7 +107,7 @@ export function SettingsConnect() {
                     <span className="text-sm">{app.name}</span>
                     <span className="text-xs text-muted">{powers(app)} · {used(app.lastUsedAt)}</span>
                   </div>
-                  <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" onClick={() => void act("revoke-app", { id: app.id })}>Disconnect</button>
+                  <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" disabled={Boolean(removing)} aria-busy={removing === app.id || undefined} onClick={() => void act("revoke-app", { id: app.id })}>{removing === app.id ? "Disconnecting…" : "Disconnect"}</button>
                 </li>
               ))}
             </ul>
@@ -135,7 +140,7 @@ export function SettingsConnect() {
                       <span className="text-sm">{key.name} <span className="font-mono text-xs text-muted">{key.prefix}…</span></span>
                       <span className="text-xs text-muted">{powers(key)} · {used(key.lastUsedAt)}</span>
                     </div>
-                    <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" onClick={() => void act("revoke-key", { id: key.id })}>Revoke</button>
+                    <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" disabled={Boolean(removing)} aria-busy={removing === key.id || undefined} onClick={() => void act("revoke-key", { id: key.id })}>{removing === key.id ? "Revoking…" : "Revoke"}</button>
                   </li>
                 ))}
               </ul>
@@ -181,7 +186,7 @@ function NewKey({ onCancel, onMade, onError }: { onCancel: () => void; onMade: (
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy || !name.trim() || (spend && !Number(daily))}>Make key</button>
+        <button type="submit" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy || !name.trim() || (spend && !Number(daily))} aria-busy={busy || undefined}>{busy ? "Making…" : "Make key"}</button>
         <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>

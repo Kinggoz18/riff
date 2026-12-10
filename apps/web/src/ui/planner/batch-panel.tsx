@@ -10,14 +10,19 @@ export type BatchPatch = { framing?: string; durationSec?: number; cameraPresetI
 const KEEP = "";
 const withKeep = (rows: ReadonlyArray<{ id: string; label: string }>) => [{ value: KEEP, label: "Leave as is" }, ...rows.map(r => ({ value: r.id, label: r.label }))];
 
-/** Settings for every selected shot at once. A setting left on "Leave as is" changes nothing; Apply changes only what was chosen. */
+/**
+ * Settings for every selected shot at once. A setting left on "Leave as is" changes nothing; Apply changes only what was chosen.
+ * Apply says so while the shots are saved, then says whether they were (`onApply` resolves to false when they were not).
+ */
 export function BatchPanel({ count, durationChoices, busy, onApply, onClear }: {
   count: number;
   durationChoices: number[] | null;
   busy: boolean;
-  onApply: (patch: BatchPatch) => void;
+  onApply: (patch: BatchPatch) => void | Promise<boolean>;
   onClear: () => void;
 }) {
+  const [applying, setApplying] = useState(false);
+  const [outcome, setOutcome] = useState<{ key: string; ok: boolean } | null>(null);
   const [framing, setFraming] = useState(KEEP);
   const [duration, setDuration] = useState(KEEP);
   const [camera, setCamera] = useState(KEEP);
@@ -33,6 +38,16 @@ export function BatchPanel({ count, durationChoices, busy, onApply, onClear }: {
     ...(cut === "hard" || cut === "continue" ? { cut } : {}),
   };
   const nothing = Object.keys(patch).length === 0;
+  // The line belongs to what was applied: choosing anything else, or another selection, clears it.
+  const key = JSON.stringify([count, patch]);
+  const said = outcome?.key === key ? outcome : null;
+  async function apply() {
+    if (applying) return;
+    setApplying(true); setOutcome(null);
+    try { setOutcome({ key, ok: (await onApply(patch)) !== false }); }
+    catch { setOutcome({ key, ok: false }); }
+    finally { setApplying(false); }
+  }
   const durations = durationChoices?.length ? durationChoices : [2, 3, 4, 5, 6, 8, 10];
   return (
     <section className="batch-panel" aria-label="Selected shots" data-batch-panel="">
@@ -49,8 +64,9 @@ export function BatchPanel({ count, durationChoices, busy, onApply, onClear }: {
         <div><FieldLabel htmlFor="batch-light">Lighting</FieldLabel><Select id="batch-light" ariaLabel="Batch lighting" value={lighting} options={withKeep(LIGHTING_OPTIONS)} onChange={setLighting} /></div>
         <div><FieldLabel htmlFor="batch-cut">Join</FieldLabel><Select id="batch-cut" ariaLabel="Batch join" value={cut} options={[{ value: KEEP, label: "Leave as is" }, { value: "hard", label: "Hard cut" }, { value: "continue", label: "Continue from the shot before" }]} onChange={setCut} /></div>
       </div>
-      <div>
-        <button type="button" className="btn-outline cut-sm label min-h-11 px-4 text-xs" disabled={busy || nothing} onClick={() => onApply(patch)}>{`Apply to ${count} shots`}</button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-outline cut-sm label min-h-11 px-4 text-xs" disabled={busy || nothing || applying} aria-busy={applying || undefined} onClick={() => void apply()}>{applying ? "Applying…" : `Apply to ${count} shots`}</button>
+        {said ? <p role="status" className="text-xs">{said.ok ? `Applied to ${count} shots.` : "Not saved. Try again."}</p> : null}
       </div>
     </section>
   );

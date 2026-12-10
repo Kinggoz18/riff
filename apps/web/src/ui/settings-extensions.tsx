@@ -105,6 +105,8 @@ export function SettingsExtensions() {
   const [section, setSection] = useState<Section>("providers");
   const [providers, setProviders] = useState<{ items: ProviderRow[]; warnings: string[]; removedBundled: string[] } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string; bundled: boolean; kind: "provider" | "theme" } | null>(null);
+  /** The extension or tool being removed: the question stays open, saying so, until it is gone. */
+  const [removeBusy, setRemoveBusy] = useState<string | null>(null);
   const [themes, setThemes] = useState<{ active: string; items: ThemeRow[]; warnings: string[] } | null>(null);
   const [uploadingFor, setUploadingFor] = useState<string | null>(null);
   const [providerNote, setProviderNote] = useState<string | null>(null);
@@ -149,10 +151,10 @@ export function SettingsExtensions() {
   }
 
   async function confirmRemove() {
-    if (!removing) return;
+    if (!removing || removeBusy) return;
     const target = removing;
-    setRemoving(null);
-    const got = await sendJson("/api/extensions/providers", "DELETE", { id: target.id });
+    setRemoveBusy(target.id);
+    const got = await sendJson("/api/extensions/providers", "DELETE", { id: target.id }).finally(() => { setRemoveBusy(null); setRemoving(null); });
     if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
     setProviderNote(`${target.name} was removed.${target.bundled ? " Restore defaults brings it back." : ""}`);
     await ensureProviderCatalog(true);
@@ -211,7 +213,9 @@ export function SettingsExtensions() {
   const client = launch?.clients.find((row) => row.id === clientId) ?? launch?.clients[0] ?? null;
 
   async function removeTool(id: string, label: string) {
-    const got = await sendJson("/api/extensions/tools", "DELETE", { id });
+    if (removeBusy) return;
+    setRemoveBusy(id);
+    const got = await sendJson("/api/extensions/tools", "DELETE", { id }).finally(() => setRemoveBusy(null));
     if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
     setJob(null);
     setToolNote(`${label} was removed.`);
@@ -337,7 +341,7 @@ export function SettingsExtensions() {
       </section>
       ) : null}
       {removing ? (
-        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove" tone="danger" onConfirm={() => void confirmRemove()} onCancel={() => setRemoving(null)}>
+        <ConfirmDialog title={`Remove ${removing.name}?`} action="Remove" busy={removeBusy === removing.id} busyAction="Removing…" tone="danger" onConfirm={() => void confirmRemove()} onCancel={() => setRemoving(null)}>
           <p className="text-sm">{removing.bundled ? `It ships with Riff. ${removing.kind === "provider" ? "Its models leave Riff and your saved key stays." : "If it is the theme in use, Riff switches to another."} Restore defaults brings it back.` : "Its folder and what it stored are deleted."}</p>
         </ConfirmDialog>
       ) : null}
@@ -463,7 +467,7 @@ export function SettingsExtensions() {
                   <p className="text-xs text-muted">Runs {row.tool} on its own server.{asks.length ? ` Asks for ${asks.slice(0, 4).join(", ")}${asks.length > 4 ? " and more" : ""}.` : " Asks for nothing."}</p>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button type="button" className="btn-outline cut-sm label inline-flex min-h-11 items-center px-3 text-xs" aria-pressed={on} data-use-tool={row.id} onClick={() => choose(row.id)}>{on ? "Chosen" : "Use this tool"}</button>
-                    <button type="button" className="btn-outline cut-sm label min-h-11 px-3 text-xs" data-remove-tool={row.id} onClick={() => void removeTool(row.id, row.label)}>Remove</button>
+                    <button type="button" className="btn-outline cut-sm label min-h-11 px-3 text-xs" data-remove-tool={row.id} disabled={removeBusy !== null} aria-busy={removeBusy === row.id || undefined} onClick={() => void removeTool(row.id, row.label)}>{removeBusy === row.id ? "Removing…" : "Remove"}</button>
                   </div>
                 </li>
               );

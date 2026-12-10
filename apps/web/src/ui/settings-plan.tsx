@@ -117,7 +117,8 @@ function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billi
   const { summary } = billing;
   const { credits: c, plan, storage } = summary;
   const included = includedCreditLine(c.monthlyLeftMicroUsd, plan.name, c.monthlyEndsAt);
-  const [busy, setBusy] = useState(false);
+  // Which renewal change is being sent, said on its button until the plan shows it.
+  const [busy, setBusy] = useState<"cancel" | "resume" | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
   const used = Math.min(100, Math.round((storage.usedBytes / storage.quotaBytes) * 100));
   const paidPlan = plan.interval !== null;
@@ -133,11 +134,13 @@ function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billi
   }
 
   const renewal = async (action: "cancel" | "resume") => {
-    setBusy(true);
-    const res = await sendJson("/api/billing/" + action, "POST", {});
-    setBusy(false);
-    if (!res.ok) setProblem({ message: res.message, hint: res.hint });
-    else await onChanged();
+    if (busy) return;
+    setBusy(action); setProblem(null);
+    try {
+      const res = await sendJson("/api/billing/" + action, "POST", {});
+      if (!res.ok) setProblem({ message: res.message, hint: res.hint });
+      else await onChanged();
+    } finally { setBusy(null); }
   };
 
   return (
@@ -166,8 +169,8 @@ function PlanHome({ billing, paid, onAdd, onPlans, onChanged }: { billing: Billi
         {used >= 100 ? <p className="text-xs text-muted">Your {room(storage.quotaBytes)} is full. Delete something or upgrade to keep making.</p> : null}
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-outline cut label min-h-11 px-5 text-sm" onClick={onPlans}>See plans</button>
-          {paidPlan && !plan.endsAt ? <button type="button" className="btn-quiet min-h-11" disabled={busy} onClick={() => void renewal("cancel")}>Cancel plan</button> : null}
-          {plan.endsAt && !plan.paidAhead ? <button type="button" className="btn-quiet min-h-11" disabled={busy} onClick={() => void renewal("resume")}>Keep {plan.name}</button> : null}
+          {paidPlan && !plan.endsAt ? <button type="button" className="btn-quiet min-h-11" disabled={busy !== null} aria-busy={busy === "cancel" || undefined} onClick={() => void renewal("cancel")}>{busy === "cancel" ? "Cancelling…" : "Cancel plan"}</button> : null}
+          {plan.endsAt && !plan.paidAhead ? <button type="button" className="btn-quiet min-h-11" disabled={busy !== null} aria-busy={busy === "resume" || undefined} onClick={() => void renewal("resume")}>{busy === "resume" ? "Keeping…" : `Keep ${plan.name}`}</button> : null}
         </div>
         {problem ? <ErrorLine message={problem.message} hint={problem.hint} /> : null}
       </section>

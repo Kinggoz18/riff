@@ -8,12 +8,14 @@ export type Version = { key: string; assetId: string; media: "image" | "video"; 
 /**
  * Every version of a shot's picture or clip, oldest first, with the one in use marked. Previous and Next step through them,
  * and Use this version picks one directly. The shot, its cut and the shots that continue from it follow the version in use.
+ * `busyKey` names the version being put in use while it is saved; its button says so.
  */
-export function Versions({ title, versions, disabled, onUse }: {
+export function Versions({ title, versions, disabled, onUse, busyKey = null }: {
   title: string;
   versions: readonly Version[];
   disabled: boolean;
   onUse: (key: string) => void;
+  busyKey?: string | null;
 }) {
   if (versions.length < 2) return null;
   const at = versions.findIndex((row) => row.inUse);
@@ -39,7 +41,7 @@ export function Versions({ title, versions, disabled, onUse }: {
             {row.note ? <p className="shot-version-note text-xs text-muted" title={row.note}>{row.note}</p> : null}
             {row.inUse
               ? <p className="label text-xs" data-in-use="">In use</p>
-              : <button type="button" className="btn-outline cut label min-h-11 px-3 text-xs" disabled={disabled} onClick={() => onUse(row.key)} aria-label={`Use ${row.label}`}>Use this version</button>}
+              : <button type="button" className="btn-outline cut label min-h-11 px-3 text-xs" disabled={disabled} aria-busy={busyKey === row.key || undefined} onClick={() => onUse(row.key)} aria-label={`Use ${row.label}`}>{busyKey === row.key ? "Using…" : "Use this version"}</button>}
           </li>
         ))}
       </ul>

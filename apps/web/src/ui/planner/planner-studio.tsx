@@ -275,6 +275,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const [recipeName, setRecipeName] = useState("");
   const [recipePick, setRecipePick] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The request `post` is sending, so the button that sent it can say so. */
+  const [posting, setPosting] = useState<Record<string, unknown> | null>(null);
+  /** Counts the questions `post` asks (replace this plan?), so a sheet that sent a request closes only if no new one was asked. */
+  const asked = useRef(0);
+  const [recipeSaved, setRecipeSaved] = useState<{ name: string; ok: boolean } | null>(null);
   const [error, setError] = useState<{ message: string; hint: string; replace?: boolean } | null>(null);
   const [blockingLine, setBlockingLine] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"plan" | "recipe" | "brief" | null>(null);
@@ -418,7 +423,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     }
     if (lock.current) return false;
     lock.current = true;
-    setBusy(true);
+    setBusy(true); setPosting(body);
     setError(null);
     try {
       if (!await edits.flush()) return false;
@@ -435,6 +440,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         const replaceAsk = res.status === 409 && ["plan", "story-help", "variants", "load-recipe"].includes(String(body.action)) && !json.message?.startsWith("This short already has a job working");
         setError({ message: json.message ?? "The plan could not be read.", hint: json.hint ?? "Plan again.", replace: replaceAsk });
         if (replaceAsk) {
+          asked.current += 1;
           setReplaceRequest({ projectId: data?.project.id, ...body });
           setConfirm(body.action === "load-recipe" ? "recipe" : json.message === "This project already has a plan." ? "brief" : "plan");
         }
@@ -457,10 +463,17 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       setError({ message: "The action could not be started.", hint: "Check the job list before trying again." });
       return false;
     } finally {
-      setBusy(false);
+      setBusy(false); setPosting(null);
       lock.current = false;
     }
   }
+  /** A question sheet's answer: the sheet stays open, its button saying so, until the request is sent. */
+  function answer(body: Record<string, unknown>, replace: boolean, close: () => void) {
+    const before = asked.current;
+    void post(body, replace).then(() => { if (asked.current === before) close(); });
+  }
+  const closeReplace = () => { setConfirm(null); setReplaceRequest(null); };
+  const replacing = Boolean(posting && replaceRequest && posting.action === replaceRequest.action);
 
   useEffect(() => {
     const before = pendingSelect.current;
@@ -929,7 +942,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     </Canvas>
     <Dock variant="render" wrap>{replan && shots.length ? <p className="plan-replan-note" role="status">Re-plan needed<button type="button" className="btn-quiet" onClick={undoReplan}>Undo</button></p> : null}<p className="plan-dock-summary font-mono">{shots.length} shots · {boardLength(shots)}{missingPictures.length ? ` · ${missingPictures.length} without a picture` : ""}</p><div className="kit-dock-actions" style={{ flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }}>{generation ? <PlannerPrice query={generation.estimate} compact extra={paidExtra?.label} /> : null}<button type="button" style={{ whiteSpace: "normal", maxWidth: "100%" }} className="btn-primary cut label plan-dock-primary" disabled={!primaryEnabled} title={generation?.issue ?? `${readyDrafts} drafts ready`} onClick={() => { if (primaryTask === "Make it HD") { scopeRevert.current = { renderOutput, skipPictures }; setSkipPictures(true); setRenderOutput("hd"); } setScopeAsk(true); }}>{busy || running ? "Working…" : <>Let it rip<span className="plan-dock-task"> · {primaryTask}</span></>}</button>{running ? <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={stopping} onClick={() => setStopAsk(true)}>{stopping ? "Stopping…" : "Stop"}</button> : null}</div></Dock>
     <Inspector name={reviewCut && view === "watch" ? "Cut" : multi.length >= 2 ? `${multi.length} shots` : selected ? `Shot ${String(selected.index + 1).padStart(2, "0")}` : "Planner"}
-      settings={multi.length >= 2 ? <BatchPanel count={multi.length} durationChoices={durationChoices} busy={busy} onClear={() => setMulti([])} onApply={patch => { for (const id of multi) if (data?.project) edits.enqueue(`${data.project.id}/${id}`, patch); setData(current => current ? { ...current, shots: current.shots.map(shot => multi.includes(shot.id) ? { ...shot, ...patch } : shot) } : current); void edits.flush(); }} /> : selected ? <>
+      settings={multi.length >= 2 ? <BatchPanel count={multi.length} durationChoices={durationChoices} busy={busy} onClear={() => setMulti([])} onApply={patch => { for (const id of multi) if (data?.project) edits.enqueue(`${data.project.id}/${id}`, patch); setData(current => current ? { ...current, shots: current.shots.map(shot => multi.includes(shot.id) ? { ...shot, ...patch } : shot) } : current); return edits.flush(true); }} /> : selected ? <>
         <InspectorSection label="Prompt" summary={selected.prompt.slice(0, 48)} open={openSection === "prompt"}><div className="mt-4">
                 <label className="sr-only" htmlFor="shot-prompt">Shot prompt</label>
                 <textarea
@@ -962,6 +975,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
               working={(data?.jobs ?? []).some(job => job.kind === "image" && job.payload.shotId === selected.id && job.payload.shotPicture && (job.status === "queued" || job.status === "running"))}
               canImage={data?.canImage === true}
               disabled={busy || running}
+              busyKey={posting?.action === "use-picture" && typeof posting.assetId === "string" ? posting.assetId : null}
               onMake={() => setPictureAsk({ title: `Make a picture for shot ${selected.index + 1}`, detail: "Generates one still for this shot from its prompt, cast and style. The first picture becomes the frame its clip starts from.", body: { action: "make-picture", shotId: selected.id }, count: 1, hasReferences: selected.references.length > 0 })}
               onPreview={() => setPictureAsk({ title: `Make a preview for shot ${selected.index + 1}`, detail: `Generates one preview still from shot ${selected.index}'s picture. It is never used as a start frame.`, body: { action: "make-preview", shotId: selected.id }, count: 1, hasReferences: true })}
               onUse={(assetId) => {
@@ -1125,7 +1139,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         </InspectorGroup>
       </> : <EmptyState>Select a shot to edit it.</EmptyState>}
       sent={<TakeSent words={reviewJob?.payload.userText ?? reviewJob?.payload.short ?? selected?.prompt} prompt={reviewJob?.payload.prompt ?? reviewJob?.payload.short ?? selected?.prompt} model={reviewJob?.payload.model} compile={reviewJob?.payload.compile} references={picturesSent(reviewJob)} />}
-      review={<>{selected && !reviewCut ? <Versions title="Clip versions" versions={clipVersions(jobs, selected)} disabled={busy || running} onUse={key => { void post({ action: "use-clip", shotId: selected.id, jobId: key }); }} /> : null}{selected && !reviewCut ? <><p className="font-mono text-muted" data-shot-length={selected.id}>{lengthLine(selected, data?.sequenceMs)}</p>{selected.spec?.route?.note ? <p className="text-sm" role={selected.spec.route.problem ? "alert" : "status"} data-shot-route={selected.id}>{selected.spec.route.note}</p> : null}{savedScript?.notes?.[selected.id] ? <p className="text-sm" role="status" data-script-note={selected.id}>{savedScript.notes[selected.id]}</p> : null}<p className="font-mono text-muted" data-sequence-length="">{sequenceLine(shots, data?.sequenceMs)}</p>{selectedQa?.trim && selected.trimInMs === selectedQa.trim.inMs && selected.trimOutMs === selectedQa.trim.outMs && data?.project ? <p className="text-sm" data-dead-trim="">{selectedQa.trim.line} <button type="button" className="btn-quiet min-h-11" disabled={busy} onClick={() => { edits.enqueue(`${data.project!.id}/${selected.id}`, { trimInMs: 0, trimOutMs: null }); void edits.flush().then(() => load()); }}>Undo</button></p> : null}</> : null}{reviewAsset ? <MediaActions assetId={reviewAsset} kind={reviewJob?.kind === "image" ? "image" : "video"} initialName={selected?.title ?? "Take"} /> : null}{reviewJob ? <TakeReview jobId={reviewJob.id} status={reviewJob.status} qa={reviewCut ? null : reviewJob.qa ?? selectedQa} canApprove={reviewJob.kind === "video" || reviewJob.kind === "stitch"} approved={reviewJob.approved} onChange={load} onHd={reviewCut ? () => reviewGeneration("hd") : undefined} onReshoot={reviewCut || reviewJob.kind !== "video" ? undefined : () => selected && reviewGeneration("reshoot", selected.id)} onImprove={reviewCut || !reviewAsset || (reviewJob.kind !== "video" && reviewJob.kind !== "image") ? undefined : () => setImproveTarget({ media: reviewJob.kind === "image" ? "image" : "video", assetId: reviewAsset, jobId: reviewJob.id, aspectRatio: data?.project.aspectRatio ?? null, durationSec: selected?.durationSec ?? null, name: selected ? `Shot ${selected.index + 1}` : "Take" })} onScore={reviewCut || reviewJob.kind !== "video" ? undefined : () => selected && reviewGeneration("score", selected.id)} disabled={busy || running} /> : <p className="text-muted">{failedShotNumber(shots, jobs) ? `Stopped because shot ${failedShotNumber(shots, jobs)} failed. Open it to continue.` : "Make a take to review it here."}</p>}
+      review={<>{selected && !reviewCut ? <Versions title="Clip versions" versions={clipVersions(jobs, selected)} disabled={busy || running} busyKey={posting?.action === "use-clip" && typeof posting.jobId === "string" ? posting.jobId : null} onUse={key => { void post({ action: "use-clip", shotId: selected.id, jobId: key }); }} /> : null}{selected && !reviewCut ? <><p className="font-mono text-muted" data-shot-length={selected.id}>{lengthLine(selected, data?.sequenceMs)}</p>{selected.spec?.route?.note ? <p className="text-sm" role={selected.spec.route.problem ? "alert" : "status"} data-shot-route={selected.id}>{selected.spec.route.note}</p> : null}{savedScript?.notes?.[selected.id] ? <p className="text-sm" role="status" data-script-note={selected.id}>{savedScript.notes[selected.id]}</p> : null}<p className="font-mono text-muted" data-sequence-length="">{sequenceLine(shots, data?.sequenceMs)}</p>{selectedQa?.trim && selected.trimInMs === selectedQa.trim.inMs && selected.trimOutMs === selectedQa.trim.outMs && data?.project ? <p className="text-sm" data-dead-trim="">{selectedQa.trim.line} <button type="button" className="btn-quiet min-h-11" disabled={busy} onClick={() => { edits.enqueue(`${data.project!.id}/${selected.id}`, { trimInMs: 0, trimOutMs: null }); void edits.flush().then(() => load()); }}>Undo</button></p> : null}</> : null}{reviewAsset ? <MediaActions assetId={reviewAsset} kind={reviewJob?.kind === "image" ? "image" : "video"} initialName={selected?.title ?? "Take"} /> : null}{reviewJob ? <TakeReview jobId={reviewJob.id} status={reviewJob.status} qa={reviewCut ? null : reviewJob.qa ?? selectedQa} canApprove={reviewJob.kind === "video" || reviewJob.kind === "stitch"} approved={reviewJob.approved} onChange={load} onHd={reviewCut ? () => reviewGeneration("hd") : undefined} onReshoot={reviewCut || reviewJob.kind !== "video" ? undefined : () => selected && reviewGeneration("reshoot", selected.id)} onImprove={reviewCut || !reviewAsset || (reviewJob.kind !== "video" && reviewJob.kind !== "image") ? undefined : () => setImproveTarget({ media: reviewJob.kind === "image" ? "image" : "video", assetId: reviewAsset, jobId: reviewJob.id, aspectRatio: data?.project.aspectRatio ?? null, durationSec: selected?.durationSec ?? null, name: selected ? `Shot ${selected.index + 1}` : "Take" })} onScore={reviewCut || reviewJob.kind !== "video" ? undefined : () => selected && reviewGeneration("score", selected.id)} disabled={busy || running} /> : <p className="text-muted">{failedShotNumber(shots, jobs) ? `Stopped because shot ${failedShotNumber(shots, jobs)} failed. Open it to continue.` : "Make a take to review it here."}</p>}
       {canResumeTarget ? <button type="button" className="btn-quiet min-h-11" onClick={() => reviewGeneration("resume", selected?.id)}>Resume</button> : null}
         {jumps.filter(join => join.shotId === selected?.id).map(join => <div key={join.shotId} className="mt-4"><p>This join jumps.</p><button className="btn-quiet" type="button" onClick={() => void post({ action: "keep-join", shotId: join.shotId })}>Keep it</button></div>)}
       </>} />
@@ -1163,14 +1177,15 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       ) : null}
       {shotMenuAt && data?.project ? <MenuList label={`Shot ${(shots.find(row => row.id === shotMenuAt.id)?.index ?? 0) + 1} actions`} anchor={shotMenuAt.anchor} groups={shotMenuGroups(shotMenuAt.id)} onClose={() => setShotMenuAt(null)} /> : null}
       {recipesOpen && data?.project ? (
-        <Sheet title="Recipes" size="sm" dismiss="light" onClose={() => setRecipesOpen(false)}>
+        <Sheet title="Recipes" size="sm" dismiss="light" onClose={() => { setRecipesOpen(false); setRecipeSaved(null); }}>
           <p>A recipe keeps this plan's world, cast, look and sound to start another short from.</p>
           <div>
             <FieldLabel htmlFor="recipe-name">Save as</FieldLabel>
             <div className="flex gap-2">
               <input id="recipe-name" className="field min-w-0 flex-1" value={recipeName} onChange={(e) => setRecipeName(e.target.value)} />
-              <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={busy || shots.length === 0 || !recipeName.trim()} onClick={() => void post({ action: "save-recipe", name: recipeName })}>Save recipe</button>
+              <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={busy || shots.length === 0 || !recipeName.trim()} aria-busy={posting?.action === "save-recipe" || undefined} onClick={() => { const name = recipeName.trim(); setRecipeSaved(null); void post({ action: "save-recipe", name: recipeName }).then(ok => setRecipeSaved({ name, ok })); }}>{posting?.action === "save-recipe" ? "Saving…" : "Save recipe"}</button>
             </div>
+            {recipeSaved?.ok && recipeSaved.name === recipeName.trim() ? <p role="status" className="text-xs">Recipe saved.</p> : recipeSaved && !recipeSaved.ok && error ? <p role="alert" className="text-xs text-blood-text">{error.message} {error.hint}</p> : null}
           </div>
           {(data?.recipes.length ?? 0) > 0 ? (
             <div>
@@ -1239,7 +1254,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       {pictureAsk ? (
         <Sheet title={pictureAsk.title} size="sm" onClose={() => setPictureAsk(null)} footer={<>
           <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPictureAsk(null)}>Cancel</button>
-          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy || running} onClick={() => { const body = pictureAsk.body; setPictureAsk(null); void post(body); }}>Let it rip</button>
+          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy || running} aria-busy={posting === pictureAsk.body || undefined} onClick={() => { const body = pictureAsk.body; answer(body, false, () => setPictureAsk(current => current?.body === body ? null : current)); }}>{posting === pictureAsk.body ? "Starting…" : "Let it rip"}</button>
         </>}>
           <p>{pictureAsk.detail}</p>
           <PlannerPrice query={{ kind: "image", count: pictureAsk.count, hasReferences: pictureAsk.hasReferences, pictureCheck: true }} />
@@ -1252,26 +1267,26 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       ) : null}
       {hardCutAsk ? (
         <Sheet title="Use as a hard cut" size="sm" onClose={() => setHardCutAsk(null)} footer={<>
-          <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setHardCutAsk(null)}>Keep it continuing</button>
-          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy} onClick={() => { const ask = hardCutAsk; setHardCutAsk(null); void post({ action: "use-picture", shotId: ask.shotId, assetId: ask.assetId, confirmHardCut: true }); }}>Use as a hard cut</button>
+          <button type="button" className="btn-quiet" data-dialog-initial="" disabled={posting?.confirmHardCut === true} onClick={() => setHardCutAsk(null)}>Keep it continuing</button>
+          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy} aria-busy={posting?.confirmHardCut === true || undefined} onClick={() => { const ask = hardCutAsk; answer({ action: "use-picture", shotId: ask.shotId, assetId: ask.assetId, confirmHardCut: true }, false, () => setHardCutAsk(current => current === ask ? null : current)); }}>{posting?.confirmHardCut === true ? "Saving…" : "Use as a hard cut"}</button>
         </>}>
           <p>This shot will start from this picture instead of continuing from the shot before.</p>
         </Sheet>
       ) : null}
       {confirm === "brief" ? (
         <Sheet title="This project has a plan" size="md" onClose={() => { setConfirm(null); setReplaceRequest(null); }} footer={<>
-          <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => { setConfirm(null); setReplaceRequest(null); }}>Cancel</button>
+          <button type="button" className="btn-quiet" data-dialog-initial="" disabled={Boolean(posting?.briefChoice)} onClick={() => { setConfirm(null); setReplaceRequest(null); }}>Cancel</button>
           <span className="flex flex-wrap justify-end gap-2">
-            <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={busy} onClick={() => { const request = replaceRequest; setConfirm(null); setReplaceRequest(null); if (request) void post({ ...request, briefChoice: "new" }); }}>Start a new project</button>
-            <button type="button" className="btn-danger cut-sm" disabled={busy} onClick={() => { const request = replaceRequest; setConfirm(null); setReplaceRequest(null); if (request) void post({ ...request, briefChoice: "replace" }, true); }}>Replace this plan</button>
+            <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={busy} aria-busy={posting?.briefChoice === "new" || undefined} onClick={() => { const request = replaceRequest; if (!request) { setConfirm(null); return; } answer({ ...request, briefChoice: "new" }, false, closeReplace); }}>{posting?.briefChoice === "new" ? "Starting…" : "Start a new project"}</button>
+            <button type="button" className="btn-danger cut-sm" disabled={busy} aria-busy={posting?.briefChoice === "replace" || undefined} onClick={() => { const request = replaceRequest; if (!request) { setConfirm(null); return; } answer({ ...request, briefChoice: "replace" }, true, closeReplace); }}>{posting?.briefChoice === "replace" ? "Replacing…" : "Replace this plan"}</button>
           </span>
         </>}>
           <p>{finishedShots ? `Replacing removes all ${shots.length} shots. ${finishedShots} ${finishedShots === 1 ? "has a finished take; it stays" : "have finished takes; they stay"} in Assets and History.` : `Replacing removes all ${shots.length} shots.`} A new project keeps this one as it is and brings the same cast, product, look, sound and scenes.</p>
         </Sheet>
       ) : confirm ? (
         <Sheet title="Replace the shot list?" label="Replace the shot list" size="sm" onClose={() => setConfirm(null)} footer={<>
-          <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setConfirm(null)}>Cancel</button>
-          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" onClick={() => { const request = replaceRequest; setConfirm(null); setReplaceRequest(null); if (request) void post({ ...request, ...(request.action === "load-recipe" ? {} : { retry: true }) }, true); }}>{confirm === "recipe" ? "Replace" : primaryLabel}</button>
+          <button type="button" className="btn-quiet" data-dialog-initial="" disabled={replacing} onClick={() => setConfirm(null)}>Cancel</button>
+          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy} aria-busy={replacing || undefined} onClick={() => { const request = replaceRequest; if (!request) { setConfirm(null); return; } answer({ ...request, ...(request.action === "load-recipe" ? {} : { retry: true }) }, true, closeReplace); }}>{replacing ? "Replacing…" : confirm === "recipe" ? "Replace" : primaryLabel}</button>
         </>}>
           <p>Shots that have not been generated are removed.{error?.hint === "Finished shots stay." ? " Finished shots stay." : ""}</p>
           {confirm !== "recipe" ? <p>{replaceRequest?.action === "story-help" ? "AI will generate a story and shot plan." : "AI will generate a new shot plan."}</p> : null}

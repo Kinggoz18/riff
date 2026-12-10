@@ -43,6 +43,7 @@ export function TrashStudio({ initialId }: { initialId: string | null }) {
   const [selectedId, setSelectedId] = useState(initialId);
   const [asking, setAsking] = useState<"empty" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState<"restore" | "delete" | "empty" | null>(null);
   const { cursor, accept, page, hasPrev, hasNext, goPrev, goNext } = useCursorPages("");
   const request = useRef(0);
 
@@ -79,14 +80,14 @@ export function TrashStudio({ initialId }: { initialId: string | null }) {
 
   async function act(action: "restore" | "delete" | "empty", id?: string): Promise<boolean> {
     if (busy) return false;
-    setBusy(true);
+    setBusy(true); setRunning(action);
     setError(null);
     setDone(null);
     try {
       const got = await sendJson(`/api/library/trash/${action}`, "POST", id ? { id } : {});
       if (!got.ok) { setError({ message: got.message, hint: got.hint }); return false; }
       return true;
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setRunning(null); }
   }
 
   async function restore(row: TrashRow) {
@@ -124,7 +125,7 @@ export function TrashStudio({ initialId }: { initialId: string | null }) {
         <p className="label text-muted">{KIND_LABEL[selected.kind]}{selected.width && selected.height ? ` · ${selected.width} × ${selected.height}` : ""} <AssetDuration seconds={selected.durationSec} /></p>
         <p className="text-xs text-muted">Gone in {daysWord(selected.daysLeft)}. Restore it to use it again.</p>
         <div className="asset-detail-links">
-          <button type="button" className="btn-outline cut label min-h-11 w-fit px-5 text-sm" disabled={busy} onClick={() => void restore(selected)}>Restore</button>
+          <button type="button" className="btn-outline cut label min-h-11 w-fit px-5 text-sm" disabled={busy} aria-busy={running === "restore" || undefined} onClick={() => void restore(selected)}>{running === "restore" ? "Restoring…" : "Restore"}</button>
           <button type="button" className="btn-quiet" disabled={busy} onClick={() => setAsking("delete")}>Delete now</button>
         </div>
       </div> : undefined}>

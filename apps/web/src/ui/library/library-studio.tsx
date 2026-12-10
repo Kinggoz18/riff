@@ -95,6 +95,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
   const [editId, setEditId] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ message: string; hint?: string } | null>(null);
   const [zipping, setZipping] = useState<{ state: "checking" | "saving"; files: number } | null>(null);
   const [exporting, setExporting] = useState<AssetTile | null>(null);
@@ -204,7 +205,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
 
   async function saveReference() {
     if (formIssue || busy) return;
-    setBusy(true);
+    setBusy(true); setSaving(true);
     setError(null);
     const path = `/api/library/references${editId ? `/${encodeURIComponent(editId)}` : ""}`;
     try {
@@ -212,7 +213,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
       if (!got.ok) { setError({ message: got.message, hint: got.hint }); return; }
       goRow(got.data);
       refresh();
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setSaving(false); }
   }
 
   async function uploadMedia(file?: File) {
@@ -276,7 +277,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
   const clipCutout = rosterReady && rosterCutout(roster, "video") !== null;
   const tile: AssetTile | null = selected?.assetIds[0] ? { assetId: selected.assetIds[0], name: selected.name, kind: selected.kind === "clip" ? "video" : "image", ...(!isMedia(selected) ? { referenceId: selected.id } : {}) } : null;
   const deleteNoun = confirm?.length === 1 ? (confirm[0]?.kind === "clip" ? "clip" : confirm[0]?.kind === "still" ? "still" : "reference") : null;
-  const primary = creating ? <button type="button" className={ASSET_PRIMARY} disabled={busy || Boolean(formIssue)} onClick={() => void saveReference()}>Save</button> : filter === "all"
+  const primary = creating ? <button type="button" className={ASSET_PRIMARY} disabled={busy || Boolean(formIssue)} aria-busy={saving || undefined} onClick={() => void saveReference()}>{saving ? "Saving…" : "Save"}</button> : filter === "all"
     ? <Menu label="Upload" groups={[{ items: [{ label: "Choose media", onSelect: () => uploadFile.current?.click() }, { label: "New reference", onSelect: () => goNew() }] }]} trigger={props => <button {...props} type="button" className={ASSET_PRIMARY} disabled={Boolean(uploading)}>Upload</button>} />
     : <button type="button" className={ASSET_PRIMARY} disabled={Boolean(uploading)} onClick={() => filter === "references" ? goNew() : uploadFile.current?.click()}>Upload</button>;
 

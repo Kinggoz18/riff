@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { jobModel, sentDiff, stylePack, type FrozenCompile, type ReferenceUse } from "@riff/core";
 import { deployment } from "@/brand";
-import { QaBlock, type QaView } from "../qa/qa-block";
+import { QaBlock, type QaAction, type QaView } from "../qa/qa-block";
+import { useBusy } from "../use-busy";
 
 /** A style's built-in cover is named as that style's picture; every other picture keeps its cast name or its number. */
 function pictureName(use: ReferenceUse, index: number): string {
@@ -56,20 +57,21 @@ export function TakeSent({ words = "", prompt = "", model, compile, references =
 
 export function TakeReview({ jobId, status, qa, onChange, onReshoot, onScore, onHd, onImprove, disabled, approved = false, canApprove = true, readOnly = false }: { approved?: boolean; canApprove?: boolean; readOnly?: boolean; jobId: string; status: string; qa?: QaView | null; onChange: () => void | Promise<void>; onReshoot?: () => void; onScore?: () => void; onHd?: () => void; /** Improve this finished take: describe a change or mark an area. */ onImprove?: () => void; disabled?: boolean }) {
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function decide(action: string) {
-    setBusy(true); setError(null);
-    try {
-      const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
-      if (!response.ok) { const body = await response.json() as { message?: string }; throw new Error(body.message ?? "That could not be saved."); }
-      await onChange();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "That could not be saved."); }
-    finally { setBusy(false); }
+  const { busy, run } = useBusy<QaAction>();
+  function decide(action: "keep-take" | "use-take") {
+    void run(action === "keep-take" ? "keep" : "use", async () => {
+      setError(null);
+      try {
+        const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+        if (!response.ok) { const body = await response.json().catch(() => ({})) as { message?: string }; throw new Error(body.message ?? "That could not be saved."); }
+        await onChange();
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "That could not be saved."); }
+    });
   }
-  const locked = busy || disabled;
+  const locked = Boolean(busy) || disabled;
   return <div className="kit-take-review">
-    {qa ? <QaBlock qa={qa} onKeep={readOnly ? undefined : () => void decide("keep-take")} onUse={readOnly ? undefined : () => void decide("use-take")} onReshoot={onReshoot} onScoreAgain={onScore} reshootDisabled={locked} showReshootEstimate={false} /> : null}
-    {!readOnly && canApprove && status === "succeeded" && !approved && (!qa || qa.status === "pass") ? <button type="button" className="btn-outline label min-h-11 px-4" disabled={locked} onClick={() => void decide("use-take")}>Use this take</button> : null}
+    {qa ? <QaBlock qa={qa} busy={busy} onKeep={readOnly ? undefined : () => decide("keep-take")} onUse={readOnly ? undefined : () => decide("use-take")} onReshoot={onReshoot} onScoreAgain={onScore} reshootDisabled={locked} showReshootEstimate={false} /> : null}
+    {!readOnly && canApprove && status === "succeeded" && !approved && (!qa || qa.status === "pass") ? <button type="button" className="btn-outline label min-h-11 px-4" disabled={locked} aria-busy={busy === "use" || undefined} onClick={() => decide("use-take")}>{busy === "use" ? "Using…" : "Use this take"}</button> : null}
     {onImprove && status === "succeeded" ? <button type="button" className="btn-quiet min-h-11" disabled={locked} onClick={onImprove}>Improve</button> : null}
     {onReshoot && (!qa || !["fail", "held"].includes(qa.status) || qa.autoReshoot) ? <button type="button" data-dialog-initial="" className="btn-quiet min-h-11" disabled={locked} onClick={onReshoot}>Reshoot</button> : null}
     {onHd && (approved || qa?.status === "approved") ? <button type="button" className="btn-quiet min-h-11" disabled={locked} onClick={onHd}>Make it HD</button> : null}

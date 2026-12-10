@@ -138,8 +138,8 @@ export function AudioStudio({ initialId, initialQuery }: { initialId: string | n
       {hasPrev || hasNext ? <PageControls page={page} hasPrev={hasPrev} hasNext={hasNext} busy={loading} onPrev={goPrev} onNext={goNext} /> : null}
     </LibraryWorkspace>
     {renaming ? <Sheet title="Rename sound" size="sm" onClose={() => setRenaming(null)} footer={<>
-      <button type="button" className="btn-quiet" onClick={() => setRenaming(null)}>Cancel</button>
-      <button type="submit" form="audio-rename" className="btn-primary cut-sm btn-sized" disabled={!renaming.name.trim() || busy}>Save</button>
+      <button type="button" className="btn-quiet" disabled={busy} onClick={() => setRenaming(null)}>Cancel</button>
+      <button type="submit" form="audio-rename" className="btn-primary cut-sm btn-sized" disabled={!renaming.name.trim() || busy} aria-busy={busy || undefined}>{busy ? "Saving…" : "Save"}</button>
     </>}>
       <form id="audio-rename" className="grid gap-2" onSubmit={event => { event.preventDefault(); void rename(); }}>
         <label htmlFor="audio-name" className="label text-muted">Name</label>
@@ -149,7 +149,7 @@ export function AudioStudio({ initialId, initialQuery }: { initialId: string | n
     </Sheet> : null}
     {confirmId && deployment.trashDays > 0 ? <ConfirmDialog title="Move to Trash?" action={busy ? "Moving…" : "Move to Trash"} busy={busy} onConfirm={() => void remove(confirmId)} onCancel={() => setConfirmId(null)}>
       <p>It stays in Trash for {deployment.trashDays} days and doesn't count toward your storage.</p>
-    </ConfirmDialog> : confirmId ? <ConfirmDialog title="Delete this sound?" action="Delete" tone="danger" busy={busy} onConfirm={() => void remove(confirmId)} onCancel={() => setConfirmId(null)}>
+    </ConfirmDialog> : confirmId ? <ConfirmDialog title="Delete this sound?" action="Delete" busyAction="Deleting…" tone="danger" busy={busy} onConfirm={() => void remove(confirmId)} onCancel={() => setConfirmId(null)}>
       <p>An edit that uses it will ask you to remove it from the sound track before it exports.</p>
     </ConfirmDialog> : null}
   </>;

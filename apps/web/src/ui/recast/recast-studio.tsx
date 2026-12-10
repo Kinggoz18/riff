@@ -60,6 +60,8 @@ import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
 import { useGuest } from "@/ui/guest";
 import { FailureReport } from "@/ui/failure-report";
+import { useBusy } from "@/ui/use-busy";
+import { LOADING } from "@/ui/loading";
 
 const SESSION_KEY = "riff.recast.session";
 const FORM_KEY = "riff.recast.form";
@@ -196,7 +198,14 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const [pairing, setPairing] = useState<{ key: string; rows: PairingRow[]; room: number | null } | null>(null);
   const [pairingAsk, setPairingAsk] = useState(false);
   const [pairingBusy, setPairingBusy] = useState(false);
+  // Finding the people in the clip: `finding` when Let it rip waits on it (the row says so in place of the composer line);
+  // `looking` when it runs by itself after an edit (a short note at the end of the composer line, which stays, Tailor and all).
   const [finding, setFinding] = useState(false);
+  const [looking, setLooking] = useState(false);
+  const findingRuns = useRef(0);
+  /** A choice on the shown take (keep, use, score again, HD, export) while it is being sent, and why it was not saved. */
+  const takeBusy = useBusy<"keep" | "use" | "score" | "hd" | "export">();
+  const [takeError, setTakeError] = useState<string | null>(null);
   const pairingConfirmed = useRef<string | null>(null);
   const pairingTried = useRef<string | null>(null);
   const dispatching = useRef(false);
@@ -415,12 +424,23 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
       return { ok: true as const, room };
     } catch { return failed; }
   }, [mode, replaceRole, motionGuide]);
+  // Said while it runs: in place of the composer line when Let it rip waits on it, beside it when it runs by itself.
+  const findPeople = useCallback(async (assetId: string, cast: RefChip[], by: "rip" | "self") => {
+    findingRuns.current += 1;
+    if (by === "rip") setFinding(true); else setLooking(true);
+    try { return await loadPairing(assetId, cast); }
+    finally {
+      findingRuns.current -= 1;
+      if (by === "rip") setFinding(false);
+      if (findingRuns.current === 0) { setFinding(false); setLooking(false); }
+    }
+  }, [loadPairing]);
   // The clip is looked at while the person is still writing, so the counter is exact and the question opens at once.
   useEffect(() => {
     if (!source || !canGenerate || refs.length === 0 || working || busy || pairingAsk || pairingBusy || flight || pairingTried.current === flightKey) return;
-    const timer = setTimeout(() => { pairingTried.current = flightKey; void loadPairing(source.assetId, refs); }, 800);
+    const timer = setTimeout(() => { pairingTried.current = flightKey; void findPeople(source.assetId, refs, "self"); }, 800);
     return () => clearTimeout(timer);
-  }, [source, canGenerate, refs, working, busy, pairingAsk, pairingBusy, flight, flightKey, loadPairing]);
+  }, [source, canGenerate, refs, working, busy, pairingAsk, pairingBusy, flight, flightKey, findPeople]);
 
   const start = useCallback(async (confirmed: boolean) => {
     if (lock.current || !enabled) return;
@@ -428,9 +448,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     setBusy(true);
     try {
       if (source && refs.length > 0 && !flight) {
-        setFinding(true);
-        const got = await loadPairing(source.assetId, refs);
-        setFinding(false);
+        const got = await findPeople(source.assetId, refs, "rip");
         if (!got.ok) { setDropError(got.message); return; }
         // The exact room is known only now: a direction it has no room for stops here, before the take is queued.
         const issue = got.room === null ? null : recastRoomIssue(got.room, prompt.trim().length);
@@ -442,7 +460,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
       setBusy(false);
       lock.current = false;
     }
-  }, [enabled, enqueue, needsPairing, source, flight, pairingKey, loadPairing, refs, prompt]);
+  }, [enabled, enqueue, needsPairing, source, flight, pairingKey, findPeople, refs, prompt]);
   const submit = useCallback(() => start(false), [start]);
   const swapCast = useCallback(async (a: number, b: number) => {
     if (!source) return;
@@ -570,16 +588,22 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     finally { sourceUpload.current = null; setUploading(null); }
   }
 
-  async function onKeep() {
-    if (!job) return;
-    await fetch(`/api/jobs/${job.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "keep-take" }) });
-    void refresh();
-  }
-
-  async function onUse() {
-    if (!job) return;
-    await fetch(`/api/jobs/${job.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "use-take" }) });
-    void refresh();
+  // A choice on the take is said on its button while it is sent; one that does not save says so under the buttons.
+  useEffect(() => { setTakeError(null); }, [job?.id]);
+  function decide(key: "keep" | "use" | "score", action: "keep-take" | "use-take" | "score-again") {
+    const jobId = job?.id;
+    if (!jobId) return;
+    void takeBusy.run(key, async () => {
+      setTakeError(null);
+      try {
+        const res = await fetch(`/api/jobs/${jobId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { message?: string };
+          setTakeError(data.message ?? "That could not be saved. Try again.");
+        }
+      } catch { setTakeError("That could not be saved. Check your connection and try again."); }
+      await refresh().catch(() => undefined);
+    });
   }
 
 
@@ -661,18 +685,17 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
       <QaBlock
         qa={{ ...qa, reason: qa.status !== "approved" ? Array.from(new Set(result?.qualityWarnings?.map(warning => warning.message) ?? [])).join(" ") : undefined }}
         reshootDisabled={!enabled}
-        onKeep={() => void onKeep()}
-        onUse={() => void onUse()}
+        busy={takeBusy.busy}
+        onKeep={() => decide("keep", "keep-take")}
+        onUse={() => decide("use", "use-take")}
         onReshoot={reshoot}
-        onScoreAgain={() => {
-          if (!job) return;
-          void fetch(`/api/jobs/${job.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "score-again" }) }).then(() => refresh());
-        }}
+        onScoreAgain={() => decide("score", "score-again")}
       />
     ) : null}
+    {takeError ? <p role="alert" data-recast-take-error=""><span className="text-blood-text">{takeError}</span> <button type="button" className="text-link" onClick={() => setTakeError(null)}>Dismiss</button></p> : null}
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={!draftReady || working || !canGenerate || busy || Boolean(uploading)} onClick={() => void runHd()}>Make it HD</button>
-      <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={!draftComplete || busy || working} onClick={() => void runExport()}>Export</button>
+      <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={!draftReady || working || !canGenerate || busy || Boolean(uploading) || Boolean(takeBusy.busy)} aria-busy={takeBusy.busy === "hd" || undefined} onClick={() => void takeBusy.run("hd", runHd)}>{takeBusy.busy === "hd" ? "Starting…" : "Make it HD"}</button>
+      <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={!draftComplete || busy || working || Boolean(takeBusy.busy)} aria-busy={takeBusy.busy === "export" || undefined} onClick={() => void takeBusy.run("export", runExport)}>{takeBusy.busy === "export" ? "Starting…" : "Export"}</button>
       <PriceLine estimate={hdEstimate} />
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -759,8 +782,8 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
           </div>
         </div>
         <div className="recast-dock-line">
-          {progressText ? <><p className="font-mono text-xs text-muted">{progressText}</p><div className="progress-track"><div className="progress-fill" style={{ width: `${Math.round(fraction * 100)}%` }} /></div></>
-            : <p className="text-xs text-muted" role="status"><PromptCount id="recast-prompt-count" length={prompt.length} cap={promptCap} from={modelPromptMax ? "model" : "riff"} />{!canGenerate ? deployment.providerNames === "hidden" ? <>{missingKeyLine(deployment, facePick?.provider ?? "replicate").message}</> : <>Add a {facePick?.provider === "fal" ? "fal" : "Replicate"} key to make recasts. <Link className="text-link" href="/settings/keys">Add a key</Link></> : inputIssue ? <>{inputIssue}{tailorable ? <> <TailorButton prompt={prompt} room={room} disabled={busy || working} onAccept={next => setPrompt(next)} body={{ sourceAssetId: source!.assetId, references: refs.map(row => row.use), mode, replaceRole: mode === "swap" ? replaceRole : null, motionGuide, groupId: groupRef.current ?? undefined }} /></> : null}</> : (canGenerate && source && !draftEstimate ? "Checking inputs and cost…" : job ? outcomeLabel(job.status, needsYou) : hasAvatars ? "Avatars keep their saved look. Remove them to add products or outfits." : "")}</p>}
+          {progressText ? <><p className="font-mono text-xs text-muted" role={working ? undefined : "status"}>{progressText}</p><div className="progress-track">{working ? <div className="progress-fill" style={{ width: `${Math.round(fraction * 100)}%` }} /> : <div className={LOADING.animated ? "loading-bar-fill" : "progress-fill"} />}</div></>
+            : <p className="text-xs text-muted" role="status"><PromptCount id="recast-prompt-count" length={prompt.length} cap={promptCap} from={modelPromptMax ? "model" : "riff"} />{!canGenerate ? deployment.providerNames === "hidden" ? <>{missingKeyLine(deployment, facePick?.provider ?? "replicate").message}</> : <>Add a {facePick?.provider === "fal" ? "fal" : "Replicate"} key to make recasts. <Link className="text-link" href="/settings/keys">Add a key</Link></> : inputIssue ? <>{inputIssue}{tailorable ? <> <TailorButton prompt={prompt} room={room} disabled={busy || working} onAccept={next => setPrompt(next)} body={{ sourceAssetId: source!.assetId, references: refs.map(row => row.use), mode, replaceRole: mode === "swap" ? replaceRole : null, motionGuide, groupId: groupRef.current ?? undefined }} /></> : null}</> : (canGenerate && source && !draftEstimate ? "Checking inputs and cost…" : job ? outcomeLabel(job.status, needsYou) : hasAvatars ? "Avatars keep their saved look. Remove them to add products or outfits." : "")}{looking ? <span data-recast-looking=""> · Finding the people in your clip…</span> : null}</p>}
         </div>
       </Dock>
       <Inspector name="Recast" availableTabs={["settings", "review"]} settings={settings} review={review} />
