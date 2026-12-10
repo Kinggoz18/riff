@@ -872,7 +872,7 @@ describe("plan handler", () => {
   });
 
   describe("improve", () => {
-    async function improve(prompt: string, extra: { planner?: boolean; maxChars?: number } = {}) {
+    async function improve(prompt: string, extra: { planner?: boolean; maxChars?: number } = {}, setup?: (s: ReturnType<typeof openLocal>) => Promise<string>) {
       const dataDir = tmp();
       const s = openLocal({ dataDir, start: false });
       s.secrets.set("replicate", Buffer.from("fake-token"));
@@ -884,13 +884,14 @@ describe("plan handler", () => {
         sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository,
         usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }),
       }));
-      const project = (await s.repository.listProjects("local", { limit: 1 })).items[0] ?? (await (await import("../../jobs/plan-api.js")).ensurePlannerProject({ ownerId: "local", repository: s.repository }));
+      const own = setup ? await s.repository.getProject(await setup(s)) : null;
+      const project = own ?? (await s.repository.listProjects("local", { limit: 1 })).items[0] ?? (await (await import("../../jobs/plan-api.js")).ensurePlannerProject({ ownerId: "local", repository: s.repository }));
       const { enqueueImproveJob } = await import("../../jobs/plan-api.js");
       await enqueueImproveJob({ ownerId: "local", projectId: project.id, groupId: "group_IMPROVE0000000000", prompt, modelId: "kwaivgi/kling-v4.0", ...extra, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
       const claimed = await s.jobQueue.claim({ kinds: ["plan"] });
       const ctx = { queue: s.jobQueue, heartbeat: (u?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, u) };
       const result = (await handler(claimed!, ctx, new AbortController().signal)) as unknown as { improve: { prompt: string; changed: boolean; line: string | null } };
-      return { result, shots: (await s.repository.listShots(project.id)).items };
+      return { result, shots: (await s.repository.listShots(project.id)).items, project: (await s.repository.getProject(project.id))! };
     }
     it("a Planner shot is improved in its description only: how it ends and its cast line stay as written", async () => {
       const { result } = await improve("[improve] Maya waves at the door Ends with: She steps out.\nPeople in frame are limited to Maya (at most one person).", { planner: true });
@@ -901,6 +902,19 @@ describe("plan handler", () => {
       expect(result.improve).toMatchObject({ changed: true, line: null });
       expect(result.improve.prompt).toContain("Wide shot.");
       expect(shots).toHaveLength(0);
+    });
+    it("never pays to look at the project's product photo: only a plan reads that note", async () => {
+      const { result, project } = await improve("[improve] A phone on a desk.", {}, async (s) => {
+        const bytes = fakeStillBytes(); const key = "assets/local/ast_phone_improve/original.png";
+        await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+        await s.repository.saveAsset({ id: "ast_PHONEIMP", ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+        const product = { id: "cast_product_ast_PHONEIMP", name: "The product", kind: "product", sourceId: "ast_PHONEIMP", references: [{ source: { type: "asset", id: "ast_PHONEIMP" }, role: "object", strength: 1, character: "The product" }], sheetAssetId: "ast_PHONEIMP", viewAssetIds: [], description: "", pin: "always", identityAssets: [] };
+        const p = await s.repository.saveProject({ id: "prj_phoneimp", ownerId: "local", title: "Ad", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: "ugc-ad", shots: [], memory: { revision: 1, cast: [product], look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+        return p.id;
+      });
+      expect(result.improve.changed).toBe(true);
+      const product = project.world.memory!.cast.find((item) => item.kind === "product")!;
+      expect([product.name, product.description, product.pin]).toEqual(["The product", "", "always"]);
     });
     it("returns the original when there is nothing to add", async () => {
       const { result } = await improve("[improve-same] A fox runs.");

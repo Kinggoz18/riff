@@ -412,8 +412,9 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const inputIssue = roomIssue ? `${roomIssue.message} ${roomIssue.hint}` : prompt.length > promptCap ? `The direction is ${prompt.length - promptCap} characters over the limit. Shorten it.` : !source ? "Add a source clip." : source.durationSec < 3 ? "Kling Omni needs a source clip of at least 3 seconds." : source.durationSec > 30 ? "Recast takes up to 30 seconds. Use Trim to choose the part." : (mode === "transfer" || mode === "restyle") && refs.length === 0 ? "Add a reference or an avatar." : null;
   // A direction longer than its room can be tailored to fit: only then, and only when the clip itself leaves room.
   // Shown as soon as the direction is over the first figure, without waiting for the clip to be looked at: Tailor works out
-  // the exact room itself when it runs. Not shown when the clip is known to leave no room at all.
-  const tailorable = Boolean(source) && canGenerate && (room === null || room > 0) && prompt.trim().length > promptCap;
+  // the exact room itself when it runs. Not shown when the clip is known to leave no room at all, nor on a one-step model,
+  // which writes its own request and has no room to tailor (the server refuses it).
+  const tailorable = !oneStep && Boolean(source) && canGenerate && (room === null || room > 0) && prompt.trim().length > promptCap;
   const enabled = canGenerate && Boolean(draftEstimate) && !draftEstimate?.reviewError && !working && !loading && !busy && !uploading && !pickerOpen && !inputIssue;
 
   const loadPairing = useCallback(async (assetId: string, cast: RefChip[]) => {

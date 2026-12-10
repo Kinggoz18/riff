@@ -36,12 +36,16 @@ export function formatEta(etaSec: number | null | undefined): string | null {
   return `about ${Math.round(etaSec)} s left`;
 }
 
-export function workLine(kind: JobKind | string, quality?: string | null): string {
+/**
+ * What a job is doing, in a few words. A plan job says what it is for (`mode` in its payload): only a plan with no mode
+ * plans shots; Improve, a layout draft and a tailored direction each say their own.
+ */
+export function workLine(kind: JobKind | string, quality?: string | null, mode?: string | null): string {
   if (kind === "image") return "Making your still";
   if (kind === "cutout") return "Removing the background";
   if (kind === "edit") return "Making your edit";
   if (kind === "extension") return "Running the extension";
-  if (kind === "plan") return "Planning shots";
+  if (kind === "plan") return mode === "improve" ? "Improving the prompt" : mode === "scene" ? "Drafting the layout" : mode === "tailor" ? "Tailoring the direction" : "Planning shots";
   if (kind === "qa" || kind === "tag") return "Scoring";
   if (kind === "stitch") return "Joining the cut";
   if (kind === "export") return "Exporting";

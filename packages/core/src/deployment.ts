@@ -575,13 +575,37 @@ export function plannerActionRefusal(deployment: Deployment, action: unknown): R
   return typeof action === "string" && (PROJECT_ACTIONS as readonly string[]).includes(action) ? null : refused("planner");
 }
 
-/** Job kinds that only a tool's own screens start. Stitch and export are shared with the Editor, so they are not here. */
+/**
+ * Job kinds that only a tool's own screens start. Stitch and export are shared with the Editor, so they are not here. A
+ * plan job is not here either: its kind runs every text call that writes for a screen, and what it is for is in its
+ * payload (`planJobTool`).
+ */
 const TOOL_JOB_KINDS: Readonly<Record<DeploymentTool, readonly JobKind[]>> = {
-  planner: ["plan"],
+  planner: [],
   "recast-guided": [],
   blocking: [],
   extensions: ["extension"],
 };
+
+/**
+ * The tool whose own work a plan job is, from its payload's `mode`, read the way the worker reads it (`assertPlanPayload`):
+ * - no mode: a plan, a revision or a pasted script, the Planner's own work;
+ * - `scene`: a layout draft for a blocked shot, Scene blocking's;
+ * - `tailor`: a Recast direction cut to the room Riff's guided lines leave, the guided Recast route's (a one-step model
+ *   writes its own request and has no room to tailor);
+ * - `improve`: one prompt rewritten. Improving a Planner shot (`improve.planner`) is the Planner's; improving a prompt in
+ *   Create belongs to no tool that a deployment hides, so it is null and runs wherever Create does.
+ */
+export function planJobTool(payload: unknown): DeploymentTool | null {
+  const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  if (body.mode === "scene") return "blocking";
+  if (body.mode === "tailor") return "recast-guided";
+  if (body.mode === "improve") {
+    const improve = body.improve && typeof body.improve === "object" ? (body.improve as Record<string, unknown>) : {};
+    return improve.planner === true ? "planner" : null;
+  }
+  return "planner";
+}
 
 /**
  * Recast's own route (motion guide, masks, scene description, piece by piece) runs on the models without `direct`; the
@@ -620,6 +644,11 @@ export function deploymentRefusal(deployment: Deployment, kind: JobKind, payload
     if (deployment.tools[tool] === "hidden" && TOOL_JOB_KINDS[tool].includes(kind)) return refused(tool);
   }
   const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  // A plan job is refused by what it is for, not by its kind: a hidden Planner keeps its plans out, and Create's Improve still runs.
+  if (kind === "plan") {
+    const tool = planJobTool(body);
+    if (tool && deployment.tools[tool] === "hidden") return refused(tool);
+  }
   if (deployment.tools.blocking === "hidden" && kind === "video" && body.layout !== undefined && body.layout !== null) return refused("blocking");
   // A Recast take runs on the model in its payload, and the worker falls back to Riff's guided default when there is none.
   // An deployment without the guided route takes only a one-step model. An export runs no model, and a take that already

@@ -511,8 +511,9 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       }
     }
     // The planner reads only words, so the product photo is looked at once and named. The note is kept on the cast item.
+    // Only a plan reads the note: an Improve, a layout draft or a tailored direction never pays for that look.
     let productNote = "";
-    if (!payload.baseShots?.length) {
+    if (!payload.baseShots?.length && !payload.mode) {
       const memoryNow = project.world.memory;
       const product = memoryNow?.cast.find((item) => item.kind === "product" && item.references.length > 0 && !item.missing);
       if (product && memoryNow) {

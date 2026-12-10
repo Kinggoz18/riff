@@ -2268,7 +2268,7 @@ export async function readActivity() {
   const rows = await Promise.all([...live.items, ...done.items].map(async job => {
     const outcome = takeOutcome(job, await takeReviewData(job, s, rt));
     const href = job.kind === "recast" ? null : takeDestination(job)?.href;
-    return { id: job.id, kind: job.kind, outcome, label: OUTCOME_LABELS[outcome], work: workLine(job.kind, takePayload(job).quality), createdAt: job.createdAt, href: href ?? `/usage?job=${encodeURIComponent(job.id)}` };
+    return { id: job.id, kind: job.kind, outcome, label: OUTCOME_LABELS[outcome], work: workLine(job.kind, takePayload(job).quality, takePayload(job).mode), createdAt: job.createdAt, href: href ?? `/usage?job=${encodeURIComponent(job.id)}` };
   }));
   const attention = rows.filter((r) => r.outcome === "needs_you" || r.outcome === "failed").length;
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);

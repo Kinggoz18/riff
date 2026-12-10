@@ -3,19 +3,20 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { picksForTier, type EditPayload, type ImagePayload, type PlanPayload } from "@riff/core";
+import { LOCAL, ONLINE, picksForTier, type Deployment, type EditPayload, type ImagePayload, type PlanPayload } from "@riff/core";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
 import { enqueueImproveTake, enqueuePromptImprove, withImprovedTakes } from "./improve-api.js";
+import { enqueuePlanJob } from "./plan-api.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const NOW = "2026-11-09T00:00:00.000Z";
 
-async function setup() {
+async function setup(deployment: Deployment = LOCAL) {
   const dataDir = mkdtempSync(join(tmpdir(), "riff-improve-")); dirs.push(dataDir);
   mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
-  const s = openLocal({ dataDir, start: false });
+  const s = openLocal({ dataDir, start: false, deployment });
   s.secrets.set("replicate", Buffer.from("fake-token")); s.secrets.set("fal", Buffer.from("fake-token"));
   s.settings.set("modelRoles", picksForTier("medium"));
   const memory = { revision: 1, cast: [
@@ -128,4 +129,39 @@ describe("versions of a shot", () => {
     const other = await finished("video", { prompt: "Other", projectId: "prj_a", shotId: "sht_other" }, { assetId: "ast_clip", generationId: "gen_two" });
     await expect(useShotClip({ ownerId: "local", shotId: "sht_a", jobId: other.id, queue: s.jobQueue, repository: s.repository })).rejects.toThrow("That version was not found.");
   });
+});
+
+// Every Improve a deployment shows starts in it. The online service hides the Planner, and its queue refuses the Planner's own
+// work by what it is for; Create's Improve and a take's Improve are not the Planner's and must start there as in the free app.
+describe("Improve in both deployments", () => {
+  for (const deployment of [LOCAL, ONLINE]) {
+    const name = deployment === LOCAL ? "the free app" : "the online service";
+    it(`starts Create's Improve and a take's Improve in ${name}`, async () => {
+      const { s, finished, deps } = await setup(deployment);
+      try {
+        const clip = await enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt: "Maya holds up the phone", modelId: "kwaivgi/kling-v4.0", media: "video" });
+        expect([clip.kind, (clip.payload as PlanPayload).mode]).toEqual(["plan", "improve"]);
+        const still = await enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt: "A phone on a desk", modelId: null, media: "image" });
+        expect((still.payload as PlanPayload).improve?.media).toBe("image");
+        const picture = await finished("image", { prompt: "Maya holds up the phone", projectId: "prj_a", aspectRatio: "9:16", references: [] }, { assetIds: ["ast_pic"] });
+        expect((await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_create", jobId: picture.id, change: "make her smile" })).kind).toBe("image");
+        const take = await finished("video", { prompt: "Maya holds up the phone", projectId: "prj_a", aspectRatio: "9:16", references: [] }, { assetId: "ast_clip" });
+        expect((await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_create", jobId: take.id, change: "warmer light" })).kind).toBe("edit");
+      } finally { s.db.close(); }
+    });
+    it(`${deployment === LOCAL ? "runs" : "refuses"} the Planner's own work in ${name}`, async () => {
+      const { s, deps } = await setup(deployment);
+      try {
+        const shotImprove = enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_planner", prompt: "Maya holds up the phone Ends with: She smiles.", modelId: null, media: "video", shotId: "sht_a" });
+        const plan = enqueuePlanJob({ ownerId: "local", body: { short: "A paper boat crosses a rainy city.", groupId: "group_planner", projectId: "prj_a", replace: true }, ...deps });
+        if (deployment === LOCAL) {
+          expect((await shotImprove).kind).toBe("plan");
+          expect((await plan).kind).toBe("plan");
+        } else {
+          await expect(shotImprove).rejects.toMatchObject({ code: "unsupported", message: "Planner is not part of this version of Riff." });
+          await expect(plan).rejects.toMatchObject({ code: "unsupported", message: "Planner is not part of this version of Riff." });
+        }
+      } finally { s.db.close(); }
+    });
+  }
 });

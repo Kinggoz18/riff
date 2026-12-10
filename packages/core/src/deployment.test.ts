@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, BUDGET_ROUTES, budgetRouteHidden, OWN_SETTINGS_ROUTES, ownSettingsRouteHidden, SUPPORT_ROUTES, CONTACT_ROUTES, supportRouteHidden } from "./deployment.js";
+import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, planJobTool, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, BUDGET_ROUTES, budgetRouteHidden, OWN_SETTINGS_ROUTES, ownSettingsRouteHidden, SUPPORT_ROUTES, CONTACT_ROUTES, supportRouteHidden } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
+import { assertPlanPayload } from "./jobs/plan.js";
 
 describe("deploymentFor", () => {
   it("is the free app when unset or blank", () => {
@@ -76,6 +77,70 @@ describe("deploymentRefusal", () => {
     expect(isRiffError(plan, "unsupported")).toBe(true);
     expect(plan?.message).toBe("Planner is not part of this version of Riff.");
     expect(isRiffError(deploymentRefusal(ONLINE, "extension", {}), "unsupported")).toBe(true);
+  });
+  it("refuses a plan job by what it is for: the Planner's own work online, never Create's Improve", () => {
+    // Payloads as the queue receives them, from assertPlanPayload.
+    const base = { projectId: "prj_1", short: "A fox runs.", storyHelp: false, format: null, replace: false, variant: null, references: [] };
+    const createImprove = assertPlanPayload({ ...base, mode: "improve", improve: { modelId: "kwaivgi/kling-v4.0", imageToVideo: false, castNames: [], maxChars: 2200 } });
+    const pictureImprove = assertPlanPayload({ ...base, mode: "improve", improve: { modelId: null, imageToVideo: false, castNames: [], media: "image" } });
+    const shotImprove = assertPlanPayload({ ...base, mode: "improve", improve: { modelId: null, imageToVideo: false, castNames: [], planner: true } });
+    const plan = assertPlanPayload(base);
+    const revise = assertPlanPayload({ ...base, replace: true, replanIndices: [1] });
+    const scene = assertPlanPayload({ ...base, mode: "scene" });
+    const tailor = assertPlanPayload({ ...base, mode: "tailor", tailor: { riffWords: "Replace only mapped subjects.", maxChars: 120, castNames: [] } });
+    expect(planJobTool(createImprove)).toBeNull();
+    expect(planJobTool(pictureImprove)).toBeNull();
+    expect(planJobTool(shotImprove)).toBe("planner");
+    expect(planJobTool(plan)).toBe("planner");
+    expect(planJobTool(revise)).toBe("planner");
+    expect(planJobTool(scene)).toBe("blocking");
+    expect(planJobTool(tailor)).toBe("recast-guided");
+    // Online (Planner, blocking and guided Recast hidden): only Create's Improve runs.
+    expect(deploymentRefusal(ONLINE, "plan", createImprove)).toBeNull();
+    expect(deploymentRefusal(ONLINE, "plan", pictureImprove)).toBeNull();
+    expect(deploymentRefusal(ONLINE, "plan", plan)?.message).toBe("Planner is not part of this version of Riff.");
+    expect(deploymentRefusal(ONLINE, "plan", revise)?.message).toBe("Planner is not part of this version of Riff.");
+    expect(deploymentRefusal(ONLINE, "plan", shotImprove)?.message).toBe("Planner is not part of this version of Riff.");
+    expect(deploymentRefusal(ONLINE, "plan", scene)?.message).toBe("Scene blocking is not part of this version of Riff.");
+    expect(deploymentRefusal(ONLINE, "plan", tailor)?.message).toBe("This Recast route is not part of this version of Riff.");
+    // A mode the worker does not know is a plan to it, so it is a plan here too.
+    expect(deploymentRefusal(ONLINE, "plan", { ...base, mode: "Improve" })?.code).toBe("unsupported");
+    expect(deploymentRefusal(ONLINE, "plan", null)?.code).toBe("unsupported");
+    // The free app, with every tool shown, runs them all.
+    for (const payload of [createImprove, pictureImprove, shotImprove, plan, revise, scene, tailor]) expect(deploymentRefusal(LOCAL, "plan", payload)).toBeNull();
+  });
+  it("lets Create's Improve route through online, where people sign in", () => {
+    expect(hiddenRouteTool(ONLINE, "/api/improve")).toBeNull();
+    expect(hiddenRouteTool(ONLINE, "/api/improve-take")).toBeNull();
+    expect(signInRequired(ONLINE, "/api/improve")).toBe(true);
+    expect(hiddenRouteTool(LOCAL, "/api/improve")).toBeNull();
+  });
+  // Every control the online service shows, walked to the request it sends and the job it queues. A gate meant for a
+  // hidden tool (the Planner, Scene blocking, guided Recast, Extensions) must refuse none of them. Add a row when a shown
+  // control starts something new.
+  it("refuses nothing a shown control starts online", () => {
+    const h3 = { provider: "fal", id: "minimax/h3-max/recast", version: null };
+    const plan = { projectId: "prj_1", short: "A fox runs.", storyHelp: false, format: null, replace: false, variant: null, references: [] };
+    const routes: Array<[feature: string, path: string]> = [
+      ["Create: make a take", "/api/generate"], ["Create: model caps", "/api/generate/caps"], ["Create: Improve prompt", "/api/improve"],
+      ["Create, Editor, Assets: Improve a take", "/api/improve-take"], ["Editor", "/api/editor"], ["Editor: edit choices", "/api/editor/edit-choices"],
+      ["Editor: improve options", "/api/editor/improve-options"], ["Editor, project pane: voices", "/api/planner/voices"], ["Project pane: cast voices", "/api/planner/cast-voices"],
+      ["Projects menu, Home: read projects", "/api/planner"], ["Recast", "/api/recast"], ["Recast: pairing", "/api/recast/pairing"], ["Recast: source", "/api/recast/source"],
+      ["Assets", "/api/library/generated"], ["History", "/api/history"], ["Jobs", "/api/jobs"], ["Prices", "/api/usage/estimate"], ["Settings", "/api/settings"],
+      ["Projects", "/api/projects"], ["Uploads", "/api/uploads/direct"], ["Media", "/api/media/asset"],
+    ];
+    for (const [feature, path] of routes) expect(hiddenRouteTool(ONLINE, path), feature).toBeNull();
+    for (const action of ["select-project", "create-project", "duplicate-project", "rename-project", "delete-project"]) expect(plannerActionRefusal(ONLINE, action), action).toBeNull();
+    const jobs: Array<[feature: string, kind: Parameters<typeof deploymentRefusal>[1], payload: unknown]> = [
+      ["Create: video take", "video", { prompt: "A fox runs.", layout: null }], ["Create: still", "image", { prompt: "A fox." }],
+      ["Create: Improve a clip prompt", "plan", assertPlanPayload({ ...plan, mode: "improve", improve: { modelId: null, imageToVideo: true, castNames: ["Maya"] } })],
+      ["Create: Improve a picture prompt", "plan", assertPlanPayload({ ...plan, mode: "improve", improve: { modelId: null, imageToVideo: false, castNames: [], media: "image" } })],
+      ["Improve a picture", "image", { prompt: "Change this.", useAs: "edit" }], ["Improve a clip", "edit", { op: "fix", prompt: "warmer" }],
+      ["Editor: voice and lip sync", "edit", { op: "speech" }], ["Editor: lip sync", "edit", { op: "lipsync" }], ["Editor: stitch", "stitch", {}], ["Editor: export", "export", {}], ["Editor: trim", "trim", {}],
+      ["Assets: remove background", "cutout", {}], ["Recast: one-step take", "recast", { quality: "draft", faceModel: h3 }], ["Recast: one-step HD", "recast", { quality: "final", faceModel: h3 }],
+      ["Recast: export", "recast", { quality: "export" }], ["Checks", "qa", {}], ["Tags", "tag", {}],
+    ];
+    for (const [feature, kind, payload] of jobs) expect(deploymentRefusal(ONLINE, kind, payload), feature).toBeNull();
   });
   it("refuses a blocked video take online, but not a plain one", () => {
     expect(deploymentRefusal(ONLINE, "video", { layout: { sceneId: "x" } })?.message).toBe("Scene blocking is not part of this version of Riff.");

@@ -44,6 +44,14 @@ const payload = {
 };
 
 describe("a failed job's report", () => {
+  it("names a plan job's tool by what it was for, so Create's Improve is never reported as the Planner's", () => {
+    const plan = (payload: Record<string, unknown>) => buildFailureReport({ ...failed(payload), kind: "plan" }, { includePrompt: false }).tool;
+    expect(plan({ mode: "improve", improve: { modelId: null } })).toBe("Create");
+    expect(plan({ mode: "improve", improve: { planner: true } })).toBe("Planner");
+    expect(plan({ short: "A short." })).toBe("Planner");
+    expect(plan({ mode: "scene" })).toBe("Scene blocking");
+    expect(plan({ mode: "tailor" })).toBe("Recast");
+  });
   it("carries the job, tool, model, error, plain settings and time, and nothing the person wrote unless asked", () => {
     const report = buildFailureReport(failed(payload), { includePrompt: false });
     expect(report).toEqual({

@@ -21,6 +21,9 @@ describe("progress copy", () => {
     expect(progressCopy({ kind: "video", quality: "final", etaSec: 40 })).toBe("Making it HD · about 40 s left");
     expect(progressCopy({ kind: "image" })).toBe("Making your still");
     expect(workLine("plan")).toBe("Planning shots");
+    expect(workLine("plan", null, "improve")).toBe("Improving the prompt");
+    expect(workLine("plan", null, "scene")).toBe("Drafting the layout");
+    expect(workLine("plan", null, "tailor")).toBe("Tailoring the direction");
   });
 
   it("formats leftover time in plain words", () => {

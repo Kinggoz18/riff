@@ -1,5 +1,6 @@
 import type { Id, IsoTime, Job, JobKind } from "./types.js";
 import { isId } from "./ids.js";
+import { planJobTool, type DeploymentTool } from "./deployment.js";
 
 /**
  * How people reach Riff: the contact page, a failed job ("Send this to Riff") and a piece of content (the Report button).
@@ -42,6 +43,8 @@ const TOOL: Partial<Record<JobKind, string>> = {
   plan: "Planner",
 };
 
+const PLAN_TOOL_NAME: Record<DeploymentTool | "create", string> = { planner: "Planner", blocking: "Scene blocking", "recast-guided": "Recast", extensions: "Extensions", create: "Create" };
+
 function inputIds(payload: Record<string, unknown>): string[] {
   const ids = new Set<string>();
   for (const key of ["startImageAssetId", "lastImageAssetId", "sourceAssetId", "assetId", "motionGuideAssetId"]) {
@@ -71,7 +74,8 @@ export function buildFailureReport(job: Job, opts: { includePrompt: boolean }): 
   const prompt = [payload.userText, payload.prompt].find((v): v is string => typeof v === "string" && v.trim().length > 0);
   return {
     jobId: job.id,
-    tool: TOOL[job.kind] ?? job.kind,
+    // A plan job is named by what it was for: Create's Improve is Create's, not the Planner's.
+    tool: job.kind === "plan" ? PLAN_TOOL_NAME[planJobTool(payload) ?? "create"] : TOOL[job.kind] ?? job.kind,
     kind: job.kind,
     model,
     error: job.error ? { code: job.error.code, message: job.error.message } : null,
