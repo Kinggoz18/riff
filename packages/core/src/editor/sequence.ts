@@ -182,8 +182,8 @@ export function validateTrackLinks(ownerId: string, tracks: { overlays: OverlayC
     if (found.ownerId !== ownerId || !kinds.includes(found.kind)) throw invalidInput("The clip does not belong to this edit.", kinds.includes("audio") ? "Choose an owned clip or sound." : "Choose an owned video.");
     if (found.durationSec && Math.round(found.durationSec * 1000) !== clip.sourceDurationMs) throw invalidInput("The clip duration changed.", "Add it again.");
   };
-  // The sound track takes an owned clip or an uploaded sound; a picture-in-picture overlay takes a video.
-  for (const clip of tracks.overlays) check(clip, ["video"]);
+  // The sound track takes an owned clip or an uploaded sound; an overlay takes a video, or a photo marked as one.
+  for (const clip of tracks.overlays) check(clip, clip.media === "still" ? ["image"] : ["video"]);
   for (const clip of tracks.music) check(clip, ["video", "audio"]);
 }
 export { validateOverlay, validateMusic };

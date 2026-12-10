@@ -28,7 +28,7 @@ import { extractPoster, probeMedia } from "../../ffmpeg/poster.js";
 import type { AgentLog } from "../../ledger/agent-log.js";
 import { finishWithGuard, planClipFinish } from "../../ffmpeg/finish.js";
 import { stitch } from "../../ffmpeg/stitch.js";
-import { dropFirstFrame, flattenAlpha, stillToClip, trimAudio, trimClip } from "../../ffmpeg/trim.js";
+import { dropFirstFrame, flattenAlpha, stillToClip, stillToOverlay, trimAudio, trimClip } from "../../ffmpeg/trim.js";
 import { measureJoin } from "../../ffmpeg/join-check.js";
 import { applyGain, measureSound, speechSpans } from "../../ffmpeg/sound.js";
 import { captionChunks, CAPTION_STYLE, MAX_CLIP_TEXTS } from "../../jobs/planner-sound.js";
@@ -143,12 +143,23 @@ export function createStitchHandler(getDeps: () => StitchHandlerDeps): JobHandle
       if (clips.length === 0) {
         throw new RiffError("invalid_input", "Shot 1 has no clip yet.", "Let that shot finish, then stitch.");
       }
-      const track = async <T extends { id: string; assetId: string; storageKey: string; trimInMs: number; trimOutMs: number | null }>(rows: T[] | undefined, prefix: string, cut: boolean) => {
+      const track = async <T extends { id: string; assetId: string; storageKey: string; sourceDurationMs: number; trimInMs: number; trimOutMs: number | null }>(rows: T[] | undefined, prefix: string, cut: boolean) => {
         const out: Array<{ path: string; spec: T }> = [];
         for (const [i, spec] of (rows ?? []).entries()) {
           const asset = await deps.repository.getAsset(spec.assetId);
           if (asset && asset.ownerId !== job.ownerId) throw new RiffError("invalid_input", `A ${prefix} clip is not yours.`, "Remove it and export again.");
           const soundOnly = asset?.kind === "audio";
+          // A photo overlay: made into a clip as long as it holds, its transparency kept, so it needs no trim.
+          if ((spec as { media?: string }).media === "still") {
+            const picture = join(tmp, `${prefix}-${i}-still${/\.(png|jpe?g|webp)$/i.exec(spec.storageKey)?.[0] ?? ".png"}`);
+            await writeObjectFile(deps.storage, spec.storageKey, picture);
+            const path = join(tmp, `${prefix}-${i}-still.webm`);
+            const heldMs = (spec.trimOutMs ?? spec.sourceDurationMs) - spec.trimInMs;
+            await stillToOverlay(picture, path, heldMs, signal);
+            // Held for its length and silent: a photo has no sound to mix.
+            out.push({ path, spec: { ...spec, sourceDurationMs: heldMs, trimInMs: 0, trimOutMs: null, volume: 0 } as typeof spec });
+            continue;
+          }
           const source = join(tmp, `${prefix}-${i}-source${soundOnly ? (/\.(wav|mp3|aac|m4a)$/i.exec(spec.storageKey)?.[0] ?? ".m4a") : /\.webm$/i.test(spec.storageKey) ? ".webm" : ".mp4"}`);
           await writeObjectFile(deps.storage, spec.storageKey, source);
           let path = source;

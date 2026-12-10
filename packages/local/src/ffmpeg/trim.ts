@@ -103,6 +103,15 @@ export async function stillToClip(input: string, output: string, durationMs: num
 }
 
 /**
+ * A photo laid over the edit as a clip of `durationMs` that keeps its transparency (VP9 with alpha in WebM), at its own size
+ * made even, so the overlay track places it like any transparent clip.
+ */
+export async function stillToOverlay(input: string, output: string, durationMs: number, signal?: AbortSignal): Promise<void> {
+  await run(["-y", "-loop", "1", "-framerate", "30", "-i", input, "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuva420p",
+    "-t", (Math.max(1, durationMs) / 1000).toFixed(3), "-r", "30", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30", "-an", output], signal);
+}
+
+/**
  * A voice laid into a sound of a set length: silence up to `startMs`, the voice, then silence to `totalSec`. A voice that
  * would run past the end is kept whole from the start it fits at. Mono or stereo as it came, 48 kHz WAV.
  */

@@ -678,4 +678,4 @@ export { plannedPiecesFrom, pieceTimeoutMultiplier, stableJobSeed } from "./pers
 export { ensureEditorSequence, editEditorSequence, includeEditorShot, ownedSequenceTake } from "./jobs/sequence-api.js";
 
 export { projectReviewInputs } from "./jobs/project-inputs.js";
-export { saveEditorPicture } from "./jobs/still-picture.js";
+export { parsePictureOptions, saveEditorPicture, type PictureFormat, type PictureOptions } from "./jobs/still-picture.js";

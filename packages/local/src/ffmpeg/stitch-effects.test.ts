@@ -7,7 +7,7 @@ import { resolveFfmpeg } from "./bin.js";
 import { probeMedia } from "./poster.js";
 import { cropFilter, stitch, tempoChain } from "./stitch.js";
 import { sampleFrames } from "../media/metrics.js";
-import { flattenAlpha, stillToClip, trimAudio } from "./trim.js";
+import { flattenAlpha, stillToClip, stillToOverlay, trimAudio } from "./trim.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -149,6 +149,30 @@ describe("second video track and sound track", () => {
     expect(left[0]).toBeGreaterThan(150); expect(left[1]).toBeLessThan(90); // opaque half shows red
     expect(right[1]).toBeGreaterThan(90); expect(right[0]).toBeLessThan(90); // transparent half shows the green base
     const after = pixel(2.2, 10); expect(after[0]).toBeLessThan(90); // trimmed range has ended
+  }, 90_000);
+});
+
+describe("photo overlays", () => {
+  it("lays a photo with a clear background over the edit for its hold, the clear part showing the clip below", async () => {
+    const dir = scratch("photo-over");
+    const baseClip = path.join(dir, "base.mp4");
+    expect(spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "color=c=green:s=128x72:d=3:r=25", "-pix_fmt", "yuv420p", baseClip]).status).toBe(0);
+    // A PNG whose left half is red and right half is clear, as a cutout is.
+    const png = path.join(dir, "photo.png");
+    const drawn = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "color=c=red:s=128x72,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lt(X,64),255,0)'", "-frames:v", "1", png], { encoding: "utf8" });
+    expect(drawn.status, drawn.stderr).toBe(0);
+    const held = path.join(dir, "held.webm");
+    await stillToOverlay(png, held, 1000);
+    expect((await probeMedia(held)).durationSec).toBeGreaterThan(0.9);
+    const out = path.join(dir, "out.mp4");
+    const spec = { id: "o1", assetId: "x", title: "t", media: "still" as const, sourceDurationMs: 1000, trimInMs: 0, trimOutMs: null, startMs: 500, x: 0.5, y: 0.5, scale: 1, opacity: 1, volume: 0 };
+    await run([baseClip], out, { ...base0(), overlays: [{ path: held, spec }] });
+    const pixel = (at: number, x: number) => spawnSync(resolveFfmpeg(), ["-ss", String(at), "-i", out, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { maxBuffer: 1 << 24 }).stdout.subarray((36 * 128 + x) * 3, (36 * 128 + x) * 3 + 3);
+    const left = pixel(1, 10), right = pixel(1, 118);
+    expect(left[0]).toBeGreaterThan(150); expect(left[1]).toBeLessThan(90); // the photo shows
+    expect(right[1]).toBeGreaterThan(90); expect(right[0]).toBeLessThan(90); // its clear part shows the clip below
+    expect(pixel(0.2, 10)[0]).toBeLessThan(90); // before it starts
+    expect(pixel(2.2, 10)[0]).toBeLessThan(90); // its hold has ended
   }, 90_000);
 });
 

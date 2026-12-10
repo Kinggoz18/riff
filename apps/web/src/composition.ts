@@ -1526,6 +1526,8 @@ export async function runEditorAction(body: {
   clipId?: string;
   /** add-clip only: the clip the new one goes right after. */
   afterClipId?: string;
+  /** Save as a picture: its file type and size (`parsePictureOptions`). */
+  picture?: unknown;
   expectedRevision?: number;
   /** Export only: finishing steps, `{ mode, steps? }`. */
   finish?: unknown;
@@ -1617,7 +1619,7 @@ export async function runEditorAction(body: {
   }
   if (action === "save-picture") {
     // A photo on the timeline, as the preview shows it, saved as a picture in Assets. Made here; nothing is spent.
-    return rt.saveEditorPicture({ ownerId: user.id, projectId, clipId: typeof body.clipId === "string" ? body.clipId : "", repository: s.repository, storage: s.getStorage() });
+    return rt.saveEditorPicture({ ownerId: user.id, projectId, clipId: typeof body.clipId === "string" ? body.clipId : "", options: rt.parsePictureOptions(body.picture), repository: s.repository, storage: s.getStorage() });
   }
   if (action === "save-markup") {
     return rt.saveEditorMarkup({

@@ -523,11 +523,12 @@ export async function enqueueEditorExport(opts: {
       ...clipEffectsOf(clip),
     });
   }
-  const frozenTrack = async <T extends { assetId: string; title: string }>(rows: T[], what: string, allowAudio = false) => {
+  const frozenTrack = async <T extends { assetId: string; title: string; media?: "still" }>(rows: T[], what: string, allowAudio = false) => {
     const out: Array<T & { storageKey: string }> = [];
     for (const row of rows) {
       const asset = await opts.repository.getAsset(row.assetId);
-      if (!asset || asset.ownerId !== opts.ownerId || (asset.kind !== "video" && !(allowAudio && asset.kind === "audio"))) throw invalidInput(`${what} "${row.title}" is missing.`, "Remove it or add the clip again.");
+      const kind = row.media === "still" ? "image" : "video";
+      if (!asset || asset.ownerId !== opts.ownerId || (asset.kind !== kind && !(allowAudio && asset.kind === "audio"))) throw invalidInput(`${what} "${row.title}" is missing.`, "Remove it or add the clip again.");
       out.push({ ...row, storageKey: asset.storageKey });
     }
     return out;

@@ -4,7 +4,7 @@ import { MemoryRepository, MemoryStorage } from "@riff/core/testing";
 import { STILL_DEFAULT_MS, STILL_SOURCE_MS } from "@riff/core";
 import { ensurePlannerProject } from "./plan-api.js";
 import { editEditorSequence } from "./sequence-api.js";
-import { saveEditorPicture } from "./still-picture.js";
+import { parsePictureOptions, saveEditorPicture } from "./still-picture.js";
 
 /** A 400×300 photo: red on the left half, blue on the right, and transparent in the top-left corner. */
 async function seeded(effects: Record<string, unknown> = {}) {
@@ -55,6 +55,22 @@ describe("saving a photo as a picture", () => {
     let yellow = 0;
     for (let i = 0; i < info.width * info.height; i++) if (data[i * info.channels]! > 200 && data[i * info.channels + 1]! > 200 && data[i * info.channels + 2]! < 80) yellow++;
     expect(yellow).toBeGreaterThan(300);
+  });
+
+  it("saves as JPEG with what is clear on white, or at a size of its own, filled or fitted", async () => {
+    const { repository, storage, projectId } = await seeded();
+    const jpeg = await saveEditorPicture({ ownerId: "u1", projectId, clipId: "p1", options: { format: "jpeg" }, repository, storage });
+    const jpegAsset = (await repository.getAsset(jpeg.assetId))!;
+    expect(jpegAsset.contentType).toBe("image/jpeg");
+    const corner = await pixel(await bytesOf(storage, jpegAsset.storageKey), 10, 10);
+    expect(corner.slice(0, 3).every((v) => v > 230)).toBe(true);
+    const square = await saveEditorPicture({ ownerId: "u1", projectId, clipId: "p1", options: { format: "png", size: { width: 1080, height: 1080, fit: "pad" } }, repository, storage });
+    expect([square.width, square.height]).toEqual([1080, 1080]);
+    const padded = await bytesOf(storage, (await repository.getAsset(square.assetId))!.storageKey);
+    // Fitted with bars: above the photo is clear.
+    expect((await pixel(padded, 540, 20))[3]).toBe(0);
+    expect(() => parsePictureOptions({ format: "gif" })).toThrow(/type/);
+    expect(() => parsePictureOptions({ size: { width: 10, height: 10, fit: "crop" } })).toThrow(/size/);
   });
 
   it("refuses a clip that is not a photo, and someone else's edit", async () => {

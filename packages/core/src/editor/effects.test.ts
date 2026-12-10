@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySequenceEdit, normalizeSequenceHistory, validateTrackLinks, type SequenceClip, type SequenceHistory } from "./sequence.js";
+import { applySequenceEdit, normalizeSequenceHistory, validateOverlay, validateTrackLinks, type SequenceClip, type SequenceHistory } from "./sequence.js";
 import { clipStartsMs, shotSpanMs, timelineDuration } from "./timeline.js";
 import { mergeClipEffects, parseClipEffects, type ClipEffects } from "./effects.js";
 
@@ -57,6 +57,15 @@ describe("track links", () => {
     expect(() => validateTrackLinks("local", { overlays: [], music: [clip] }, asset("audio"))).not.toThrow();
     expect(() => validateTrackLinks("local", { overlays: [clip], music: [] }, asset("audio"))).toThrow(/does not belong/);
     expect(() => validateTrackLinks("local", { overlays: [clip], music: [clip] }, asset("video"))).not.toThrow();
+  });
+  it("takes a photo as an overlay only when marked as one, and only a photo then", () => {
+    const photo = () => ({ id: "ast", ownerId: "local", kind: "image", durationSec: null }) as never;
+    const held = { ...(clip as object), media: "still", sourceDurationMs: 60_000, trimOutMs: 3000, volume: 0 } as never;
+    expect(() => validateTrackLinks("local", { overlays: [held], music: [] }, photo)).not.toThrow();
+    expect(() => validateTrackLinks("local", { overlays: [clip], music: [] }, photo)).toThrow(/does not belong/);
+    expect(() => validateTrackLinks("local", { overlays: [held], music: [] }, asset("video"))).toThrow(/does not belong/);
+    expect(() => validateOverlay({ ...(held as object), x: 0.5, y: 0.5, scale: 0.3, opacity: 1 } as never)).not.toThrow();
+    expect(() => validateOverlay({ ...(held as object), media: "gif", x: 0.5, y: 0.5, scale: 0.3, opacity: 1 } as never)).toThrow();
   });
 });
 

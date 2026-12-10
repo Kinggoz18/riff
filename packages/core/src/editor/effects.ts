@@ -45,6 +45,8 @@ export type OverlayClip = {
   scale: number;
   opacity: number;
   volume: number;
+  /** A photo laid over the edit (a logo, a cutout, a picture in a picture): it holds for its trim, its transparency kept. */
+  media?: "still";
 };
 /** Sound taken from a video's audio and placed on the edit. */
 export type MusicClip = {
@@ -208,6 +210,7 @@ export function validateOverlay(clip: OverlayClip): void {
   if (!int(clip.sourceDurationMs) || clip.sourceDurationMs < 1 || !int(clip.trimInMs) || clip.trimInMs < 0 || !int(end) || end > clip.sourceDurationMs || end <= clip.trimInMs) throw invalidInput("The overlay trim is outside its clip.", "Keep In and Out inside the source.");
   if (!int(clip.startMs) || clip.startMs < 0) throw bad("The overlay start", "Start at or after the beginning.");
   if (!unit(clip.x) || !unit(clip.y) || !num(clip.scale) || clip.scale < 0.1 || clip.scale > 1 || !unit(clip.opacity) || clip.opacity < 0.05) throw bad("The overlay position", "Keep the overlay inside the picture, between 10% and 100% wide.");
+  if (clip.media !== undefined && clip.media !== "still") throw bad("The overlay", "Reload the edit.");
   parseVolume(clip.volume);
 }
 export function validateMusic(clip: MusicClip): void {
