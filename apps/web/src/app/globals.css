@@ -74,12 +74,13 @@ html { scrollbar-gutter: stable; -webkit-font-smoothing: antialiased; -moz-osx-f
 
 /*
  * Buttons are pills. Primary: the pink fill, one per screen. Secondary (.btn-outline): a quiet wash with a fine edge.
- * A button that cannot be used goes grey, never a faded pink.
+ * A button that cannot be used goes grey, never a faded pink. Its fill changes with its text, at once: a fill that faded
+ * from grey to pink would show the dark text on grey while it ran.
  */
 .btn-primary {
   background: var(--hot); color: var(--on-hot); border-radius: var(--r-pill);
   font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 600;
-  transition: filter 120ms var(--ease), background-color 120ms var(--ease);
+  transition: filter 120ms var(--ease);
 }
 .btn-primary:is(.cut, .cut-sm), .btn-outline:is(.cut, .cut-sm), .btn-danger:is(.cut, .cut-sm) { border-radius: var(--r-pill); }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
