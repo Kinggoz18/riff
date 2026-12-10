@@ -10,6 +10,6 @@ import type { GuestOptions } from "@/ui/guest";
  */
 export async function guestOptions(pathname: string): Promise<GuestOptions | null> {
   if (!guestPage(deployment, pathname) || (await readSignedIn())) return null;
-  const { google, botCheck, freeAppUrl } = await accountOptions((await cookies()).get(BOT_PASS_COOKIE)?.value ?? null);
-  return { google, botCheck, freeAppUrl };
+  const { google, botCheck, freeAppUrl, news } = await accountOptions((await cookies()).get(BOT_PASS_COOKIE)?.value ?? null);
+  return { google, botCheck, freeAppUrl, news };
 }

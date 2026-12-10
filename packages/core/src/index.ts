@@ -669,8 +669,8 @@ export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stor
 export { CHOICE_DEFAULTS, CHOICE_DEFAULTS_KEY, JOB_CHOICES_KEY, QA_MODES, isQaMode, isQualityTier, jobChoicesOf, parseChoiceDefaults, personChoices, withJobChoices } from "./person-choices.js";
 export type { ChoiceDefaults, PersonChoices, QaMode } from "./person-choices.js";
 export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";
-export { SESSION_COOKIE, SINGLE_USER, BOT_PASS_COOKIE, BOT_CHECK_ACTION } from "./accounts.js";
-export type { AccountProof, AccountService, AccountSettings, CodePurpose, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";
+export { SESSION_COOKIE, SINGLE_USER, BOT_PASS_COOKIE, BOT_CHECK_ACTION, readSignUpChoices } from "./accounts.js";
+export type { AccountProof, AccountService, AccountSettings, CodePurpose, CodeRequested, SignUpChoices, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";
 export { BROWSER_EVENT_KINDS, EVENT_KINDS, EVENT_TOOLS, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, START_STEPS, TIP_KEYS, eventTime, parseBrowserEvent } from "./engagement.js";
 export type { BrowserEvent, BrowserEventKind, EmailChoices, EmailClick, EngagementService, EngagementState, EventKind, EventTool, PlanHint, Question, QuestionAnswer, QuestionForm, QuestionKey, StartStep, Tip, TipKey, Unsubscribed } from "./engagement.js";
 export type { AutoReload, AutoReloadInput, AutoReloadPause, BillingMeta, BillingService, BillingSummary, CreditWorth, CurrentPlan, LoadAmount, LoadQuote, PayCurrency, PlanInterval, PlanOffer, PlanStatus, QuoteLine, Statement, StatementLine, StorageDetail } from "./billing.js";

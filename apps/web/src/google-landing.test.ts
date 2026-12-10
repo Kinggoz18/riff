@@ -19,4 +19,11 @@ describe("after Continue with Google", () => {
     expect(googleLanding({ status: "refused", reason: "expired" }).location).toBe("/sign-in?problem=google-expired");
     expect(googleLanding({ status: "refused", reason: "failed", next: "/" }).location).toBe("/sign-in?problem=google-failed");
   });
+
+  it("sends a Google account with no Riff account to Create an account, still knowing where it was going", () => {
+    const location = googleLanding({ status: "refused", reason: "no-account", next: NEXT }).location;
+    const query = new URL(location, "http://x").searchParams;
+    expect(query.get("problem")).toBe("google-no-account");
+    expect(query.get("next")).toBe(NEXT);
+  });
 });

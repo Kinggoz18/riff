@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { BOT_PASS_COOKIE, SESSION_COOKIE, type BotPass } from "@riff/core";
+import { BOT_PASS_COOKIE, SESSION_COOKIE, isRiffError, readSignUpChoices, type BotPass, type SignUpChoices } from "@riff/core";
 import { finishGoogleSignIn, httpError, runAccountAction, startGoogleSignIn } from "@/composition";
 import { clientCountry, clientIp } from "@/security/client-ip";
 
@@ -36,9 +36,9 @@ const back = (path: string) => new NextResponse(null, { status: 303, headers: { 
  * Continue with Google starts here: the sign-in page posts its form, and the browser goes on to Google. It needs no bot
  * check, as Google's own sign-in checks for bots. Google not answering goes back to sign-in, which says so in its words.
  */
-async function startGoogle(next: string): Promise<NextResponse> {
+async function startGoogle(next: string, signUp?: SignUpChoices): Promise<NextResponse> {
   try {
-    const out = await startGoogleSignIn(next);
+    const out = await startGoogleSignIn(next, signUp);
     return NextResponse.redirect(out.url, { status: 303, headers: { "Cache-Control": "no-store" } });
   } catch {
     return back(`/sign-in?problem=google-failed&next=${encodeURIComponent(next)}`);
@@ -61,7 +61,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
     if (action === "google") {
       const text = await req.text();
       const form = new URLSearchParams(text.length <= MAX_BODY_BYTES ? text : "");
-      return startGoogle(form.get("next") ?? "/");
+      // Create an account sends what the person ticked; Sign in sends neither, so only an account that exists gets in.
+      return startGoogle(form.get("next") ?? "/", readSignUpChoices({ terms: form.get("terms") === "1", news: form.get("news") === "1" }));
     }
     const reply = await runAccountAction(action, await readBody(req), requestMeta(req));
     const res = NextResponse.json(reply.body, { headers: { "Cache-Control": "no-store" } });
@@ -71,7 +72,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
     return res;
   } catch (e) {
     const err = httpError(e);
-    return NextResponse.json({ message: err.message, hint: err.hint }, { status: err.status, headers: { "Cache-Control": "no-store" } });
+    // A refused code request says when another may be asked for, so the page can count down to it.
+    const wait = err.status === 429 && isRiffError(e) && e.retryAfterSec ? { retryAfterSec: e.retryAfterSec } : {};
+    return NextResponse.json({ message: err.message, hint: err.hint, ...wait }, { status: err.status, headers: { "Cache-Control": "no-store" } });
   }
 }
 

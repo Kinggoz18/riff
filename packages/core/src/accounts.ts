@@ -27,16 +27,37 @@ export type AccountSettings = { email: string | null; google: boolean; password:
 /** What an email code is for. */
 export type CodePurpose = "sign-in" | "reset";
 
+/**
+ * What someone chose when making an account: `terms`, that they agree to the Terms and the Privacy Policy (an account is
+ * never made without it), and `news`, whether they want news and offers by email (off unless they tick it).
+ */
+export type SignUpChoices = { terms: boolean; news: boolean };
+
+/**
+ * The choices a request carries, read strictly: only `terms: true` agrees to the Terms, and news counts only with it.
+ * Undefined when the Terms were not agreed to, so nothing about making an account is passed on.
+ */
+export function readSignUpChoices(raw: unknown): SignUpChoices | undefined {
+  if (!raw || typeof raw !== "object" || (raw as { terms?: unknown }).terms !== true) return undefined;
+  return { terms: true, news: (raw as { news?: unknown }).news === true };
+}
+
+/** A code is on its way (or, for a reset of an address with no account, nothing is): another may be asked for after this many seconds. */
+export type CodeRequested = { resendInSec: number };
+
 export type SessionGrant = { token: string; expiresAt: IsoTime };
 
 /**
  * How a sign-in ended. `signed-in`: a new session. `two-step`: the password was right and a code was sent; finish with the
  * ticket and that code. `deleted`: the account is waiting to be removed and can still be restored until the given time.
+ * `new-account`: the code was right but no account uses that email, and making one needs the Terms agreed to
+ * (`signUp`); the code was not used up, so the same code finishes it.
  */
 export type SignInResult =
   | { status: "signed-in"; session: SessionGrant; user: User }
   | { status: "two-step"; ticket: string }
-  | { status: "deleted"; restoreUntil: IsoTime };
+  | { status: "deleted"; restoreUntil: IsoTime }
+  | { status: "new-account" };
 
 /**
  * Where a request came from, for rate limits and the sign-in log, and the session token the browser already holds: a
@@ -55,11 +76,15 @@ export type RequestMeta = {
  * call it; the build that has accounts supplies it.
  *
  * Contract:
- * - requestCode sends a code to the address and resolves the same way whether or not it has an account, so the answer
- *   never tells anyone which addresses are known. Too many requests reject with RiffError "rate_limited".
+ * - requestCode resolves the same way whether or not the address has an account, so the answer never tells anyone which
+ *   addresses are known. A sign-in code is always sent (signing in with it makes the account, with the Terms agreed to);
+ *   a reset code only to an address with an account, and nothing at all otherwise. It answers when another code may be
+ *   asked for. Too many requests reject with RiffError "rate_limited", carrying `retryAfterSec`.
  * - A wrong, used or expired code, a wrong password, or an unknown ticket rejects with "unauthorized", saying nothing
  *   about which part was wrong. Too many tries reject with "rate_limited".
- * - signInWithCode makes the account on first use; a correct code also verifies the address.
+ * - signInWithCode makes the account on first use only with `signUp.terms`; without it a correct code for an address
+ *   with no account answers `new-account` and stays usable. A correct code also verifies the address. No step makes an
+ *   account without the Terms agreed to; signing in to an account that exists never needs them.
  * - Every new session gets a new token. userForSession returns null for an unknown, expired or signed-out token, and for
  *   an account that is disabled or being deleted.
  * - resetPassword sets a new password after a code and signs out every other session.
@@ -68,9 +93,12 @@ export type RequestMeta = {
 export type AccountProof = { currentPassword: string } | { code: string };
 
 export interface AccountService {
-  requestCode(input: { email: string; purpose: CodePurpose; ip: string }): Promise<void>;
-  /** With `restore`, an account that is being deleted is kept (while it still can be) and signed in. */
-  signInWithCode(input: { email: string; code: string; restore?: boolean } & RequestMeta): Promise<SignInResult>;
+  requestCode(input: { email: string; purpose: CodePurpose; ip: string }): Promise<CodeRequested>;
+  /**
+   * With `restore`, an account that is being deleted is kept (while it still can be) and signed in. `signUp`: what the
+   * person chose, when the page offered making an account; it counts only if the account is made now.
+   */
+  signInWithCode(input: { email: string; code: string; restore?: boolean; signUp?: SignUpChoices } & RequestMeta): Promise<SignInResult>;
   signInWithPassword(input: { email: string; password: string } & RequestMeta): Promise<SignInResult>;
   completeTwoStep(input: { ticket: string; code: string } & RequestMeta): Promise<SignInResult>;
   resetPassword(input: { email: string; code: string; newPassword: string } & RequestMeta): Promise<SignInResult>;
@@ -102,13 +130,15 @@ export interface AccountService {
   /** Whether "Continue with Google" is offered (the build has a Google client). */
   googleEnabled(): boolean;
   /**
-   * Starts a Google sign-in; returns where to send the browser. `next` is a path of this app to come back to. It takes no
-   * bot check: Google's own sign-in checks for bots.
+   * Starts a Google sign-in; returns where to send the browser. `next` is a path of this app to come back to. `signUp`
+   * is what the person chose before leaving, kept with the sign-in's state until Google sends them back. It takes no bot
+   * check: Google's own sign-in checks for bots.
    */
-  startGoogle(input: { next: string }): Promise<{ url: string }>;
+  startGoogle(input: { next: string; signUp?: SignUpChoices }): Promise<{ url: string }>;
   /**
    * Finishes a Google sign-in from the callback's `code` and `state`. A Google account whose email Google has verified
-   * makes or links the account with that email. Wrong, used or expired states reject with "unauthorized".
+   * links the account with that email, or makes one when the start carried `signUp.terms`; without it the refusal is
+   * `no-account`. Wrong, used or expired states reject with "unauthorized".
    */
   finishGoogle(input: { code: string; state: string } & RequestMeta): Promise<GoogleOutcome>;
   /**
@@ -128,7 +158,7 @@ export interface AccountService {
 }
 
 /** Why a Google sign-in was refused, for the sign-in page to say in its own words. */
-export type GoogleRefusal = "expired" | "unverified" | "linked-elsewhere" | "region" | "failed";
+export type GoogleRefusal = "expired" | "unverified" | "linked-elsewhere" | "no-account" | "region" | "failed";
 /**
  * How Continue with Google ended. `next` is where the person was going, kept from when they started: a refusal carries it
  * too when it is still known, so the sign-in page can send them there once they get in another way.

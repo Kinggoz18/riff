@@ -96,6 +96,7 @@ html { scrollbar-gutter: stable; -webkit-font-smoothing: antialiased; -moz-osx-f
 .btn-outline:hover:not(:disabled) { background: var(--press); border-color: color-mix(in srgb, var(--line) 60%, transparent); }
 .btn-outline:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .btn-outline:disabled { color: var(--muted); background: transparent; border-color: var(--edge); cursor: not-allowed; }
+.btn-outline:disabled :is(svg, img) { opacity: .5; filter: grayscale(1); }
 .btn-outline[aria-pressed=true] { background: var(--hot-soft); border-color: var(--hot-line); }
 
 /* Text fields keep a full-strength edge: a field is found by its outline. */

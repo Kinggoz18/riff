@@ -8,7 +8,7 @@ import { clearProjectForGuest } from "./project-context";
 import { SignInForm } from "./sign-in-form";
 
 /** What the sign-in card needs, read by the page on the server for a guest (`deployment.guests`). */
-export type GuestOptions = { google: boolean; botCheck: BotCheckWidget | null; freeAppUrl: string | null };
+export type GuestOptions = { google: boolean; botCheck: BotCheckWidget | null; freeAppUrl: string | null; news: boolean };
 
 /**
  * Before: keep what the person made before the browser may leave the page (Continue with Google goes to Google and back).
@@ -120,7 +120,7 @@ export function GuestProvider({ options, children }: { options: GuestOptions | n
       {children}
       {asking && options ? (
         <Dialog labelledBy={titleId} dismiss="explicit" className="guest-sign-in-dialog" onClose={() => setAsking(null)}>
-          <SignInForm google={options.google} botCheck={options.botCheck} freeAppUrl={options.freeAppUrl} inPlace={{ next: asking.next, onSignedIn: signedIn, onClose: () => setAsking(null), titleId }} />
+          <SignInForm google={options.google} botCheck={options.botCheck} freeAppUrl={options.freeAppUrl} news={options.news} inPlace={{ next: asking.next, onSignedIn: signedIn, onClose: () => setAsking(null), titleId }} />
         </Dialog>
       ) : null}
     </GuestContext.Provider>

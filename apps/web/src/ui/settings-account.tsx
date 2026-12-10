@@ -8,6 +8,7 @@ import { sendJson, type Fail } from "@/settings/api";
 import { ConfirmDialog } from "./dialog";
 import { ErrorLine, FieldLabel } from "./fields";
 import { ForgetLearned } from "./forget-learned";
+import { SPAM_NOTE } from "./sign-in-form";
 
 /** The section a step's outcome is shown under. */
 type Where = "account" | "in" | "delete";
@@ -127,7 +128,7 @@ export function SettingsAccount({ account }: { account: AccountSettings }) {
         <details className="disclosure">
           <summary className="label text-xs text-muted">Password · {account.password ? "Set" : "Not set"}</summary>
           <div className="disclosure-body grid gap-3">
-            <p className="settings-page-note text-xs text-muted">{account.password ? "Change it with your current password." : passwordCodeSent ? `We sent a 6-digit code to ${account.email}.` : "Add one to sign in without waiting for a code. We email you a code to confirm it's you."}</p>
+            <p className="settings-page-note text-xs text-muted">{account.password ? "Change it with your current password." : passwordCodeSent ? `We sent a 6-digit code to ${account.email}. ${SPAM_NOTE}` : "Add one to sign in without waiting for a code. We email you a code to confirm it's you."}</p>
             {account.password ? (
               <div>
                 <FieldLabel htmlFor="account-current">Current password</FieldLabel>
@@ -212,6 +213,7 @@ export function SettingsAccount({ account }: { account: AccountSettings }) {
       {asking === "delete" && codeSent ? (
         <ConfirmDialog title="Delete your account?" action="Delete account" tone="danger" busy={busy || leaving} busyAction="Deleting…" onCancel={() => { setAsking(null); setDeleteCode(""); setError(null); }} onConfirm={() => { if (deleteCode.length !== 6) { setError({ message: "Enter the 6-digit code.", hint: "It's in the email we just sent." }); return; } void act("delete", { code: deleteCode }).then((ok) => { if (ok) { setLeaving(true); router.replace("/sign-in"); router.refresh(); } }); }}>
           <p>We sent a 6-digit code to {account.email}. Enter it to delete the account. You can restore it for 7 days.</p>
+          <p className="text-xs text-muted">{SPAM_NOTE}</p>
           <div>
             <FieldLabel htmlFor="account-delete-code">Code</FieldLabel>
             <input id="account-delete-code" className="field cut-sm w-full font-mono" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={deleteCode} onChange={(e) => setDeleteCode(e.target.value.replace(/\D/g, ""))} />
