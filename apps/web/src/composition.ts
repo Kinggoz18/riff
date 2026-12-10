@@ -1,5 +1,5 @@
-import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
+import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, SignUpChoices, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
+import { readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail, parseContactLink, contactLinkText } from "@riff/core";
@@ -109,7 +109,8 @@ export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {})
 /** The person's Models level and Quality, and whether Careful is offered, where they are the person's own; null in the free app. */
 function personChoicesView(settings: Awaited<ReturnType<typeof getServices>>["settings"]): { tier: QualityTier; qa: QaMode; carefulOffered: boolean } | null {
   const choices = deployment.settings === "service" ? settings.activeChoices() : null;
-  return choices ? { ...choices, carefulOffered: settings.getChoiceDefaults().carefulOffered } : null;
+  // Only what the person chose: the provider stamp in these choices is the service's, and never leaves the server.
+  return choices ? { tier: choices.tier, qa: choices.qa, carefulOffered: settings.getChoiceDefaults().carefulOffered } : null;
 }
 
 /**
@@ -2468,13 +2469,16 @@ function field(body: unknown, name: string, max: number): string {
   return raw;
 }
 
-/** What the sign-in page may offer. Nothing where nobody signs in. */
-export async function accountOptions(pass: string | null = null): Promise<{ google: boolean; botCheck: BotCheckWidget | null; freeAppUrl: string | null }> {
+/**
+ * What the sign-in page may offer. Nothing where nobody signs in. `news`: creating an account offers the news and offers
+ * box, where this build sends email beyond the account's own (`deployment.engagement`).
+ */
+export async function accountOptions(pass: string | null = null): Promise<{ google: boolean; botCheck: BotCheckWidget | null; freeAppUrl: string | null; news: boolean }> {
   const services = await getServices();
   const accounts = services.accounts;
   // The bot check exists only where this build has one; the page runs it only for a visitor without a pass that counts.
   const botCheck = accounts && deployment.botCheck !== "none" ? await accounts.botCheckFor(pass) : null;
-  return { google: accounts?.googleEnabled() ?? false, botCheck, freeAppUrl: (await services.billing?.freeAppUrl()) ?? null };
+  return { google: accounts?.googleEnabled() ?? false, botCheck, freeAppUrl: (await services.billing?.freeAppUrl()) ?? null, news: Boolean(accounts) && deployment.engagement === "on" };
 }
 
 /** What a step that may make an account or send email needs to pass the bot check: its token and the remembered pass. */
@@ -2486,10 +2490,9 @@ async function passBotCheck(accounts: AccountService, check: BotCheckInput, emai
   return (await accounts.checkBot({ ...check, email })).pass;
 }
 
-/** Where the browser goes when the person chooses Continue with Google, after the bot check, and any pass to remember. */
-/** Starts Continue with Google. No bot check: Google's own sign-in already checks for bots. */
-export async function startGoogleSignIn(next: string): Promise<{ url: string }> {
-  return { url: (await (await accountService()).startGoogle({ next })).url };
+/** Starts Continue with Google, carrying what the person chose to make an account. No bot check: Google checks for bots. */
+export async function startGoogleSignIn(next: string, signUp?: SignUpChoices): Promise<{ url: string }> {
+  return { url: (await (await accountService()).startGoogle(signUp ? { next, signUp } : { next })).url };
 }
 
 /**
@@ -2510,7 +2513,11 @@ export async function finishGoogleSignIn(query: URLSearchParams, meta: RequestMe
 }
 
 /** What an account action answers: a body for the page, and the session cookie to set (a grant) or clear (null). */
-export type AccountReply = { body: { ok: true } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string }; session?: SessionGrant | null; pass?: BotPass | null };
+export type AccountReply = {
+  body: { ok: true } | { ok: true; resendInSec: number } | { status: "signed-in" } | { status: "two-step"; ticket: string } | { status: "deleted"; restoreUntil: string } | { status: "new-account" };
+  session?: SessionGrant | null;
+  pass?: BotPass | null;
+};
 
 function signInReply(result: SignInResult): AccountReply {
   if (result.status === "signed-in") return { body: { status: "signed-in" }, session: result.session };
@@ -2531,11 +2538,13 @@ export async function runAccountAction(action: string, body: unknown, meta: Requ
       const raw = body && typeof body === "object" ? (body as { check?: unknown }).check : undefined;
       const token = typeof raw === "string" && raw.length > 0 && raw.length <= 2048 ? raw : null;
       const pass = await passBotCheck(accounts, { token, pass: meta.pass ?? null, ip: meta.ip, host: meta.host ?? "" }, email);
-      await accounts.requestCode({ email, purpose, ip: meta.ip });
-      return { body: { ok: true }, pass };
+      const { resendInSec } = await accounts.requestCode({ email, purpose, ip: meta.ip });
+      return { body: { ok: true, resendInSec }, pass };
     }
-    case "sign-in":
-      return signInReply(await accounts.signInWithCode({ email: field(body, "email", 254), code: field(body, "code", 12), ...who }));
+    case "sign-in": {
+      const signUp = readSignUpChoices(body);
+      return signInReply(await accounts.signInWithCode({ email: field(body, "email", 254), code: field(body, "code", 12), ...(signUp ? { signUp } : {}), ...who }));
+    }
     case "restore":
       return signInReply(await accounts.signInWithCode({ email: field(body, "email", 254), code: field(body, "code", 12), restore: true, ...who }));
     case "delete-code":
