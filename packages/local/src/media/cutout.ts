@@ -235,7 +235,10 @@ export async function cutoutPlainBackground(input: Uint8Array, strength: CutoutS
   const [outW, outH] = fit(maxEdge ?? Math.max(natW, natH));
   const rgb = outW === natW && outH === natH ? source.data : await raw(source.data, natW, natH, 3).resize(outW, outH, { kernel: "lanczos3" }).raw().toBuffer();
   const mask = Buffer.from(Uint8Array.from(alpha, (a) => Math.round(Math.min(255, Math.max(0, a)))));
-  const outAlpha = outW === width && outH === height ? mask : await raw(mask, width, height, 1).resize(outW, outH, { kernel: outW > width ? "linear" : "mitchell" }).raw().toBuffer();
+  // Kept to one channel: a resized one-channel image otherwise comes back as sRGB, three values a pixel, and would be read
+  // as a stretched, striped mask whenever the output is not the analysed copy's size (a preview, a large photo).
+  const outAlpha = outW === width && outH === height ? mask : await raw(mask, width, height, 1).resize(outW, outH, { kernel: outW > width ? "linear" : "mitchell" }).extractChannel(0).raw().toBuffer();
+  if (outAlpha.length !== outW * outH) throw new Error(`cutout mask is ${outAlpha.length} bytes for ${outW}x${outH}`);
   const out = Buffer.alloc(outW * outH * 4);
   for (let y = 0; y < outH; y++) for (let x = 0; x < outW; x++) {
     const at = y * outW + x;

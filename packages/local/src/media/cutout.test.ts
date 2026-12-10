@@ -47,4 +47,21 @@ describe("cutout edge refinement", () => {
     expect(edge).toBeLessThan(235);
     expect(await alphaAt(soft.png, 2, 2)).toBe(0);
   });
+
+  it("a preview smaller than the analysed copy is the same cutout, only smaller", async () => {
+    // 800x600: analysed at its own size, previewed at 640 on the long edge, so the mask is resized for the preview.
+    const photo = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="100%" height="100%" fill="#f2f2f2"/><rect x="330" y="140" width="140" height="340" rx="40" fill="#c01030"/><rect x="370" y="90" width="60" height="70" fill="#202020"/></svg>')).png().toBuffer();
+    const preview = await cutoutPlainBackground(photo, "medium", 640);
+    const saved = await cutoutPlainBackground(photo, "medium");
+    expect([preview.width, preview.height]).toEqual([640, 480]);
+    const small = await sharp(saved.png).resize(640, 480).ensureAlpha().raw().toBuffer();
+    const shown = await sharp(preview.png).ensureAlpha().raw().toBuffer();
+    let differ = 0;
+    for (let i = 3; i < shown.length; i += 4) if (Math.abs(shown[i]! - small[i]!) > 64) differ++;
+    expect(differ / (640 * 480)).toBeLessThan(0.01);
+    const alpha = (x: number, y: number) => shown[(y * 640 + x) * 4 + 3]!;
+    expect(alpha(320, 250)).toBe(255); // the bottle
+    expect(alpha(20, 20)).toBe(0); // the backdrop
+    expect(alpha(320, 420)).toBe(0); // below the bottle
+  });
 });
