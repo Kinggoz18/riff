@@ -139,6 +139,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const [adding, setAdding] = useState(false);
   // What Export makes: the film, or a photo as a picture; chosen in the sheet, Picture first when the edit is only photos.
   const [exportAs, setExportAs] = useState<"video" | "picture">("video");
+  // Something tapped on the picture (a text or an overlay): its settings open and come into view. `at` tells taps apart.
+  const [canvasPick, setCanvasPick] = useState<{ kind: "text" | "overlay"; id: string; at: number } | null>(null);
   // Something that finished out of sight, said once: a trimmed clip saved, an export ready, a take being scored.
   const [note, setNote] = useState<{ text: string; href?: string; link?: string } | null>(null);
   // A paid run being started from its confirmation: the sheet stays, saying so, until it has started.
@@ -678,6 +680,17 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       : { action: "musicAdd", music: { ...base, volume: 1 } };
     if (await post({ action: "sequence-edit", edit })) inspect("tracks");
   }
+  /** A photo laid over the edit at the playhead: centred, a third of the width, held for a few seconds, silent. */
+  async function addPhotoOverlay(photo: { assetId: string; name: string }) {
+    const id = newId("clip");
+    const overlay = { id, assetId: photo.assetId, title: photo.name || "Photo", media: "still", sourceDurationMs: STILL_SOURCE_MS, trimInMs: 0, trimOutMs: STILL_DEFAULT_MS, startMs: Math.max(0, Math.round(playheadMs)), x: 0.5, y: 0.5, scale: 0.35, opacity: 1, volume: 0 };
+    if (await post({ action: "sequence-edit", edit: { action: "overlayAdd", overlay } })) { inspect("tracks"); setCanvasPick({ kind: "overlay", id, at: Date.now() }); }
+  }
+  function pickOnCanvas(what: { kind: "picture" } | { kind: "text"; id: string } | { kind: "overlay"; id: string }) {
+    if (what.kind === "picture") { setCanvasPick(null); inspect("clip"); return; }
+    setCanvasPick({ ...what, at: Date.now() });
+    inspect(what.kind === "text" ? "effects" : "tracks");
+  }
   function updateTrackClip(track: "overlay" | "music", id: string, patch: Record<string, unknown>) {
     quietEdit(
       { action: track === "overlay" ? "overlayUpdate" : "musicUpdate", ...(track === "overlay" ? { overlayId: id } : { musicId: id }), patch },
@@ -909,7 +922,9 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
             markup={selected.markup} markupTool={marking ? markupTool : null} noteText={noteText} onMarkupAdd={addMarkup}
             videoRef={videoRef} seekMs={seekMs} seekRevision={seekRevision} positionMs={playheadMs} totalMs={timelineDuration(shots)} onTime={mediaTime}
             area={selectedWork.find(row => row.region)?.region ?? null} frameAction={frameAction} still={selected.media === "still"}
-            onTextMove={editLocked ? undefined : (textId, x, y) => editEffects({ texts: (selected.effects?.texts ?? []).map(text => text.id === textId ? { ...text, x, y } : text) })} />
+            onTextMove={editLocked ? undefined : (textId, x, y) => editEffects({ texts: (selected.effects?.texts ?? []).map(text => text.id === textId ? { ...text, x, y } : text) })}
+            onSelect={pickOnCanvas} overlays={data.overlays ?? []} selectedOverlay={canvasPick?.kind === "overlay" ? canvasPick.id : null}
+            onOverlayChange={editLocked ? undefined : (id, place) => updateTrackClip("overlay", id, place)} />
         </> : <EmptyState>Select a clip in the timeline.</EmptyState>}
       </div>}
     </Canvas>
@@ -936,8 +951,10 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
           const range = parseTrim(next, selected.durationMs);
           if (range) onTrim(selected.id, range.start, range.end);
         }} onRemove={() => onTrim(selected.id, 0, null)} /></>}
-        look={<EffectsPanel section="look" finishAvailable={data.finishAvailable?.grade} {...effectsProps} />}
-        sound={<TracksPanel overlays={data.overlays ?? []} music={data.music ?? []} media={data.media ?? []} sounds={data.sounds ?? []} playheadMs={playheadMs} disabled={editLocked} onAdd={(track, media) => void addTrackClip(track, media)} onUpdate={updateTrackClip} onRemove={(track, id) => void removeTrackClip(track, id)} />}
+        look={<EffectsPanel section="look" finishAvailable={data.finishAvailable?.grade} pickText={canvasPick?.kind === "text" ? canvasPick : null} {...effectsProps} />}
+        sound={<TracksPanel overlays={data.overlays ?? []} music={data.music ?? []} media={data.media ?? []} sounds={data.sounds ?? []} playheadMs={playheadMs} disabled={editLocked} picked={canvasPick?.kind === "overlay" ? canvasPick : null}
+          editPhotos={shots.flatMap(shot => shot.media === "still" && shot.assetId ? [{ assetId: shot.assetId, name: shot.title || "Photo" }] : [])}
+          onAddPhoto={photo => void addPhotoOverlay(photo)} onAdd={(track, media) => void addTrackClip(track, media)} onUpdate={updateTrackClip} onRemove={(track, id) => void removeTrackClip(track, id)} />}
         onPrompt={prompt => onAuthoredPatch({ prompt })} onPromptCommit={() => { void edits.flush(); }} onCamera={cameraPresetId => onAuthoredPatch({ cameraPresetId })}
         onBlocking={patch => onAuthoredPatch(patch as never)} onGenerative={setGenScope} /> : undefined}
       sent={job ? <TakeSent words={job.payload.userText} prompt={job.payload.prompt} model={job.payload.model} references={picturesSent(job)} compile={job.payload.compile} /> : selected ? <p className="text-muted">This clip has no saved model request.</p> : undefined}

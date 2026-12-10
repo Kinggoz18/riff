@@ -2,7 +2,7 @@ import { draftOption } from "./planner-fixture";
 import { expect, test, type Page } from "./test";
 import AxeBuilder from "@axe-core/playwright";
 import { seedEditorMedia } from "./editor-fixture";
-import { createSection, pickSelect, shotDir, snap, openEditorControls, closeEditorControls, rip, editorClipMenu, openEditorAssets, openEditorExport, exportEditor, confirmCreate } from "./shot";
+import { createSection, pickSelect, pickSelectValue, shotDir, snap, openEditorControls, closeEditorControls, rip, editorClipMenu, openEditorAssets, openEditorExport, exportEditor, confirmCreate } from "./shot";
 
 const dir = shotDir("editor");
 
@@ -84,7 +84,13 @@ test("editor empty state", async ({ page }, info) => {
   await page.goto("/editor");
   await expect(page.getByRole("heading", { name: /^editor$/i })).toHaveClass(/sr-only/);
   await expect(page.getByText("Nothing in the edit yet.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Import clips or photos", exact: true })).toBeVisible();
+  // Adding asks where from first: this device, or what is already in Assets.
+  await page.getByRole("button", { name: "Add clips or photos", exact: true }).click();
+  const adding = page.getByRole("dialog", { name: "Add to your edit", exact: true });
+  await expect(adding.getByRole("button", { name: "Upload from this device", exact: true })).toBeVisible();
+  await expect(adding.getByRole("group", { name: "Media type" })).toBeVisible();
+  await adding.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(adding).toBeHidden();
   await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
   await snap(page, dir, info, "editor-empty", false);
   await page.getByRole("button", { name: "Editor menu", exact: true }).click();
@@ -146,7 +152,9 @@ test("Editor uses the kit and removes the toolbar, headings, chip tabs and inlin
   const assets = await openEditorAssets(page);
   await expect(assets.getByRole("button", { name: "Import clips or photos", exact: true })).toBeVisible();
   await assets.getByRole("button", { name: "Video", exact: true }).click();
-  await expect(assets.locator(".kit-card")).toHaveCount(3);
+  // The three seeded clips, and only clips: clips made elsewhere in the same data folder (a cutout, say) may be listed too.
+  for (const name of ["Stage", "Close-up", "Final card"]) await expect(assets.getByRole("button", { name: `Add clip · ${name}`, exact: true })).toBeVisible();
+  await expect(assets.locator(".kit-card").filter({ hasNot: page.getByRole("button", { name: /^Add clip · / }) })).toHaveCount(0);
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLVideoElement>(".editor-bin video")].every(video => video.readyState >= 2));
   await snap(page, dir, info, "editor-v3-assets", false);
   await assets.getByRole("button", { name: "Audio", exact: true }).click();
@@ -469,7 +477,7 @@ test("Finish stays Off by default, offers its steps, and sends the choice with E
   await expect(confirm.locator(".btn-primary")).toHaveCount(1);
   const [request] = await Promise.all([
     page.waitForRequest(req => req.url().endsWith("/api/editor") && req.method() === "POST" && String(req.postData()).includes('"export"'), { timeout: 15_000 }),
-    confirm.getByRole("button", { name: /^export$/i }).click(),
+    confirm.getByRole("button", { name: /^export video$/i }).click(),
   ]);
   expect(request.postDataJSON()).toMatchObject({ action: "export", finish: { mode: "natural", steps: { grain: false } } });
   await expect(page.getByRole("link", { name: /^download$/i })).toBeVisible({ timeout: 120_000 });
@@ -500,9 +508,14 @@ test("an uploaded sound goes on the sound track and the export carries it", asyn
   head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
   const up = await page.request.post("/api/uploads", { multipart: { file: { name: "Bed.wav", mimeType: "audio/wav", buffer: Buffer.concat([head, data]) } } });
   expect(up.ok()).toBe(true);
+  const { assetId: soundId } = (await up.json()) as { assetId: string };
   await page.goto("/editor");
   await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
   await openEditorControls(page, "Tracks");
+  // The list asks for a sound rather than starting on one, and adding waits for the choice.
+  await expect(page.locator("#track-sound [data-select-prompt]")).toHaveText("Choose an uploaded sound…");
+  await expect(page.getByRole("button", { name: /^add uploaded sound$/i })).toBeDisabled();
+  await pickSelectValue(page, /^Uploaded sound to add$/, soundId);
   await page.getByRole("button", { name: /^add uploaded sound$/i }).click();
   // A row on the sound track, not just the name in the picker: the add must have been saved.
   await expect(page.getByText(/^Sound · Bed/)).toBeVisible({ timeout: 15_000 });
@@ -535,15 +548,25 @@ test("a photo goes on the timeline, holds for the time set, and the export carri
   type Shots = { shots: Array<{ media?: string; trimInMs: number; trimOutMs: number | null; durationMs: number; effects?: { speed?: number } }> };
   const played = (shot: Shots["shots"][number]) => ((shot.trimOutMs ?? shot.durationMs) - shot.trimInMs) / (shot.effects?.speed || 1);
   await expect.poll(async () => { const data = await (await page.request.get("/api/editor")).json() as Shots; const still = data.shots.find(shot => shot.media === "still"); return still ? played(still) : 0; }).toBe(2000);
-  // Saved as a picture of its own, at its size, beside the original in Assets.
-  await page.getByRole("button", { name: "Save to Assets", exact: true }).click();
-  const savedLine = page.getByRole("status").filter({ hasText: "Saved as Poster edited" });
-  await expect(savedLine).toBeVisible({ timeout: 30_000 });
+  await snap(page, dir, info, "editor-photo", false);
+  // Exported as a picture, not a video: Export opens on Picture for it, with a size of its own.
+  await page.getByRole("button", { name: "Export as a picture", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Export edit", exact: true });
+  await expect(sheet.getByRole("radio", { name: "Picture", exact: true })).toBeChecked();
+  await pickSelect(page, /^Picture size$/, /^Square/);
+  await snap(page, dir, info, "export-picture", false);
+  await sheet.getByRole("button", { name: "Save picture", exact: true }).click();
+  const savedLine = sheet.locator("[data-picture-saved]");
+  await expect(savedLine).toContainText("Saved as Poster edited", { timeout: 30_000 });
+  await expect(savedLine.getByRole("link", { name: "Download", exact: true })).toBeVisible();
   const savedId = new URL((await savedLine.getByRole("link", { name: "See it in Assets" }).getAttribute("href"))!, page.url()).searchParams.get("id")!;
   const savedPicture = await page.request.get(`/api/media/${savedId}`);
   expect(savedPicture.ok()).toBe(true);
-  expect(await sharp(await savedPicture.body()).metadata()).toMatchObject({ width: 320, height: 180, format: "png" });
-  await snap(page, dir, info, "editor-photo", false);
+  expect(await sharp(await savedPicture.body()).metadata()).toMatchObject({ width: 1080, height: 1080, format: "png" });
+  // The same sheet still makes the film.
+  await sheet.getByRole("radio", { name: "Video", exact: true }).check();
+  await expect(sheet.getByRole("button", { name: "Export video", exact: true })).toBeVisible();
+  await sheet.getByRole("button", { name: "Cancel", exact: true }).click();
   await closeEditorControls(page);
   await expect(page.getByRole("button", { name: "Generative edits", exact: true })).toBeDisabled();
   const expected = ((await (await page.request.get("/api/editor")).json()) as Shots).shots.reduce((sum, shot) => sum + played(shot), 0) / 1000;

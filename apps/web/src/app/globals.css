@@ -2005,6 +2005,19 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 /* A small picture before an option's words (a frame shape, a mark). */
 .select-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--color-muted); }
 
+/* Overlays on the Editor's picture: placed by their centre, as the export places them; moved and sized while paused. */
+.editor-canvas-overlay { position: absolute; transform: translate(-50%, -50%); touch-action: none; user-select: none; }
+/* The overlay's own picture keeps its shape at the overlay's width: the monitor's rules that fill the frame with its video stop here. */
+.editor-picture .editor-canvas-overlay > img, .editor-picture .editor-canvas-overlay > video, .editor-monitor .editor-picture .editor-canvas-overlay > video { position: static; inset: auto; display: block; width: 100%; height: auto; max-height: none; aspect-ratio: auto; object-fit: contain; pointer-events: none; }
+.editor-canvas-overlay[data-editable] { cursor: move; }
+.editor-canvas-overlay[data-editable]:hover, .editor-canvas-overlay[data-selected], .editor-canvas-overlay[data-moving] { outline: 1px solid var(--color-hot); outline-offset: 1px; }
+.editor-canvas-overlay:focus-visible { outline: 2px solid var(--color-hot); outline-offset: 2px; }
+.editor-canvas-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: var(--color-hot); border: 2px solid var(--color-bg); cursor: nwse-resize; touch-action: none; }
+/* A finger-sized grip around the small square. */
+.editor-canvas-handle::before { content: ""; position: absolute; inset: -15px; }
+@media (hover: hover) { .editor-canvas-overlay:not(:hover):not(:focus-visible):not([data-selected]):not([data-moving]) > .editor-canvas-handle { opacity: 0; } }
+.editor-inspector-group[data-picked] { outline: 1px solid var(--color-hot); outline-offset: 4px; }
+
 /* The cutout being made: what it is doing, over the checkerboard, until the picture is ready. */
 .cutout-checker { position: relative; }
 .cutout-working { position: absolute; inset: 0 0 1.5rem; display: grid; align-content: center; justify-items: stretch; gap: 0.25rem; padding: 1rem; background: color-mix(in oklab, var(--color-bg) 78%, transparent); }

@@ -1,7 +1,7 @@
 "use client";
 
 import { newId, outputMs, TEXT_FONTS, TEXT_MAX_CHARS, type ClipText, type TextFont, type TextStyle } from "@riff/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Select } from "@/ui/select";
 import type { EditorShotView } from "./types";
 
@@ -27,12 +27,20 @@ function Slider({ id, label, min, max, step, value, format, disabled, onCommit }
 }
 
 /** Speed, sound, crop, transition and text for the selected clip. Everything here is saved on the clip and applied when you export. */
-export function EffectsPanel({ section, shot, index, disabled, finishAvailable, playheadInClipMs = 0, onEffects }: { section: "clip" | "look"; shot: EditorShotView; index: number; disabled: boolean; finishAvailable?: boolean; playheadInClipMs?: number; onEffects: (patch: Record<string, unknown>) => void }) {
+export function EffectsPanel({ section, shot, index, disabled, finishAvailable, playheadInClipMs = 0, pickText, onEffects }: { section: "clip" | "look"; shot: EditorShotView; index: number; disabled: boolean; finishAvailable?: boolean; playheadInClipMs?: number;
+  /** A text tapped on the picture: it becomes the one being edited here. `at` changes on every tap. */
+  pickText?: { id: string; at: number } | null; onEffects: (patch: Record<string, unknown>) => void }) {
   const fx = shot.effects ?? {};
   const speed = fx.speed ?? 1;
   const length = outputMs(shot.trimInMs, shot.trimOutMs, shot.durationMs, speed);
   const texts = fx.texts ?? [];
   const [pickedText, setPickedText] = useState<string | null>(null);
+  const textGroup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pickText) return;
+    setPickedText(pickText.id);
+    textGroup.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [pickText?.id, pickText?.at]);
   const picked = texts.find(row => row.id === pickedText) ?? texts[0] ?? null;
   const [words, setWords] = useState(picked?.text ?? "");
   useEffect(() => setWords(picked?.text ?? ""), [picked?.id, picked?.text]);
@@ -77,7 +85,7 @@ export function EffectsPanel({ section, shot, index, disabled, finishAvailable, 
       <div className="grid gap-1 text-xs"><span>Length</span><Select id={`${prefix}-transms`} ariaLabel="Transition length" value={String(transition?.durationMs ?? 500)} options={TRANSITION_TIMES.map(value => ({ value: String(value), label: `${value / 1000} s` }))} disabled={disabled || !transition} onChange={value => onEffects({ transitionIn: { kind: transition!.kind, durationMs: Number(value) } })} /></div>
       <p className="text-xs text-muted">{transitionOk ? "Blends from the clip before. The two overlap, so the edit gets shorter. Shown in the export." : "The first clip has nothing before it to blend from."}</p>
     </div>
-    <div className="editor-inspector-group" data-page-section="">
+    <div ref={textGroup} className="editor-inspector-group" data-page-section="">
       <div className="flex items-center justify-between gap-2"><p className="label text-xs">Text</p><button type="button" className={button} disabled={disabled || texts.length >= 8} onClick={addText}>Add text</button></div>
       {texts.length ? <ul className="flex flex-wrap gap-2" aria-label="Text on this clip">{texts.map((row, i) => <li key={row.id}><button type="button" className={button} aria-pressed={row.id === picked?.id} onClick={() => setPickedText(row.id)}>{i + 1}. {row.text.slice(0, 12)}</button></li>)}</ul> : <p className="text-sm text-muted">No text on this clip.</p>}
     </div>

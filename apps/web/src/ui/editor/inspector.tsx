@@ -41,7 +41,7 @@ export function EditorInspector({ mode, shot, clip, look, sound, aspect, disable
       {CAN_BLOCK && blocking ? <blocking.ShotBlocking shot={{ ...shot, durationSec: shot.authoredDurationSec ?? shot.durationSec }} aspect={aspect} busy={disabled} groupId="group_editor_blocking" onPatch={onBlocking} /> : null}
       <button type="button" className="btn-quiet min-h-11" disabled={disabled || !shot.assetId || shot.missing} onClick={() => onGenerative("picture")}>Picture edits</button>
     </InspectorSection>}
-    <InspectorSection label="Sound" summary="Tracks and voices" open={mode === "tracks"}>
+    <InspectorSection label="Tracks" summary="Overlays and sound" open={mode === "tracks"}>
       {sound}
       {shot.media === "still" ? null : <button type="button" className="btn-quiet min-h-11" disabled={disabled} onClick={() => onGenerative("sound")}>Sound effects, voiceover and lip sync</button>}
     </InspectorSection>

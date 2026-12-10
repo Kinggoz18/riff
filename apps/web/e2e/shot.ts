@@ -48,7 +48,7 @@ export async function openEditorControls(page: Page, group: "Clip" | "Effects" |
   const toggle = page.getByRole("button", { name: "Inspector", exact: true });
   if (await toggle.getAttribute("aria-pressed") !== "true") await toggle.click();
   await inspector.getByRole("tab", { name: group === "Review" ? "Review" : "Settings", exact: true }).click();
-  const sections = group === "Effects" ? ["Clip", "Look"] : group === "Tracks" ? ["Sound"] : group === "Generation" ? ["Fix"] : group === "Clip" ? ["Clip"] : group === "Photo" ? ["Photo"] : [];
+  const sections = group === "Effects" ? ["Clip", "Look"] : group === "Tracks" ? ["Tracks"] : group === "Generation" ? ["Fix"] : group === "Clip" ? ["Clip"] : group === "Photo" ? ["Photo"] : [];
   for (const label of sections) {
     const section = inspector.locator("details.kit-inspector-section").filter({ has: page.locator("summary > .label", { hasText: new RegExp(`^${label}$`) }) });
     if (await section.getAttribute("open") === null) await section.locator("summary").click();
@@ -78,7 +78,7 @@ export async function openEditorExport(page: Page) {
 }
 export async function exportEditor(page: Page) {
   const dialog = await openEditorExport(page);
-  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await dialog.getByRole("button", { name: "Export video", exact: true }).click();
 }
 
 /**

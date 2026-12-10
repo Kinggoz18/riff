@@ -1,8 +1,9 @@
 "use client";
 
-import { formatTrimTc, TEXT_FONTS, type ClipEffects, type EditRegion, type MarkupItem } from "@riff/core";
+import { formatTrimTc, TEXT_FONTS, type ClipEffects, type EditRegion, type MarkupItem, type OverlayClip } from "@riff/core";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AreaBox } from "@/ui/improve/marked-area";
+import { CanvasOverlays } from "./canvas-overlays";
 import { MarkupOverlay } from "./markup";
 import { setPreviewVolume } from "./preview-gain";
 
@@ -37,6 +38,10 @@ export function EditorPlayer({
   frameAction,
   still = false,
   onTextMove,
+  onSelect,
+  overlays,
+  selectedOverlay,
+  onOverlayChange,
 }: {
   assetId: string | null;
   missing: boolean;
@@ -67,6 +72,12 @@ export function EditorPlayer({
   still?: boolean;
   /** Text on the picture can be dragged to a new place, or nudged with the arrow keys; told where it ends up (fractions). */
   onTextMove?: (textId: string, x: number, y: number) => void;
+  /** A tap on something in the picture: its settings open. The picture itself, a text on it, or an overlay. */
+  onSelect?: (what: { kind: "picture" } | { kind: "text"; id: string } | { kind: "overlay"; id: string }) => void;
+  /** The overlay track, drawn over the picture where the export puts it; `positionMs` says which are showing. */
+  overlays?: OverlayClip[];
+  selectedOverlay?: string | null;
+  onOverlayChange?: (id: string, place: { x?: number; y?: number; scale?: number }) => void;
 }) {
   const localRef = useRef<HTMLVideoElement>(null);
   const videoRefUsed = videoRef ?? localRef;
@@ -76,7 +87,7 @@ export function EditorPlayer({
   const [frameHeight, setFrameHeight] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   // Text being dragged: where it is under the pointer, before it is saved on release.
-  const [moving, setMoving] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [moving, setMoving] = useState<{ id: string; x: number; y: number; moved?: boolean } | null>(null);
   // Where a dragged text's centre may go: far enough in that the whole text stays on the picture, as an export keeps it.
   const textPlace = (clientX: number, clientY: number, size?: DOMRect) => {
     const box = frame.current?.getBoundingClientRect();
@@ -197,11 +208,13 @@ export function EditorPlayer({
               src={`/api/media/${assetId}`}
               alt=""
               data-editor-still=""
+              onClick={onSelect ? () => onSelect({ kind: "picture" }) : undefined}
               className="aspect-video w-full bg-black"
               style={{ objectFit: fit === "crop" ? "cover" : "contain", ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
             /> : <video
               ref={videoRefUsed}
               src={`/api/media/${assetId}`}
+              onClick={onSelect && !playing ? () => onSelect({ kind: "picture" }) : undefined}
               className="aspect-video w-full bg-black"
               style={{ objectFit: fit === "crop" ? "cover" : "contain", ...(crop ? { transform: `scale(${crop.zoom})`, transformOrigin: `${crop.x * 100}% ${crop.y * 100}%` } : {}) }}
               playsInline
@@ -222,12 +235,14 @@ export function EditorPlayer({
               return <span key={text.id} className="editor-preview-text" data-movable={movable || undefined} data-moving={moving?.id === text.id || undefined} data-style={text.style ?? "outline"}
                 style={{ left: `${place.x * 100}%`, top: `${place.y * 100}%`, fontSize: Math.max(10, text.size * frameHeight), color: text.color, fontFamily: face.css, fontWeight: face.weight }}
                 {...(movable ? {
-                  role: "button", tabIndex: 0, "aria-label": `Move the text “${text.text}”. Drag it, or use the arrow keys.`, title: "Drag to move",
+                  role: "button", tabIndex: 0, "aria-label": `Text “${text.text}”. Drag it to move it, or use the arrow keys. Press Enter for its settings.`, title: "Drag to move. Tap for its settings.",
                   onPointerDown: (event: ReactPointerEvent<HTMLSpanElement>) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); setMoving({ id: text.id, x: text.x, y: text.y }); },
-                  onPointerMove: (event: ReactPointerEvent<HTMLSpanElement>) => { if (moving?.id !== text.id) return; const at = textPlace(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()); if (at) setMoving({ id: text.id, ...at }); },
-                  onPointerUp: () => { if (moving?.id === text.id) { onTextMove!(text.id, moving.x, moving.y); setMoving(null); } },
+                  onPointerMove: (event: ReactPointerEvent<HTMLSpanElement>) => { if (moving?.id !== text.id) return; const at = textPlace(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()); if (at && (moving.moved || Math.abs(at.x - text.x) > 0.005 || Math.abs(at.y - text.y) > 0.005)) setMoving({ id: text.id, ...at, moved: true }); },
+                  // A tap opens the text's settings; a drag moves it.
+                  onPointerUp: () => { if (moving?.id === text.id) { if (moving.moved) onTextMove!(text.id, moving.x, moving.y); else onSelect?.({ kind: "text", id: text.id }); setMoving(null); } },
                   onPointerCancel: () => setMoving(null),
                   onKeyDown: (event: ReactKeyboardEvent<HTMLSpanElement>) => {
+                    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect?.({ kind: "text", id: text.id }); return; }
                     const step = event.shiftKey ? 0.05 : 0.01;
                     const by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
                     if (!by) return;
@@ -238,6 +253,8 @@ export function EditorPlayer({
                   },
                 } : {})}>{text.text}</span>;
             })}
+            {overlays?.length ? <CanvasOverlays overlays={overlays} editMs={positionMs ?? sourceTime} playing={playing} selectedId={selectedOverlay} frame={frame}
+              onSelect={onSelect ? id => onSelect({ kind: "overlay", id }) : undefined} onChange={onOverlayChange} /> : null}
             {onMarkupAdd && !still ? (
               <MarkupOverlay items={markup ?? []} tool={markupTool ?? null} noteText={noteText ?? ""} onAdd={onMarkupAdd} />
             ) : null}
