@@ -54,7 +54,7 @@ describe("every request the app builds fits the model's own schema", () => {
   const stats = { rows: 0, noSchema: [] as string[], built: 0, refused: [] as string[] };
   for (const row of providerPresets()) {
     const schema = row.provider === "fal" ? fal[row.id] : replicate[row.id];
-    if (!schema) { stats.noSchema.push(`${row.provider}:${row.id}`); continue; }
+    if (!schema) { if (!stats.noSchema.includes(`${row.provider}:${row.id}`)) stats.noSchema.push(`${row.provider}:${row.id}`); continue; }
     const key = `${row.role}|${row.provider}|${row.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -66,6 +66,12 @@ describe("every request the app builds fits the model's own schema", () => {
     }
   }
   it("builds a real request for most pins, so a silent skip would show", () => { expect(stats.built).toBeGreaterThan(80); });
+  it("has a recorded schema for every pin, so none goes unchecked", () => { expect(stats.noSchema).toEqual([]); });
+  it("covers every Replicate pin's roles", () => {
+    const checked = new Set([...seen].map((key) => key.split("|").slice(1).join(":")));
+    const pins = [...new Set(providerPresets().filter((row) => row.provider === "replicate").map((row) => `replicate:${row.id}`))];
+    expect(pins.filter((pin) => !checked.has(pin))).toEqual([]);
+  });
   it("has no request the schema would refuse", () => {
     if (found.length) console.log(found.join("\n"));
     expect(found).toEqual([]);

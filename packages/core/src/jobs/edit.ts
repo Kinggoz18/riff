@@ -297,6 +297,8 @@ export function withContext(change: string, context: string | undefined, cap?: n
 
 /** Maps one edit onto the model's live Input fields. Only fields the schema lists are sent. */
 type Props = ReturnType<typeof inputProps>;
+/** A clip field whose own words say it is the clip the model changes ("Video to edit", "The video to modify"). */
+const CLIP_TO_EDIT = /\bto (?:edit|modify)\b|\bvideo to be (?:edited|modified)\b/i;
 const about = (prop: Props[string] | undefined) => `${(prop as { title?: string } | undefined)?.title ?? ""} ${(prop as { description?: string } | undefined)?.description ?? ""}`;
 
 /**
@@ -314,7 +316,7 @@ export function editVideoPlan(schema: OpenApiSchema | null | undefined): { field
     const closest = collectEnum(props[name]).find((value) => typeof value === "string" && /^adhere/i.test(value));
     if (typeof closest === "string") set[name] = closest;
   }
-  const toEdit = clips.find((name) => /\bto (?:edit|modify)\b|\bvideo to be (?:edited|modified)\b/i.test(about(props[name])) && !/reference/i.test(name));
+  const toEdit = clips.find((name) => CLIP_TO_EDIT.test(about(props[name])) && !/reference/i.test(name));
   if (toEdit) return { field: toEdit, set };
   const mode = Object.keys(props).find((name) => collectEnum(props[name]).some((value) => value === "base" || value === "edit") && /edit/i.test(about(props[name])));
   const reference = clips.find((name) => /reference/i.test(name) && props[name]!.type !== "array");
@@ -385,17 +387,32 @@ export function editUnits(payload: Pick<EditPayload, "op" | "seconds" | "duratio
  * Whether Extend or Bridge sends the clip itself, read from the model's schema. Both make new seconds that start on the clip's
  * last frame, so that frame is what carries the clip on. A clip field whose own words say it is a reference (a style or camera
  * reference, or an edit that keeps the clip's own length) does not continue anything: given one beside a start frame, Kling 3
- * Omni sent the reference back instead of carrying it on. Such a field is left out when the model starts from a frame, and a
- * model that has nothing else cannot continue a clip. A clip field the model requires, or whose words say it is the clip to
- * extend or continue, is sent.
+ * Omni sent the reference back instead of carrying it on. Nor does an optional clip field whose words say it is the clip the
+ * model edits ("Video to edit"): given one, Kling 4.0 changes that clip and keeps its length. Such a field is left out when the
+ * model starts from a frame, and a model that has nothing else cannot continue a clip. A clip field the model requires, or whose
+ * words say it is the clip to extend or continue, is sent.
  */
 export function continueClip(schema: OpenApiSchema | null | undefined, clipField: string | null, startField: string | null): "send" | "frame-only" | "cannot" {
   if (!clipField) return startField ? "frame-only" : "cannot";
   const props = inputProps(schema);
   const words = about(props[clipField]);
   if (/\b(?:extend|continu)/i.test(words) || requiredInputFields(schema).includes(clipField)) return "send";
+  if (CLIP_TO_EDIT.test(words)) return startField ? "frame-only" : "cannot";
   if (!/reference/i.test(clipField) && !/reference/i.test(words)) return "send";
   return startField ? "frame-only" : "cannot";
+}
+
+/**
+ * The lengths a model makes from a frame, where its length field's own words list them apart from its other lengths
+ * ("For text/image-to-video: 5 or 10. With video reference: 3-10."). Extend on a model that starts from a frame asks for one
+ * of these. Null when the words list none.
+ */
+export function frameLengths(schema: OpenApiSchema | null | undefined): number[] | null {
+  const props = inputProps(schema);
+  const words = about(props.duration ?? props.seconds);
+  const listed = /image[- ]to[- ]video\s*:\s*([0-9][0-9.\s,]*(?:(?:or|and)\s*[0-9][0-9.]*)?)/i.exec(words)?.[1];
+  const lengths = [...new Set((listed ?? "").match(/[0-9]+(?:\.[0-9]+)?/g)?.map(Number) ?? [])].filter((n) => n > 0).sort((a, b) => a - b);
+  return lengths.length ? lengths : null;
 }
 
 /** The same choice from the schema alone, before a job is queued: whether Extend or Bridge will send the clip to this model. */
@@ -463,7 +480,12 @@ export function buildEditInput(
   if (urls.last && last) input[last] = put(last, urls.last);
   if (urls.mask) { const mask = field(schema, ["mask", "mask_url", "mask_image"]); if (mask) input[mask] = put(mask, urls.mask); }
   if (payload.aspectRatio && props.aspect_ratio) input.aspect_ratio = payload.aspectRatio;
-  if (payload.op === "extend" && payload.seconds && props.duration) input.duration = schemaNumberInput(props.duration, Math.round(payload.seconds));
+  if (payload.op === "extend" && payload.seconds && props.duration) {
+    // A model that starts from a frame and lists its own lengths for that is asked for the first of them that holds the seconds.
+    const fromFrame = carry === "frame-only" ? frameLengths(schema) : null;
+    const seconds = fromFrame ? fromFrame.find((n) => n >= payload.seconds! - 0.05) ?? fromFrame.at(-1)! : Math.round(payload.seconds);
+    input.duration = schemaNumberInput(props.duration, seconds);
+  }
   // A sound laid on a clip keeps the clip whole: when the model lists how to handle a sound shorter than the clip, the one
   // that fills the rest with silence is chosen. Its default may cut the clip to the sound and lose the end of the action.
   if (urls.video && urls.audio) { const keep = clipLengthMode(schema); if (keep) input[keep.field] = keep.value; }
@@ -544,6 +566,9 @@ export function editChoices(schema: OpenApiSchema | null | undefined): EditChoic
       if (high >= low) seconds = Array.from({ length: high - low + 1 }, (_, i) => low + i);
     }
   }
+  // A model that carries a clip on from its last frame, and lists the lengths it makes from a frame, offers only those.
+  const fromFrame = continueClipFor(schema) === "frame-only" ? frameLengths(schema)?.filter((n) => Number.isInteger(n) && n <= FALLBACK_MAX_SEC) : null;
+  if (fromFrame?.length) seconds = fromFrame;
   const shapes = collectEnum(props.aspect_ratio).filter((value): value is AspectRatio => ASPECT_RATIOS.includes(value as AspectRatio));
   return { seconds, aspects: shapes.length ? [...new Set(shapes)] : null };
 }

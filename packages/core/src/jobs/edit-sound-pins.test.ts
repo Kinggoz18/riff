@@ -53,8 +53,8 @@ function faults(name: string, prop: ReturnType<typeof inputProps>[string] | unde
 describe("the Editor's sound edits on every pinned model", () => {
   it("covers each provider's lip sync, voiceover, sound effects and music pins", () => {
     for (const role of Object.keys(OPS)) for (const provider of ["replicate", "fal"]) expect(pinned.some((pin) => pin.role === role && pin.provider === provider), `${provider} ${role}`).toBe(true);
-    // Replicate's ElevenLabs Music publishes no schema on its page, so Riff reads it live; every other pin is recorded.
-    expect(pins.filter((pin) => !SNAPSHOTS[pin.provider]?.[pin.id]).map((pin) => `${pin.provider} ${pin.id}`)).toEqual(["replicate elevenlabs/music"]);
+    // Every pin's schema is recorded, so none goes unchecked.
+    expect(pins.filter((pin) => !SNAPSHOTS[pin.provider]?.[pin.id]).map((pin) => `${pin.provider} ${pin.id}`)).toEqual([]);
   });
 
   it.each(pinned.map((pin) => [`${pin.provider} ${pin.role} ${pin.id}`, pin] as const))("%s: its role check passes and its request fits its schema", (_name, pin) => {

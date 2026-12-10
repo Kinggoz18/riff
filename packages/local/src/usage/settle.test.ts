@@ -163,3 +163,25 @@ describe("settling costs from the provider's bill", () => {
     expect(await usage.total("local")).toBe(210_000);
   });
 });
+
+describe("costs after the service switches providers", () => {
+  it("Fal calls made before a switch to Replicate still settle from Fal's bill", async () => {
+    const { SettingsStore } = await import("../settings/settings-store.js");
+    const { setActiveProvider } = await import("../settings/choice-scope.js");
+    const { ONLINE } = await import("@riff/core");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const clock = new ManualClock(Date.parse("2026-12-05T10:00:00.000Z"));
+    const usage = meter(clock);
+    const values = new Map<string, unknown>();
+    const settings = new SettingsStore({ get: (key) => values.get(key) ?? null, set: (key, value) => void values.set(key, value) }, ONLINE);
+    settings.set("activeProvider", "fal");
+    await usage.record(row("before"));
+    setActiveProvider({ settings, dataDir: mkdtempSync(join(tmpdir(), "riff-switch-")) }, "replicate");
+    expect(settings.getActiveProvider()).toBe("replicate");
+    clock.advance(5_000);
+    expect(await settleDue({ usage, now: () => clock.now(), billingClient: (provider) => (provider === "fal" ? billReader({ "ep::before": bill(0.225) }) : null) })).toEqual({ looked: 1, reported: 1, ended: 0 });
+    expect((await usage.list("local")).items[0]).toMatchObject({ provider: "fal", costSource: "reported", costMicroUsd: 225_000 });
+  });
+});

@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { AVATAR_SHEET_LAYOUT, isBuiltinLayoutId, stylePack } from "@riff/core";
+import { scopedProvider } from "../../settings/choice-scope.js";
 import {
+  inputLinkSec,
   liveProviderAllowed,
   fixtureAssetUrl,
   providerImageSlots,
@@ -10,6 +12,7 @@ import {
   type Avatar,
   type ImageSlot,
   type Lookup,
+  type ProviderKind,
   type ReferenceUse,
   type Repository,
   type Storage,
@@ -19,14 +22,25 @@ export function fakeAssetUrl(assetId: string): string {
   return fixtureAssetUrl(assetId);
 }
 
+/**
+ * How long a signed input link lasts: what the provider the link is for needs (`inputLinkSec`), that provider being the
+ * one named, else the one the running job was stamped with. A model that starts cold can take longer than ten minutes to
+ * read its inputs, so Replicate's links last half an hour; a link made with no provider known keeps ten minutes.
+ */
+export function inputLinkTtlSec(provider?: ProviderKind | null): number {
+  return inputLinkSec(provider ?? scopedProvider());
+}
+
 export async function assetLink(opts: {
   storage: Storage;
   storageKey: string;
   assetId: string;
   ttlSec?: number;
+  /** The provider the link is sent to, where the caller knows it. */
+  provider?: ProviderKind | null;
 }): Promise<string> {
   if (!liveProviderAllowed()) return fakeAssetUrl(opts.assetId);
-  const url = await opts.storage.presignGet(opts.storageKey, opts.ttlSec ?? 600);
+  const url = await opts.storage.presignGet(opts.storageKey, opts.ttlSec ?? inputLinkTtlSec(opts.provider));
   if (!url) {
     throw new RiffError("storage_local_only", "This model needs a reachable image link.", "Use a bucket for paid work.");
   }
@@ -38,6 +52,7 @@ export async function resolveReferenceSlots(opts: {
   storage: Storage;
   uses: ReferenceUse[];
   cap: number;
+  provider?: ProviderKind | null;
 }): Promise<ImageSlot[]> {
   const refs = new Map<string, { assetIds: string[]; name: string }>();
   const avatars = new Map<string, Pick<Avatar, "locked" | "views" | "name">>();
@@ -46,7 +61,7 @@ export async function resolveReferenceSlots(opts: {
     if (assets.has(assetId)) return;
     const asset = await opts.repository.getAsset(assetId);
     if (!asset) return;
-    assets.set(assetId, { url: await assetLink({ storage: opts.storage, storageKey: asset.storageKey, assetId: asset.id }) });
+    assets.set(assetId, { url: await assetLink({ storage: opts.storage, storageKey: asset.storageKey, assetId: asset.id, provider: opts.provider }) });
   };
   for (const use of opts.uses) {
     if (use.source.type === "asset") {
@@ -62,13 +77,13 @@ export async function resolveReferenceSlots(opts: {
     }
     if (use.source.type !== "reference") continue;
     if (isBuiltinLayoutId(use.source.id)) {
-      assets.set(use.source.id, { url: await styleCoverUrl(AVATAR_SHEET_LAYOUT.cover, opts.storage) });
+      assets.set(use.source.id, { url: await styleCoverUrl(AVATAR_SHEET_LAYOUT.cover, opts.storage, opts.provider) });
       refs.set(use.source.id, { assetIds: [use.source.id], name: "Sheet" });
       continue;
     }
     const pack = use.source.id.startsWith("builtin-style:") ? stylePack(use.source.id.slice(14)) : null;
     if (pack && use.role === "style") {
-      assets.set(use.source.id, { url: await styleCoverUrl(pack.cover, opts.storage) });
+      assets.set(use.source.id, { url: await styleCoverUrl(pack.cover, opts.storage, opts.provider) });
       refs.set(use.source.id, { assetIds: [use.source.id], name: pack.label });
       continue;
     }
@@ -90,6 +105,7 @@ export async function resolveReferenceUrls(opts: {
   storage: Storage;
   uses: ReferenceUse[];
   cap: number;
+  provider?: ProviderKind | null;
 }): Promise<string[]> {
   return (await resolveReferenceSlots(opts)).map((row) => row.url);
 }
@@ -120,12 +136,12 @@ function styleCoverBytes(cover: string): Promise<Uint8Array> {
  * A built-in cover as an image link. Live models only accept a public HTTPS URL, so with a bucket the cover is stored once under its content hash
  * and sent as a presigned link. Without one (local disk, fake provider) it stays an inline data URI.
  */
-export async function styleCoverUrl(cover: string, storage?: Storage): Promise<string> {
+export async function styleCoverUrl(cover: string, storage?: Storage, provider?: ProviderKind | null): Promise<string> {
   const bytes = await styleCoverBytes(cover);
   if (storage && storage.kind === "s3" && liveProviderAllowed()) {
     const key = `covers/${createHash("sha256").update(bytes).digest("hex")}.webp`;
     if (!(await storage.head(key))) await storage.put(key, bytes, { contentType: "image/webp", contentLength: bytes.byteLength });
-    const url = await storage.presignGet(key, 600);
+    const url = await storage.presignGet(key, inputLinkTtlSec(provider));
     if (url) return url;
   }
   return `data:image/webp;base64,${Buffer.from(bytes).toString("base64")}`;

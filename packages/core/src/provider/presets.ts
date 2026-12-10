@@ -120,9 +120,13 @@ export function presetCoverageErrors(): string[] {
   return errors;
 }
 
-/** The provider a role defaults to: the one the bundled data marks, else any that is installed and offers the role. */
-export function defaultProviderFor(role: ModelRole): ProviderKind {
+/**
+ * The provider a role defaults to. Where a service runs every call on one active provider, that provider, for every role
+ * it offers. Otherwise the one the bundled data marks, else any that is installed and offers the role.
+ */
+export function defaultProviderFor(role: ModelRole, active?: ProviderKind | null): ProviderKind {
   const rows = providerPresets();
+  if (active && rows.some((p) => p.role === role && p.provider === active)) return active;
   // Planner, QA vision and Describe keep Replicate on Low, Medium and High. Fal pins are a Custom choice.
   const marked = isTextRole(role) ? rows.find((p) => p.role === role && p.provider === "replicate" && p.default === true) ?? rows.find((p) => p.role === role && p.provider === "replicate") : rows.find((p) => p.role === role && p.default === true);
   return marked?.provider ?? rows.find((p) => p.role === role)?.provider ?? "replicate";
@@ -161,14 +165,34 @@ export function pinTier(role: ModelRole, tier: QualityTier): QualityTier {
   return role === "planner" ? PLANNER_TIER[tier] : tier;
 }
 
-export function picksForTier(tier: QualityTier): Record<ModelRole, string> {
+/**
+ * Each role's pick on a quality tier. With an active provider (a service that runs every call on one provider), every
+ * role takes that provider's pin, so a level never mixes providers by role; a role the provider has no pin for on that
+ * tier takes its pin on the nearest tier, else none. Without one (the free app), each role takes its default provider's
+ * pin, as the person's keys allow.
+ */
+export function picksForTier(tier: QualityTier, active?: ProviderKind | null): Record<ModelRole, string> {
   const out = {} as Record<ModelRole, string>;
   for (const role of MODEL_ROLES) {
     const pin = pinTier(role, tier);
-    const row = presetFor(role, defaultProviderFor(role), pin) ?? presetFor(role, "replicate", pin);
+    const row = active
+      ? [pin, "medium" as const, ...QUALITY_TIERS].map((t) => presetFor(role, active, t)).find(Boolean)
+      : presetFor(role, defaultProviderFor(role), pin) ?? presetFor(role, "replicate", pin);
     out[role] = row ? encodeRolePick(row.provider, row.id) : "";
   }
   return out;
+}
+
+/** A Replicate version id: 64 hex characters. */
+const VERSION_ID = /^[0-9a-f]{64}$/i;
+
+/**
+ * The version a pinned model runs on, where its pin records one (a model that is not official on Replicate). Null for a
+ * model Riff does not pin, or one whose pin names no version of its own (an official model, any Fal endpoint).
+ */
+export function pinnedVersion(provider: ProviderKind, id: string): string | null {
+  const row = providerPresets().find((p) => p.provider === provider && p.id === id && VERSION_ID.test(p.version));
+  return row?.version ?? null;
 }
 
 /** A role's pin on its own tier, so settings saved before the planner moved up still read as the tier they were. */

@@ -163,6 +163,8 @@ function handlerFor(
     clock: { now: () => Date.now() },
     hash: nodeSha256,
     clientFor: () => ({ client, pick }),
+    // The fake provider answers on its own steps; the test does not wait real seconds between looks.
+    sleep: async () => undefined,
   }));
 }
 

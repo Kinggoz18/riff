@@ -1,4 +1,5 @@
-import { REPLICATE_PAGE_RATES } from "./replicate/page-rates.js";
+import { REPLICATE_PAGE_RATES, REPLICATE_PAGE_TIERS } from "./replicate/page-rates.js";
+import type { PageTierRow } from "./replicate/page.js";
 
 /**
  * Replicate lists no cost field on its model or prediction objects, so its listed prices are kept here.
@@ -15,13 +16,23 @@ export const REPLICATE_LISTED_RATES: Record<string, Record<string, string>> = {
   // https://replicate.com/kwaivgi/kling-v3-omni-video fetched 2026-11-11: standard is 720p, pro (the default mode) 1080p, each
   // dearer with sound. With no resolution named, the default mode's price is used so an estimate never under-reports.
   "kwaivgi/kling-v3-omni-video": { usd_per_second: "0.224", usd_per_second_audio: "0.28", usd_per_second_720p: "0.168", usd_per_second_720p_audio: "0.224", usd_per_second_1080p: "0.224", usd_per_second_1080p_audio: "0.28", usd_per_second_4k: "0.42" },
-  // https://replicate.com/kwaivgi/kling-v4.0 fetched 2026-11-04: per second of output; a video input bills 0.094 (720p) or 0.141 (1080p).
-  "kwaivgi/kling-v4.0": { usd_per_second_720p: "0.157", usd_per_second_1080p: "0.235" },
+  // https://replicate.com/kwaivgi/kling-v4.0 and its readme, fetched 2026-12-10: $0.157 (720p) or $0.235 (1080p) for each second
+  // made with no clip sent. With a clip sent (an edit, or reference clips) it is $0.094 or $0.141 a second, and the seconds billed
+  // are the output's plus the longer of the clips sent and the output. The clips sent are priced again at the clip rate, which
+  // covers that whenever they are at least a third as long as the output, as an edit's clip always is.
+  "kwaivgi/kling-v4.0": { usd_per_second_720p: "0.157", usd_per_second_1080p: "0.235", usd_per_input_second_720p: "0.094", usd_per_input_second_1080p: "0.141" },
   "google/veo-3.1": { usd_per_second: "0.20", usd_per_second_audio: "0.40" },
-  // https://replicate.com/google/gemini-3-flash fetched 2026-11-12: $0.50 per million input tokens, $3.00 per million
-  // output tokens. Replicate reports no token counts, so one look is priced as a typical one, rounded up: about 6,000
-  // input tokens (the questions and up to six pictures or a short clip) and 400 output tokens.
-  "google/gemini-3-flash": { usd_per_run: "0.005" },
+  // https://replicate.com/google/gemini-3-pro fetched 2026-12-10: $2 per million input tokens and $12 per million output tokens
+  // up to 200,000 input tokens, $4 and $18 above. A plan or a check sends far fewer than 200,000, so its price is the lower
+  // tier's; the page reader would keep the higher one.
+  "google/gemini-3-pro": { usd_per_million_input_tokens: "2", usd_per_million_output_tokens: "12" },
+  // https://replicate.com/kwaivgi/kling-v4-flash and its readme, fetched 2026-12-10: $0.094 for each second made with no clip
+  // sent, $0.063 with one, at 720p, the only size it makes, so the price holds whatever size a request names. It bills clips as
+  // Kling 4.0 does, so the clips sent are priced again at the clip rate.
+  "kwaivgi/kling-v4-flash": { usd_per_second: "0.094", usd_per_input_second: "0.063" },
+  // https://replicate.com/bytedance/video-upscaler fetched 2026-12-10: by processing type, size and frame rate. Riff sends no
+  // processing type or frame rate, so the model's defaults apply: standard, 60 frames a second (the band above 30).
+  "bytedance/video-upscaler": { usd_per_second_720p: "0.006887", usd_per_second_1080p: "0.013773", usd_per_second_2k: "0.027548", usd_per_second_4k: "0.055097" },
 };
 
 /**
@@ -30,6 +41,14 @@ export const REPLICATE_LISTED_RATES: Record<string, Record<string, string>> = {
  */
 export function replicateListedRates(id: string): Record<string, string> {
   return { ...(REPLICATE_PAGE_RATES[id] ?? {}), ...(REPLICATE_LISTED_RATES[id] ?? {}) };
+}
+
+/**
+ * A Replicate model's page tiers, each price for one unit of what Replicate counts, for `costFromMetrics`: what a finished
+ * prediction cost from the units its `metrics` report. Empty for a model billed by GPU time (its cost is `costFromGpuTime`).
+ */
+export function replicatePageTiers(id: string): PageTierRow[] {
+  return REPLICATE_PAGE_TIERS[id] ?? [];
 }
 
 /**

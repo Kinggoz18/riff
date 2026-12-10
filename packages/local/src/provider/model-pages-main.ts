@@ -1,105 +1,56 @@
 // Run through scripts/replicate-model-pages.mjs. Reads each public Replicate model page and writes what it carries.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { capabilitiesFromSchema, inputSchema, providerPresets, readModelPage, rolesFor, type PageModel } from "@riff/core";
-
-/** The Replicate models Riff pins, offers or tests against. Add a model here, then run the tool. */
-const MODEL_IDS = [
-  "alibaba/qwen-image-3", "alibaba/wan-3", "anthropic/claude-4.5-haiku", "anthropic/claude-4.5-sonnet", "anthropic/claude-opus-4.6",
-  "black-forest-labs/flux-schnell", "bytedance/seedance-2.0", "bytedance/seedance-2.0-fast", "bytedance/seedream-4.5", "bytedance/seedream-5-pro",
-  "cjwbw/demucs", "cjwbw/depth-anything", "deepseek-ai/deepseek-v3.1", "google/gemini-2.5-flash", "google/gemini-3-flash", "google/gemini-3.1-pro",
-  "google/lyria-2", "google/lyria-3.5", "google/nano-banana-2-lite", "google/nano-banana-2.1", "google/nano-banana-pro", "google/veo-3.1",
-  "kwaivgi/kling-v3-omni-video", "kwaivgi/kling-v3-video", "kwaivgi/kling-v4.0", "lucataco/ace-step", "lucataco/depth-anything-video",
-  "lucataco/moondream2", "lucataco/qwen2-vl-7b-instruct", "lucataco/qwen3-vl-8b-instruct", "lucataco/real-esrgan-video", "lucataco/sam3-video", "luma/modify-video", "sync/lipsync-2", "minimax/speech-02-turbo", "zsxkib/mmaudio",
-  "meta/musicgen", "meta/sam-2-video", "minimax/music-01", "minimax/music-1.5", "minimax/music-2.5", "minimax/video-01", "moonshotai/kimi-k2.5",
-  "openai/gpt-4o-mini", "openai/gpt-image-2", "openai/gpt-5-nano", "openai/gpt-oss-120b", "qwen/qwen-image-2", "qwen/qwen3-235b-a22b-instruct-2507", "ryan5453/demucs",
-  "stability-ai/stable-audio-2.5", "tencent/hunyuan-image-3", "topazlabs/video-upscale", "wan-video/wan-2.2-i2v-fast", "wan-video/wan-2.2-t2v-fast", "zsxkib/seedvr2",
-];
-
-type Prop = { type?: string | string[]; format?: string; enum?: unknown[] };
-type Form = { properties?: Record<string, Prop>; required?: string[] };
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { providerPresets, readModelPage, REPLICATE_PAGE_RATES, REPLICATE_PAGE_READ_ON, REPLICATE_PAGE_TIERS } from "@riff/core";
+import { MODEL_IDS, pageGone, pageOnlyFetch, pageToolWrites, type PageRead, type PageRecord } from "./model-pages.js";
 
 const root = process.cwd();
 const given = process.argv.slice(2);
-const ids = given.length ? given : MODEL_IDS;
 const dir = join(root, ".internal/replicate-models");
-mkdirSync(dir, { recursive: true });
 const today = new Date().toISOString().slice(0, 10);
+const say = (line: string) => process.stdout.write(`${line}\n`); // A command-line tool reports on its standard output.
 
-const rows: { id: string; page: PageModel | null }[] = [];
+const kept: Record<string, PageRecord> = {};
+try {
+  for (const name of readdirSync(dir).filter((file) => file.endsWith(".json"))) {
+    try { const record = JSON.parse(readFileSync(join(dir, name), "utf8")) as PageRecord; if (record?.id) kept[record.id] = record; } catch { /* not a record */ }
+  }
+} catch { /* first run */ }
+
+// A full run reads the tool's list and every model with a record already kept, so no row of the table is left stale.
+const ids: readonly string[] = given.length ? given : [...new Set([...MODEL_IDS, ...Object.keys(kept)])].sort();
+
+// The tool only GETs public model pages, so it reads them with live page reads allowed (`pageOnlyFetch` refuses anything else).
+const statuses = new Map<string, number>();
+const pageFetch = pageOnlyFetch(fetch, statuses);
+const reads: PageRead[] = [];
 for (const id of ids) {
-  const page = await readModelPage(id, { fetch, timeoutMs: 30_000 });
-  rows.push({ id, page });
-  // A command-line tool reports on its standard output.
-  process.stdout.write(`${page ? "ok" : "--"} ${id}${page ? ` ${page.status ?? "?"} ${Object.keys(page.rates).length} rate keys` : " (no page data)"}\n`);
-  if (page) writeFileSync(join(dir, `${id.replace("/", "__")}.json`), `${JSON.stringify({ fetchedAt: today, ...page }, null, 1)}\n`);
+  const page = await readModelPage(id, { fetch: pageFetch, timeoutMs: 30_000 });
+  const status = statuses.get(id) ?? null;
+  reads.push({ id, page, status });
+  say(page ? `ok ${id} ${page.status ?? "?"} ${Object.keys(page.rates).length} rate keys` : `-- ${id} (${status === null ? "not reached" : `HTTP ${status}`})`);
   await new Promise((r) => setTimeout(r, 1000));
 }
 
-const usd = (n: number | null) => (n === null ? "none" : `$${n}`);
-
-function inputs(page: PageModel): string {
-  const form = inputSchema(page.schema) as Form | null;
-  const required = new Set(form?.required ?? []);
-  return Object.entries(form?.properties ?? {}).map(([name, s]) => {
-    const t = Array.isArray(s.type) ? s.type.join("|") : s.type ?? (s.enum ? "enum" : "?");
-    return `${name}${required.has(name) ? "*" : ""}:${t}${s.format ? `(${s.format})` : ""}${s.enum && s.enum.length <= 8 ? `[${s.enum.join(",")}]` : ""}`;
-  }).join(" ");
-}
-
-function outputType(page: PageModel): string {
-  const schemas = (page.schema as { components?: { schemas?: Record<string, { type?: string; format?: string; items?: { type?: string; format?: string } }> } } | null)?.components?.schemas;
-  const o = schemas?.Output;
-  if (!o) return "unknown";
-  return o.type === "array" ? `array<${o.items?.type ?? "?"}${o.items?.format ? `(${o.items.format})` : ""}>` : `${o.type ?? "?"}${o.format ? `(${o.format})` : ""}`;
-}
-
-const lines = [
-  `# Replicate model pages, read ${today}`,
-  "",
-  "Generated by `node scripts/replicate-model-pages.mjs`. Do not edit by hand. A `*` after an input marks it required.",
-  "",
-  "## Cost, hardware and status",
-  "| Model | Status | Hardware | GPU $/s | Typical run | Tariff keys Riff reads |",
-  "|---|---|---|---|---|---|",
-];
-for (const { id, page } of rows) {
-  if (!page) { lines.push(`| ${id} | no page | | | | |`); continue; }
-  const keys = Object.entries(page.rates).map(([k, v]) => `${k}=${v}`).join(", ") || "none";
-  lines.push(`| ${id} | ${page.status ?? "?"} | ${page.hardware ?? "?"} | ${usd(page.hardwareUsdPerSecond)} | ${usd(page.typicalRunUsd)} | ${keys} |`);
-}
-lines.push("", "## Capabilities (what `capabilitiesFromSchema` derives from the page's schema)", "| Model | Roles | In | Out | Duration | Resolutions | Prompt max | Ref images |", "|---|---|---|---|---|---|---|---|");
-for (const { id, page } of rows) {
-  if (!page?.schema) { lines.push(`| ${id} | no schema | | | | | | |`); continue; }
-  const c = capabilitiesFromSchema(page.schema, id);
-  const ins = [c.textIn && "text", (c.imageIn || c.imagesIn) && "image", c.videoIn && "video", c.audioIn && "audio"].filter(Boolean).join("+") || "none";
-  const dur = c.durationMin !== null || c.durationMax !== null ? `${c.durationMin ?? "?"}-${c.durationMax ?? "?"}s` : "none";
-  lines.push(`| ${id} | ${rolesFor(c).join(", ") || "none"} | ${ins} | ${outputType(page)} | ${dur} | ${c.resolutions.join(", ") || "none"} | ${c.promptMax ?? "none"} | ${c.referenceImageMax ?? "none"} |`);
-}
-lines.push("", "## Form inputs (name:type, `*` required)", "");
-for (const { id, page } of rows) if (page?.schema) lines.push(`- **${id}**, output ${outputType(page)}: ${inputs(page)}`);
-writeFileSync(join(dir, "TABLE.md"), `${lines.join("\n")}\n`);
-
-// A run over a few ids must not drop the rest, so only a full run rewrites the rates file.
-if (!given.length) {
-  const withRates = rows.filter((r) => r.page && Object.keys(r.page.rates).length);
-  const ts = [
-    `// Generated by scripts/replicate-model-pages.mjs on ${today} from each model's public page. Do not edit by hand.`,
-    "// Hand-kept rates in listed-prices.ts win over these where both name a key.",
-    "export const REPLICATE_PAGE_RATES: Record<string, Record<string, string>> = {",
-    ...withRates.map((r) => `  ${JSON.stringify(r.id)}: ${JSON.stringify(r.page!.rates)},`),
-    "};",
-    "",
-  ];
-  writeFileSync(join(root, "packages/core/src/provider/replicate/page-rates.ts"), ts.join("\n"));
-}
-// The schema of each pinned model is kept in the repository, as fal's is, so tests and a fresh checkout have it. A page that
-// was not read keeps its earlier copy; a model that is no longer pinned is dropped.
 const snapshotFile = join(root, "packages/core/src/provider/replicate/schema-snapshot.json");
-const pinned = new Set(providerPresets().filter((p) => p.provider === "replicate").map((p) => p.id));
 let snapshot: Record<string, unknown> = {};
 try { snapshot = JSON.parse(readFileSync(snapshotFile, "utf8")) as Record<string, unknown>; } catch { /* first run */ }
-for (const { id, page } of rows) if (pinned.has(id) && page?.schema) snapshot[id] = page.schema;
-const kept = Object.entries(snapshot).filter(([id]) => pinned.has(id)).sort(([a], [b]) => a.localeCompare(b));
-writeFileSync(snapshotFile, `${JSON.stringify(Object.fromEntries(kept))}\n`);
-process.stdout.write(`${rows.filter((r) => r.page).length}/${rows.length} pages read; wrote .internal/replicate-models/TABLE.md and the pinned schema snapshot\n`);
+const pinned = new Set(providerPresets().filter((p) => p.provider === "replicate").map((p) => p.id));
+const writes = pageToolWrites({ reads, kept, rates: { rates: REPLICATE_PAGE_RATES, tiers: REPLICATE_PAGE_TIERS, readOn: REPLICATE_PAGE_READ_ON }, snapshot, pinned, full: !given.length, today });
+if (!writes.length) {
+  say(`0/${reads.length} pages read; nothing written. Check the network, then run again.`);
+  process.exit(1);
+}
+for (const { file, text } of writes) {
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(join(root, file), text);
+}
+
+const read = reads.filter((r) => r.page).length;
+const gone = reads.filter((r) => !r.page && pageGone(r.status)).map((r) => r.id);
+const missed = reads.filter((r) => !r.page && !pageGone(r.status)).map((r) => r.id);
+say(`${read}/${reads.length} pages read; wrote .internal/replicate-models (JSON and TABLE.md), page-rates.ts and the pinned schema snapshot.`);
+if (gone.length) say(`No page (retired or renamed): ${gone.join(", ")}`);
+if (missed.length) say(`Not reached, kept as they were: ${missed.join(", ")}`);
+const unlisted = [...pinned].filter((id) => !(MODEL_IDS as readonly string[]).includes(id));
+if (unlisted.length) say(`Pinned but not in MODEL_IDS (add them): ${unlisted.join(", ")}`);

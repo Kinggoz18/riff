@@ -39,14 +39,14 @@ describe("a service's model roster", () => {
     expect(cutoutPickIn(roster, "fal", "image")).toEqual({ provider: "fal", id: "bria/rmbg-3" });
     expect(cutoutPickIn(roster, "fal", "video")).toBeNull();
     expect(cutoutPickIn(null, "fal", "video")).toEqual({ provider: "fal", id: "fal-ai/birefnet/v2/video" });
-    expect(cutoutPickIn(parseModelRoster({ roles: {} }), "replicate", "image")).toEqual({ provider: "replicate", id: "lucataco/remove-bg" });
+    expect(cutoutPickIn(parseModelRoster({ roles: {} }), "replicate", "image")).toEqual({ provider: "replicate", id: "bria/remove-background" });
   });
 
   it("runs a queued cutout on the roster's model, never on one the payload names", () => {
     expect(assertCutoutPayload({ assetId: "a", provider: "fal", modelId: "evil/model" }, roster).modelId).toBe("bria/rmbg-3");
     expect(assertCutoutPayload({ assetId: "a", provider: "fal", modelId: "evil/model" }).modelId).toBe("fal-ai/birefnet/v2");
     // A roster model on another provider does not apply to this one.
-    expect(assertCutoutPayload({ assetId: "a", provider: "replicate" }, roster).modelId).toBe("lucataco/remove-bg");
+    expect(assertCutoutPayload({ assetId: "a", provider: "replicate" }, roster).modelId).toBe("bria/remove-background");
     // Offered none: a clip queued before the model was turned off is refused when it runs.
     expect(() => assertCutoutPayload({ assetId: "a", provider: "fal", media: "video" }, roster)).toThrow("Removing the background from clips isn't available here.");
   });

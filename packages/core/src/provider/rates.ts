@@ -1,7 +1,8 @@
 import { usdToMicros } from "../money.js";
 import type { MicroUsd } from "../types.js";
 import type { CatalogModel } from "./models.js";
-import { type ModelCapabilities } from "./schema.js";
+import { resolutionPixels, type ModelCapabilities } from "./schema.js";
+import { MEGAPIXEL_SECOND_KEY, PIXEL_FPS_KEY, PIXEL_HEIGHT_KEY, PIXEL_KEY } from "./replicate/page.js";
 
 export type VideoEstimateInput = {
   durationSec: number;
@@ -31,13 +32,51 @@ export function requestExtras(rates: Record<string, string>): { perRequestUsd: n
   return { perRequestUsd: n(PER_REQUEST_KEY), minSeconds: n(MIN_BILLED_KEY), stepSeconds: n(BILLED_STEP_KEY) };
 }
 
+/**
+ * The frame size and rate a price per pixel is estimated at when neither the request nor the model's own listed sizes and
+ * frame rate say: a 1080p frame at 30 frames a second, the top of the usual 24 to 30, so the estimate is an upper bound for
+ * the clips Riff makes.
+ */
+export const PIXEL_PRICE_FALLBACK = { height: 1080, fps: 30 } as const;
+
+/**
+ * Keys that are not a price for a second of output, though their names may say "second": the hardware's price for each second
+ * a model billed by GPU time runs (a run costs that times the seconds it ran, never times the clip's length), a price per
+ * megapixel each second (read with the frame size below), and a price at one frame rate (for working out a run's real cost).
+ */
+function notAPricePerSecond(k: string): boolean {
+  return k.includes("gpu") || k.includes("pixel") || /_[0-9]+fps(?:_|$)/.test(k);
+}
+
+/** The pixels in one frame at a size such as "720p" or "4k", as a 16:9 frame (9:16 is the same area). Null for no size. */
+function framePixels(resolution: string): number | null {
+  const height = resolutionPixels(resolution);
+  return height > 0 ? height * Math.round((height * 16) / 9) : null;
+}
+
+/**
+ * A price for the pixels made (each million over every frame, or each megapixel of frame for each second), for the seconds asked
+ * at the size asked. With no size asked it is the largest the model lists (`pixel_rate_height`), at the frame rate it lists
+ * (`pixel_rate_fps`); either one missing takes the named fallback. Null when the model lists no price per pixel.
+ */
+function pixelPriceUsd(rates: Record<string, string>, resolution: string, seconds: number): number | null {
+  const perMillion = Number(rates[PIXEL_KEY]);
+  const perMegapixelSecond = Number(rates[MEGAPIXEL_SECOND_KEY]);
+  if (!(perMillion > 0) && !(perMegapixelSecond > 0)) return null;
+  const listedHeight = Number(rates[PIXEL_HEIGHT_KEY]);
+  const pixels = framePixels(resolution) ?? framePixels(`${listedHeight > 0 ? listedHeight : PIXEL_PRICE_FALLBACK.height}p`)!;
+  const listedFps = Number(rates[PIXEL_FPS_KEY]);
+  const fps = listedFps > 0 ? listedFps : PIXEL_PRICE_FALLBACK.fps;
+  return (perMillion > 0 ? (pixels * fps * seconds * perMillion) / 1e6 : 0) + (perMegapixelSecond > 0 ? (pixels / 1e6) * seconds * perMegapixelSecond : 0);
+}
+
 /** USD-per-second times duration when the catalog row actually has rate keys. Otherwise null. */
 export function estimateVideo(model: { rates: Record<string, string>; caps?: ModelCapabilities }, input: VideoEstimateInput): MicroUsd | null {
   const usable: Array<{ key: string; usd: number; score: number }> = [];
   const res = input.resolution.toLowerCase();
   for (const [key, raw] of Object.entries(model.rates)) {
     const k = key.toLowerCase();
-    if (k.includes("token") || k === PER_REQUEST_KEY || k === MIN_BILLED_KEY || k === BILLED_STEP_KEY || /(?:^|_)input(?:_|$)|reference_video|source_video/.test(k)) continue;
+    if (k.includes("token") || k === PER_REQUEST_KEY || k === MIN_BILLED_KEY || k === BILLED_STEP_KEY || notAPricePerSecond(k) || /(?:^|_)input(?:_|$)|reference_video|source_video/.test(k)) continue;
     const usd = rateUsd(key, raw);
     if (usd === null) continue;
     if (/cents_per_image_input|reference_images|reference_input_images/.test(k) && !/second|duration/.test(k)) continue;
@@ -58,12 +97,15 @@ export function estimateVideo(model: { rates: Record<string, string>; caps?: Mod
   usable.sort((a, b) => b.score - a.score || b.key.length - a.key.length);
   const best = usable[0];
   if (best) return usdToMicros(best.usd * input.durationSec);
+  // Priced by the pixels made: the size asked, or the largest the model lists, for the seconds asked.
+  const byPixels = pixelPriceUsd(model.rates, res === "model default" ? "" : res, input.durationSec);
+  if (byPixels !== null) return usdToMicros(byPixels);
   // Priced only by resolution, asked with none (a clip edit, whose size the model picks): the highest listed rate, so the
   // estimate is an upper bound and never "unknown" or nothing.
   if (res && res !== "model default") return null;
   const byRes = Object.entries(model.rates).flatMap(([key, raw]) => {
     const k = key.toLowerCase();
-    if (!/second|duration/.test(k) || /token|input|reference_video|source_video/.test(k) || (!input.generateAudio && k.includes("audio"))) return [];
+    if (!/second|duration/.test(k) || notAPricePerSecond(k) || /token|input|reference_video|source_video/.test(k) || (!input.generateAudio && k.includes("audio"))) return [];
     if (!["360p", "480p", "540p", "720p", "768p", "1080p", "1k", "2k", "4k"].some((r) => k.includes(r))) return [];
     const usd = rateUsd(key, raw);
     return usd === null ? [] : [usd];

@@ -26,7 +26,7 @@ it("live mode prices Replicate from the table without a key", async () => {
   const rates = await loadRates(dir);
   expect(rates["bytedance/seedream-4.5"]).toMatchObject({ unit: "image", microUsd: 40_000 });
   // Billed by the token: its page rates are kept, and a run is priced at the named upper bound for one call.
-  expect(rates["deepseek-ai/deepseek-v3.1"]).toMatchObject({ unit: "run", microUsd: 12_096 });
+  expect(rates["openai/gpt-oss-120b"]).toMatchObject({ unit: "run", microUsd: 3_600 });
 });
 
 it("live mode adds Fal prices when a key is saved, and the key reaches the price list call", async () => {

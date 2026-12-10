@@ -1,0 +1,183 @@
+{
+  "image-official": {
+    "id": "rec01imageofficial",
+    "model": "google/nano-banana-2.1",
+    "version": "hidden",
+    "input": {
+      "aspect_ratio": "1:1",
+      "output_format": "jpg",
+      "prompt": "A red apple on a white table, soft studio light",
+      "resolution": "1K"
+    },
+    "output": "https://replicate.delivery/fixture/rec01imageofficial/output.jpeg",
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "succeeded",
+    "created_at": "2026-12-10T06:48:39.112Z",
+    "started_at": "2026-12-10T06:48:39.145215184Z",
+    "completed_at": "2026-12-10T06:48:52.387132398Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec01imageofficial/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec01imageofficial"
+    },
+    "metrics": {
+      "image_output_count": 1,
+      "predict_time": 13.241917214,
+      "resolution_target": "1K",
+      "total_time": 13.275132398
+    }
+  },
+  "video-official": {
+    "id": "rec02videoofficial",
+    "model": "bytedance/seedance-2.0-fast",
+    "version": "hidden",
+    "input": {
+      "aspect_ratio": "16:9",
+      "duration": 4,
+      "generate_audio": false,
+      "prompt": "A paper boat drifts on a calm pond, slow push in",
+      "resolution": "480p"
+    },
+    "output": "https://replicate.delivery/fixture/rec02videoofficial/output.mp4",
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "succeeded",
+    "created_at": "2026-12-10T06:48:53.266Z",
+    "started_at": "2026-12-10T06:48:53.279360225Z",
+    "completed_at": "2026-12-10T06:50:05.28365829Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec02videoofficial/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec02videoofficial"
+    },
+    "metrics": {
+      "model_variant": "non_video_in",
+      "predict_time": 72.004298054,
+      "resolution_target": "480p",
+      "token_output_count": 40594,
+      "total_time": 72.01765829,
+      "video_output_duration_seconds": 4
+    }
+  },
+  "gpu-time": {
+    "id": "rec03gputime",
+    "model": "lucataco/remove-bg",
+    "version": "95fcc2a26d3899cd6c2691c900465aaeff466285a65c14638cc5f36f34befaf1",
+    "input": {
+      "image": "data:image/png;base64,..."
+    },
+    "output": "https://replicate.delivery/fixture/rec03gputime/output.png",
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "succeeded",
+    "created_at": "2026-12-10T06:50:08.094Z",
+    "started_at": "2026-12-10T06:50:08.168630847Z",
+    "completed_at": "2026-12-10T06:50:08.455771147Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec03gputime/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec03gputime"
+    },
+    "metrics": {
+      "predict_time": 0.287140588,
+      "total_time": 0.361771147
+    }
+  },
+  "language-tokens": {
+    "id": "rec04languagetokens",
+    "model": "google/gemini-3-pro",
+    "version": "hidden",
+    "input": {
+      "prompt": "Reply with the single word: ready"
+    },
+    "output": [
+      "ready"
+    ],
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "succeeded",
+    "created_at": "2026-12-10T06:53:24.104Z",
+    "started_at": "2026-12-10T06:53:24.11760539Z",
+    "completed_at": "2026-12-10T06:53:26.270402159Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec04languagetokens/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec04languagetokens"
+    },
+    "metrics": {
+      "predict_time": 2.152796779,
+      "token_input_count": 7,
+      "token_output_count": 1,
+      "total_time": 2.166402159
+    }
+  },
+  "language-no-tokens": {
+    "id": "rec05languagenotokens",
+    "model": "openai/gpt-5-nano",
+    "version": "hidden",
+    "input": {
+      "prompt": "Reply with the single word: ready"
+    },
+    "output": "ready",
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "succeeded",
+    "created_at": "2026-12-10T06:52:44.124Z",
+    "started_at": "2026-12-10T06:52:44.199511Z",
+    "completed_at": "2026-12-10T06:52:46.277245Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec05languagenotokens/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec05languagenotokens"
+    },
+    "metrics": {
+      "predict_time": 2.077734,
+      "total_time": 2.153245
+    }
+  },
+  "aborted": {
+    "id": "rec06aborted",
+    "model": "arielreplicate/robust_video_matting",
+    "version": "73d2128a371922d5d1abf0712a1d974be0e4e2358cc1218e4e34714767232bac",
+    "input": {
+      "input_video": "data:video/mp4;base64,...",
+      "output_type": "alpha-mask"
+    },
+    "output": null,
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "aborted",
+    "created_at": "2026-12-10T06:50:09.756Z",
+    "completed_at": "2026-12-10T06:50:14.050574571Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec06aborted/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec06aborted"
+    }
+  },
+  "cancel-while-running": {
+    "id": "rec07cancelwhilerunning",
+    "model": "bytedance/seedance-2.0-fast",
+    "version": "hidden",
+    "input": {
+      "aspect_ratio": "16:9",
+      "duration": 4,
+      "generate_audio": false,
+      "prompt": "A lighthouse at dusk, waves below",
+      "resolution": "480p"
+    },
+    "output": null,
+    "data_removed": false,
+    "error": null,
+    "source": "api",
+    "status": "canceled",
+    "created_at": "2026-12-10T06:50:16.668Z",
+    "started_at": "2026-12-10T06:50:16.680835244Z",
+    "completed_at": "2026-12-10T06:50:23.569306471Z",
+    "urls": {
+      "cancel": "https://api.replicate.com/v1/predictions/rec07cancelwhilerunning/cancel",
+      "get": "https://api.replicate.com/v1/predictions/rec07cancelwhilerunning"
+    }
+  }
+}

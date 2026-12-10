@@ -187,7 +187,42 @@ export type Deployment = {
    * the media host (`WORK_MEDIA_BASE`).
    */
   workMedia: WorkMedia;
+  /**
+   * How the provider of each call is chosen. `keys`: each role's model runs on the provider it belongs to, as the person's
+   * own keys allow (the free app). `service`: the service runs every new job on one active provider, Fal or Replicate,
+   * named by the shared setting `activeProvider` (`ACTIVE_PROVIDER_KEY`) that only its admin changes
+   * (`setActiveProvider`). Each job is stamped with it when it is queued and runs there to the end, so a switch drains:
+   * jobs already queued or running finish on the provider they started on. Unset, the saved picks stand as they are.
+   */
+  providerChoice: ProviderChoice;
 };
+
+export type ProviderChoice = "keys" | "service";
+
+/** The providers a service can run every call on, one at a time. */
+export const ACTIVE_PROVIDERS = ["fal", "replicate"] as const;
+export type ActiveProvider = (typeof ACTIVE_PROVIDERS)[number];
+
+/** The shared setting that names the active provider, where `providerChoice` is "service". */
+export const ACTIVE_PROVIDER_KEY = "activeProvider";
+
+export function isActiveProvider(value: unknown): value is ActiveProvider {
+  return typeof value === "string" && (ACTIVE_PROVIDERS as readonly string[]).includes(value);
+}
+
+/** The provider every new job runs on: the saved one where the service chooses, else none (the person's keys choose). */
+export function activeProviderFor(deployment: Pick<Deployment, "providerChoice">, saved: unknown): ActiveProvider | null {
+  return deployment.providerChoice === "service" && isActiveProvider(saved) ? saved : null;
+}
+
+/**
+ * The shared setting a service keeps for one provider: its own model roster (`modelRoster:replicate`) and its own role
+ * picks (`modelRoles:fal`). Where they are saved, a job on that provider reads them in place of the plain ones, so a job
+ * queued before a switch still finds its provider's models while it drains.
+ */
+export function providerSettingKey(key: "modelRoster" | "modelRoles", provider: ActiveProvider): string {
+  return `${key}:${provider}`;
+}
 
 export type JobLoader = "plain" | "playful";
 export type IdentityMode = "single" | "accounts";
@@ -243,6 +278,7 @@ export const LOCAL: Deployment = {
   mcpConfirmAboveMicroUsd: null,
   prices: "dollars",
   workMedia: "bundled",
+  providerChoice: "keys",
 };
 
 export const ONLINE: Deployment = {
@@ -276,6 +312,7 @@ export const ONLINE: Deployment = {
   mcpConfirmAboveMicroUsd: 2_000_000,
   prices: "credits",
   workMedia: "host",
+  providerChoice: "service",
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { REPLICATE_LISTED_RATES, REPLICATE_PAGE_RATES, replicateListedRates, createProviderClient, liveProviderAllowed, listedRateFromRaw, providerPresets, PROVIDER_KINDS, type ListedRate, type ProviderClient, type ProviderKind, type RateTable, RECAST_MODELS, falListedRates } from "@riff/core";
@@ -51,6 +51,15 @@ export function readRatesCache(dataDir: string): CacheFile | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Forgets the cached price list, on disk and in memory, so the next estimate reads prices afresh (a service switching its
+ * active provider). A refresh already under way still finishes, and is kept.
+ */
+export function clearRatesCache(dataDir: string): void {
+  memo.delete(dataDir);
+  rmSync(cachePath(dataDir), { force: true });
 }
 
 export function writeRatesCache(dataDir: string, rates: RateTable, at = new Date().toISOString()): CacheFile {

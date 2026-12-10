@@ -83,4 +83,18 @@ describe("role router", () => {
     const model = await loadRoleModel(client, { provider: "replicate", id: pin!.id, version: pin!.version });
     expect(model.versionId).toBe(pin!.version);
   });
+
+  it("runs a community model on its pinned version when the pick names none, and an official one as it is", async () => {
+    const pin = presetFor("depth", "replicate", "medium")!;
+    const asked: string[] = [];
+    const client = createFakeProvider({ kind: "replicate" });
+    const watched = { ...client, getVersion: (id: string, version: string) => { asked.push(version); return client.getVersion(id, version); } };
+    const model = await loadRoleModel(watched, { provider: "replicate", id: pin.id, version: null });
+    expect(asked).toEqual([pin.version]);
+    expect(model.versionId).toBe(pin.version);
+    const official = { ...watched, getModel: async (id: string) => ({ ...(await client.getModel(id)), official: true }) };
+    asked.length = 0;
+    await loadRoleModel(official, { provider: "replicate", id: pin.id, version: null });
+    expect(asked).toEqual([]);
+  });
 });

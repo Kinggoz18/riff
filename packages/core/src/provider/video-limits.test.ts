@@ -126,13 +126,23 @@ describe("the clip an edit model takes, as its schema and page say it", () => {
   it("reads every way a model states its longest clip, and never a limit meant for another way of sending", async () => {
     const { REPLICATE_SCHEMA_SNAPSHOT } = await import("./replicate/snapshot.js");
     const { FAL_SCHEMA_SNAPSHOT } = await import("./fal/snapshot.js");
+    const field = (description: string) => ({ components: { schemas: { Input: { type: "object", properties: { video: { type: "string", format: "uri", description } } } } } });
     // "Maximum video duration is 30 seconds." on the clip field.
-    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["luma/modify-video"], "luma/modify-video").sourceClip).toMatchObject({ max: 30, sizeMb: 100 });
+    expect(videoLimitsFromSchema(field("The video to modify. Maximum video size is 100mb. Maximum video duration is 30 seconds.") as never).sourceClip).toMatchObject({ max: 30, sizeMb: 100 });
+    // Replicate's own pins: the clip each takes, from its schema's words.
+    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["kwaivgi/kling-o1"], "kwaivgi/kling-o1").sourceClip).toMatchObject({ min: 3, max: 10, sizeMb: 200 });
+    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["google/gemini-omni-1.2-flash"], "google/gemini-omni-1.2-flash").sourceClip).toMatchObject({ max: 15 });
+    // A clip to edit named base_video is a clip: its own words give its limits.
+    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["kwaivgi/kling-v4-flash"], "kwaivgi/kling-v4-flash").sourceClip).toMatchObject({ min: 3, max: 20, sizeMb: 300, pxRange: [700, 4553] });
+    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["kwaivgi/kling-v4.0"], "kwaivgi/kling-v4.0").sourceClip).toMatchObject({ min: 3, max: 30, totalMax: 30, sizeMb: 300 });
+    // Limits a page states and a schema does not: Mirelo cuts a clip at 10 seconds, Bria's clip matte takes up to 60.
+    expect(videoLimitsFromSchema(REPLICATE_SCHEMA_SNAPSHOT["mirelo/video-to-sfx-v1.5"], "mirelo/video-to-sfx-v1.5").sourceClip.max).toBe(10);
+    expect(videoLimitsFromSchema(field("URL of the video file") as never, "bria/video-remove-background").sourceClip.max).toBe(60);
+    expect(videoLimitsFromSchema(field("URL of the video file") as never, "someone/other").sourceClip.max).toBeNull();
     // "Videos are limited to 5 minutes." once, in the model's about text.
     for (const id of ["topaz/upscale/video/precision", "topaz/upscale/video/generative"]) expect(videoLimitsFromSchema(FAL_SCHEMA_SNAPSHOT[id], id).sourceClip.max).toBe(300);
     // "a base64 data URI up to 8 MB" limits only an inline clip; Riff sends a link.
     expect(videoLimitsFromSchema(FAL_SCHEMA_SNAPSHOT["mirelo-ai/sfx2.0/video-to-audio"], "mirelo-ai/sfx2.0/video-to-audio").sourceClip.sizeMb).toBeNull();
-    const field = (description: string) => ({ components: { schemas: { Input: { type: "object", properties: { video: { type: "string", format: "uri", description } } } } } });
     expect(videoLimitsFromSchema(field("The clip. Max video length of 45 seconds.") as never).sourceClip.max).toBe(45);
     expect(videoLimitsFromSchema(field("Clips are limited to 2 minutes.") as never).sourceClip.max).toBe(120);
     expect(videoLimitsFromSchema(field("Any clip, as a URL or a data URI up to 10 MB.") as never).sourceClip.sizeMb).toBeNull();

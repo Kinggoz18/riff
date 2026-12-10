@@ -12,17 +12,18 @@ export type CutoutResult = { assetId: string; model: string };
 
 /**
  * One fixed background-removal model per provider. It is not a role the user picks: it follows the provider of their
- * Image role, which is the key they already have. The model's version and input fields are read from its live
- * schema when the job runs.
+ * Image role, which is the key they already have. The model's input fields are read from its live schema when the job
+ * runs. On Replicate these are Bria's official models, priced per picture or per second, under a licence that allows
+ * commercial use as a service.
  */
 export const CUTOUT_MODELS: Record<ProviderKind, { id: string; label: string }> = {
-  replicate: { id: "lucataco/remove-bg", label: "Remove-bg (Replicate)" },
+  replicate: { id: "bria/remove-background", label: "Bria Remove Background (Replicate)" },
   fal: { id: "fal-ai/birefnet/v2", label: "BiRefNet v2 (Fal)" },
 };
 
 /** Video matting: a model that returns either a transparent video or a black-and-white matte of the subject. */
 export const MATTE_MODELS: Record<ProviderKind, { id: string; label: string }> = {
-  replicate: { id: "arielreplicate/robust_video_matting", label: "Robust Video Matting (Replicate)" },
+  replicate: { id: "bria/video-remove-background", label: "Bria Video Remove Background (Replicate)" },
   fal: { id: "fal-ai/birefnet/v2/video", label: "BiRefNet v2 Video (Fal)" },
 };
 

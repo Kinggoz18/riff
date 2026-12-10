@@ -44,11 +44,15 @@ export function nextSettleCheck(recordedAt: IsoTime, now: number): IsoTime | nul
   return iso(start + Math.min(offset, SETTLE_FOR_MS));
 }
 
-/** What one look-up found for a settling cost. A meter applies it only to an entry that is still settling. */
+/**
+ * What one look-up found for a settling cost, or the cost Riff worked out itself where a provider sends no bill
+ * (`computedCharge`): "reported" with its lines as the actual cost, "not_reported" with the lines of the estimate that
+ * stands. A meter applies it only to an entry that is still settling.
+ */
 export type SettleOutcome =
   | { costSource: "reported"; costMicroUsd: MicroUsd; billing: CostEvidence | null }
   | { costSource: "settling"; nextAt: IsoTime }
-  | { costSource: "not_reported" };
+  | { costSource: "not_reported"; billing?: CostEvidence | null };
 
 /** Shared checks so every UsageMeter settles the same way. */
 export function assertSettle(outcome: SettleOutcome): void {

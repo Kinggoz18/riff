@@ -121,7 +121,7 @@ describe("MCP server, as the online service answers", () => {
   const perSecond = (model: string) => ({ [model]: { model, unit: "second" as const, microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
   async function online(opts: { canSpend?: boolean; capMicroUsd?: number | null } = {}) {
     const { s, dataDir } = setup();
-    writeRatesCache(dataDir, { ...perSecond("alibaba/wan-3.0/reference-to-video"), ...perSecond("luma/modify-video"), ...perSecond("zsxkib/mmaudio"), ...perSecond("minimax/h3-max/recast") });
+    writeRatesCache(dataDir, { ...perSecond("alibaba/wan-3.0/reference-to-video"), ...perSecond("kwaivgi/kling-o1"), ...perSecond("mirelo/video-to-sfx-v1.5"), ...perSecond("minimax/h3-max/recast") });
     // The online service offers only the one-step Recast model.
     s.settings.set("recast", { videoModel: "fal-one-step" });
     const now = new Date().toISOString();

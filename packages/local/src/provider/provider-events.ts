@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
+import { createHash, createHmac, createPublicKey, timingSafeEqual, verify, type KeyObject } from "node:crypto";
 import { announceProviderEvent } from "@riff/core";
 
 /** Fal publishes the keys its webhooks are signed with here (Ed25519, JSON Web Keys). */
@@ -81,20 +81,87 @@ export async function verifyFalWebhook(
   return matches(await keys.get(true)) ? requestId : null;
 }
 
+/** Replicate's webhook secret, as `GET /v1/webhooks/default/secret` gives it: `whsec_` and the key in base64. */
+const REPLICATE_SECRET = /^whsec_([A-Za-z0-9+/=_-]{16,})$/;
+/** Webhook ids a report was already taken for, kept this long: Replicate sends one report several times. */
+const SEEN_KEEP_MS = 10 * 60 * 1000;
+const SEEN_MAX = 5000;
+
+/**
+ * Checks a Replicate webhook (the Standard Webhooks scheme): HMAC-SHA256, keyed with the secret, over "id.timestamp.body",
+ * compared with each "v1,<base64>" signature in `webhook-signature`, and a signed time within five minutes of now.
+ * Returns the webhook id and the prediction the report is about (the body's `id`), or null when anything is missing,
+ * stale or does not verify. Only a prediction id is read from the body: the woken call reads the result itself.
+ */
+export function verifyReplicateWebhook(body: Uint8Array, headers: Headers, secret: string, nowMs: number = Date.now()): { webhookId: string; predictionId: string } | null {
+  const key = REPLICATE_SECRET.exec(secret.trim())?.[1];
+  const webhookId = headers.get("webhook-id")?.trim() ?? "";
+  const timestamp = headers.get("webhook-timestamp")?.trim() ?? "";
+  const signatures = headers.get("webhook-signature")?.trim() ?? "";
+  if (!key || !webhookId || webhookId.length > 200 || !/^\d{1,12}$/.test(timestamp) || !signatures) return null;
+  if (Math.abs(nowMs / 1000 - Number(timestamp)) > REPORT_WINDOW_SEC) return null;
+  const expected = createHmac("sha256", Buffer.from(key, "base64")).update(`${webhookId}.${timestamp}.`).update(body).digest();
+  const matches = signatures.split(" ").some((entry) => {
+    const [version, value] = entry.split(",", 2);
+    if (version !== "v1" || !value) return false;
+    const given = Buffer.from(value, "base64");
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  if (!matches) return null;
+  let predictionId = "";
+  try {
+    const parsed = JSON.parse(Buffer.from(body).toString("utf8")) as { id?: unknown };
+    predictionId = typeof parsed?.id === "string" ? parsed.id : "";
+  } catch {
+    return null;
+  }
+  return predictionId ? { webhookId, predictionId } : null;
+}
+
+/** Where each provider's reports are checked. Fal publishes its keys; Replicate signs with a secret the service holds. */
+export type ProviderEventSecrets = { replicate?: string | null };
+
+/** Whether this service can check a provider's reports, so requests may ask that provider to send them. */
+export function providerReportsVerifiable(provider: string, secrets: ProviderEventSecrets = {}): boolean {
+  if (provider === "fal") return true;
+  if (provider === "replicate") return Boolean(secrets.replicate && REPLICATE_SECRET.test(secrets.replicate.trim()));
+  return false;
+}
+
 /**
  * Provider reports for a service that takes them (`deployment.providerEvents` is "webhook"). A verified report wakes the
  * call waiting on that request through `announce`: in this process by default, or across processes where the worker runs
  * apart (the service passes its own). The report itself is never trusted for a result: the woken call reads the result
- * from the provider with its own key, so a report sent twice, late or for a finished request changes nothing.
+ * from the provider with its own key, so a report sent twice, late or for a finished request changes nothing. Replicate's
+ * reports are checked against its webhook secret (`secrets.replicate`); without one, Replicate's calls poll.
  */
-export function providerEvents(opts: { announce?: (requestId: string) => Promise<void> | void; fetch?: typeof fetch; now?: () => number } = {}): ProviderEvents {
+export function providerEvents(opts: { announce?: (requestId: string) => Promise<void> | void; fetch?: typeof fetch; now?: () => number; secrets?: ProviderEventSecrets } = {}): ProviderEvents {
   const now = opts.now ?? Date.now;
   const announce = opts.announce ?? announceProviderEvent;
   const falKeys = falWebhookKeys({ fetch: opts.fetch, now });
+  const seen = new Map<string, number>();
+  const firstTime = (webhookId: string): boolean => {
+    const at = now();
+    for (const [id, when] of seen) {
+      if (at - when <= SEEN_KEEP_MS && seen.size < SEEN_MAX) break;
+      seen.delete(id);
+    }
+    if (seen.has(webhookId)) return false;
+    seen.set(webhookId, at);
+    return true;
+  };
   return {
     async receive(provider, body, headers) {
-      if (provider !== "fal") return { status: 404 };
+      if (provider !== "fal" && provider !== "replicate") return { status: 404 };
+      if (provider === "replicate" && !providerReportsVerifiable("replicate", opts.secrets)) return { status: 404 };
       if (body.byteLength > PROVIDER_EVENT_MAX_BYTES) return { status: 413 };
+      if (provider === "replicate") {
+        const report = verifyReplicateWebhook(body, headers, opts.secrets!.replicate!, now());
+        if (!report) return { status: 401 };
+        // Replicate sends a report again until it is answered; the same report wakes the call once.
+        if (firstTime(report.webhookId)) await announce(report.predictionId);
+        return { status: 200 };
+      }
       let requestId: string | null;
       try {
         requestId = await verifyFalWebhook(body, headers, falKeys, now());

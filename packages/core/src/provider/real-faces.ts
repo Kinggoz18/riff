@@ -26,6 +26,15 @@ const WAN_SOURCE =
 const OMNI_SOURCE =
   "A live Recast take sent two identity stills plus a motion guide on three Kling Omni pieces; the 1080×1920 9:16 draft keeps source poses and timing.";
 const UNKNOWN_SOURCE = "No verified real-face result for this pin yet.";
+const KLING_4_SOURCE =
+  "Its Replicate page and readme say nothing about real faces, and no live run has checked one yet. The same maker's Kling 3 Omni takes them.";
+const NANO_BANANA_SOURCE =
+  "Its Replicate page says nothing about real faces, and no live run on Replicate has checked one yet. The same model on Fal is the online picture and cast-sheet model.";
+const KLING_O1_SOURCE =
+  "Its Replicate readme says it can replace or keep a character in a clip, but says nothing about real faces, and no live run has checked one yet.";
+const GEMINI_OMNI_SOURCE =
+  "Its Replicate readme says Google's safety filters check the input media and that it holds onto faces; no live run has checked a real face yet.";
+const GEMINI_PRO_SOURCE = "It looks at pictures and clips and makes none, so a real face does not change what it may do.";
 
 const TIER_INDEX: Record<QualityTier, number> = { low: 0, medium: 1, high: 2 };
 
@@ -38,6 +47,13 @@ const EXPLICIT: ReadonlyArray<RealFacesRow> = [
   { provider: "fal", id: "fal-ai/kling-video/o3/standard/reference-to-video", value: "yes", source: KLING_O3_STANDARD_SOURCE },
   { provider: "fal", id: "alibaba/wan-3.0/reference-to-video", value: "yes", source: WAN_SOURCE },
   { provider: "replicate", id: "kwaivgi/kling-v3-omni-video", value: "yes", source: OMNI_SOURCE },
+  { provider: "replicate", id: "kwaivgi/kling-v4.0", value: "unknown", source: KLING_4_SOURCE },
+  { provider: "replicate", id: "kwaivgi/kling-v4-flash", value: "unknown", source: KLING_4_SOURCE },
+  { provider: "replicate", id: "kwaivgi/kling-o1", value: "unknown", source: KLING_O1_SOURCE },
+  { provider: "replicate", id: "google/gemini-omni-1.2-flash", value: "unknown", source: GEMINI_OMNI_SOURCE },
+  { provider: "replicate", id: "google/nano-banana-2.1", value: "unknown", source: NANO_BANANA_SOURCE },
+  { provider: "replicate", id: "google/nano-banana-pro", value: "unknown", source: NANO_BANANA_SOURCE },
+  { provider: "replicate", id: "google/gemini-3-pro", value: "unknown", source: GEMINI_PRO_SOURCE },
 ];
 
 function pinKey(provider: ProviderKind, id: string): string {

@@ -1,5 +1,7 @@
 import { RiffError } from "../errors.js";
 import { refuseLiveFetch } from "./live-mode.js";
+import { runningProviderNames } from "./model-label.js";
+import { PROVIDER_KINDS, providerLabel } from "./models.js";
 
 export const PROVIDER_BASE = "https://api.replicate.com/v1";
 
@@ -19,6 +21,8 @@ export function mapHttpStatus(status: number, retryAfter: string | null): RiffEr
   }
   // Kept retryable (a poll can 404 for a moment), but carrying its status so it is logged and `modelGone` can see it.
   if (status === 404) return new RiffError("provider_unavailable", "The model did not answer.", "Reshoot in a minute.", { retryable: true, httpStatus: 404 });
+  // A model the provider has retired ("no longer available") never comes back: say so, so another can be chosen.
+  if (status === 410) return new RiffError("provider_unavailable", "This model is no longer offered.", "Choose another model for this job.", { retryable: false, httpStatus: 410 });
   return new RiffError("provider_unavailable", "The model did not answer.", "Reshoot in a minute.", { retryable: true, httpStatus: status });
 }
 
@@ -37,8 +41,32 @@ export function modelNetworkError(error: unknown): RiffError {
 }
 
 export function sanitizeProviderText(raw: string): string {
-  const stripped = raw.replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim();
-  return stripped.slice(0, 280);
+  const stripped = raw.replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim().slice(0, 280);
+  // Where the service chooses the providers, people never see one named: a line that names one is dropped, and the
+  // caller's own plain sentence stands in.
+  return runningProviderNames().providerNames === "hidden" && namesProvider(stripped) ? "" : stripped;
+}
+
+/**
+ * A finished run whose files are already gone at the provider (Replicate deletes them an hour after a run). The provider
+ * billed it all the same, so the job fails, the person is refunded, and the cost is logged as the service's own.
+ */
+export function outputGoneError(): RiffError {
+  return Object.assign(new RiffError("provider_unavailable", "The result was no longer available to save.", "Make it again.", { retryable: false }), { outputGone: true });
+}
+
+export function isOutputGone(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as { outputGone?: unknown }).outputGone === true);
+}
+
+/** A provider's name or one of its hosts (`replicate.delivery`, `fal.media`), for every provider Riff knows. */
+export function namesProvider(text: string): boolean {
+  const lower = text.toLowerCase();
+  for (const kind of PROVIDER_KINDS) {
+    const words = [kind, providerLabel(kind).toLowerCase()].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (words.some((word) => new RegExp(`(?:^|[^a-z0-9])${word}(?:[^a-z0-9]|$)`).test(lower))) return true;
+  }
+  return /\bfal-ai\b|\br8_[a-z0-9]/i.test(lower);
 }
 
 function rec(v: unknown): Record<string, unknown> | null {
@@ -76,6 +104,17 @@ export function providerRejectDetail(raw: string): string | null {
   return texts[0] ?? null;
 }
 
+/**
+ * A model's own safety check refusing the request or its result, in the words providers use when a run fails that way
+ * (Replicate's "NSFW content detected", "flagged as sensitive", a blocked prompt). It is the same refusal as Fal's
+ * `content_policy`, so it is handled the same way: another model may take the request.
+ */
+const SAFETY_REFUSAL = /\bnsfw\b(?!_)|flagged (?:as|by|for)\b|sensitive (?:content|image|output|material)|safety (?:filter|check|checker|system|policy|guidelines)\b|content (?:policy|moderation|filter)\b|\bmoderat(?:ed|ion)\b|prompt (?:was )?blocked|blocked (?:by|due to) (?:our|the|a) |unsafe content|violat(?:es|ed|ion of) (?:our |the )?(?:content |usage |safety )?(?:policy|policies|guidelines)/;
+
+export function isSafetyRefusal(text: string | null | undefined): boolean {
+  return Boolean(text) && SAFETY_REFUSAL.test(text!.toLowerCase());
+}
+
 export function isLikenessReject(opts: { status?: number; body?: string; error?: string | null; detail?: string | null }): boolean {
   const text = `${opts.body ?? ""} ${opts.error ?? ""} ${opts.detail ?? ""}`.toLowerCase();
   if (/\be005\b/.test(text)) return true;
@@ -87,15 +126,14 @@ export function isLikenessReject(opts: { status?: number; body?: string; error?:
   if (opts.status === 422 && policy) return true;
   if (opts.status === 422 && likeness && image) return true;
   if (policy && likeness) return true;
+  if (isSafetyRefusal(text)) return true;
   return false;
 }
 
 export function likenessRejectedError(detail?: string | null): RiffError {
-  const safe =
-    detail && /likeness|real people|real person|real-looking face|copyright/i.test(detail)
-      ? sanitizeProviderText(detail)
-      : "This model rejected a real-looking face.";
-  return new RiffError("likeness_rejected", safe || "This model rejected a real-looking face.", "Try a different model, or edit the inputs.");
+  const likeness = detail && /likeness|real people|real person|real-looking face|copyright/i.test(detail) ? sanitizeProviderText(detail) : "";
+  const fallback = !likeness && isSafetyRefusal(detail) ? "This model's safety check refused this request." : "This model rejected a real-looking face.";
+  return new RiffError("likeness_rejected", likeness || fallback, "Try a different model, or edit the inputs.");
 }
 
 export async function jsonRequest(opts: {

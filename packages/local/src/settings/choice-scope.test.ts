@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { CHOICE_DEFAULTS_KEY, JOB_CHOICES_KEY, ONLINE, picksForTier, type SettingsBackend } from "@riff/core";
+import { describe, expect, it, vi } from "vitest";
+import { CHOICE_DEFAULTS_KEY, JOB_CHOICES_KEY, ONLINE, jobChoicesOf, picksForTier, type SettingsBackend } from "@riff/core";
 import { openLocal } from "../runtime.js";
-import { runWithChoices, scopedChoices, stampChoices } from "./choice-scope.js";
+import { runWithChoices, scopedChoices, setActiveProvider, stampChoices, watchActiveProvider } from "./choice-scope.js";
+import { assetLink, inputLinkTtlSec } from "../worker/handlers/input-urls.js";
 import { readPersonChoices } from "./person-choices.js";
 import { SettingsStore } from "./settings-store.js";
 import { SettingsPreferences } from "./preferences.js";
@@ -123,3 +124,114 @@ describe("a person's choices over the shared settings", () => {
 });
 
 const DEFAULT_PICTURE_CHECK = new SettingsStore(new MemoryBackend()).getQa().pictureCheck;
+
+describe("one active provider in a service", () => {
+  const providerOf = (pick: string) => pick.split(":")[0];
+
+  it("gives every role of a level the active provider's pin, never a mix by role", () => {
+    for (const provider of ["fal", "replicate"] as const) {
+      for (const tier of ["low", "medium", "high"] as const) {
+        const backend = new MemoryBackend();
+        backend.set("activeProvider", provider);
+        const roles = new SettingsStore(backend, ONLINE).withChoices({ tier, qa: "fast" }).getModelRoles();
+        expect(new Set(Object.values(roles).filter(Boolean).map(providerOf)), `${provider} ${tier}`).toEqual(new Set([provider]));
+        expect(roles).toEqual(picksForTier(tier, provider));
+      }
+    }
+  });
+
+  it("leaves the free app's picks as its keys make them, and refuses an active provider there", () => {
+    const backend = new MemoryBackend();
+    backend.set("activeProvider", "replicate");
+    const free = new SettingsStore(backend);
+    expect(free.getActiveProvider()).toBeNull();
+    expect(free.getModelRoles()).toEqual(new SettingsStore(new MemoryBackend()).getModelRoles());
+    expect(() => free.set("activeProvider", "fal")).toThrow(/keys/);
+    expect(() => new SettingsStore(new MemoryBackend(), ONLINE).set("activeProvider", "other")).toThrow();
+    // A service with none chosen keeps its saved picks too.
+    const unset = new MemoryBackend();
+    unset.set("modelRoles", picksForTier("medium"));
+    expect(new SettingsStore(unset, ONLINE).getModelRoles()).toEqual(picksForTier("medium"));
+  });
+
+  it("reads the active provider's own roster and role picks where the service saved them", () => {
+    const backend = new MemoryBackend();
+    backend.set("activeProvider", "replicate");
+    backend.set("modelRoster", { roles: { image: ["fal:fal/image"] } });
+    backend.set("modelRoster:replicate", { roles: { image: ["replicate:acme/image"] } });
+    backend.set("modelRoles:replicate", { ...picksForTier("medium", "replicate"), image: "replicate:acme/image" });
+    const settings = new SettingsStore(backend, ONLINE);
+    expect(settings.getModelRoster()).toEqual({ roles: { image: ["replicate:acme/image"] } });
+    expect(settings.getModelRoles().image).toBe("replicate:acme/image");
+    // A level whose pin the roster does not list keeps the provider's own pick.
+    expect(settings.withChoices({ tier: "high", qa: "fast" }).getModelRoles().image).toBe("replicate:acme/image");
+  });
+
+  it("stamps every new job with the provider active when it is queued; a queued job keeps it across a switch", async () => {
+    const s = openLocal({ dataDir: tmp(), start: false, deployment: ONLINE });
+    try {
+      s.settings.set("activeProvider", "fal");
+      const prefs = new SettingsPreferences(new MemoryBackend());
+      const queue = stampChoices(s.jobQueue, await readPersonChoices(prefs, s.settings, "u1"));
+      const queued = await queue.enqueue({ ownerId: "u1", kind: "tag", payload: { assetId: "a1" } });
+      expect((queued.payload as Record<string, unknown>)[JOB_CHOICES_KEY]).toEqual({ tier: "medium", qa: "fast", provider: "fal" });
+      // The admin switches. New jobs go to Replicate; the queued one still runs on Fal, as its children do.
+      expect(setActiveProvider({ settings: s.settings, dataDir: s.dataDir }, "replicate")).toBe("fal");
+      const after = stampChoices(s.jobQueue, await readPersonChoices(prefs, s.settings, "u1"));
+      const fresh = await after.enqueue({ ownerId: "u1", kind: "tag", payload: { assetId: "a2" } });
+      expect(jobChoicesOf(fresh.payload)?.provider).toBe("replicate");
+      const stamp = jobChoicesOf((await s.jobQueue.get(queued.id))!.payload);
+      expect(stamp?.provider).toBe("fal");
+      const inside = await runWithChoices(stamp, async () => {
+        const child = await stampChoices(s.jobQueue).enqueue({ ownerId: "u1", kind: "tag", payload: { assetId: "a3" } });
+        return { active: s.settings.getActiveProvider(), roles: s.settings.getModelRoles(), child: jobChoicesOf(child.payload)?.provider, link: inputLinkTtlSec() };
+      });
+      expect(inside.active).toBe("fal");
+      expect(new Set(Object.values(inside.roles).filter(Boolean).map(providerOf))).toEqual(new Set(["fal"]));
+      expect(inside.child).toBe("fal");
+      expect(inside.link).toBe(600);
+      expect(s.settings.getActiveProvider()).toBe("replicate");
+    } finally { s.db.close(); }
+  });
+
+  it("forgets the old provider's prices when the provider is switched, here or in another process", async () => {
+    const s = openLocal({ dataDir: tmp(), start: false, deployment: ONLINE });
+    try {
+      const cache = join(s.dataDir, "rates-cache.json");
+      writeFileSync(cache, JSON.stringify({ version: 2, fetchedAt: new Date().toISOString(), rates: {} }));
+      setActiveProvider({ settings: s.settings, dataDir: s.dataDir }, "replicate");
+      expect(existsSync(cache)).toBe(false);
+      const watch = watchActiveProvider({ settings: s.settings, dataDir: s.dataDir });
+      expect(await watch()).toBe(false);
+      writeFileSync(cache, "{}");
+      // Another process switches back: this one notices on its next round and forgets its prices too.
+      s.settings.set("activeProvider", "fal");
+      expect(await watch()).toBe(true);
+      expect(existsSync(cache)).toBe(false);
+      expect(await watch()).toBe(false);
+    } finally { s.db.close(); }
+  });
+
+  it("gives an input link the lifetime its provider needs: half an hour for Replicate, ten minutes for Fal", async () => {
+    expect(inputLinkTtlSec("replicate")).toBe(1800);
+    expect(inputLinkTtlSec("fal")).toBe(600);
+    expect(inputLinkTtlSec()).toBe(600);
+    expect(await runWithChoices({ tier: "low", qa: "fast", provider: "replicate" }, async () => inputLinkTtlSec())).toBe(1800);
+    const signed: number[] = [];
+    const storage = { kind: "s3", presignGet: async (_key: string, ttl: number) => { signed.push(ttl); return "https://bucket.example/x"; } } as unknown as Parameters<typeof assetLink>[0]["storage"];
+    const live = process.env.NODE_ENV;
+    vi.stubEnv("VITEST", "false");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("RIFF_E2E", "");
+    vi.stubEnv("RIFF_FAKE_PROVIDER", "");
+    try {
+      await assetLink({ storage, storageKey: "k", assetId: "a", provider: "replicate" });
+      await runWithChoices({ tier: "low", qa: "fast", provider: "replicate" }, () => assetLink({ storage, storageKey: "k", assetId: "a" }));
+      await assetLink({ storage, storageKey: "k", assetId: "a", provider: "fal" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(live).toBe(process.env.NODE_ENV);
+    expect(signed).toEqual([1800, 1800, 600]);
+  });
+});

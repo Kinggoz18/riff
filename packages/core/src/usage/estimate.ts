@@ -58,7 +58,7 @@ export const DEFAULT_ESTIMATE_SETTINGS: EstimateSettings = {
   perJobCalls: DEFAULT_BUDGET.perJobCalls,
 };
 
-export type CallPlanItem = { label: string; model: string; calls: number; durationSec?: number; images?: number; /** The words a model billed by the character reads. */ characters?: number; resolution?: string; generateAudio?: boolean; inputDurationSec?: number; billsInput?: boolean };
+export type CallPlanItem = { label: string; model: string; calls: number; durationSec?: number; images?: number; /** The words a model billed by the character reads. */ characters?: number; resolution?: string; generateAudio?: boolean; inputDurationSec?: number; billsInput?: boolean; /** Outputs each call makes, each billed for its seconds (a sound model's samples). */ outputs?: number };
 
 function veoAudioRateUnknown(id: string, generateAudio: boolean, rates: Record<string, string>): boolean {
   if (!generateAudio || modelIdKey(id) !== "google/veo-3.1") return false;
@@ -66,7 +66,10 @@ function veoAudioRateUnknown(id: string, generateAudio: boolean, rates: Record<s
 }
 
 export function priceCallPlan(plan: CallPlanItem[], rates: RateTable): EstimateLine[] {
-  return plan.map((call) => {
+  return plan.map((item) => {
+    // Several outputs from one call are billed each: their seconds add up (two 6-second samples are 12 seconds).
+    const outputs = Math.max(1, Math.floor(item.outputs ?? 1));
+    const call = outputs > 1 && item.durationSec !== undefined ? { ...item, durationSec: item.durationSec * outputs } : item;
     const cached = lookup(rates, call.model);
     const generateAudio = call.generateAudio === true;
     const rate = cached.tariffs
@@ -98,7 +101,7 @@ export type EstimateJob = EnabledCalls & (
     }
   | { kind: "image"; count: number; model: string }
   | { kind: "matte"; model: string; durationSec: number }
-  | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** A voiceover's words, for a voice billed by the character. */ characters?: number }
+  | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** A voiceover's words, for a voice billed by the character. */ characters?: number; /** Seconds of clip sent, for a model that also bills the clips it is given. */ inputDurationSec?: number; /** Outputs each edit makes, each billed (a sound model's samples). */ outputs?: number }
   | { kind: "style-previews"; packs: number; model: string }
   | { kind: "plan"; model: string; count?: number; repair?: boolean }
   | { kind: "qa"; model: string }
@@ -227,7 +230,7 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
   }
   if (job.kind === "edit") {
     const calls = Math.max(1, Math.floor(job.count ?? 1));
-    const lines = job.perRun ? priceCallPlan([{ label: "Edit", model: job.model, calls, images: 1, characters: job.characters }], rates) : priceCallPlan([{ label: "Edit", model: job.model, calls, durationSec: Math.max(0, job.durationSec) }], rates);
+    const lines = job.perRun ? priceCallPlan([{ label: "Edit", model: job.model, calls, images: 1, characters: job.characters }], rates) : priceCallPlan([{ label: "Edit", model: job.model, calls, durationSec: Math.max(0, job.durationSec), ...(job.inputDurationSec ? { inputDurationSec: job.inputDurationSec } : {}), ...(job.outputs ? { outputs: job.outputs } : {}) }], rates);
     const oneTake = sumLines(lines);
     return { oneTake, upTo: oneTake, lines };
   }

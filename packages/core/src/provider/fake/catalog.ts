@@ -161,21 +161,21 @@ function fakeCutoutModel(kind: ProviderKind, named?: string): CatalogModel {
   const schema: OpenApiSchema = {
     components: { schemas: { Input: { properties: { [field]: { type: "string", format: "uri" } }, required: [field] }, Output: { type: "string", format: "uri" } } },
   };
-  return { id, name: cut.label, description: "image-cutout", versionId: kind === "replicate" ? "fake-cutout-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_image: named ? "0.018" : kind === "fal" ? "0.003" : "0.01" }, provider: kind };
+  return { id, name: cut.label, description: "image-cutout", versionId: kind === "replicate" ? "fake-cutout-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_image: named || kind === "replicate" ? "0.018" : "0.003" }, provider: kind };
 }
 
 function fakeMatteModel(kind: ProviderKind, named?: string): CatalogModel {
   const matte = named ? { id: named, label: named } : cutoutModelFor(kind, "video");
   const id = matte.id;
-  const field = kind === "fal" ? "video_url" : "input_video";
+  // Fal's fixed model takes the clip alone; Replicate's (Bria) and a roster's own paint the background unless asked not to.
+  const field = "video_url";
   const props: Record<string, unknown> = { [field]: { type: "string", format: "uri" } };
-  if (kind === "replicate") props.output_type = { type: "string", enum: ["green-screen", "alpha-mask", "foreground-mask"], default: "green-screen" };
-  if (named) {
+  if (named || kind === "replicate") {
     props.background_color = { type: "string", enum: ["Transparent", "Black", "Green"], default: "Black" };
     props.output_container_and_codec = { type: "string", enum: ["mp4_h264", "webm_vp9", "mov_proresks"], default: "webm_vp9" };
   }
   const schema: OpenApiSchema = { components: { schemas: { Input: { properties: props, required: [field] }, Output: { type: "string", format: "uri" } } } } as OpenApiSchema;
-  return { id, name: matte.label, description: "video-matte", versionId: kind === "replicate" ? "fake-matte-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_second: named ? "0.05" : kind === "fal" ? "0.02" : "0.04" }, provider: kind };
+  return { id, name: matte.label, description: "video-matte", versionId: kind === "replicate" ? "fake-matte-v1" : null, schema, caps: capabilitiesFromSchema(schema, id), rates: { usd_per_second: named || kind === "replicate" ? "0.05" : "0.02" }, provider: kind };
 }
 
 /** Pins that exist only in the routing policy. They are findable but never listed, so Settings and Recast do not see them. */

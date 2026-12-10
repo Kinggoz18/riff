@@ -269,3 +269,37 @@ describe("a call billed by the token has a figure (prices missing, Step 5)", () 
     expect(quote.lines.filter((line) => line.microUsd === null)).toEqual([]);
   });
 });
+
+describe("edit quotes for models that bill more than the seconds they make", () => {
+  const table = (id: string, tariffs: Record<string, string>) => ({ [id]: { model: id, unit: "second" as const, microUsd: null, tariffs } });
+
+  it("count the clip sent to a model that also bills its input clips (Kling 4.0, 4.0 Flash)", async () => {
+    const { replicateListedRates } = await import("../provider/listed-prices.js");
+    const kling = table("kwaivgi/kling-v4.0", replicateListedRates("kwaivgi/kling-v4.0"));
+    const made = estimate({ kind: "edit", model: "kwaivgi/kling-v4.0", durationSec: 5 }, kling).oneTake!;
+    const withClip = estimate({ kind: "edit", model: "kwaivgi/kling-v4.0", durationSec: 5, inputDurationSec: 5 }, kling).oneTake!;
+    // With no size asked, the dearer size's prices: $0.235 a second made and $0.141 a second of clip sent.
+    expect(made).toBe(1_175_000);
+    expect(withClip).toBe(1_175_000 + 705_000);
+  });
+
+  it("count every sample a sound model makes", () => {
+    const mirelo = table("mirelo/video-to-sfx-v1.5", { usd_per_second: "0.01" });
+    expect(estimate({ kind: "edit", model: "mirelo/video-to-sfx-v1.5", durationSec: 6 }, mirelo).oneTake).toBe(60_000);
+    expect(estimate({ kind: "edit", model: "mirelo/video-to-sfx-v1.5", durationSec: 6, outputs: 2 }, mirelo).oneTake).toBe(120_000);
+  });
+});
+
+describe("a price by size and frame rate", () => {
+  it("takes the smallest listed size the frame fits and the frame-rate band at or above its rate", async () => {
+    const { frameRate } = await import("./computed.js");
+    const topaz = { usd_per_second_720p_30fps: "0.0054", usd_per_second_720p_60fps: "0.0106", usd_per_second_1080p_30fps: "0.0186", usd_per_second_1080p_60fps: "0.0374", usd_per_second_4k_30fps: "0.0746", usd_per_second_4k_60fps: "0.1494" };
+    expect(frameRate(topaz, 1080, 29.97)).toEqual({ usd: 0.0186, size: "1080p", fps: 30 });
+    expect(frameRate(topaz, 720, 24)).toEqual({ usd: 0.0054, size: "720p", fps: 30 });
+    expect(frameRate(topaz, 1080, 50)).toEqual({ usd: 0.0374, size: "1080p", fps: 60 });
+    expect(frameRate(topaz, 1440, 60)).toEqual({ usd: 0.1494, size: "4k", fps: 60 });
+    expect(frameRate(topaz, 4320, 120)).toEqual({ usd: 0.1494, size: "4k", fps: 60 });
+    expect(frameRate(topaz, null, 30)).toBeNull();
+    expect(frameRate({ usd_per_second_720p: "0.0106" }, 720, 30)).toBeNull();
+  });
+});

@@ -81,6 +81,8 @@ export type QaHandlerDeps = {
   clock: Clock;
   hash: HashFactory;
   clientFor?: typeof defaultClientForRole;
+  /** How the call waits between looks at the provider. Default: real time. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
 const CANCELLED = () => new RiffError("cancelled", "This job was cancelled.", "Start a new one if you still want it.");
@@ -217,7 +219,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
           log: deps.log,
           clock: deps.clock,
           heartbeat: beat,
-          sleep,
+          sleep: deps.sleep ?? sleep,
           clientFor: deps.clientFor,
         },
         signal,

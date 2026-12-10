@@ -23,8 +23,9 @@ describe("the part of a clip an edit sends", () => {
     expect(editOutputLongest(ray)).toBe(10);
     expect(editClipLimit(model(ray, RAY), "fix").maxSec).toBe(10);
     expect(editClipLimit(model(ray, RAY), "reframe").maxSec).toBe(10);
-    // Luma Modify Video gives back the clip's own length and takes up to 30 s.
-    expect(editClipLimit(model(REPLICATE_SCHEMA_SNAPSHOT["luma/modify-video"], "luma/modify-video"), "fix").maxSec).toBe(30);
+    // Kling O1 Edit takes 3 to 10 s and gives back the clip's own length; Gemini Omni takes up to 15 s.
+    expect(editClipLimit(model(REPLICATE_SCHEMA_SNAPSHOT["kwaivgi/kling-o1"], "kwaivgi/kling-o1"), "fix")).toEqual({ minSec: 3, maxSec: 10 });
+    expect(editClipLimit(model(REPLICATE_SCHEMA_SNAPSHOT["google/gemini-omni-1.2-flash"], "google/gemini-omni-1.2-flash"), "fix").maxSec).toBe(15);
     // Topaz on fal takes up to 5 minutes.
     expect(editClipLimit(model(FAL_SCHEMA_SNAPSHOT["topaz/upscale/video/precision"], "topaz/upscale/video/precision"), "upscale").maxSec).toBe(300);
     // Sync lip sync states no limit.

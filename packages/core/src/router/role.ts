@@ -2,6 +2,7 @@ import { invalidInput } from "../errors.js";
 import { attachSchema } from "../provider/client.js";
 import { parseRolePick, splitModelRef, type CatalogModel, type ProviderKind } from "../provider/models.js";
 import { missingKeyLine, runningProviderNames } from "../provider/model-label.js";
+import { pinnedVersion } from "../provider/presets.js";
 import type { ProviderClient } from "../provider/types.js";
 import type { ModelRole } from "../provider/roles.js";
 import { rolesFor } from "../provider/schema.js";
@@ -19,11 +20,15 @@ export function resolveRole(roles: Record<ModelRole, string>, role: ModelRole): 
   return { provider: pick.provider, id, version };
 }
 
-/** Load the catalog model, pinning a version when the role pick includes one. */
+/**
+ * Load the catalog model, pinned to a version: the one the role pick names, else, for a model that is not official, the
+ * version Riff pinned it to (`pinnedVersion`), so a community model never changes its inputs under a running service.
+ */
 export async function loadRoleModel(client: ProviderClient, pick: RolePick): Promise<CatalogModel> {
   const base = await client.getModel(pick.id);
-  if (!pick.version) return base;
-  const ver = await client.getVersion(pick.id, pick.version);
+  const version = pick.version ?? (base.official ? null : pinnedVersion(pick.provider, pick.id));
+  if (!version) return base;
+  const ver = await client.getVersion(pick.id, version);
   return attachSchema(base, ver.schema, ver.id);
 }
 
@@ -38,7 +43,7 @@ export function capableModel(catalog: readonly CatalogModel[], role: ModelRole, 
 /** Whether an error says the provider no longer lists a model. */
 export function modelGone(error: unknown): boolean {
   const e = error as { code?: unknown; message?: unknown; httpStatus?: unknown } | null;
-  return Boolean(e) && (e!.code === "not_found" || e!.httpStatus === 404 || e!.message === "That model is not listed.");
+  return Boolean(e) && (e!.code === "not_found" || e!.httpStatus === 404 || e!.httpStatus === 410 || e!.message === "That model is not listed.");
 }
 
 export function videoRoleForQuality(quality: "draft" | "final"): ModelRole {

@@ -6,7 +6,7 @@ const schema = (props: Record<string, unknown>) => ({ components: { schemas: { I
 describe("cutout job", () => {
   it("pins one model per provider and ignores a payload's own model id", () => {
     expect(cutoutModelFor("fal").id).toBe("fal-ai/birefnet/v2");
-    expect(assertCutoutPayload({ assetId: "a", name: " Hero ", provider: "replicate", modelId: "evil/model" })).toEqual({ assetId: "a", name: "Hero", provider: "replicate", modelId: "lucataco/remove-bg", media: "image" });
+    expect(assertCutoutPayload({ assetId: "a", name: " Hero ", provider: "replicate", modelId: "evil/model" })).toEqual({ assetId: "a", name: "Hero", provider: "replicate", modelId: "bria/remove-background", media: "image" });
     expect(() => assertCutoutPayload({ assetId: "", provider: "fal" })).toThrow();
     expect(() => assertCutoutPayload({ assetId: "a", provider: "other" })).toThrow();
   });
@@ -21,7 +21,7 @@ describe("cutout job", () => {
 
 describe("video matting", () => {
   it("pins a video model per provider and keeps media in the payload", () => {
-    expect(cutoutModelFor("replicate", "video").id).toBe("arielreplicate/robust_video_matting");
+    expect(cutoutModelFor("replicate", "video").id).toBe("bria/video-remove-background");
     expect(assertCutoutPayload({ assetId: "a", provider: "fal", media: "video" })).toMatchObject({ media: "video", modelId: "fal-ai/birefnet/v2/video" });
     expect(assertCutoutPayload({ assetId: "a", provider: "fal" }).media).toBe("image");
   });
@@ -43,6 +43,25 @@ describe("video matting", () => {
     // No transparent choice, or no colour field at all: as before.
     expect(buildMatteInput(schema({ video_url: { type: "string" }, background_color: { type: "string", enum: ["Black", "Green"] } }), "u")).toEqual({ video_url: "u" });
     expect(buildMatteInput(schema({ video_url: { type: "string" } }), "u")).toEqual({ video_url: "u" });
+  });
+
+  it("builds Replicate's Bria requests from their own schemas: the picture alone, and a clip asked for a transparent WebM", () => {
+    // The inputs as Bria's model pages list them.
+    const picture = schema({
+      image: { type: "string", format: "uri", description: "Image file" },
+      image_url: { type: "string", description: "Image URL" },
+      preserve_alpha: { type: "boolean", default: true },
+      content_moderation: { type: "boolean", default: false },
+    }) as never;
+    expect(buildCutoutInput(picture, "https://x/p.png")).toEqual({ image: "https://x/p.png" });
+    const clip = schema({
+      video_url: { type: "string", description: "URL of the video file" },
+      preserve_audio: { type: "boolean", default: true },
+      background_color: { type: "string", enum: ["Transparent", "Black", "White", "Gray", "Red", "Green", "Blue"], default: "Transparent" },
+      output_container_and_codec: { type: "string", enum: ["mp4_h264", "mp4_h265", "webm_vp9", "mov_h265", "mov_proresks", "mkv_h264", "mkv_h265", "mkv_vp9", "gif"], default: "webm_vp9" },
+    }) as never;
+    expect(buildMatteInput(clip, "https://x/clip.mp4")).toEqual({ video_url: "https://x/clip.mp4", background_color: "Transparent", output_container_and_codec: "webm_vp9" });
+    expect(cutoutModelFor("replicate").id).toBe("bria/remove-background");
   });
 
   it("saves a clip result under its real container, so its transparency is read back", () => {

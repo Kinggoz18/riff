@@ -42,7 +42,7 @@ export {
   VIDEO_REFERENCE_FALLBACK_CAP,
 } from "./references/expand.js";
 export type { Lookup, ImageSlot, ReferenceSnapshot } from "./references/expand.js";
-export { createProviderClient, clearProviderCache, attachSchema } from "./provider/client.js";
+export { createProviderClient, clearProviderCache, clearProviderReads, attachSchema, setProviderKeySource, notePredictionProvider, forgetPredictionProvider, lookBeforeSubmit, isNothingSubmitted } from "./provider/client.js";
 export { liveProviderAllowed, paidWorkNeedsBucket, refuseLiveFetch, isProviderHost } from "./provider/live-mode.js";
 export { FRAME_SAMPLE_FPS, FRAME_SAMPLE_MAX, frameSampleCount, shouldSampleVideoFrames } from "./provider/frames.js";
 export type { ProviderClient } from "./provider/client.js";
@@ -51,13 +51,13 @@ export { BUNDLED_PROVIDERS, isBundledModule, registerBundledProvider, unregister
 export { LOCAL_MODULE, LOCAL_NO_KEY, LOCAL_VERSION, LOCAL_MODEL_KINDS, createLocalAdapter, listLocalServerModels, localAddress, localHost, localPresets, localRoles, localSchema, parseLocalConfig, sizeForShape, type LocalConfig, type LocalModel, type LocalModelKind } from "./provider/local/adapter.js";
 export { providerDescriptor, providerDescriptors, registerProvider, unregisterProvider, type ProviderClientContext, type ProviderDescriptor } from "./provider/registry.js";
 export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef } from "./provider/models.js";
-export { estimateVideo, estimateForModel } from "./provider/rates.js";
-export { REPLICATE_LISTED_RATES, replicateListedRates, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates } from "./provider/listed-prices.js";
+export { estimateVideo, estimateForModel, PIXEL_PRICE_FALLBACK } from "./provider/rates.js";
+export { REPLICATE_LISTED_RATES, replicateListedRates, replicatePageTiers, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates } from "./provider/listed-prices.js";
 export { FAL_PRICES } from "./provider/fal/adapter.js";
 export type { FalPrice } from "./provider/listed-prices.js";
-export { parseModelPage, readModelPage, ratesFromTiers, parseUsd, MODEL_PAGE_BASE } from "./provider/replicate/page.js";
-export type { PageModel, PageTier } from "./provider/replicate/page.js";
-export { REPLICATE_PAGE_RATES } from "./provider/replicate/page-rates.js";
+export { parseModelPage, readModelPage, ratesFromTiers, ratesFromNote, parseUsd, unitsPerPrice, tierRows, costFromMetrics, costFromGpuTime, MODEL_PAGE_BASE, GPU_SECOND_KEY, PIXEL_KEY, MEGAPIXEL_SECOND_KEY, PIXEL_FPS_KEY, PIXEL_HEIGHT_KEY } from "./provider/replicate/page.js";
+export type { PageModel, PageTier, PageTierRow } from "./provider/replicate/page.js";
+export { REPLICATE_PAGE_RATES, REPLICATE_PAGE_TIERS, REPLICATE_PAGE_READ_ON } from "./provider/replicate/page-rates.js";
 export type { VideoEstimateInput } from "./provider/rates.js";
 export {
   estimate,
@@ -81,9 +81,14 @@ export {
   modelNetworkError,
   sanitizeProviderText,
   isLikenessReject,
+  isSafetyRefusal,
   likenessRejectedError,
+  namesProvider,
+  outputGoneError,
+  isOutputGone,
   PROVIDER_BASE,
 } from "./provider/http.js";
+export { COMPUTED_COST_SOURCE, GPU_SECOND_RATE, TEXT_ESTIMATE_SOURCE, TIER_ESTIMATE_SOURCE, TEXT_TOKEN_ESTIMATE, computedCharge, frameRate, gpuTimeCharge, outputsPerCall, requestText, type ComputedCharge, type MadeUnits } from "./usage/computed.js";
 export {
   realFacesOf,
   realFacesTable,
@@ -112,6 +117,7 @@ export {
   defaultProviderFor,
   missingKeyRoles,
   picksForTier,
+  pinnedVersion,
   pinTier,
   PLANNER_TIER,
   qualityFromRoles,
@@ -174,13 +180,13 @@ export {
   assignSchemaScalar,
 } from "./provider/schema.js";
 export type { ModelCapabilities, OpenApiSchema, JsonSchema } from "./provider/schema.js";
-export type { CatalogModel, RoleOption, Prediction, PredictionStatus, PredictionUrls } from "./provider/models.js";
-export { outputUrls, parseCatalogModel, parseModelId, parseReplicateModelId, predictionText } from "./provider/models.js";
+export type { CatalogModel, CostBasis, RoleOption, Prediction, PredictionMetrics, PredictionStatus, PredictionUrls } from "./provider/models.js";
+export { DEFAULT_INPUT_LINK_SEC, INPUT_LINK_SEC, inputLinkSec, outputUrls, parseCatalogModel, parseMetrics, parseModelId, parsePrediction, parseReplicateModelId, predictionText } from "./provider/models.js";
 export { jobModel, missingKeyLine, modelLabel, modelLabelParts, modelName, recordProviderNames, runningProviderNames } from "./provider/model-label.js";
 export { nextPollDelay, POLL_FIRST_MS, POLL_THEN_MS } from "./provider/poll.js";
 export { streamUrl } from "./provider/stream.js";
-export { runPaid, readPredictionUrls, readPaidCheckpoint } from "./paid/run.js";
-export type { PaidCtx, PaidCheckpoint, PaidArtifact, PaidResult, PaidLog } from "./paid/run.js";
+export { runPaid, readPredictionUrls, readPaidCheckpoint, setPaidOutputMeasure, UNKNOWN_STATUS_POLLS } from "./paid/run.js";
+export type { PaidCtx, PaidCheckpoint, PaidArtifact, PaidResult, PaidLog, PaidOutputMeasure } from "./paid/run.js";
 export { DEFAULT_BUDGET, wouldExceed, budgetError, assertBudgetCaps } from "./paid/budget.js";
 export type { BudgetCaps, CapKind } from "./paid/budget.js";
 export { ArtifactStore } from "./artifacts/store.js";
@@ -542,7 +548,7 @@ export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRo
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
-export { ONLINE, ACCOUNT_ROUTES, HEALTH_ROUTE, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, guestPage, GUEST_TOOL_PAGES, guestApiRead, GUEST_API_READS, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, type RecastNaming, type Indexing, type UploadRoute, KEY_ROUTES, keyRouteHidden, BUDGET_ROUTES, budgetRouteHidden, OWN_SETTINGS_ROUTES, ownSettingsRouteHidden, SUPPORT_ROUTES, FAILURE_REPORT_ROUTE, CONTACT_ROUTES, supportRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode, type EngagementMode, type SupportMode, ENGAGEMENT_ROUTES, EMAIL_LINK_ROUTES, engagementRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, type ServicePages, type HistoryDetail, MCP_HTTP_ROUTES, MCP_TOKEN_ROUTES, mcpRouteHidden, type McpHttp, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, type ProviderEventMode, type GuestMode, type PriceUnit, type WorkMedia, type BulkDownloadLimits } from "./deployment.js";
+export { ONLINE, ACCOUNT_ROUTES, HEALTH_ROUTE, accountRouteHidden, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, DEPLOYMENT_NAMES, DEPLOYMENT_TOOLS, DEPLOYMENT_TOOL_ROUTES, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, hiddenRouteTool, linkState, pagePublic, guestPage, GUEST_TOOL_PAGES, guestApiRead, GUEST_API_READS, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, toolState, type Deployment, type DeploymentName, type IdentityMode, type SecretSource, type SettingsOwner, type WorkerPlacement, type CreditMode, type MediaDelivery, type ProviderNames, type RecastNaming, type Indexing, type UploadRoute, KEY_ROUTES, keyRouteHidden, BUDGET_ROUTES, budgetRouteHidden, OWN_SETTINGS_ROUTES, ownSettingsRouteHidden, SUPPORT_ROUTES, FAILURE_REPORT_ROUTE, CONTACT_ROUTES, supportRouteHidden, type ModelAccess, type DeploymentTool, type JobLoader, type ToolState, type BotCheckMode, type EngagementMode, type SupportMode, ENGAGEMENT_ROUTES, EMAIL_LINK_ROUTES, engagementRouteHidden, SERVICE_PAGES_ROUTE, servicePagesRoute, type ServicePages, type HistoryDetail, MCP_HTTP_ROUTES, MCP_TOKEN_ROUTES, mcpRouteHidden, type McpHttp, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, type ProviderEventMode, type GuestMode, type PriceUnit, type WorkMedia, type BulkDownloadLimits, ACTIVE_PROVIDERS, ACTIVE_PROVIDER_KEY, activeProviderFor, isActiveProvider, providerSettingKey, type ActiveProvider, type ProviderChoice } from "./deployment.js";
 export { crc32, zipLength, zipNames, zipStream, type ZipEntry, type ZipOptions } from "./zip.js";
 export { downloadExtension } from "./download-name.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelName, recastUsesLine, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";

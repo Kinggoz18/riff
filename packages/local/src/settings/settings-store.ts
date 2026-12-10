@@ -11,7 +11,8 @@ import {
   type ModelRoster,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
-  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend } from "@riff/core";
+  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend,
+  ACTIVE_PROVIDER_KEY, activeProviderFor, isActiveProvider, type ActiveProvider } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 import { chosenSetting, scopedChoices } from "./choice-scope.js";
 
@@ -149,7 +150,18 @@ export class SettingsStore {
   get<T>(key: string): T | null {
     const raw = (this.backend.get(key) as T | null | undefined) ?? null;
     const choices = this.activeChoices();
-    return choices ? ((chosenSetting(key, raw, choices, (other) => this.backend.get(other)) as T | null) ?? null) : raw;
+    // Where the service runs on one active provider, a job reads with the provider it was stamped with, else the one
+    // active now, so its models, roster and level picks all come from that provider.
+    const provider = this.deployment.providerChoice === "service" ? (choices?.provider ?? activeProviderFor(this.deployment, this.backend.get(ACTIVE_PROVIDER_KEY))) : null;
+    return choices || provider ? ((chosenSetting(key, raw, choices, (other) => this.backend.get(other), provider) as T | null) ?? null) : raw;
+  }
+
+  /**
+   * The provider new work runs on, where the service runs every job on one (`deployment.providerChoice` "service"):
+   * inside a job, the one it was stamped with; otherwise the one saved. Null where the person's keys choose, or none is saved.
+   */
+  getActiveProvider(): ActiveProvider | null {
+    return activeProviderFor(this.deployment, this.get<unknown>(ACTIVE_PROVIDER_KEY));
   }
 
   /** What the service gives people who have not chosen, and whether Careful is offered (`person-choices.ts`). */
@@ -192,6 +204,12 @@ export class SettingsStore {
 
   /** Values this deployment fixes are refused, so a stale form or an old API call cannot save them. */
   private assertEditionAllows(key: string, value: unknown): void {
+    if (key === ACTIVE_PROVIDER_KEY && this.deployment.providerChoice !== "service") {
+      throw new RiffError("unsupported", "The provider follows your keys in this version of Riff.", "Nothing to change here.");
+    }
+    if (key === ACTIVE_PROVIDER_KEY && !isActiveProvider(value)) {
+      throw new RiffError("invalid_input", "That provider cannot run this service.", "Choose fal or replicate.");
+    }
     if (key === "budget" && this.deployment.budget !== "settings") {
       throw new RiffError("unsupported", "The call caps are fixed in this version of Riff.", "Nothing to change here.");
     }

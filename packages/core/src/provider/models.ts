@@ -1,5 +1,6 @@
 import { replicateListedRates } from "./listed-prices.js";
 import { capabilitiesFromSchema, type ModelCapabilities, type OpenApiSchema } from "./schema.js";
+import type { BilledCost } from "../types.js";
 
 /**
  * A provider's id. Replicate and Fal are the first, default provider extensions; any other provider an extension adds
@@ -106,9 +107,36 @@ export type CatalogModel = {
   provider?: ProviderKind;
 };
 
-export type PredictionStatus = "starting" | "processing" | "succeeded" | "failed" | "canceled";
+/**
+ * Where a prediction stands. `aborted`: the provider gave up before the run started (a deadline passed), so nothing ran
+ * and nothing is billed. `unknown`: a status the adapter does not know; a paid call ends one that stays unknown
+ * (`runPaid`), rather than waiting until the job's time runs out.
+ */
+export type PredictionStatus = "starting" | "processing" | "succeeded" | "failed" | "canceled" | "aborted" | "unknown";
 
 export type PredictionUrls = { get: string | null; cancel: string | null; result?: string | null };
+
+/**
+ * What a provider measured on one run, where it says (Replicate's `metrics`). `counts` keeps every number by the
+ * provider's own name, the units it bills by among them (`image_output_count`, `video_output_duration_seconds`,
+ * `token_input_count`); `labels` keeps the words beside them (`resolution_target`, `model_variant`).
+ */
+export type PredictionMetrics = {
+  /** Seconds the model itself ran: what a model billed by GPU time is billed for. */
+  predictTimeSec: number | null;
+  totalTimeSec: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  counts: Record<string, number>;
+  labels: Record<string, string>;
+};
+
+/**
+ * How a provider that sends no bill charges a run, so Riff can work the cost out itself (`computedCharge`): `output`
+ * for each thing made (seconds, pictures, characters, tokens), `gpu-time` for each second the model runs. Absent where
+ * the provider's own bill says what a run cost (`billedCosts`).
+ */
+export type CostBasis = "output" | "gpu-time";
 
 export type Prediction = {
   id: string;
@@ -117,7 +145,43 @@ export type Prediction = {
   error: string | null;
   costUsd: number | null;
   urls: PredictionUrls;
+  /** The provider that made it. Every client `createProviderClient` builds says. */
+  provider?: ProviderKind;
+  /** The provider's own status word, kept when Riff does not know it (`unknown`). */
+  rawStatus?: string;
+  /** What the provider measured on the run, where it says. */
+  metrics?: PredictionMetrics | null;
+  /** How a provider that sends no bill charges this run (see `CostBasis`). */
+  basis?: CostBasis;
+  /**
+   * What the run cost by the provider's own figures, where its adapter can work that out with no file to measure: a
+   * GPU-time run's seconds × its hardware's price. Set for a run that finished or was cancelled while running.
+   */
+  billed?: BilledCost | null;
+  /**
+   * Whether the provider's own counts price the run in full (its page tiers match what `metrics` reported), so nothing it
+   * made needs measuring. Absent where the adapter cannot say.
+   */
+  metered?: boolean;
+  /**
+   * The run succeeded but its files are already gone at the provider (Replicate deletes them an hour after the run), so
+   * the result cannot be kept. The provider billed it all the same.
+   */
+  outputGone?: boolean;
 };
+
+/**
+ * How long a signed link to an input file stays valid when it is sent to each provider. A model that starts cold can take
+ * longer than ten minutes to read its inputs, so Replicate's links last half an hour.
+ */
+export const INPUT_LINK_SEC: Readonly<Record<string, number>> = { fal: 600, replicate: 1800 };
+/** The lifetime for a provider not listed in `INPUT_LINK_SEC`, or a link made before the provider is known. */
+export const DEFAULT_INPUT_LINK_SEC = 600;
+
+/** How long a signed input link sent to this provider lasts (`INPUT_LINK_SEC`). */
+export function inputLinkSec(provider?: ProviderKind | null): number {
+  return (provider ? INPUT_LINK_SEC[provider] : undefined) ?? DEFAULT_INPUT_LINK_SEC;
+}
 
 function str(v: unknown, fallback = ""): string {
   return typeof v === "string" ? v : fallback;
@@ -207,28 +271,65 @@ export function parseSearchModels(body: unknown): CatalogModel[] {
   return items;
 }
 
+const KNOWN_STATUSES = new Set<string>(["starting", "processing", "succeeded", "failed", "canceled", "aborted"]);
+
+function count(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+/** A provider's `metrics` as Riff keeps them; null when it sent none. */
+export function parseMetrics(raw: unknown): PredictionMetrics | null {
+  const row = rec(raw);
+  if (!row) return null;
+  const counts: Record<string, number> = {};
+  const labels: Record<string, string> = {};
+  for (const [key, value] of Object.entries(row)) {
+    const n = count(value);
+    if (n !== null) counts[key] = n;
+    else if (typeof value === "string" && value.length <= 100) labels[key] = value;
+  }
+  // Replicate's language models that count tokens report `token_input_count` and `token_output_count`.
+  return {
+    predictTimeSec: counts.predict_time ?? null,
+    totalTimeSec: counts.total_time ?? null,
+    inputTokens: counts.token_input_count ?? counts.input_token_count ?? null,
+    outputTokens: counts.token_output_count ?? counts.output_token_count ?? null,
+    counts,
+    labels,
+  };
+}
+
+/**
+ * A Replicate prediction. It never says what the run cost: Riff works that out from `metrics` and what the run made
+ * (`computedCharge`). A status Riff does not know reads `unknown`, with the provider's word kept. A run whose files are
+ * already deleted (`data_removed`, or no output after success) is marked `outputGone`.
+ */
 export function parsePrediction(body: unknown): Prediction | null {
   const row = rec(body);
   if (!row) return null;
   const id = str(row.id);
   if (!id) return null;
-  const statusRaw = str(row.status);
-  const status: PredictionStatus =
-    statusRaw === "starting" || statusRaw === "processing" || statusRaw === "succeeded" || statusRaw === "failed" || statusRaw === "canceled"
-      ? statusRaw
-      : statusRaw === "cancelled"
-        ? "canceled"
+  const statusRaw = str(row.status).toLowerCase();
+  const status: PredictionStatus = KNOWN_STATUSES.has(statusRaw)
+    ? (statusRaw as PredictionStatus)
+    : statusRaw === "cancelled"
+      ? "canceled"
+      : statusRaw
+        ? "unknown"
         : "processing";
   const urls = rec(row.urls);
   const error = typeof row.error === "string" && row.error.length > 0 ? row.error : null;
+  const output = row.output ?? null;
   return {
     id,
     status,
-    output: row.output ?? null,
+    output,
     error,
-    // Replicate never says what a prediction cost; its usage row keeps the listed estimate.
     costUsd: null,
     urls: { get: str(urls?.get) || null, cancel: str(urls?.cancel) || null, result: str(urls?.result) || null },
+    ...(status === "unknown" ? { rawStatus: statusRaw.slice(0, 40) } : {}),
+    metrics: parseMetrics(row.metrics),
+    ...(row.data_removed === true || (status === "succeeded" && output === null) ? { outputGone: true } : {}),
   };
 }
 

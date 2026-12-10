@@ -6,8 +6,8 @@ import { estimate, lineCost, listedRateFromRaw } from "./estimate.js";
 /** A model that costs money is never priced at nothing: it has a price above 0, or none at all, which the app says. */
 const SOUND_ROLES = new Set(["speech", "sfx", "lipSync", "music"]);
 const ratesOf = (provider: string, id: string) => (provider === "replicate" ? replicateListedRates(id) : falListedRates(id));
-// Replicate's ElevenLabs Music publishes no price Riff can read, so the free app says it has none; every other pin has one.
-const UNPRICED = new Set(["replicate elevenlabs/music"]);
+// Every sound pin's page lists a price Riff reads; a pin that listed none would be named here, and the app would say so.
+const UNPRICED = new Set<string>([]);
 
 describe("sound models are never priced as free", () => {
   const pins = uniquePresetPins().filter((pin) => SOUND_ROLES.has(pin.role));
@@ -22,7 +22,7 @@ describe("sound models are never priced as free", () => {
   });
 
   it("covers speech on both providers", () => {
-    expect(pins.filter((pin) => pin.role === "speech").map((pin) => pin.provider).sort()).toEqual(["fal", "replicate"]);
+    expect([...new Set(pins.filter((pin) => pin.role === "speech").map((pin) => pin.provider))].sort()).toEqual(["fal", "replicate"]);
   });
 });
 

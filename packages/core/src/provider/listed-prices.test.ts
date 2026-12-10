@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createFalAdapter, FAL_PRICES } from "./fal/adapter.js";
 import { falTariff, parseFalPriceList, replicateListedRates, REPLICATE_LISTED_RATES } from "./listed-prices.js";
 import { parseCatalogModel } from "./models.js";
+import { providerPresets } from "./presets.js";
 import { listedRateFromRaw } from "../usage/estimate.js";
 import { estimateVideo } from "./rates.js";
 
@@ -59,7 +60,7 @@ describe("Replicate listed prices", () => {
   it("prices the tier models through the existing rate readers", () => {
     expect(listedRateFromRaw("alibaba/qwen-image-3", REPLICATE_LISTED_RATES["alibaba/qwen-image-3"]!)).toMatchObject({ unit: "image", microUsd: 30_000 });
     // A model billed by GPU time is priced by the page's typical run (read into the page rates), not a hand-kept entry.
-    expect(listedRateFromRaw("lucataco/sam3-video", replicateListedRates("lucataco/sam3-video"))).toMatchObject({ unit: "run", microUsd: 6_500 });
+    expect(listedRateFromRaw("lucataco/sam3-video", replicateListedRates("lucataco/sam3-video"))).toMatchObject({ unit: "run", microUsd: 4_200 });
     const omni = { rates: REPLICATE_LISTED_RATES["kwaivgi/kling-v3-omni-video"]! };
     const base = { durationSec: 5, resolution: "model default", mode: "reference" as const, referenceImages: 0 };
     // Pro (1080p) is the model's default mode, so an unnamed resolution is priced as pro; standard is 720p.
@@ -71,5 +72,13 @@ describe("Replicate listed prices", () => {
     expect(estimateVideo({ rates: REPLICATE_LISTED_RATES["bytedance/seedance-2.0"]! }, { ...base, resolution: "4k", generateAudio: false })).toBe(6_250_000);
     const seedance = { rates: REPLICATE_LISTED_RATES["bytedance/seedance-2.0-fast"]! };
     expect(estimateVideo(seedance, { ...base, resolution: "720p", generateAudio: false })).toBe(850_000);
+  });
+});
+
+describe("every Replicate pin has a price the estimator can use", () => {
+  it("from its page's snapshot or the hand-kept table, above nothing", () => {
+    const pins = [...new Set(providerPresets().filter((pin) => pin.provider === "replicate").map((pin) => pin.id))];
+    const unpriced = pins.filter((id) => { const rate = listedRateFromRaw(id, replicateListedRates(id)); return rate.microUsd === null || rate.microUsd <= 0; });
+    expect(unpriced).toEqual([]);
   });
 });

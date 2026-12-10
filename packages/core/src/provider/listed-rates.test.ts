@@ -44,17 +44,17 @@ describe("every paid step has a price: from the provider, else a named source", 
     const [line] = priceCallPlan([{ label: "Draft", model: "minimax/h3-max/3d-to-video", calls: 2, durationSec: 4, resolution: "480p" }], { "minimax/h3-max/3d-to-video": { model: "minimax/h3-max/3d-to-video", unit: "second", microUsd: 50_000, tariffs: FAL_LISTED_RATES["minimax/h3-max/3d-to-video"] } } as never);
     expect(line!.microUsd).toBe(1_500_000);
   });
-  it("a checking model billed by the token is priced as one typical look", () => {
-    // The page's own per-token rates ride along; the hand-kept typical look is what one run costs.
-    expect(replicateListedRates("google/gemini-3-flash")).toMatchObject({ usd_per_run: "0.005", usd_per_million_input_tokens: "0.5", usd_per_million_output_tokens: "3" });
-    expect(listedRateFromRaw("google/gemini-3-flash", replicateListedRates("google/gemini-3-flash"))).toMatchObject({ unit: "run", microUsd: 5_000 });
+  it("a checking model billed by the token is priced at the tier its calls fall in", () => {
+    // The page lists a dearer tier above 200,000 input tokens; a plan or a check sends far fewer, so the hand-kept lower tier wins.
+    expect(replicateListedRates("google/gemini-3-pro")).toMatchObject({ usd_per_million_input_tokens: "2", usd_per_million_output_tokens: "12" });
+    expect(listedRateFromRaw("google/gemini-3-pro", replicateListedRates("google/gemini-3-pro"))).toMatchObject({ unit: "run", microUsd: 48_000 });
   });
   it("a model billed by the token is priced at the named bound for one call, and a model the page lists by the run at that", () => {
-    const tokens = replicateListedRates("deepseek-ai/deepseek-v3.1");
-    expect(tokens.usd_per_million_input_tokens).toBe("0.672");
-    // The provider reports no token count, so one call is an upper bound: never "no price listed".
-    expect(listedRateFromRaw("deepseek-ai/deepseek-v3.1", tokens)).toMatchObject({ unit: "run", microUsd: 12_096 });
-    expect(listedRateFromRaw("cjwbw/depth-anything", replicateListedRates("cjwbw/depth-anything"))).toMatchObject({ unit: "run", microUsd: 21_000 });
+    const tokens = replicateListedRates("openai/gpt-oss-120b");
+    expect(tokens.usd_per_million_input_tokens).toBe("0.18");
+    // A call may report no token count, so one call is an upper bound: never "no price listed".
+    expect(listedRateFromRaw("openai/gpt-oss-120b", tokens)).toMatchObject({ unit: "run", microUsd: 3_600 });
+    expect(listedRateFromRaw("cjwbw/depth-anything", replicateListedRates("cjwbw/depth-anything"))).toMatchObject({ unit: "run", microUsd: 980 });
   });
 });
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Reads the public Replicate model pages Riff uses and records what the API does not give: what a run costs, the form's
-// inputs and output, and whether the model is online. No key, no paid call: one plain GET of each page.
-//   node scripts/replicate-model-pages.mjs [owner/name ...]     (no ids: the list in the tool)
-// Writes `.internal/replicate-models/` (one JSON per model, TABLE.md), refreshes packages/core/src/provider/replicate/page-rates.ts,
-// and keeps the pinned models' schemas in replicate/schema-snapshot.json.
+// inputs and output, and whether the model is online. No key, no paid call: one plain GET of each page, and nothing else.
+//   node scripts/replicate-model-pages.mjs                      (every model in MODEL_IDS and every one already recorded)
+//   node scripts/replicate-model-pages.mjs owner/name ...       (a few: their rows are merged into what is kept)
+// Writes `.internal/replicate-models/` (one JSON per model, TABLE.md), packages/core/src/provider/replicate/page-rates.ts, and
+// the pinned models' schemas in replicate/schema-snapshot.json. When no page could be read it writes nothing and exits 1.
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

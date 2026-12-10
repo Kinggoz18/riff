@@ -77,18 +77,41 @@ describe("presets", () => {
     expect(qualityFromRoles(picksForTier("high"))).toBe("high");
     expect(qualityFromRoles({ ...medium, image: picksForTier("high").image })).toBe("custom");
     // Medium plans with the High planner; settings saved with the old Medium planner still read as Medium.
-    expect(medium.planner).toBe("replicate:anthropic/claude-opus-4.6");
-    expect(qualityFromRoles({ ...medium, planner: "replicate:deepseek-ai/deepseek-v3.1" })).toBe("medium");
-    expect(qualityFromRoles({ ...picksForTier("low"), planner: "replicate:deepseek-ai/deepseek-v3.1" })).toBe("custom");
+    expect(medium.planner).toBe("replicate:openai/gpt-5.6-sol");
+    expect(qualityFromRoles({ ...medium, planner: "replicate:openai/gpt-5.4" })).toBe("medium");
+    expect(qualityFromRoles({ ...picksForTier("low"), planner: "replicate:openai/gpt-5.4" })).toBe("custom");
     expect(medium.videoPreview).toBe("fal:alibaba/wan-3.0/reference-to-video");
-    expect(medium.qaVision).toBe("replicate:google/gemini-3-flash");
+    expect(medium.qaVision).toBe("replicate:google/gemini-3-pro");
     expect(medium.image).toBe("replicate:bytedance/seedream-4.5");
-    expect(picksForTier("low").planner).toBe("replicate:qwen/qwen3-235b-a22b-instruct-2507");
+    expect(picksForTier("low").planner).toBe("replicate:openai/gpt-oss-120b");
     expect(picksForTier("low").qaVision).toBe("replicate:lucataco/qwen3-vl-8b-instruct");
     expect(picksForTier("low").image).toBe("replicate:alibaba/qwen-image-3");
-    expect(picksForTier("high").planner).toBe("replicate:anthropic/claude-opus-4.6");
+    expect(picksForTier("high").planner).toBe("replicate:openai/gpt-5.6-sol");
     const falPlanner = presetFor("planner", "fal", "high");
     expect(falPlanner && listedPresetId(falPlanner)).toBe("fal-ai/any-llm:anthropic/claude-sonnet-4.5");
     expect(falPlanner && presetByPick("planner", "fal", listedPresetId(falPlanner))?.name).toBe("Claude Sonnet 4.5");
+  });
+});
+
+describe("levels on one active provider", () => {
+  it("take that provider's pin for every role, and pinned versions only where a pin records one", async () => {
+    const { picksForTier, pinnedVersion, providerPresets, defaultProviderFor } = await import("./presets.js");
+    const { MODEL_ROLES } = await import("./roles.js");
+    for (const provider of ["fal", "replicate"]) {
+      for (const tier of ["low", "medium", "high"] as const) {
+        const picks = picksForTier(tier, provider);
+        for (const role of MODEL_ROLES) {
+          if (picks[role]) expect(picks[role]!.startsWith(`${provider}:`), `${provider} ${tier} ${role}`).toBe(true);
+          if (providerPresets().some((p) => p.role === role && p.provider === provider)) expect(defaultProviderFor(role, provider)).toBe(provider);
+        }
+      }
+    }
+    // Without one, the free app's picks are as before.
+    expect(picksForTier("medium", null)).toEqual(picksForTier("medium"));
+    const community = providerPresets().find((p) => p.provider === "replicate" && /^[0-9a-f]{64}$/.test(p.version));
+    if (community) expect(pinnedVersion("replicate", community.id)).toBe(community.version);
+    const official = providerPresets().find((p) => p.provider === "replicate" && p.version === p.id);
+    if (official) expect(pinnedVersion("replicate", official.id)).toBeNull();
+    expect(pinnedVersion("fal", providerPresets().find((p) => p.provider === "fal")!.id)).toBeNull();
   });
 });

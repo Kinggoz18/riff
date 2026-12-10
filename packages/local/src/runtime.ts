@@ -7,7 +7,7 @@ import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, SupportDesk, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setPaidOutputMeasure, setProviderKeySource, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
 import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
@@ -60,7 +60,9 @@ import { bindFakeJobStore } from "./provider/fake-store.js";
 import { syncProviderExtensions } from "./extensions/provider-extensions.js";
 import { SqliteExtensionStore, type ExtensionStore } from "./extensions/store.js";
 import { bundledExtensionIds, installBundledExtensions, removeExtensionFolder } from "./extensions/bundled-install.js";
-import { providerEvents, type ProviderEvents } from "./provider/provider-events.js";
+import { providerEvents, providerReportsVerifiable, type ProviderEvents, type ProviderEventSecrets } from "./provider/provider-events.js";
+import { storedOutputMeasure } from "./usage/measure.js";
+import { watchActiveProvider } from "./settings/choice-scope.js";
 
 /** Every store the runtime reads and writes. The free app keeps them in its SQLite file; another build may keep them elsewhere. */
 export type RuntimeStores = {
@@ -217,6 +219,12 @@ export function openRuntime(opts: {
   publicUrl?: string | null;
   /** How a verified report reaches the waiting call where the worker runs in another process. Default: this process. */
   announceProviderEvent?: (requestId: string) => Promise<void> | void;
+  /**
+   * What provider reports are checked with, where the service takes them. Replicate signs its reports with the account's
+   * webhook secret (`whsec_…`, from `GET /v1/webhooks/default/secret`); the online service passes it from its environment
+   * (`REPLICATE_WEBHOOK_SECRET`). Without it Replicate's requests carry no webhook and poll; Fal's need nothing here.
+   */
+  providerEventSecrets?: ProviderEventSecrets;
   /** Called every hour by the worker, after the shared upkeep. */
   onHour?: () => void;
   onShutdown?: () => void;
@@ -454,8 +462,9 @@ export function openRuntime(opts: {
             await sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir });
             if (upkeepOwner) await reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync });
           },
-          // A call's actual cost comes later, on the provider's bill: settling costs are looked up on their schedule.
-          periodic: [...(opts.periodic ?? []), {
+          // A call's actual cost comes later, on the provider's bill: settling costs are looked up on their schedule. The
+          // same clock notices a switch of the service's active provider, and forgets the old provider's prices.
+          periodic: [...(opts.periodic ?? []), { name: "active-provider", everyMs: SETTLE_SWEEP_MS, run: watchActiveProvider({ settings, dataDir }) }, {
             name: "settle-costs",
             everyMs: SETTLE_SWEEP_MS,
             run: () => settleDue({
@@ -481,11 +490,19 @@ export function openRuntime(opts: {
     engagement: opts.engagement ?? null,
     support: opts.support ?? null,
     mcp: opts.mcp ?? null,
-    providerEvents: deployment.providerEvents === "webhook" ? providerEvents({ announce: opts.announceProviderEvent }) : null,
+    providerEvents: deployment.providerEvents === "webhook" ? providerEvents({ announce: opts.announceProviderEvent, secrets: opts.providerEventSecrets }) : null,
   };
-  // Where providers report back, requests carry the address; Fal is the provider that sends reports.
+  // Where providers report back, requests carry the address: every provider whose reports this service can check (Fal
+  // always, Replicate with its webhook secret), whichever is active, so jobs still draining on the other one get theirs.
   const publicUrl = deployment.providerEvents === "webhook" ? (opts.publicUrl ?? "").replace(/\/+$/, "") : "";
-  setProviderWebhook("fal", /^https:\/\//.test(publicUrl) ? `${publicUrl}${PROVIDER_EVENT_ROUTE}/fal` : null);
+  for (const provider of ["fal", "replicate"] as const) {
+    const verifiable = /^https:\/\//.test(publicUrl) && providerReportsVerifiable(provider, opts.providerEventSecrets);
+    setProviderWebhook(provider, verifiable ? `${publicUrl}${PROVIDER_EVENT_ROUTE}/${provider}` : null);
+  }
+  // A call picked up after the service switched providers asks the provider that made it, with that provider's key.
+  setProviderKeySource((kind) => services.secrets.getText(kind));
+  // Where a provider sends no bill, a call's cost is worked out from what it made: the seconds of its stored files.
+  setPaidOutputMeasure(storedOutputMeasure({ getStorage, tmpDir: join(dataDir, "tmp") }));
   // Runs in every deployment: the bundled providers and themes are how Riff reaches its providers and draws its default theme.
   // An deployment that hides extensions starts only the providers that ship with Riff, so nothing added by hand ever runs there.
   installBundledExtensions(dataDir);
@@ -540,7 +557,8 @@ export { SqliteSecretBox, billingSecretName, secretSlot, last4FromPlain, ALLOWED
 export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.js";
 export { SettingsPreferences } from "./settings/preferences.js";
 export { readPersonChoices } from "./settings/person-choices.js";
-export { runWithChoices, scopedChoices, stampChoices } from "./settings/choice-scope.js";
+export { runWithChoices, scopedChoices, scopedProvider, setActiveProvider, stampChoices, watchActiveProvider } from "./settings/choice-scope.js";
+export { providerReportsVerifiable, verifyReplicateWebhook, type ProviderEventSecrets } from "./provider/provider-events.js";
 export { buildStorage as buildSettingsStorage };
 export { nodeSha256 } from "./hash.js";
 export { listUsage, publicUsageRow, usageForJobs, usageHeaderTotal } from "./usage/usage-api.js";

@@ -153,7 +153,9 @@ export class SqliteUsageMeter implements UsageMeter {
         .prepare("UPDATE usage_entries SET cost_source = 'reported', cost_micro_usd = ?, billing_json = ?, settle_at = NULL WHERE id = ? AND cost_source = 'settling'")
         .run(outcome.costMicroUsd, outcome.billing ? JSON.stringify(outcome.billing) : null, id);
     } else {
-      this.db.prepare("UPDATE usage_entries SET cost_source = 'not_reported', settle_at = NULL WHERE id = ? AND cost_source = 'settling'").run(id);
+      this.db
+        .prepare("UPDATE usage_entries SET cost_source = 'not_reported', billing_json = COALESCE(?, billing_json), settle_at = NULL WHERE id = ? AND cost_source = 'settling'")
+        .run(outcome.billing ? JSON.stringify(outcome.billing) : null, id);
     }
     const row = this.db.prepare("SELECT * FROM usage_entries WHERE id = ?").get(id) as UsageRow | undefined;
     return row ? toEntry(row) : null;

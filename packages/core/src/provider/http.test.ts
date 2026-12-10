@@ -125,3 +125,38 @@ describe("copyright rejections", () => {
     expect(isLikenessReject({ error: "The model ran out of memory." })).toBe(false);
   });
 });
+
+describe("provider names where the service hides them", () => {
+  it("drop any line of a provider's own words that names Replicate, Fal or their hosts", async () => {
+    const { recordProviderNames } = await import("./model-label.js");
+    const { LOCAL, ONLINE } = await import("../deployment.js");
+    const { likenessRejectedError, namesProvider, providerRejectDetail } = await import("./http.js");
+    const texts = [
+      "Replicate could not load the model weights",
+      "Output saved to replicate.delivery/xezq/abc.mp4",
+      "See replicate.com/p/abc for details",
+      "fal.media upload failed",
+      "Fal queue rejected the job",
+      "token r8_abc123 is not valid",
+    ];
+    recordProviderNames(ONLINE);
+    try {
+      for (const text of texts) {
+        expect(namesProvider(text), text).toBe(true);
+        expect(sanitizeProviderText(text), text).toBe("");
+        expect(providerRejectDetail(JSON.stringify({ detail: text })), text).toBeNull();
+        expect(likenessRejectedError(`${text}: likeness of a real person`).message, text).not.toMatch(/replicate|\bfal\b|r8_/i);
+      }
+      expect(sanitizeProviderText("The prompt is too long.")).toBe("The prompt is too long.");
+      expect(namesProvider("Use the fallback model")).toBe(false);
+    } finally {
+      recordProviderNames(LOCAL);
+    }
+    // Where people bring their own keys, the provider's words are kept (links still go).
+    expect(sanitizeProviderText("Replicate could not load https://replicate.delivery/x.mp4 now")).toBe("Replicate could not load now");
+  });
+
+  it("says a retired model is gone for good", () => {
+    expect(mapHttpStatus(410, null)).toMatchObject({ code: "provider_unavailable", httpStatus: 410, retryable: false, message: "This model is no longer offered." });
+  });
+});

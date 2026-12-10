@@ -8,6 +8,7 @@ import bananaPro from "./fixtures/image-pins/fal-ai__nano-banana-pro__edit.json"
 import banana from "./fixtures/image-pins/google__nano-banana-2.1__edit.json";
 import gptImage2 from "./fixtures/image-pins/openai__gpt-image-2.json";
 import snap from "./fal/schema-snapshot.json";
+import { REPLICATE_SCHEMA_SNAPSHOT } from "./replicate/snapshot.js";
 import { providerPresets } from "./presets.js";
 import { capabilitiesFromSchema, type OpenApiSchema } from "./schema.js";
 
@@ -22,6 +23,8 @@ const SCHEMAS: Record<string, OpenApiSchema> = {
   "fal google/nano-banana-2.1/edit": banana as OpenApiSchema,
   "fal fal-ai/nano-banana-pro/edit": bananaPro as OpenApiSchema,
   "replicate openai/gpt-image-2": gptImage2 as OpenApiSchema,
+  "replicate google/nano-banana-2.1": REPLICATE_SCHEMA_SNAPSHOT["google/nano-banana-2.1"]!,
+  "replicate google/nano-banana-pro": REPLICATE_SCHEMA_SNAPSHOT["google/nano-banana-pro"]!,
 };
 
 const STILL_CAP: Record<string, number> = {
@@ -35,6 +38,8 @@ const STILL_CAP: Record<string, number> = {
   "fal google/nano-banana-2.1/edit": 14,
   "fal fal-ai/nano-banana-pro/edit": 14,
   "replicate openai/gpt-image-2": 14,
+  "replicate google/nano-banana-2.1": 14,
+  "replicate google/nano-banana-pro": 14,
 };
 
 function stillCap(schema: OpenApiSchema): number {
@@ -45,7 +50,7 @@ function stillCap(schema: OpenApiSchema): number {
 describe("live image pin still caps", () => {
   it("covers every Image and Image edit pin we load", () => {
     const pins = providerPresets().filter((pin) => pin.role === "image" || pin.role === "imageEdit");
-    expect(pins).toHaveLength(16);
+    expect(pins).toHaveLength(20);
     const ids = [...new Set(pins.map((pin) => `${pin.provider} ${pin.id}`))].sort();
     expect(ids).toEqual(Object.keys(STILL_CAP).sort());
     for (const pin of pins) {

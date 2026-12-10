@@ -30,7 +30,7 @@ Riff Online uses fal's models.
 | --- | --- | --- |
 | [Lip sync](#lip-sync) | Sync Lipsync 2, `sync/lipsync-2` | Sync Lipsync 2, `fal-ai/sync-lipsync/v2` |
 | [Voiceover](#voiceover) | MiniMax Speech 02 Turbo, `minimax/speech-02-turbo` | ElevenLabs Turbo v2.5, `fal-ai/elevenlabs/tts/turbo-v2.5` |
-| [Sound effects](#sound-effects) | MMAudio, `zsxkib/mmaudio` | Mirelo SFX 2.0, `mirelo-ai/sfx2.0/video-to-audio` |
+| [Sound effects](#sound-effects) | Mirelo SFX 1.5, `mirelo/video-to-sfx-v1.5` (Mirelo SFX 1, `mirelo/video-to-sfx-v1`, at low quality) | Mirelo SFX 2.0, `mirelo-ai/sfx2.0/video-to-audio` |
 | [Music](#music) | Stable Audio 2.5, `stability-ai/stable-audio-2.5`; ElevenLabs Music, `elevenlabs/music`, at high quality | Stable Audio 2.5, `fal-ai/stable-audio-25/text-to-audio`; ElevenLabs Music, `fal-ai/elevenlabs/music`, at high quality |
 
 You can choose another model for any tool in Settings, Models.
@@ -73,7 +73,7 @@ Limits of the models Riff picks:
 - MiniMax Speech 02 Turbo: 10,000 characters, stated in its schema.
 - ElevenLabs Turbo v2.5: none listed, so 4,000.
 - Mirelo SFX 2.0: 2,000 characters.
-- MMAudio: none listed, so 1,500.
+- Mirelo SFX 1 and 1.5: none listed, so 1,500.
 - ElevenLabs Music: 4,100 characters.
 - Stable Audio 2.5: none listed, so 1,500.
 
@@ -115,13 +115,14 @@ Read from each model's schema and public page.
 
 | Edit | Model | Longest clip | Other limits |
 | --- | --- | --- | --- |
-| Fix, Reframe (Replicate) | Luma Modify Video, `luma/modify-video` | 30 seconds | 100 MB |
+| Fix, Reframe (Replicate, medium and high) | Kling O1 Edit, `kwaivgi/kling-o1` | 10 seconds | At least 3 seconds, 200 MB, 720 to 2160 pixels a side. Extend from a frame makes 5 or 10 seconds. |
+| Fix, Reframe (Replicate, low) | Gemini Omni 1.2 Flash, `google/gemini-omni-1.2-flash` | 15 seconds | An edit keeps the clip's length and shape. |
 | Fix, Reframe (fal) | Luma Ray 3.2, `luma/agent/ray/v3.2/video-to-video` | 10 seconds | It makes 5 or 10 seconds, so a longer part would come back short. Riff asks for the length that holds the part. |
 | Lip sync (Replicate) | Sync Lipsync 2, `sync/lipsync-2` | None stated | Sync's own service splits long clips into 30 to 40 second pieces |
 | Lip sync (fal) | Sync Lipsync 2, `fal-ai/sync-lipsync/v2` | None stated | |
-| Sound effects (Replicate) | MMAudio, `zsxkib/mmaudio` | None stated | Takes longer on longer clips |
+| Sound effects (Replicate) | Mirelo SFX 1.5 and 1, `mirelo/video-to-sfx-v1.5` and `-v1` | 10 seconds | Its page says a longer clip is cut to 10 seconds, so Riff asks for a part. |
 | Sound effects (fal) | Mirelo SFX 2.0, `mirelo-ai/sfx2.0/video-to-audio` | None stated; makes up to 600 seconds of sound | At least 1 second |
-| Upscale (Replicate, low) | Real-ESRGAN Video, `lucataco/real-esrgan-video` | None stated | MP4 only |
+| Upscale (Replicate, low) | ByteDance Video Upscaler, `bytedance/video-upscaler` | None stated | |
 | Upscale (Replicate, medium) | Topaz Video Upscale, `topazlabs/video-upscale` | None stated | Up to 60 fps |
 | Upscale (Replicate, high) | SeedVR2, `zsxkib/seedvr2` | None stated | Its page says it works on 121 frames and pads or cuts beyond that |
 | Upscale (fal, low) | ByteDance Upscaler, `fal-ai/bytedance-upscaler/upscale/video` | None stated | |
@@ -243,12 +244,12 @@ What comes back: one sound, as long as the clip.
 
 Limits:
 
-- MMAudio: at least 1 second.
+- Mirelo SFX 1 and 1.5: 1 to 10 seconds, clamped to the clip.
 - Mirelo SFX 2.0: 1 to 600 seconds, clamped to the clip; a clip under 1 second is refused.
 
 Price:
 
-- MMAudio on Replicate: $0.0077 a run.
+- Mirelo SFX on Replicate: by the second of sound, per sample; Riff asks for one sample. $0.01 a second for 1.5, $0.007 for 1.
 - Mirelo SFX 2.0: by the second of sound, per sample; Riff asks for one sample. Its page lists $0.015 a second, with a lower introductory price for a time.
 
 ## Music
@@ -304,10 +305,10 @@ None of these checks calls a paid model.
 | Lip sync | `fal-ai/sync-lipsync/v2` | checked against the schema, not run live |
 | Voiceover | `minimax/speech-02-turbo` | checked against the schema and its published voice list, and run live |
 | Voiceover | `fal-ai/elevenlabs/tts/turbo-v2.5` | checked against the schema, not run live |
-| Sound effects | `zsxkib/mmaudio` | checked against the schema and run live |
+| Sound effects | `mirelo/video-to-sfx-v1.5`, `mirelo/video-to-sfx-v1` | checked against the schema, not run live |
 | Sound effects | `mirelo-ai/sfx2.0/video-to-audio` | checked against the schema, not run live |
 | Music | `stability-ai/stable-audio-2.5` | checked against the schema |
-| Music | `elevenlabs/music` | not checked: no published schema |
+| Music | `elevenlabs/music` | checked against the schema |
 | Music | `fal-ai/stable-audio-25/text-to-audio` | checked against the schema, not run live |
 | Music | `fal-ai/elevenlabs/music` | checked against the schema, not run live |
 

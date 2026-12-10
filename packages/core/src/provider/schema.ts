@@ -147,7 +147,7 @@ const IMAGE_MANY = new Set([
   "image_urls",
   "reference_image_urls",
 ]);
-const VIDEO_ONE = new Set(["video", "media", "input_video", "reference_video", "start_video", "source_video", "input_image_or_video", "video_url", "video_path"]);
+const VIDEO_ONE = new Set(["video", "media", "input_video", "reference_video", "start_video", "source_video", "input_image_or_video", "video_url", "video_path", "base_video"]);
 const VIDEO_MANY = new Set(["videos", "reference_videos", "video_urls", "reference_video_urls"]);
 const AUDIO_ONE = new Set(["audio", "input_audio", "audio_url", "audio_file"]);
 const IMAGE_COUNT_KEYS = ["num_images", "n", "num_outputs", "number_of_images"] as const;
@@ -808,6 +808,26 @@ function modelAboutText(schema: OpenApiSchema | null | undefined): string {
   return [info?.description, info?.["x-fal-metadata"]?.about].filter((part): part is string => typeof part === "string").join("\n");
 }
 
+/**
+ * The clips a Replicate model takes, where its page or readme states a limit its schema does not (Replicate's schemas carry no
+ * `x-fal` block). They fill only what the schema leaves open, for a model that takes a clip at all. Each line names its source.
+ * A limit the schema's own words already state is read from them (Kling O1 Edit's "3-10s duration, max 200MB", Kling 4.0
+ * Flash's "3-20 seconds ... max 300MB"), so it is not repeated here.
+ */
+export const REPLICATE_CLIP_LIMITS: Readonly<Record<string, Partial<SourceClipLimits>>> = {
+  // https://replicate.com/kwaivgi/kling-v3-omni-video/readme fetched 2026-10-27.
+  "kwaivgi/kling-v3-omni-video": { min: 3, max: 10, sizeMb: 200, pxRange: [720, 2160] },
+  // https://replicate.com/kwaivgi/kling-v4.0/readme fetched 2026-12-10: "all input videos together can't add up to more than
+  // 30 seconds". Each clip's own limits (3 to 30 seconds, 700 to 4553 pixels, 300 MB) are in its schema.
+  "kwaivgi/kling-v4.0": { totalMax: 30 },
+  // https://replicate.com/mirelo/video-to-sfx-v1.5/readme fetched 2026-12-10: "max 10 seconds"; a longer clip is cut to 10, so
+  // its sound would stop there. Both versions' pages, read the same day, say each run makes 10-second sound effects.
+  "mirelo/video-to-sfx-v1.5": { max: 10 },
+  "mirelo/video-to-sfx-v1": { max: 10 },
+  // https://replicate.com/bria/video-remove-background/readme fetched 2026-12-10: at most 60 seconds, up to 16,000 pixels a side.
+  "bria/video-remove-background": { max: 60 },
+};
+
 export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, modelId = ""): VideoLimits {
   const props = inputProps(schema);
   const duration = props.duration ?? props.seconds;
@@ -866,13 +886,9 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
     // (max 2 images with end frame)". Its schema does not say it.
     output.referenceSettings = { excludedResolutions: ["4k"], maxReferenceImages: 4, maxWithEndFrame: 0 };
     if (!props.resolution && props.mode) output.resolutions = [...new Set(Object.values(output.modeResolutions))];
-    if (sourceClip.count) { sourceClip.min ??= 3; sourceClip.max ??= 10; sourceClip.sizeMb ??= 200; sourceClip.pxRange ??= [720, 2160]; }
   }
   // https://replicate.com/kwaivgi/kling-v4.0 fetched 2026-11-04: up to 10 images across start, middle, end and reference inputs.
-  if (modelId === "kwaivgi/kling-v4.0") {
-    output.referenceSettings = { maxReferenceImages: 10 };
-    if (sourceClip.count) { sourceClip.min ??= 3; sourceClip.max ??= 30; sourceClip.totalMax ??= 30; sourceClip.sizeMb ??= 300; sourceClip.pxRange ??= [700, 4553]; }
-  }
+  if (modelId === "kwaivgi/kling-v4.0") output.referenceSettings = { maxReferenceImages: 10 };
   // Public Recast motion-control schemas fetched 2026-10-28:
   // Replicate kwaivgi/kling-v3-motion-control and Fal kling-video/v3/{standard,pro}/motion-control.
   // Appearance is one still; motion is one clip. character_orientation=video accepts up to 30 s.
@@ -880,6 +896,16 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
     output.modeResolutions = { ...listedModeDefaults(props.mode, { std: "720p", standard: "720p", pro: "1080p" }), ...output.modeResolutions };
     if (!props.resolution && props.mode) output.resolutions = [...new Set(Object.values(output.modeResolutions))];
     if (sourceClip.count) { sourceClip.min ??= 3; sourceClip.max ??= 30; sourceClip.sizeMb ??= 100; sourceClip.pxRange ??= [340, 3850]; }
+  }
+  // Where the model's page states its clip limits and its schema does not (see REPLICATE_CLIP_LIMITS), for a model that takes a
+  // clip at all (one clip, or a list of them whose length it does not state).
+  const stated = REPLICATE_CLIP_LIMITS[modelId];
+  if (stated && fields.length) {
+    sourceClip.min ??= stated.min ?? null;
+    sourceClip.max ??= stated.max ?? null;
+    sourceClip.totalMax ??= stated.totalMax ?? null;
+    sourceClip.sizeMb ??= stated.sizeMb ?? null;
+    sourceClip.pxRange ??= stated.pxRange ?? null;
   }
   // https://replicate.com/google/veo-3.1/api/schema fetched 2026-10-27.
   // Used only by callers without a loaded schema; loaded fields remain authoritative.
