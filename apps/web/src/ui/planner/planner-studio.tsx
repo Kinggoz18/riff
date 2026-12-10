@@ -30,6 +30,11 @@ import { isBlockedShot, layoutPeople, samePerson,
   jobNeedsYou,
   outcomeLabel,
   progressCopy,
+  BRIEF_MEDIA,
+  mediaMix,
+  mediaUseLine,
+  startPictures,
+  templatesForMedia,
   type BudgetCaps,
   type Shot,
 } from "@riff/core";
@@ -70,6 +75,7 @@ import { PriceLine } from "@/ui/price-line";
 import { Select } from "@/ui/select";
 import { useEstimate, type EstimateQuery } from "@/ui/use-estimate";
 import { takePlannerIdea } from "@/ui/generate/handoff";
+import { takePlanMedia, type PlanPicture } from "./plan-media";
 import { ImproveButton } from "@/ui/generate/harness-bar";
 import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
 import { Versions, type Version } from "./versions";
@@ -244,6 +250,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const untouchedStarter = starter !== null && short === starter;
   const [incomingBrief, setIncomingBrief] = useState(false);
   const [templateAspect, setTemplateAspect] = useState<string | null>(null);
+  // Pictures brought on Home with the idea: they go into the plan with it. A kind that sells a product takes the first as the
+  // product, saved to the project's cast once the project is read (`broughtProduct`).
+  const [planPictures, setPlanPictures] = useState<PlanPicture[]>([]);
+  const [pendingProduct, setPendingProduct] = useState<ReferenceUse | null>(null);
+  const [broughtProduct, setBroughtProduct] = useState(false);
   // An idea sent from Home, search or a template fills the box once, then is forgotten.
   useEffect(() => {
     const pending = takePlannerIdea();
@@ -252,10 +263,24 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     const written = pending.template ? `${pending.idea}\n\nAim for ${pending.template.shots} shots.${pending.template.music ? " Cut to the beat." : ""}` : pending.idea;
     setShort(written);
     if (pending.template) setStarter(written);
-    setTemplateAspect(pending.template?.aspect ?? null);
+    const media = takePlanMedia(pending.idea);
+    // The film's shape follows the brought media where they make it clear, else the kind's own.
+    setTemplateAspect(media?.aspect ?? pending.template?.aspect ?? null);
+    if (media) {
+      const asProduct = pending.template?.media.pictures === "product";
+      setPendingProduct(asProduct ? media.pictures[0]!.use : null);
+      setBroughtProduct(asProduct);
+      setPlanPictures(asProduct ? media.pictures.slice(1) : media.pictures);
+    }
     // A template is a format: it shapes the plan, and Plan options shows what it asks for.
     if (pending.template) { setFormat(pending.template.id); if (pending.template.needs.length) setPlanOptionsOpen(true); }
   }, []);
+  // A product brought on Home becomes the project's product once the project has been read, as Plan options' Product sets it.
+  useEffect(() => {
+    if (!pendingProduct || projectContext.state !== "ready") return;
+    setPendingProduct(null);
+    setProduct(pendingProduct);
+  }, [pendingProduct, projectContext.state]);
   const [planOutput, setPlanOutput] = useState<PlanOutput>("shots");
   const [renderOutput, setRenderOutput] = useState<RenderOutput>("draft");
   const [pickedShots, setPickedShots] = useState<string[]>([]);
@@ -447,11 +472,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         return false;
       }
       edits.invalidateReads();
-      if (body.action === "select-project") { setSelectedId(null); setShort(""); setFormat(null); setTemplateAspect(null); setIncomingBrief(false); setPlanOutput("shots"); setRenderOutput("draft"); setReviewShotId(null); }
+      if (body.action === "select-project") { setSelectedId(null); setShort(""); setFormat(null); setTemplateAspect(null); setIncomingBrief(false); setPlanOutput("shots"); setRenderOutput("draft"); setReviewShotId(null); setPlanPictures([]); setBroughtProduct(false); }
       // A plan that started is no longer "re-plan needed", whichever button started it (the dock, or Replace this plan
       // after the question): the dock then follows the new plan with no reload.
       if (["plan", "story-help", "variants"].includes(String(body.action))) { setIncomingBrief(false); setTemplateAspect(null); setReplan(false); setReplanFrom(null); }
-      if (body.action === "clear-script") { setSelectedId(null); setShort(""); setFormat(null); setTemplateAspect(null); setIncomingBrief(false); setReviewJobId(undefined); }
+      if (body.action === "clear-script") { setSelectedId(null); setShort(""); setFormat(null); setTemplateAspect(null); setIncomingBrief(false); setReviewJobId(undefined); setPlanPictures([]); setBroughtProduct(false); }
       if (body.action === "load-recipe") { setRenderOutput("draft"); setReviewShotId(null); }
       if (body.action === "select-project" && typeof body.projectId === "string") projectRef.current = body.projectId;
       // A plan may start a new project, so the page follows wherever it landed. Alternatives are made beside the project on
@@ -615,19 +640,36 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     sound && sound.effects === false && clipsReady && !stitchDone ? { id: "effects", action: "set-effects" as const, label: "Ambience and effects are" } : null,
     sound && sound.endPictures === false && shots.length > 0 && !clipsReady ? { id: "end-pictures", action: "set-end-pictures" as const, label: "End pictures are" } : null,
   ].filter((row): row is NonNullable<typeof row> => Boolean(row));
-  const formatBlocked = formatBlocker(planTemplate(format), { product: !!productItem(projectContext.cast), track: !!sound?.music });
+  // A product brought on Home counts as added while it is being saved, so planning does not ask for one it already has.
+  const formatBlocked = formatBlocker(planTemplate(format), { product: !!productItem(projectContext.cast) || Boolean(pendingProduct), track: !!sound?.music });
+  // What was brought with the brief: the kinds that suit it in Plan options (the chosen one stays listed), and one line on how
+  // the plan uses it, said as it really is used.
+  const broughtPictures = planPictures.length + (broughtProduct ? 1 : 0);
+  const suitedKinds = templatesForMedia(mediaMix({ pictures: broughtPictures, clips: 0 }));
+  const chosenKind = planTemplate(format);
+  const formatKinds = chosenKind && !suitedKinds.includes(chosenKind) ? [...suitedKinds, chosenKind] : suitedKinds;
+  // A kind that starts from a picture moves the brought photo itself: the plan's first shot starts from it, with no picture made.
+  const startUses = startPictures(chosenKind?.media ?? BRIEF_MEDIA, planPictures);
+  const broughtLine = broughtPictures ? mediaUseLine({ ...BRIEF_MEDIA, pictures: broughtProduct ? "product" : startUses.length ? "start" : "cast" }, { pictures: broughtPictures, clips: 0 }) : null;
+  // Shots that start from a brought photo need no picture: Make pictures leaves them out of its count and its price, and says so.
+  const broughtAssets = new Set(planPictures.flatMap(row => row.assetId ? [row.assetId] : []));
+  const fromPhoto = shots.filter(shot => takesPicture(shot) && shot.startImageAssetId && broughtAssets.has(shot.startImageAssetId));
+  const fromPhotoLine = fromPhoto.length ? ` ${fromPhoto.length === 1 ? `Shot ${fromPhoto[0]!.index + 1} starts` : `${fromPhoto.length} shots start`} from your photo, so no picture is made for ${fromPhoto.length === 1 ? "it" : "them"}.` : "";
   let generation: GenerationReview | null = null;
   if (isPlanning) {
     const alternatives = output === "alternatives";
     generation = {
       title: alternatives ? "Generate 3 alternative plans" : output === "story" ? "Generate a story and shot plan" : "Generate a shot plan",
-      detail: alternatives ? "Creates three separate AI shot plans, one planning request each. Review and choose a plan before generating media." : output === "story" ? "AI writes a story and shot list. Review them before generating images or video." : "AI turns your brief into shot descriptions. Review them before generating images or video.",
-      body: { ...(replan && !incomingBrief && changedNow.length && pieces.length === shots.length ? { replanIndices: changedNow } : {}), action: alternatives ? "variants" : output === "story" ? "story-help" : "plan", short, format, genre, ...(templateAspect ? { aspectRatio: templateAspect } : {}) },
+      detail: `${alternatives ? "Creates three separate AI shot plans, one planning request each. Review and choose a plan before generating media." : output === "story" ? "AI writes a story and shot list. Review them before generating images or video." : "AI turns your brief into shot descriptions. Review them before generating images or video."}${startUses.length && !alternatives ? " Shot 1 starts from your photo as it is, so no picture is made or paid for it." : ""}`,
+      // Pictures brought with the brief go into the plan beside the project's own cast and places.
+      body: { ...(replan && !incomingBrief && changedNow.length && pieces.length === shots.length ? { replanIndices: changedNow } : {}), action: alternatives ? "variants" : output === "story" ? "story-help" : "plan", short, format, genre, ...(templateAspect ? { aspectRatio: templateAspect } : {}),
+        ...(planPictures.length ? { references: [...(data?.project.world.defaults?.references ?? []), ...planPictures.map(row => row.use)] } : {}),
+        ...(startUses.length && !alternatives ? { starts: startUses.map(row => row.use) } : {}) },
       estimate: { kind: "plan", count: alternatives ? 3 : 1, ...(alternatives ? {} : { planReview: true }) },
       issue: !canPlan ? "Add a planning key in Settings." : !short.trim() ? "Describe the short and plan the shots." : alternatives && !format ? "Choose a format for the three alternatives." : formatBlocked,
     };
   } else if (shouldPicture) {
-    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} end ${endsDue.length === 1 ? "picture" : "pictures"}`, detail: firstNames.length ? `${firstNames.join(", ")} first, then ${thenWhat}.` : missingPictures.length ? "Makes the missing shot pictures before you make clips." : "Each shot that lands on a pose gets the picture it ends on, made from its start picture.", body: { action: "missing-pictures" }, estimate: { kind: "image", count: (missingPictures.length || endsDue.length) + castFirst.length, hasReferences: defaultRefs.length > 0, pictureCheck: true }, issue: !data?.canImage ? "Add an image key in Settings." : null };
+    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} end ${endsDue.length === 1 ? "picture" : "pictures"}`, detail: `${firstNames.length ? `${firstNames.join(", ")} first, then ${thenWhat}.` : missingPictures.length ? "Makes the missing shot pictures before you make clips." : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures" }, estimate: { kind: "image", count: (missingPictures.length || endsDue.length) + castFirst.length, hasReferences: defaultRefs.length > 0, pictureCheck: true }, issue: !data?.canImage ? "Add an image key in Settings." : null };
   } else if (voicesDue && (clipsReady || sound!.canSpeak) && !stitchDone && renderOutput === "draft") {
     // Voices come before the clips: a talking shot is then made at its voice's length. Clips already made stay as they are.
     const unvoiced = sound!.voiceDefaults ?? 0;
@@ -888,6 +930,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       ] },
     ];
   }
+  /** The product the short sells, as Plan options' Product sets it: a cast item with its own photo, kept as pictured. */
+  function setProduct(use: ReferenceUse | null) {
+    const rest = projectContext.cast.filter(item => item.kind !== "product");
+    void projectContext.save({ cast: use ? [...rest, { id: `cast_product_${use.source.id}`, name: "The product", kind: "product", sourceId: use.source.id, references: [{ ...use, role: "object", strength: 1, character: "The product" }], sheetAssetId: use.source.type === "asset" ? use.source.id : null, viewAssetIds: [], description: "", pin: "named", identityAssets: [] }] : rest }).then(() => load());
+  }
   /** Runs at once; Undo writes each shot's own cast and look back. */
   function applyCastAndLook() {
     const before = shots.map(shot => ({ id: shot.id, references: shot.references, stylePresetId: shot.stylePresetId ?? null }));
@@ -909,6 +956,13 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     <Canvas className={view === "watch" ? "plan-watch-canvas" : view === "script" ? "plan-script-canvas" : "plan-board-canvas"}>
       {!data ? <EmptyState>Loading your project…</EmptyState> : view === "script" ? showBrief ? <div className="plan-brief">
         <label className="label" htmlFor="short">Brief or script</label><textarea id="short" value={short} data-starter={untouchedStarter ? "" : undefined} onFocus={event => { if (untouchedStarter) event.currentTarget.select(); }} onChange={event => { setShort(event.target.value); if (starter !== null && event.target.value !== starter) setStarter(null); }} placeholder="Describe the short you want to make." className="field-area" />
+        {broughtLine ? <div className="flex flex-wrap items-center gap-2" data-plan-media="">
+          {planPictures.length ? <ul className="home-refs" aria-label="Pictures for this plan">{planPictures.map(row => <li key={`${row.use.source.type}:${row.use.source.id}`} className="home-ref">
+            {row.thumb ? <img src={row.thumb} alt="" width={32} height={32} /> : <span className="home-ref-blank" aria-hidden="true" />}<span className="truncate text-xs">{row.name}</span>
+          </li>)}</ul> : null}
+          <p className="text-sm text-muted">{broughtLine}</p>
+          {planPictures.length ? <button type="button" className="btn-quiet min-h-11" disabled={busy} onClick={() => setPlanPictures([])}>{planPictures.length === 1 ? "Leave it out" : "Leave them out"}</button> : null}
+        </div> : null}
         {!shots.length ? <button type="button" className="btn-quiet" onClick={() => { setIncomingBrief(false); setTemplateAspect(null); goStep("shots"); }}>Skip, add shots myself</button> : <button type="button" className="btn-quiet" onClick={() => { setIncomingBrief(false); setTemplateAspect(null); setShort(data.project.world.logline); }}>Return to project script</button>}
       </div> : <div className="plan-script-stack">
         {filmLine}
@@ -1150,7 +1204,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
             onSound={next => saveSound(next)}
             onApproveFilm={on => { if (!data?.project) return; void sendJson("/api/planner", "POST", { action: "set-approve-film", projectId: data.project.id, on }).then(got => { if (!got.ok) setError({ message: got.message, hint: got.hint }); else void load(); }); }}
             approveFilm={data?.film?.gate === true}
-            onProduct={use => { const rest = projectContext.cast.filter(item => item.kind !== "product"); void projectContext.save({ cast: use ? [...rest, { id: `cast_product_${use.source.id}`, name: "The product", kind: "product", sourceId: use.source.id, references: [{ ...use, role: "object", strength: 1, character: "The product" }], sheetAssetId: use.source.type === "asset" ? use.source.id : null, viewAssetIds: [], description: "", pin: "named", identityAssets: [] }] : rest }).then(() => load()); }} />
+            kinds={formatKinds} onProduct={setProduct} />
           <div className="plan-options-fields">
             <div>
               <FieldLabel htmlFor="idea-aspect">Aspect ratio</FieldLabel>

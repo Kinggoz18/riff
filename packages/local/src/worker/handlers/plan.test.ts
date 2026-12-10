@@ -16,6 +16,7 @@ import { resetWorkerForTests } from "../loop.js";
 import { clearHandlers } from "../registry.js";
 import { enqueuePlanJob } from "../../jobs/plan-api.js";
 import { voiceLines } from "../../jobs/planner-sound.js";
+import { needsShotPicture } from "../../jobs/shot-pictures.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -535,6 +536,47 @@ describe("plan handler", () => {
     expect(shots[0]!.spec?.subjects?.map((row) => row.label).sort()).toEqual(["Maya", "the light blue smartphone"]);
     expect(shots[0]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(true);
     expect(shots[1]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(false);
+  });
+
+  /** A photo the person brought, kept as an upload of `ownerId`. */
+  async function broughtPhoto(s: ReturnType<typeof openLocal>, id: string, ownerId = "local"): Promise<ReferenceUse> {
+    const bytes = fakeStillBytes(); const key = `assets/${ownerId}/${id.toLowerCase()}/original.png`;
+    await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id, ownerId, kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 96, durationSec: null, posterKey: null, createdAt: NOW });
+    return { source: { type: "asset", id }, role: "identity", strength: 0.8 };
+  }
+
+  it("Photo to life starts its first shot from the brought photo itself, as a picked start picture, so no picture is made for it", async () => {
+    const { shots } = await runPlan("[plan] Bring my photo to life.", async (s) => {
+      const use = await broughtPhoto(s, "ast_PORTRAIT");
+      return { format: "photo-to-life", references: [use], starts: [use] } as never;
+    });
+    expect(shots.length).toBeGreaterThan(1);
+    expect([shots[0]!.startFrom, shots[0]!.startImageAssetId, shots[0]!.cut]).toEqual(["image", "ast_PORTRAIT", "hard"]);
+    expect(needsShotPicture(shots[0]!)).toBe(false);
+    // Only the first shot starts from it: the others are pictured as usual, from the plan's cast and the first shot's picture.
+    expect(shots.slice(1).map((shot) => [shot.startFrom, shot.startImageAssetId])).toEqual(shots.slice(1).map(() => ["blank", null]));
+  });
+
+  it("Product demo with one photo keeps it as the product and never as a first frame, even when one is sent", async () => {
+    const { shots, project } = await runPlan("[plan] A bottle demo.", async (s) => {
+      const use = await broughtPhoto(s, "ast_BOTTLEPIC");
+      const product = { id: "cast_product_ast_BOTTLEPIC", name: "The product", kind: "product", sourceId: "ast_BOTTLEPIC", references: [{ ...use, role: "object", strength: 1, character: "The product" }], sheetAssetId: "ast_BOTTLEPIC", viewAssetIds: [], description: "", pin: "named", identityAssets: [] };
+      const p = await s.repository.saveProject({ id: "prj_bottle", ownerId: "local", title: "Demo", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "product-demo", shots: [], memory: { revision: 1, cast: [product], look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+      // The kind's own setting decides: a product kind's photo is the product, whatever the request says.
+      return { projectId: p.id, format: "product-demo", starts: [use] } as never;
+    });
+    expect(shots.map((shot) => [shot.startFrom, shot.startImageAssetId])).toEqual(shots.map(() => ["blank", null]));
+    expect(needsShotPicture(shots[0]!)).toBe(true);
+    expect(project.world.memory!.cast.filter((item) => item.kind === "product").map((item) => item.sourceId)).toEqual(["ast_BOTTLEPIC"]);
+  });
+
+  it("a start picture is used only when it is the person's own picture", async () => {
+    const { shots } = await runPlan("[plan] Bring my photo to life.", async (s) => {
+      const use = await broughtPhoto(s, "ast_THEIRS", "someone-else");
+      return { format: "photo-to-life", starts: [use] } as never;
+    });
+    expect([shots[0]!.startFrom, shots[0]!.startImageAssetId]).toEqual(["blank", null]);
   });
 
   it("a short that moves between places gives each shot its own setting and keeps no single place for all", async () => {

@@ -1,4 +1,7 @@
 import type { AspectRatio } from "../types.js";
+import { suitedTo, type FormatMedia, type MediaMix } from "./media.js";
+
+export * from "./media.js";
 
 /** What a format needs on the brief. `product` and `track` are required; `presenter` is a person, with a picture optional. */
 export type FormatNeed = "product" | "track" | "presenter";
@@ -41,43 +44,86 @@ export type PlanTemplate = {
   captions: boolean;
   /** The format ends on a written line, such as a call to action. */
   endCard: boolean;
+  /**
+   * What this kind is started from, and what it makes of it: the combinations of brought pictures and clips it suits (and its
+   * place in the list for each), and what a picture or a clip becomes. With nothing brought, only kinds that suit `none` show.
+   */
+  media: FormatMedia;
 };
 
 export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
   {
     id: "ugc-ad", label: "UGC ad", aspect: "9:16", shots: 5, seconds: [15, 35], needs: ["product", "presenter"], moves: false, talking: "lines", sound: "bed", captions: false, endCard: true,
+    media: { suits: { none: 1, picture: 3, pictures: 5 }, pictures: "product", clips: null },
     idea: "A short phone-shot ad: a creator shows the product in real life, says what they like about it, and ends on a clear line.",
     styledWords: [["Vertical handheld footage, self-filmed at arm's length, natural light.", "Vertical frame, staged as if the presenter holds the camera at arm's length."]],
     rules: "Format: UGC ad. Vertical handheld footage, self-filmed at arm's length, natural light. The first shot is the hook and lands within 2 seconds. One presenter talks straight to camera holding or using the product in most shots, and is heard in most of them. Keep the product exactly as pictured, never redesign it. End on one clear line with the product in frame. Describe the camera only by its framing, distance and movement: whatever films the short is never in the picture.",
   },
   {
     id: "influencer", label: "Influencer", aspect: "9:16", shots: 6, seconds: [20, 45], needs: ["presenter"], moves: true, talking: "lines", sound: "bed", captions: false, endCard: false,
+    media: { suits: { none: 2, picture: 5, pictures: 6 }, pictures: "cast", clips: null },
     idea: "A day-in-the-life clip: the influencer walks and talks through their routine, with quick cuts between places.",
     styledWords: [["Vertical, walk and talk, handheld.", "Vertical, walk and talk, framed as if held at arm's length."]],
     rules: "Format: Influencer. Vertical, walk and talk, handheld. Quick hard cuts between two to four places. The same presenter in the same outfit in every shot unless the brief says otherwise or the shot calls for other clothes (a swim, a bed, a gym). They talk as they go.",
   },
   {
     id: "explainer", label: "Explainer", aspect: "16:9", shots: 6, seconds: [30, 60], needs: [], moves: true, talking: "narration", sound: "bed", captions: false, endCard: true,
+    media: { suits: { none: 3, pictures: 3 }, pictures: "cast", clips: null },
     idea: "A calm explainer: state the problem, show the idea step by step with simple visuals, and finish on the result.",
     styledWords: [["simple visuals a camera can show", "simple visuals the style can show"]],
     rules: "Format: Explainer. Calm and clear, one idea per shot, simple visuals a camera can show. A narrator is heard and not seen: put the narration for each shot in dialogue with who set to Narrator. Nobody on screen speaks.",
   },
   {
     id: "music-video", label: "Music video", aspect: "16:9", shots: 8, music: true, needs: ["track", "presenter"], moves: true, talking: "none", sound: "track", captions: false, endCard: false,
+    media: { suits: { none: 4, picture: 6 }, pictures: "cast", clips: null },
     idea: "A music video: a performer in a few striking places, cutting on the beat, ending on a held final image.",
     rules: "Format: Music video. A performer in a few striking places, performance shots between story moments. No spoken lines: the track is the only sound. Plan shots that fill the track's length, cutting on the beat, and end on a held final image.",
   },
   {
     id: "product-demo", label: "Product demo", aspect: "16:9", shots: 5, seconds: [20, 45], needs: ["product"], moves: false, talking: "narration", sound: "bed", captions: false, endCard: true,
+    media: { suits: { none: 5, picture: 2, pictures: 4 }, pictures: "product", clips: null },
     idea: "A product demo: show the item, then each feature in use, then the item again with its name.",
     rules: "Format: Product demo. Open on the product as the hero, then one shot per feature in use, then the product again. Keep the product exactly as pictured in every shot, never redesign it. A narrator is heard and not seen: put each shot's narration in dialogue with who set to Narrator.",
   },
   {
     id: "short-story", label: "Short story", aspect: "16:9", shots: 6, seconds: [30, 75], needs: [], moves: true, talking: "lines", sound: "bed", captions: false, endCard: false,
+    media: { suits: { none: 6, picture: 4, pictures: 2 }, pictures: "cast", clips: null },
     idea: "A short story with a beginning, a turning point and an end, told through one character in one place.",
     rules: "Format: Short story. A beginning, a turning point and an end. Inside one scene, cut between angles with hard cuts that keep the same place, light and clothes; use continue only when a shot carries straight on from the last frame with the same camera. Hard cut between scenes. Characters may speak short lines when it helps the story; a conversation cuts between the speakers, one speaker per shot.",
   },
+  // Started from what the person brings: offered only once something is brought, so a start from words lists the six above.
+  {
+    id: "photo-to-life", label: "Bring a photo to life", aspect: "16:9", shots: 3, seconds: [8, 20], needs: [], moves: false, talking: "none", sound: "bed", captions: false, endCard: false,
+    // The photo itself moves: the first shot starts from it as it is. Photo story keeps its photos as cast instead: the planner
+    // writes each shot without seeing them, so a photo set as some later shot's first frame could fight that shot's words.
+    media: { suits: { picture: 1 }, pictures: "start", clips: null },
+    idea: "Bring my photo to life: what is in it starts to move, a little more in each shot, and the last shot holds on the moment.",
+    rules: "Format: Photo to life. The film starts from the attached photo itself: the first shot opens on it exactly as it is and lets what is in it begin to move. Every later shot keeps its people, things, place and light exactly as pictured, never redesigned, and moves a little more, with gentle and believable motion. Nobody speaks. End on a held moment.",
+  },
+  {
+    id: "photo-story", label: "Turn photos into a film", aspect: "16:9", shots: 6, seconds: [20, 45], needs: [], moves: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    media: { suits: { pictures: 1 }, pictures: "cast", clips: null },
+    idea: "A short film made from my photos: the people, things and places in them become one small story, told with gentle movement and a calm pace.",
+    rules: "Format: Photo story. The attached photos are the film's people, things and places: keep each exactly as pictured, never redesign it. Tell one small story through them, one moment per shot, and show every photo's place or subject at least once. Gentle movement and a calm pace. Nobody speaks.",
+  },
+  {
+    id: "clip-cut", label: "Cut my clips into a film", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    media: { suits: { clip: 1, clips: 1 }, pictures: "hold", clips: "cut-in" },
+    idea: "My clips cut into one film, in the order I added them, ready to trim, add text and music, and export.",
+    rules: "Format: Cut my clips. The person's own clips are the film's shots, in the order they were added. Plan a new shot only where the brief asks for one, and match it to the clips around it: the same place, light and people.",
+  },
+  {
+    id: "clips-and-photos", label: "Mix my clips and photos", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    media: { suits: { "clips-and-pictures": 1 }, pictures: "hold", clips: "cut-in" },
+    idea: "My clips and photos in one film, in the order I added them: each photo holds for a moment between the clips.",
+    rules: "Format: Clips and photos. The person's own clips and photos are the film, in the order they were added, and each photo holds on screen for a moment. Plan a new shot only where the brief asks for one, and match it to the clips and photos around it: the same place, light and people.",
+  },
 ];
+
+/** The kinds of film to start from with what was brought, best first. With nothing brought, the six that start from words. */
+export function templatesForMedia(mix: MediaMix): PlanTemplate[] {
+  return suitedTo(PLAN_TEMPLATES, mix);
+}
 
 export function planTemplate(id: string | null | undefined): PlanTemplate | null {
   return PLAN_TEMPLATES.find((t) => t.id === id) ?? null;

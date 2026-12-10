@@ -6,6 +6,7 @@ import {
   type PlannedShot,
   adFormat,
   planTemplate,
+  startPictures,
   speechSeconds,
   speakableParts,
   speechRules,
@@ -1024,6 +1025,17 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // Each shot is set in its scene's place, named or not: the plan's own places, else the project's.
     const knownPlaces = [...planPlaces.map((row) => ({ name: row.name, setting: row.setting, lighting: row.lighting })), ...(memory.places ?? []).filter((row) => !planPlaces.some((own) => own.name.toLowerCase() === row.name.toLowerCase())).map((row) => ({ name: row.name, setting: "", lighting: "" }))];
     const placed = isIdea ? shotPlaces(plannedShots, knownPlaces) : plannedShots.map(() => null);
+    // A kind that starts from a picture (Photo to life) moves the person's own photo: the first new shots that take a picture
+    // start from the pictures brought for it, as a person picking a start picture does, so no picture is made for them. The
+    // kind's own setting says whether and how many; a kind that does not start from a picture ignores any sent.
+    const startKind = planTemplate(payload.format);
+    const startAssets: string[] = [];
+    if (startKind && !payload.baseShots?.length && !payload.replanIndices?.length) {
+      for (const use of startPictures(startKind.media, payload.starts ?? [])) {
+        const asset = await pictureAsset(deps.repository, job.ownerId, use.source);
+        if (asset) startAssets.push(asset.id);
+      }
+    }
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
       // Each shot is set in one scene picture, or none, and may show a place in it or leave the landmark out.
@@ -1037,6 +1049,9 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       if (payload.replanIndices?.length && !payload.replanIndices.includes(i)) continue;
       const prior = payload.replanIndices?.length ? existing[i] : undefined;
       const shotId = prior?.id ?? newId("shot", deps.clock);
+      const index = prior?.index ?? kept + i;
+      // Shot 1 and every hard cut take a picture (`takesPicture`); the first of them take the brought pictures, in order.
+      const startAsset = index === 0 || cut === "hard" ? startAssets.shift() ?? null : null;
       // A "static" pick next to words that move the camera asked for both; the words win and the pick is cleared.
       // The words then choose the pick they name (a push in), or carry a move no pick has; a shot with still words and no pick is still.
       const cameraPicked = planned.cameraPreset === "static" && planned.cameraMotion && !STILL_CAMERA.test(planned.cameraMotion) ? cameraPresetForWords(planned.cameraMotion, cameras) : planned.cameraPreset ?? cameraPresetForWords(planned.cameraMotion ?? "", cameras);
@@ -1064,7 +1079,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const authored: import("@riff/core").Shot = {
         id: shotId,
         projectId: payload.projectId,
-        index: prior?.index ?? kept + i,
+        index,
         title: `Shot ${kept + i + 1}`,
         // The cast sentence takes its own line so a shot's "Ends with:" line, which the next shot continues from, stays clean.
         prompt: [[withDirections(planned, fieldSizes.motion), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast)].filter(Boolean).join("\n"), settingLine(sceneSet, at)].filter(Boolean).join(" "),
@@ -1072,8 +1087,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         durationSec: madeSec,
         cameraPresetId: cameraPreset,
         stylePresetId: payload.baseShots?.[i]?.stylePresetId ?? payload.baseShots?.[0]?.stylePresetId ?? project.world.defaults?.stylePresetId ?? null,
-        startFrom: "blank",
-        startImageAssetId: null,
+        startFrom: startAsset ? "image" : "blank",
+        startImageAssetId: startAsset,
         mood: planned.mood,
         lighting: planned.lighting,
         framing: planned.framing ?? "",

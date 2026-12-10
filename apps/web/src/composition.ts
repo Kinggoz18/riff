@@ -1200,6 +1200,8 @@ async function runPlannerStep(body: {
   briefChoice?: "replace" | "new";
   storyHelp?: boolean;
   references?: import("@riff/core").ReferenceUse[];
+  /** Plan: brought pictures for its shots to start from, where its format starts from a picture. */
+  starts?: import("@riff/core").ReferenceUse[];
   format?: string | null;
   genre?: string | null;
   /** use-clip: the take to use. */
@@ -1257,6 +1259,7 @@ async function runPlannerStep(body: {
         replanIndices: body.replanIndices,
         short: body.short,
         references: body.references,
+        starts: body.starts,
         storyHelp: action === "story-help" || body.storyHelp === true,
         format: body.format,
         genre: body.genre,

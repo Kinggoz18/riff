@@ -210,6 +210,8 @@ export async function enqueuePlanJob(opts: {
     retry?: boolean;
     variant?: PlanPayload["variant"];
     references?: PlanPayload["references"];
+    /** Brought pictures for the shots to start from, where the format starts from a picture. */
+    starts?: PlanPayload["starts"];
     groupId?: string;
   };
   queue: JobQueue;
@@ -268,6 +270,7 @@ export async function enqueuePlanJob(opts: {
     ...(opts.body.baseShots ? { baseShots: opts.body.baseShots } : {}),
     // Only what is attached counts: the request's own list, else the project cast chosen on Idea or Shots.
     references: opts.body.references ?? project.world.defaults?.references ?? [],
+    ...(opts.body.starts?.length ? { starts: opts.body.starts } : {}),
   });
   const keyHash = opts.hash();
   const baseKey = planIdempotencyKey(payload, keyHash);

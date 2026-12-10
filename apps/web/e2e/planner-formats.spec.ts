@@ -24,17 +24,18 @@ test("a format shows only what it asks for, and a product format waits for its p
   await expect(options.locator('[data-format-input="music"]')).toContainText("Music");
   // How the film speaks is not a choice: it follows the video model, one route for the whole film.
   await expect(options.getByRole("combobox", { name: "Voices" })).toHaveCount(0);
-  // Captions are on for a UGC ad; the end card is optional and saved when the field is left.
+  // Captions are off until the person turns them on, in every format; the end card is optional and saved when the field is left.
   const captions = options.getByRole("checkbox", { name: /^Captions/ });
-  await expect(captions).toBeChecked();
+  await expect(captions).not.toBeChecked();
   const endCard = options.getByLabel("End card", { exact: true });
   await endCard.fill("Get yours today");
   await endCard.press("Tab");
   await expect(endCard).not.toBeFocused();
   await expect.poll(async () => (await plannerState(page)).sound?.endCard).toBe("Get yours today");
   await captions.press("Space");
-  await expect.poll(async () => (await plannerState(page)).sound?.captions).toBe(false);
+  await expect.poll(async () => (await plannerState(page)).sound?.captions).toBe(true);
   await captions.press("Space");
+  await expect.poll(async () => (await plannerState(page)).sound?.captions).toBe(false);
   const axe = await new AxeBuilder({ page }).include("dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations, JSON.stringify(axe.violations, null, 2)).toEqual([]);
   await snap(page, dir, info, "ugc-options");

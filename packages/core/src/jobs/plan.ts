@@ -28,6 +28,11 @@ export type PlanPayload = {
   replace: boolean;
   variant: { setting: "format" | "hook" | "length"; value: string } | null;
   references: ReferenceUse[];
+  /**
+   * Pictures the person brought for the plan's shots to start from as they are, in order, where its kind starts from a
+   * picture (`FormatMedia.pictures`). The first shots that take a picture start from them, and no picture is made for them.
+   */
+  starts?: ReferenceUse[];
   /** Improve rewrites one prompt with the model profile's rules and writes no shots. The person must Accept the result. */
   mode?: "improve" | "scene" | "tailor";
   /** `tailor` shortens a Recast direction to the room Riff's lines leave, taking out what they already say. Nothing is applied: the person accepts it. */
@@ -115,6 +120,7 @@ export function assertPlanPayload(raw: unknown): PlanPayload {
     replace: row.replace === true,
     variant,
     references: parseReferenceUses(row.references),
+    ...(() => { const starts = parseReferenceUses(row.starts); return starts.length ? { starts } : {}; })(),
     ...(Array.isArray(row.replanIndices) ? { replanIndices: [...new Set(row.replanIndices.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 20))] } : {}),
     ...(row.mode === "tailor" ? { mode: "tailor" as const, tailor: parseTailorOpts(row.tailor) } : row.mode === "improve" ? { mode: "improve" as const, improve: parseImproveOpts(row.improve) } : row.mode === "scene" ? { mode: "scene" as const, ...(row.revise === true ? { revise: true } : {}), ...(typeof row.sceneShotId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(row.sceneShotId) ? { sceneShotId: row.sceneShotId } : {}) } : {}),
     ...(Array.isArray(row.baseShots) ? { baseShots: row.baseShots as PlanPayload["baseShots"] } : {}),
@@ -161,7 +167,7 @@ export function planIdempotencyKey(payload: PlanPayload, hash: IncrementalHash):
     ).slice(0, 24)}`;
   }
   return `plan:${payload.projectId}:${hashJson(
-    { short: payload.short, replanIndices: payload.replanIndices ?? [], storyHelp: payload.storyHelp, format: payload.format, ...(payload.genre ? { genre: payload.genre } : {}), references: payload.references as unknown as Json },
+    { short: payload.short, replanIndices: payload.replanIndices ?? [], storyHelp: payload.storyHelp, format: payload.format, ...(payload.genre ? { genre: payload.genre } : {}), references: payload.references as unknown as Json, ...(payload.starts?.length ? { starts: payload.starts as unknown as Json } : {}) },
     hash,
   ).slice(0, 32)}`;
 }

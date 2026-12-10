@@ -17,12 +17,15 @@ test("rail lists home, explore and the six tools; the top bar holds the project,
   const bar = page.getByRole("banner");
   await expect(bar.getByRole("link", { name: /riff studio home/i })).toBeVisible();
   await expect(bar.getByRole("link", { name: /^settings/i })).toBeVisible();
-  await expect(bar.getByRole("link", { name: /^guide$/i })).toBeVisible();
+  // On a phone the project's name gets the room: the Guide is in the Menu drawer instead of the top bar.
+  if (mobile) await expect(bar.getByRole("link", { name: /^guide$/i })).toBeHidden();
+  else await expect(bar.getByRole("link", { name: /^guide$/i })).toBeVisible();
   await expect(bar.getByRole("button", { name: /search or describe/i })).toBeVisible();
   await expect(bar.getByRole("button", { name: /^activity/i })).toBeVisible();
   if (mobile) {
     await page.getByRole("button", { name: /^menu$/i }).click();
     await expect(page.getByRole("dialog", { name: /^menu$/i })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /^menu$/i }).getByRole("link", { name: /^guide$/i })).toBeVisible();
   }
   const nav = (mobile ? page.getByRole("dialog", { name: /^menu$/i }) : page).getByRole("navigation", { name: /^app$/i });
   const names = await nav.getByRole("link").allTextContents();

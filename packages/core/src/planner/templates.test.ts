@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_TEMPLATES, planTemplate, productLine } from "./templates.js";
+import { PLAN_TEMPLATES, planTemplate, productLine, templatesForMedia } from "./templates.js";
 import { PLANNER_MAX_SHOTS } from "./parse.js";
 import { isAspectRatio } from "../types.js";
 
 describe("plan templates", () => {
-  it("offers the six starts, each with a valid ratio and a shot count the planner allows", () => {
-    expect(PLAN_TEMPLATES.map((t) => t.label)).toEqual(["UGC ad", "Influencer", "Explainer", "Music video", "Product demo", "Short story"]);
+  it("offers the six starts from words, and four more from brought media, each with a valid ratio and a shot count the planner allows", () => {
+    expect(templatesForMedia("none").map((t) => t.label)).toEqual(["UGC ad", "Influencer", "Explainer", "Music video", "Product demo", "Short story"]);
+    expect(PLAN_TEMPLATES.map((t) => t.label)).toEqual(["UGC ad", "Influencer", "Explainer", "Music video", "Product demo", "Short story", "Bring a photo to life", "Turn photos into a film", "Cut my clips into a film", "Mix my clips and photos"]);
     for (const t of PLAN_TEMPLATES) {
       expect(isAspectRatio(t.aspect)).toBe(true);
       expect(t.shots).toBeLessThanOrEqual(PLANNER_MAX_SHOTS);

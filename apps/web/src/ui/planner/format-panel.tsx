@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { PLAN_TEMPLATES, planTemplate, type CastItem, type ReferenceUse, type TalkingChoice, type TalkingMode } from "@riff/core";
+import { planTemplate, templatesForMedia, type CastItem, type PlanTemplate, type ReferenceUse, type TalkingChoice, type TalkingMode } from "@riff/core";
 import { getJson } from "@/settings/api";
 import Link from "next/link";
 import { Picker } from "@/ui/references/picker";
@@ -56,9 +56,13 @@ export function productItem(cast: readonly CastItem[]): CastItem | null {
   return cast.find(item => item.kind === "product" && item.references.length > 0 && !item.missing) ?? null;
 }
 
-/** Choosing a format shows only what that format asks for. Nothing here starts a request. */
-export function FormatPanel({ format, onFormat, sound, cast, disabled, onSound, onProduct, onApproveFilm, approveFilm }: {
+/**
+ * Choosing a format shows only what that format asks for. Nothing here starts a request. `kinds`: the formats to offer, those
+ * that suit what was brought with the brief, best first; with nothing brought, the six that start from words.
+ */
+export function FormatPanel({ format, onFormat, sound, cast, disabled, onSound, onProduct, onApproveFilm, approveFilm, kinds = templatesForMedia("none") }: {
   format: string | null;
+  kinds?: readonly PlanTemplate[];
   onFormat: (id: string | null) => void;
   sound: PlannerSound | null;
   cast: readonly CastItem[];
@@ -92,7 +96,7 @@ export function FormatPanel({ format, onFormat, sound, cast, disabled, onSound, 
     <div className="min-w-0">
       <p className="label mb-2 text-xs text-muted" id="format-row-label">Format</p>
       <div className="camera-scroller min-w-0" role="group" aria-labelledby="format-row-label">
-        {PLAN_TEMPLATES.map(item => {
+        {kinds.map(item => {
           const on = format === item.id;
           return <button key={item.id} type="button" className={on ? "camera-chip camera-chip-on cut-sm label text-xs" : "camera-chip cut-sm label text-xs"} aria-pressed={on} onClick={() => onFormat(on ? null : item.id)}>{item.label}</button>;
         })}

@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "./test";
-import { shotDir, snap } from "./shot";
+import { closePlanOptions, openPlanOptions, shotDir, snap } from "./shot";
 import { seedHomeProjects } from "./home-fixture";
+import { studioClipBytes } from "./create-fixture";
+import { PLANNER_ROLES } from "./planner-fixture";
 
 async function boxes(page: Page) {
   return page.locator("textarea").evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value).join("|"));
@@ -167,4 +169,152 @@ test("Home's output options choose Quality, then a model of that quality, for th
   expect(names.length).toBeGreaterThan(0);
   for (const name of names) expect(name).toMatch(/Qwen Image 3|Settings default/);
   await expect(dialog.getByRole("combobox", { name: "Quality", exact: true })).toContainText("Low");
+});
+
+/** A portrait photo kept as a Library reference, so the Picker lists it by name. */
+async function portraitReference(page: Page, name: string) {
+  const { default: sharp } = await import("sharp");
+  const png = await sharp({ create: { width: 600, height: 1000, channels: 3, background: "#c06030" } }).png().toBuffer();
+  const up = await page.request.post("/api/uploads", { multipart: { file: { name: `${name}.png`, mimeType: "image/png", buffer: png } } });
+  expect(up.ok(), await up.text()).toBe(true);
+  const { assetId } = (await up.json()) as { assetId: string };
+  const made = await page.request.post("/api/library/references", { data: { name, kind: "character", notes: "", assetIds: [assetId] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  return assetId;
+}
+
+async function attachReference(page: Page, name: string) {
+  await page.getByRole("button", { name: "Attach references", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: /^references$/i });
+  await picker.getByRole("button", { name: `${name} Character` }).click();
+  await picker.getByRole("button", { name: /^use 1$/i }).click();
+  await expect(picker).toBeHidden();
+}
+
+async function addClip(page: Page, name: string) {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add clips", exact: true }).click();
+  await (await chooser).setFiles({ name: `${name}.mp4`, mimeType: "video/mp4", buffer: studioClipBytes("apps/web/public/styles/realistic.webp") });
+  await expect(page.locator("[data-home-media='clip']").filter({ hasText: name })).toBeVisible({ timeout: 30_000 });
+}
+
+test("a photo brought on Home leads the starts, sets the shape, and the plan's first shot starts from the photo itself", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await page.request.put("/api/settings", { data: { replicateKey: "fake-token", falKey: "fake-token" } });
+  await page.request.post("/api/planner", { data: { action: "reset" } });
+  const name = `Maya ${Date.now()}`;
+  const photoId = await portraitReference(page, name);
+  await page.goto("/");
+  const line = page.locator("[data-home-context]");
+  // Nothing brought: the six starts, and no line about media.
+  await expect(line.getByRole("button")).toHaveText(["UGC ad", "Influencer", "Explainer", "Music video", "Product demo", "Short story"]);
+  await expect(page.locator("[data-home-media-line]")).toHaveCount(0);
+  await attachReference(page, name);
+  await expect(page.locator("[data-home-media='picture']")).toContainText(name);
+  // One photo: bringing it to life comes first, and an explainer is not offered.
+  await expect(line.getByRole("button")).toHaveText(["Bring a photo to life", "Product demo", "UGC ad", "Short story", "Influencer", "Music video"]);
+  const media = page.locator("[data-home-media-line]");
+  // Bringing it to life moves the photo itself, so its first shot needs no picture made.
+  await expect(media).toHaveText("Your photo is the first frame: the first shot moves it just as it is, so no picture is made or paid for that shot.");
+  // The line follows the start in view.
+  await line.getByRole("button", { name: "Product demo", exact: true }).hover();
+  await expect(media).toHaveText("Your photo is the product, kept as pictured in every shot that shows it.");
+  // A tall photo makes a tall picture or film, where the model offers shapes. The test video model sets its own shape, so
+  // Video has no Aspect to set; Still lists 9:16 and takes it.
+  await page.getByRole("button", { name: "Output options" }).click();
+  const outputs = page.getByRole("dialog", { name: /output options/i });
+  await outputs.getByRole("tab", { name: "Still" }).click();
+  await expect(outputs.getByRole("combobox", { name: "Aspect" })).toContainText("9:16");
+  await outputs.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Output options" })).toContainText("Still · 9:16");
+  await snap(page, dir, info, "photo-brought");
+  await line.getByRole("button", { name: "Bring a photo to life", exact: true }).click();
+  await expect(page).toHaveURL(/\/planner/);
+  await expect.poll(() => boxes(page)).toMatch(/Bring my photo to life/);
+  const brought = page.locator("[data-plan-media]");
+  await expect(brought).toContainText(name);
+  await expect(brought).toContainText("Your photo is the first frame");
+  await expect(page.locator("[data-plan-options] .kit-plan-chip")).toContainText("9:16");
+  await snap(page, dir, info, "photo-plan");
+  // Plan options offers the formats that suit the photo, the chosen one first.
+  await openPlanOptions(page);
+  const options = page.getByRole("dialog", { name: "Plan options", exact: true });
+  await expect(options.getByRole("group", { name: "Format" }).getByRole("button")).toHaveText(["Bring a photo to life", "Product demo", "UGC ad", "Short story", "Influencer", "Music video"]);
+  await expect(options.getByRole("button", { name: "Bring a photo to life", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await closePlanOptions(page);
+  // The plan takes the photo with it and asks for its first shot to start from it, planned on the test models.
+  await page.request.put("/api/settings", { data: { modelRoles: PLANNER_ROLES } });
+  const planned = page.waitForRequest(request => new URL(request.url()).pathname === "/api/planner" && request.method() === "POST" && (request.postDataJSON() as { action?: string }).action === "plan");
+  await page.getByRole("button", { name: /^let it rip/i }).click();
+  // The plan's price says the first shot needs no picture.
+  const ask = page.getByRole("dialog", { name: /^confirm generation$/i });
+  await expect(ask).toContainText("Shot 1 starts from your photo as it is, so no picture is made or paid for it.");
+  await ask.getByRole("button", { name: /^let it rip$/i }).click();
+  const body = (await planned).postDataJSON() as { format: string; starts?: Array<{ source: { id: string } }>; references?: Array<{ source: { id: string } }> };
+  expect(body.format).toBe("photo-to-life");
+  expect(body.starts).toHaveLength(1);
+  expect(body.references?.some(use => use.source.id === body.starts![0]!.source.id)).toBe(true);
+  // The first shot starts from the person's own photo, so no picture is made for it; the next shots keep its look.
+  type Plan = { shots: Array<{ index: number; startFrom: string; startImageAssetId: string | null }> };
+  await expect.poll(async () => ((await (await page.request.get("/api/planner")).json()) as Plan).shots.length, { timeout: 60_000 }).toBeGreaterThan(0);
+  const first = ((await (await page.request.get("/api/planner")).json()) as Plan).shots.find(shot => shot.index === 0)!;
+  expect([first.startFrom, first.startImageAssetId]).toEqual(["image", photoId]);
+});
+
+test("a product start makes the brought photo the product, so the plan does not ask for one", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.request.put("/api/settings", { data: { replicateKey: "fake-token", falKey: "fake-token" } });
+  await page.request.post("/api/planner", { data: { action: "reset" } });
+  const name = `Bottle ${Date.now()}`;
+  await portraitReference(page, name);
+  await page.goto("/");
+  await attachReference(page, name);
+  const line = page.locator("[data-home-context]");
+  await line.getByRole("button", { name: "Product demo", exact: true }).click();
+  await expect(page).toHaveURL(/\/planner/);
+  await expect(page.locator("[data-plan-media]")).toContainText("Your photo is the product, kept as pictured in every shot that shows it.");
+  // Plan options opens on what the format needs, and the product is already there.
+  const options = page.getByRole("dialog", { name: "Plan options", exact: true });
+  await expect(options).toBeVisible();
+  const product = options.locator('[data-format-input="product"]');
+  await expect(product).toContainText("The product", { timeout: 15_000 });
+  await expect(product).not.toContainText("Needed");
+});
+
+test("clips brought on Home start a film in the Editor, in the order added, with a photo held between them", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await page.request.put("/api/settings", { data: { replicateKey: "fake-token", falKey: "fake-token" } });
+  const name = `Sunset ${Date.now()}`;
+  const photoId = await portraitReference(page, name);
+  await page.goto("/");
+  const line = page.locator("[data-home-context]");
+  const media = page.locator("[data-home-media-line]");
+  await addClip(page, "Beach");
+  // One clip: only the start that cuts clips in, and Let it rip waits, saying why once there are words.
+  await expect(line.getByRole("button")).toHaveText(["Cut my clips into a film"]);
+  await expect(media).toHaveText("Your clip goes on the Editor’s timeline, ready to cut.");
+  await page.getByRole("textbox", { name: /describe what you want to make/i }).fill("A day at the beach.");
+  await expect(page.getByRole("button", { name: "Let it rip" })).toBeDisabled();
+  await expect(line).toContainText("Clips start a film: pick how above.");
+  await page.getByRole("textbox", { name: /describe what you want to make/i }).fill("");
+  // A photo and another clip: clips and photos together, in the order they came.
+  await attachReference(page, name);
+  await addClip(page, "Pier");
+  await addClip(page, "Spare");
+  await page.getByRole("button", { name: "Remove Spare", exact: true }).click();
+  await expect(page.locator("[data-home-media]")).toHaveCount(3);
+  await expect(page.locator("[data-home-media]")).toHaveText([/Beach/, new RegExp(name), /Pier/]);
+  await expect(line.getByRole("button")).toHaveText(["Mix my clips and photos"]);
+  await expect(media).toHaveText("Your clips and photos go on the Editor’s timeline in the order you added them, and each photo holds for 3 seconds.");
+  await snap(page, dir, info, "clips-brought");
+  await line.getByRole("button", { name: "Mix my clips and photos", exact: true }).click();
+  await expect(page).toHaveURL(/\/editor\?project=/, { timeout: 30_000 });
+  const projectId = new URL(page.url()).searchParams.get("project")!;
+  // Said once everything is on the timeline.
+  await expect(page.locator("[data-editor-note]")).toContainText("Your clips and photos are on the timeline in the order you added them.", { timeout: 60_000 });
+  await snap(page, dir, info, "clips-edit", false);
+  type Shots = { shots: Array<{ media?: string; assetId: string | null; title: string }> };
+  const shots = ((await (await page.request.get(`/api/editor?project=${projectId}`)).json()) as Shots).shots;
+  expect(shots.map(shot => shot.media === "still" ? "photo" : "clip")).toEqual(["clip", "photo", "clip"]);
+  expect(shots[1]!.assetId).toBe(photoId);
 });

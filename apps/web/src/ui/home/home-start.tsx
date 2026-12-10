@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
-import { OUTCOME_LABELS, PLAN_TEMPLATES, PROVIDER_LABELS, missingKeyLine, overrideRoleValue, readScript, type ModelOverride, type ModelRole, type OutcomeStatus, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
+import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, overrideRoleValue, planTemplate, readScript, templatesForMedia, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
@@ -15,11 +15,17 @@ import { useEstimate } from "@/ui/use-estimate";
 import { queueGenerateStart, queueIdea, type HandoffRef } from "@/ui/generate/handoff";
 import { Picker } from "@/ui/references/picker";
 import { ModelControls, type OverrideRole } from "@/ui/generate/model-controls";
-import { getJson } from "@/settings/api";
+import { getJson, sendJson } from "@/settings/api";
 import { fetchAllPages } from "@/settings/fetch-pages";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
-import { openProjectMenu, selectProject } from "@/ui/project-context";
+import { openProjectMenu, runProjectChange, selectProject } from "@/ui/project-context";
+import { queuePlanMedia } from "@/ui/planner/plan-media";
+import { queueEditStart } from "@/ui/editor/edit-start";
+import { postUpload } from "@/ui/upload-file";
+import { UploadStatus } from "@/ui/upload-status";
+import { VideoThumbnail } from "@/ui/video-thumbnail";
+import { CloseIcon } from "@/ui/nav-icons";
 import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 import { StartList, TipLine } from "@/ui/engagement/engagement-ui";
@@ -34,6 +40,28 @@ const projectHref = (id: string) => CAN_PLAN ? `/planner?project=${encodeURIComp
 
 type Output = "video" | "still";
 type RecentProject = { id: string; title: string; cover: { id: string; hasPoster: boolean } | null; outcome: OutcomeStatus };
+/** A picture brought here: how it is attached, and the picture behind it once known (a Library item's or a cast's first). */
+type Picture = HandoffRef & { assetId: string | null };
+/** A clip brought here, uploaded to Assets: it starts a film, cut in with any pictures in the order they were added. */
+type Clip = { assetId: string; name: string };
+type Shape = { width: number; height: number };
+
+const CLIP_TYPES = "video/mp4,video/webm,video/quicktime";
+const pictureKey = (use: ReferenceUse) => `${use.source.type}:${use.source.id}`;
+const clipKey = (assetId: string) => `clip:${assetId}`;
+
+/** A clip's own frame size, read on this device before it is sent. Null when the browser cannot read it. */
+function clipShape(file: File): Promise<Shape | null> {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement("video");
+    const done = (shape: Shape | null) => { URL.revokeObjectURL(url); probe.removeAttribute("src"); resolve(shape); };
+    probe.preload = "metadata"; probe.muted = true;
+    probe.onloadedmetadata = () => done(probe.videoWidth && probe.videoHeight ? { width: probe.videoWidth, height: probe.videoHeight } : null);
+    probe.onerror = () => done(null);
+    probe.src = url;
+  });
+}
 
 function ProjectPoster({ project }: { project: RecentProject }) {
   const [failed, setFailed] = useState(false);
@@ -75,7 +103,19 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   const [output, setOutput] = useState<Output | "sequence">("video");
   const [formats, setFormats] = useState<Record<Output, NativeOutput>>(() => ({ video: defaultNativeOutput(baseVideo), still: defaultNativeOutput(baseImage) }));
   const [starting, setStarting] = useState(false);
-  const [refs, setRefs] = useState<HandoffRef[]>([]);
+  const [refs, setRefs] = useState<Picture[]>([]);
+  const [clips, setClips] = useState<Clip[]>([]);
+  // The order things were brought in, so a film cut from them keeps it, and each one's shape once it has been read.
+  const addedCount = useRef(0);
+  const [added, setAdded] = useState<Record<string, number>>({});
+  const [shapes, setShapes] = useState<Record<string, Shape>>({});
+  // Words for the clips being uploaded, while they are; a refusal, said once.
+  const [bringing, setBringing] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  // The start whose use of the media is said under the list: the one pointed at, else the best.
+  const [pointed, setPointed] = useState<string | null>(null);
+  const clipInput = useRef<HTMLInputElement>(null);
+  const aspectPicked = useRef(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [blockShot, setBlockShot] = useState(false);
@@ -131,37 +171,47 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   else if (!keyed) blocked = deployment.providerNames === "hidden" && caps.status === "ready" ? { text: missingKeyLine(deployment, caps.model.provider).message } : { text: `Add a ${caps.status === "ready" ? PROVIDER_LABELS[caps.model.provider] : "provider"} key to start.`, href: "/settings/keys", link: "Add a key" };
   else if (issue) blocked = { text: issue.message };
   else if (overBy > 0) blocked = { text: `The prompt is ${overBy} characters over this model's limit. Shorten it to start.` };
-  const ready = prompt.trim().length > 0 && !starting && (sequence || (!blocked && Boolean(estimate && !estimate.reviewError)));
+  // Clips start a film from one of the starts below, never a single take.
+  const ready = prompt.trim().length > 0 && !starting && !bringing && clips.length === 0 && (sequence || (!blocked && Boolean(estimate && !estimate.reviewError)));
+  const handoffRefs: HandoffRef[] = refs.map(({ use, name, thumb }) => ({ use, name, thumb }));
 
   const blocking = CAN_BLOCK && blockShot && output === "video";
   function start() {
     setStarting(true);
     if (sequence) { planIt(); return; }
-    queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: !blocking, refs, blocking, picks });
+    queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: !blocking, refs: handoffRefs, blocking, picks });
     router.push(`/generate?output=${takeOutput}${blocking ? "&section=look" : ""}`);
   }
 
   // A guest signs in first. Their prompt then waits in Create, filled in, for them to press Let it rip there: signing in
   // never starts paid work by itself.
   const createHref = `/generate?output=${takeOutput}${blocking ? "&section=look" : ""}`;
-  function keepDraft() { queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: false, refs, blocking, picks }); }
+  function keepDraft() { queueGenerateStart({ prompt: prompt.trim(), output: takeOutput, format, run: false, refs: handoffRefs, blocking, picks }); }
   function startAsGuest() {
     if (sequence) { ask(); return; }
     ask({ before: keepDraft, next: createHref, then: () => router.push(createHref) });
   }
 
   function useRefs(next: ReferenceUse[]) {
-    const chip = (use: ReferenceUse, items: LibraryRow[], avatars: AvatarRow[]): HandoffRef => {
-      if (use.source.type === "asset") return { use, name: "Upload", thumb: `/api/media/${use.source.id}?poster=1` };
+    const chip = (use: ReferenceUse, items: LibraryRow[], avatars: AvatarRow[]): Picture => {
+      if (use.source.type === "asset") return { use, name: "Upload", thumb: `/api/media/${use.source.id}?poster=1`, assetId: use.source.id };
       if (use.source.type === "avatar") {
         const row = avatars.find(r => r.id === use.source.id);
         const cover = row ? [...row.views].sort((a, b) => a.position - b.position)[0]?.assetId : null;
-        return { use, name: row?.name ?? "Missing reference", thumb: cover ? `/api/media/${cover}?poster=1` : null };
+        return { use, name: row?.name ?? "Missing reference", thumb: cover ? `/api/media/${cover}?poster=1` : null, assetId: cover ?? null };
       }
       const row = items.find(r => r.id === use.source.id);
-      return { use, name: row?.name ?? "Missing reference", thumb: row?.assetIds[0] ? `/api/media/${row.assetIds[0]}?poster=1` : null };
+      return { use, name: row?.name ?? "Missing reference", thumb: row?.assetIds[0] ? `/api/media/${row.assetIds[0]}?poster=1` : null, assetId: row?.assetIds[0] ?? null };
     };
     setRefs(next.map(use => chip(use, [], [])));
+    // Pictures kept from before keep their place in the order; new ones come after everything brought so far.
+    const fresh = next.filter(use => added[pictureKey(use)] === undefined).map(use => [pictureKey(use), ++addedCount.current] as const);
+    setAdded(current => {
+      const out: Record<string, number> = {};
+      for (const [key, at] of Object.entries(current)) if (key.startsWith("clip:") || next.some(use => pictureKey(use) === key)) out[key] = at;
+      for (const [key, at] of fresh) out[key] ??= at;
+      return out;
+    });
     void Promise.all([fetchAllPages<LibraryRow>("/api/library/references"), fetchAllPages<AvatarRow>("/api/library/avatars")]).then(([got, avs]) => {
       const items = got.ok ? got.items : [];
       const avatars = avs.ok ? avs.items : [];
@@ -177,12 +227,63 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
     output === "video" && format.durationSec ? `${format.durationSec} s` : null,
     blocking ? "Blocked" : "Auto",
   ].filter(Boolean).join(" · ");
-  function planIt() { queueIdea(prompt.trim()); router.push("/planner?view=script"); }
+  // What was brought, in the person's words and in order: the kinds of film it suits, and how the one in view uses it.
+  const brought = { pictures: refs.length, clips: clips.length };
+  const kinds = templatesForMedia(mediaMix(brought));
+  const order = (key: string) => added[key] ?? Number.MAX_SAFE_INTEGER;
+  const broughtKeys = [...refs.map(row => pictureKey(row.use)), ...clips.map(row => clipKey(row.assetId))];
+  const broughtAspect = broughtKeys.length ? mediaAspect(broughtKeys.map(key => shapes[key] ?? { width: null, height: null })) : null;
+  const lineKind: PlanTemplate | null = kinds.find(t => t.id === pointed) ?? kinds[0] ?? null;
+  const mediaLine = lineKind ? mediaUseLine(lineKind.media, brought) : null;
+  const holdShape = (key: string, image: HTMLImageElement) => { if (image.naturalWidth && image.naturalHeight) setShapes(current => current[key] ? current : { ...current, [key]: { width: image.naturalWidth, height: image.naturalHeight } }); };
+  const forget = (key: string) => setAdded(current => { const rest = { ...current }; delete rest[key]; return rest; });
+  function removePicture(key: string) { setRefs(current => current.filter(row => pictureKey(row.use) !== key)); forget(key); }
+  function removeClip(assetId: string) { setClips(current => current.filter(row => row.assetId !== assetId)); forget(clipKey(assetId)); }
+  /** Clips the person adds go to Assets at once, so a start can use them; each one's frame size is read first, on this device. */
+  async function addClips(list: FileList | null) {
+    const files = Array.from(list ?? []).filter(file => file.type.startsWith("video/"));
+    if (clipInput.current) clipInput.current.value = "";
+    if (!files.length || bringing) return;
+    setMediaError(null);
+    setBringing(files.length === 1 ? "Uploading your clip…" : "Uploading your clips…");
+    try {
+      for (const file of files) {
+        const shape = await clipShape(file);
+        const res = await postUpload(file);
+        const body = (await res.json().catch(() => ({}))) as { assetId?: string; message?: string; hint?: string };
+        if (!res.ok || !body.assetId) { setMediaError([body.message ?? "The clip could not be uploaded.", body.hint].filter(Boolean).join(" ")); return; }
+        const assetId = body.assetId, at = ++addedCount.current;
+        setClips(current => current.some(row => row.assetId === assetId) ? current : [...current, { assetId, name: (file.name.replace(/\.[a-z0-9]+$/i, "").trim() || "Clip").slice(0, 80) }]);
+        setAdded(current => ({ ...current, [clipKey(assetId)]: current[clipKey(assetId)] ?? at }));
+        if (shape) setShapes(current => ({ ...current, [clipKey(assetId)]: shape }));
+      }
+    } catch { setMediaError("The clip could not be uploaded. Check your connection and try again."); }
+    finally { setBringing(null); }
+  }
+  /** The pictures a plan takes with it, and the film's shape when they make it clear. */
+  const planMedia = () => ({ pictures: refs.map(({ use, name, thumb, assetId }) => ({ use, name, thumb, assetId })), aspect: broughtAspect });
+  function planIt() { queueIdea(prompt.trim()); queuePlanMedia(prompt.trim(), planMedia()); router.push("/planner?view=script"); }
   function startTemplate(id: string) {
-    const t = PLAN_TEMPLATES.find(row => row.id === id);
-    if (!t) return;
+    const t = planTemplate(id);
+    if (!t || bringing || starting) return;
+    // A kind that cuts clips in starts at the edit: the clips are its shots, so there is nothing to plan, picture or draft first.
+    if (t.media.clips === "cut-in" && clips.length) { void startEdit(); return; }
     queueIdea(t.idea, t.id);
+    queuePlanMedia(t.idea, planMedia());
     router.push("/planner?view=script");
+  }
+  /** A new project, with what was brought laid on its timeline in the order it came: clips cut in, photos held between them. */
+  async function startEdit() {
+    const items = [
+      ...refs.flatMap(row => row.assetId ? [{ key: pictureKey(row.use), item: { assetId: row.assetId, name: row.name, kind: "image" as const } }] : []),
+      ...clips.map(row => ({ key: clipKey(row.assetId), item: { assetId: row.assetId, name: row.name, kind: "video" as const } })),
+    ].sort((a, b) => order(a.key) - order(b.key)).map(row => row.item);
+    setStarting(true); setMediaError(null);
+    // Always a new project: an untouched one may still hold photos on its timeline, and this film starts from these alone.
+    const projectId = await runProjectChange("new", async () => { const got = await sendJson<{ id?: string }>("/api/planner", "POST", { action: "create-project" }); return got.ok ? got.data.id ?? null : null; });
+    if (!projectId) { setStarting(false); setMediaError("A new project could not be started. Try again."); return; }
+    queueEditStart(projectId, items);
+    router.push(`/editor?project=${encodeURIComponent(projectId)}`);
   }
 
   async function resumeProject(id: string) {
@@ -201,6 +302,27 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
 
   const aspects = caps.status === "ready" && caps.aspect.kind === "choices" ? caps.aspect.values : [];
   const durations = output === "video" && caps.status === "ready" ? durationChoices(caps) : [];
+  // The shape follows what was brought while it is clear and the person has not picked one; with it all removed, the model's own.
+  const appliedShape = useRef<Partial<Record<Output, string | null>>>({});
+  const shapeChoices = aspects.join(",");
+  const modelAspect = caps.status === "ready" ? defaultNativeOutput(caps).aspectRatio : null;
+  useEffect(() => {
+    if (aspectPicked.current) return;
+    const before = appliedShape.current[takeOutput] ?? null;
+    if (before === broughtAspect) return;
+    appliedShape.current[takeOutput] = broughtAspect;
+    const next = broughtAspect && shapeChoices.split(",").includes(broughtAspect) ? broughtAspect : before && modelAspect ? modelAspect : null;
+    if (next) setFormats(current => ({ ...current, [takeOutput]: { ...current[takeOutput], aspectRatio: next } }));
+  }, [broughtAspect, takeOutput, shapeChoices, modelAspect]);
+  // What was brought, in the order it came, each with how it is shown and taken away.
+  const chips = [
+    ...refs.map(row => ({ key: pictureKey(row.use), name: row.name, thumb: row.thumb, clip: null as string | null })),
+    ...clips.map(row => ({ key: clipKey(row.assetId), name: row.name, thumb: null, clip: row.assetId })),
+  ].sort((a, b) => order(a.key) - order(b.key));
+  const startKinds = <>Start from{" "}<ul className="home-templates">{kinds.map((t, i) => (
+    <li key={t.id}>{i ? <span aria-hidden="true">·</span> : null}<button type="button" className="home-text-link" disabled={Boolean(bringing) || starting} onClick={() => startTemplate(t.id)}
+      onPointerEnter={() => setPointed(t.id)} onPointerLeave={() => setPointed(null)} onFocus={() => setPointed(t.id)} onBlur={() => setPointed(null)}>{t.label}</button></li>
+  ))}</ul></>;
 
   return (
     <Workspace className="home-workspace">
@@ -227,23 +349,29 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
                 onChange={event => setPrompt(event.target.value)}
               />
               {promptCap !== null ? <PromptCount id="home-prompt-count" length={prompt.length} cap={promptCap} from={caps.status === "ready" ? caps.promptFrom : "riff"} /> : null}
-              {!sequence && refs.length ? (
-                <ul className="home-refs" aria-label="Attached references">
-                  {refs.map((row, index) => (
-                    <li key={`${row.use.source.id}-${index}`} className="home-ref">
-                      {row.thumb ? <img src={row.thumb} alt="" width={32} height={32} /> : <span className="home-ref-blank" aria-hidden="true" />}
+              {chips.length ? (
+                <ul className="home-refs" aria-label="Attached media">
+                  {chips.map(row => (
+                    <li key={row.key} className="home-ref" data-home-media={row.clip ? "clip" : "picture"}>
+                      {row.clip ? <VideoThumbnail assetId={row.clip} hasPoster className="h-8 w-8 flex-none rounded-full" />
+                        : row.thumb ? <img src={row.thumb} alt="" width={32} height={32} onLoad={event => holdShape(row.key, event.currentTarget)} /> : <span className="home-ref-blank" aria-hidden="true" />}
                       <span className="truncate text-xs">{row.name}</span>
+                      <button type="button" className="kit-icon -my-2 -mr-3" aria-label={`Remove ${row.name}`} title="Remove" disabled={starting} onClick={() => (row.clip ? removeClip(row.clip) : removePicture(row.key))}><CloseIcon /></button>
                     </li>
                   ))}
                 </ul>
               ) : null}
               <div className="home-controls">
                 <div className="home-control-group">
-                  {!sequence ? <button type="button" className="home-icon-button" aria-label="Attach references" title="Attach references" onClick={() => (visitor ? ask() : setPickerOpen(true))}><AttachIcon /></button> : null}
+                  <button type="button" className="home-icon-button" aria-label="Attach references" title="Attach references" onClick={() => (visitor ? ask() : setPickerOpen(true))}><AttachIcon /></button>
+                  {CAN_PLAN ? <>
+                    <button type="button" className="home-icon-button" aria-label="Add clips" title="Add clips" disabled={Boolean(bringing) || starting} onClick={() => (visitor ? ask() : clipInput.current?.click())}><ClipIcon /></button>
+                    <input ref={clipInput} type="file" hidden multiple accept={CLIP_TYPES} aria-label="Clips to add" onChange={event => void addClips(event.target.files)} />
+                  </> : null}
                   <SummaryChip label="Output options" summary={summary} onOpen={() => setOptionsOpen(true)} />
                 </div>
                 <div className="home-go">
-                  {!sequence && !blocked && !estimate?.reviewError && !blocking ? <PriceLine estimate={estimate} compact quietUnpriced={!prompt.trim()} /> : null}
+                  {!sequence && !blocked && !estimate?.reviewError && !blocking && !clips.length ? <PriceLine estimate={estimate} compact quietUnpriced={!prompt.trim()} /> : null}
                   <button type="submit" className="btn-primary cut label inline-flex min-h-11 items-center justify-center gap-2 px-4" disabled={!ready} aria-describedby="home-context">
                     <PlayIcon />
                     {starting ? "Starting…" : blocking ? "Block the shot" : "Let it rip"}
@@ -252,12 +380,13 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
               </div>
             </form>
             <div className="home-context" id="home-context" data-home-context>
-              {planLine ? (
+              {clips.length ? (
+                // Clips start a film, never a single take: the starts that take them, how they are used, and why Let it rip waits.
+                <>{startKinds}{mediaLine ? <p className="basis-full text-center" data-home-media-line="">{mediaLine}</p> : null}{prompt.trim() ? <p className="basis-full text-center" role="status">Clips start a film: pick how above.</p> : null}</>
+              ) : planLine ? (
                 <>Reads like {planLine} shots. <button type="button" className="home-text-link" onClick={planIt}>Plan it instead →</button></>
               ) : !prompt.trim() && CAN_PLAN ? (
-                <>Start from{" "}<ul className="home-templates">{PLAN_TEMPLATES.map((t, i) => (
-                  <li key={t.id}>{i ? <span aria-hidden="true">·</span> : null}<button type="button" className="home-text-link" onClick={() => startTemplate(t.id)}>{t.label}</button></li>
-                ))}</ul></>
+                <>{startKinds}{mediaLine ? <p className="basis-full text-center" data-home-media-line="">{mediaLine}</p> : null}</>
               ) : !sequence && blocked ? (
                 <p role="status">{blocked.text} {blocked.href ? <Link href={blocked.href} className="home-text-link">{blocked.link}</Link> : null}</p>
               ) : !sequence && estimate?.reviewError ? (
@@ -267,6 +396,8 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
               ) : blocking ? (
                 <p>Set the layout in Create before making the take.</p>
               ) : null}
+              {bringing ? <div className="basis-full"><UploadStatus message={bringing} /></div> : null}
+              {mediaError ? <p role="alert" className="basis-full text-center">{mediaError}</p> : null}
             </div>
           </section>
           <TipLine keys={["plan-free-used", "monthly-credit"]} className="eng-home-note" />
@@ -296,7 +427,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
               {!sequence && aspects.length ? (
                 <div className="home-field">
                   <FieldLabel htmlFor="home-aspect">Aspect</FieldLabel>
-                  <Select id="home-aspect" value={format.aspectRatio} options={aspects.map(value => ({ value, label: aspectLabel(value) }))} onChange={aspectRatio => setFormat({ aspectRatio })} />
+                  <Select id="home-aspect" value={format.aspectRatio} options={aspects.map(value => ({ value, label: aspectLabel(value) }))} onChange={aspectRatio => { aspectPicked.current = true; setFormat({ aspectRatio }); }} />
                 </div>
               ) : null}
               {durations.length ? (
@@ -314,11 +445,14 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
             </div>
         </Sheet>
       ) : null}
-      <Picker open={pickerOpen} modelCap={output === "still" ? stillReferenceMax : videoReferenceMax} initial={refs.map(row => row.use)} onUse={useRefs} onClose={() => setPickerOpen(false)} />
+      {/* A plan sends each shot only the pictures it shows, so pictures for a plan are held to the larger of the two models' limits. */}
+      <Picker open={pickerOpen} modelCap={sequence ? Math.max(stillReferenceMax, videoReferenceMax) : output === "still" ? stillReferenceMax : videoReferenceMax} initial={refs.map(row => row.use)} onUse={useRefs} onClose={() => setPickerOpen(false)} />
     </Workspace>
   );
 }
 
 function PlayIcon() { return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5-12-7.5Z" /></svg>; }
+
+function ClipIcon() { return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4" /></svg>; }
 
 function AttachIcon() { return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true"><path d="m8 13 7-7a3 3 0 0 1 4 4l-8 8a4 4 0 1 1-6-6l8-8m-4 8 6-6" /></svg>; }
