@@ -80,7 +80,8 @@ export function ShotBlocking({ shot, aspect, busy, onPatch }: {
       build={build}
       staged={{
         options: RECIPES.map((row) => ({ value: row.id, label: row.label })),
-        chosen: spec.recipe && RECIPES.some((row) => row.id === spec.recipe) ? spec.recipe : RECIPES[0]!.id,
+        // The shot's own staged shot if it has one; otherwise nothing, so the list asks rather than picking for you.
+        chosen: spec.recipe && RECIPES.some((row) => row.id === spec.recipe) ? spec.recipe : "",
         // Built here, for free: the people the shot lists stand where the staged shot puts them, and the editor opens on it.
         build: (id) => recipeScene(id, { who: names, durationSec: shot.durationSec, aspect: aspect as AspectRatio }),
       }}

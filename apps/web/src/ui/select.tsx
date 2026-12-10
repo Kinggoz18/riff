@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronIcon } from "./nav-icons";
 
-/** `disabled`: shown, but locked; choosing it does nothing. */
-export type SelectOption = { value: string; label: string; disabled?: boolean };
+/** `disabled`: shown, but locked; choosing it does nothing. `icon`: a small picture before the words, shown in the list and once chosen. */
+export type SelectOption = { value: string; label: string; disabled?: boolean; icon?: ReactNode };
 
 export function Select({
   id,
@@ -167,7 +167,7 @@ export function Select({
           if (!disabled) { if (open) setOpen(false); else openList(); }
         }}
       >
-        {onInputChange ? null : <span className="min-w-0 flex-1 truncate" title={typeof display === "string" ? display : undefined}>{display}</span>}
+        {onInputChange ? null : <>{selected?.icon ? <span className="select-icon" aria-hidden="true">{selected.icon}</span> : null}<span className={`min-w-0 flex-1 truncate ${selected ? "" : "text-muted"}`} data-select-prompt={selected ? undefined : ""} title={typeof display === "string" ? display : undefined}>{display}</span></>}
         <ChevronIcon className="shrink-0 text-muted" />
       </button>
       {open && pos
@@ -201,7 +201,7 @@ export function Select({
                         commit(index);
                       }}
                     >
-                      {opt.disabled ? <span className="flex items-center justify-between gap-3"><span>{opt.label}</span><LockGlyph /></span> : opt.label}
+                      {opt.disabled ? <span className="flex items-center justify-between gap-3"><span>{opt.label}</span><LockGlyph /></span> : opt.icon ? <span className="flex items-center gap-3"><span className="select-icon" aria-hidden="true">{opt.icon}</span><span>{opt.label}</span></span> : opt.label}
                     </button>
                   </li>
                 );

@@ -74,8 +74,8 @@ export function BlockingSection({ state, onChange, build, disabled, note, reques
       <div className="blocking-draft-now"><button type="button" className="btn-outline min-h-11 px-4" disabled={disabled || drafting || !request.prompt.trim()} onClick={() => void draftNow()}>{drafting ? "Blocking the shot…" : "Draft the layout now"}</button><PriceLine estimate={estimate} compact /></div>
       {failed ? <p className="text-muted" role="alert">{failed}</p> : null}
       {staged?.options.length ? <div className="blocking-draft-now" data-staged-start>
-        <Select id="staged-shot" ariaLabel="Staged shot" value={stagedId ?? staged.chosen} options={staged.options} onChange={setStagedId} />
-        <button type="button" className="btn-outline min-h-11 px-4" disabled={disabled || drafting} onClick={() => { const scene = staged.build(stagedId ?? staged.chosen); if (scene) onChange({ ...state, scene }); }}>Start from a staged shot</button>
+        <Select id="staged-shot" ariaLabel="Staged shot" value={stagedId ?? staged.chosen} emptyLabel="Choose a staged shot…" options={staged.options} onChange={setStagedId} />
+        <button type="button" className="btn-outline min-h-11 px-4" disabled={disabled || drafting || !(stagedId ?? staged.chosen)} onClick={() => { const scene = staged.build(stagedId ?? staged.chosen); if (scene) onChange({ ...state, scene }); }}>Start from a staged shot</button>
         <span className="price-line font-mono text-xs text-muted">Free</span>
       </div> : null}
     </> : null}

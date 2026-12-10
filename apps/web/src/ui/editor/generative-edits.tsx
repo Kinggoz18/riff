@@ -115,8 +115,8 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
       op, assetId: op === "speech" ? null : clip?.assetId ?? null, name: op === "speech" ? "" : clip?.title ?? "", prompt, text, voiceId: voice, consent,
       ...(op === "fix" && box ? { region: box } : {}),
       ...(op === "extend" ? { seconds: extendValue } : {}),
-      ...(op === "bridge" ? { secondAssetId: second || others[0]?.assetId } : {}),
-      ...(op === "lipsync" ? { secondAssetId: soundId || sounds[0]?.assetId } : {}),
+      ...(op === "bridge" ? { secondAssetId: second } : {}),
+      ...(op === "lipsync" ? { secondAssetId: soundId } : {}),
       ...(op === "reframe" ? { aspectRatio: shapeValue } : {}),
       ...(partOp && part && !wholePart ? { startMs: Math.round(part.startMs), endMs: Math.round(part.endMs) } : {}),
     };
@@ -145,7 +145,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
     <Sheet title={op ? EDIT_LABELS[op] : "Generative edits"} label="Generative edits" size="md" dismiss="light" onClose={onClose} footer={
       op ? <>
         <button type="button" className="btn-quiet" onClick={() => setPhase({ name: "pick" })}>Back</button>
-        <button type="button" className="btn-primary cut-sm btn-sized harness-go" disabled={sending || full || needsClip || over || Boolean(partStuck) || ((op === "speech" || op === "lipsync") && !consent) || (op === "speech" && !text.trim()) || (op === "fix" && (!prompt.trim() || !box))} onClick={() => void start()}>Let it rip</button>
+        <button type="button" className="btn-primary cut-sm btn-sized harness-go" disabled={sending || full || needsClip || over || Boolean(partStuck) || ((op === "speech" || op === "lipsync") && !consent) || (op === "speech" && !text.trim()) || (op === "fix" && (!prompt.trim() || !box)) || (op === "bridge" && !others.some(row => row.assetId === second)) || (op === "lipsync" && !sounds.some(row => row.assetId === soundId))} onClick={() => void start()}>{sending ? "Starting…" : "Let it rip"}</button>
       </> : phase.name === "failed" ? <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPhase({ name: "pick" })}>Back</button> : null
     }>
       <div className="grid gap-3" data-generative-edits="">
@@ -175,9 +175,9 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
             </> : null}
             {partOp && part ? <div><FieldLabel htmlFor="edit-part-from">Part to edit</FieldLabel><PartFields id="edit-part" clipMs={clipMs} part={part} limit={partLimit} onChange={setPart} minSec={partMin} /></div> : null}
             {op === "extend" ? <div><FieldLabel htmlFor="edit-seconds">Seconds to add</FieldLabel><Select id="edit-seconds" ariaLabel="Seconds to add" value={String(extendValue)} options={extendSeconds.map(n => ({ value: String(n), label: `${n} ${n === 1 ? "second" : "seconds"}` }))} onChange={setSeconds} /></div> : null}
-            {op === "bridge" ? <div><FieldLabel htmlFor="edit-second">End on</FieldLabel><Select id="edit-second" ariaLabel="End on" value={second || others[0]?.assetId || ""} options={others.map(s => ({ value: s.assetId!, label: s.title || `Clip ${s.index + 1}` }))} onChange={setSecond} /></div> : null}
+            {op === "bridge" ? <div><FieldLabel htmlFor="edit-second">End on</FieldLabel><Select id="edit-second" ariaLabel="End on" value={second} emptyLabel="Choose the clip to end on…" options={others.map(s => ({ value: s.assetId!, label: s.title || `Clip ${s.index + 1}` }))} onChange={setSecond} /></div> : null}
             {op === "reframe" ? <div><FieldLabel htmlFor="edit-aspect">New shape</FieldLabel><Select id="edit-aspect" ariaLabel="New shape" value={shapeValue} options={shapes.map(a => ({ value: a, label: a }))} onChange={setAspect} /></div> : null}
-            {op === "lipsync" ? <div><FieldLabel htmlFor="edit-sound">Sound to speak</FieldLabel>{sounds.length ? <Select id="edit-sound" ariaLabel="Sound to speak" value={soundId || sounds[0]!.assetId} options={sounds.map(s => ({ value: s.assetId, label: s.title }))} onChange={setSoundId} /> : <p className="text-sm text-muted">Upload a sound in Assets first.</p>}</div> : null}
+            {op === "lipsync" ? <div><FieldLabel htmlFor="edit-sound">Sound to speak</FieldLabel>{sounds.length ? <Select id="edit-sound" ariaLabel="Sound to speak" value={soundId} emptyLabel="Choose a sound…" options={sounds.map(s => ({ value: s.assetId, label: s.title }))} onChange={setSoundId} /> : <p className="text-sm text-muted">Upload a sound in Assets first.</p>}</div> : null}
             {["fix", "bridge", "reframe", "sfx", "extend"].includes(op) ? <div><FieldLabel htmlFor="edit-prompt">{op === "fix" ? "What should be there" : op === "sfx" ? "What it sounds like" : "Words (optional)"}</FieldLabel><textarea id="edit-prompt" className="field-area min-h-20 w-full text-sm" value={prompt} aria-describedby="edit-prompt-count" onChange={e => setPrompt(e.target.value)} />{limit ? <PromptCount id="edit-prompt-count" length={prompt.trim().length} cap={limit.max} from={limit.from} /> : null}</div> : null}
             {op === "speech" ? <>
               <div><FieldLabel htmlFor="edit-text">Words to say</FieldLabel><textarea id="edit-text" className="field-area min-h-24 w-full text-sm" value={text} aria-describedby="edit-text-count" onChange={e => setText(e.target.value)} />{limit ? <PromptCount id="edit-text-count" length={text.trim().length} cap={limit.max} from={limit.from} /> : null}</div>
