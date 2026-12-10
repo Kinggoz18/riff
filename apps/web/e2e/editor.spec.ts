@@ -575,6 +575,10 @@ test("a photo goes on the timeline, holds for the time set, and the export carri
   await page.locator('input[aria-label="Import clips or photos"]').setInputFiles({ name: "Poster.png", mimeType: "image/png", buffer: png });
   await expect(page.locator("[data-timeline-still]")).toHaveCount(1, { timeout: 30_000 });
   await expect(page.locator("[data-editor-still]")).toBeVisible();
+  // Kept in Assets under its own name, like an imported clip, so the Editor's lists offer it too.
+  const photoId = ((await (await page.request.get("/api/editor")).json()) as { shots: Array<{ media?: string; assetId: string }> }).shots.find(shot => shot.media === "still")!.assetId;
+  await expect.poll(async () => (((await (await page.request.get("/api/library/collection?filter=stills")).json()) as { items: Array<{ name: string; assetIds: string[] }> }).items)
+    .some(row => row.name === "Poster" && row.assetIds.includes(photoId))).toBe(true);
   // A photo's own tools: how long it holds, Improve and Remove background; generative edits are for clips.
   await openEditorControls(page, "Photo");
   const hold = page.getByLabel("Holds for (s)", { exact: true });

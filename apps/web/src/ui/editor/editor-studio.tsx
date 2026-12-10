@@ -802,7 +802,12 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         const result = await upload.json() as { assetId?: string; message?: string; hint?: string };
         if (!upload.ok || !result.assetId) throw new Error(result.message ?? "The clip could not be imported.");
         if (controller.signal.aborted) break;
-        if (file.type.startsWith("image/")) { const name = file.name.replace(/\.[a-z0-9]+$/i, ""); const clipId = await addStill(result.assetId, name); if (clipId) lastStill = { assetId: result.assetId, clipId, name }; setBinRevision(value => value + 1); continue; }
+        if (file.type.startsWith("image/")) {
+          const name = (file.name.replace(/\.[a-z0-9]+$/i, "").trim() || "Photo").slice(0, 80);
+          // Named as it came, like an imported clip, so it is kept in Assets (Stills) and offered in the Editor's lists.
+          await sendJson(`/api/library/generated/${encodeURIComponent(result.assetId)}`, "PUT", { name });
+          const clipId = await addStill(result.assetId, name); if (clipId) lastStill = { assetId: result.assetId, clipId, name }; setBinRevision(value => value + 1); continue;
+        }
         const groupId = groupRef.current ?? sessionId(); groupRef.current = groupId;
         const added = await sendJson<{ projectId: string; shotId: string }>("/api/editor", "POST", { action: "add-clip", projectId: projectRef.current, assetId: result.assetId, name: file.name.slice(0, 80), groupId });
         if (!added.ok) throw new Error(added.message);
