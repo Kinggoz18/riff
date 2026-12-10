@@ -45,7 +45,7 @@ async function form(widget: BotCheckWidget, opts: { news?: boolean } = {}) {
   const boxes = () => root().findAll((n) => n.type === "input" && n.props.type === "checkbox");
   const lines = () => root().findAll((n) => n.type === "p").map(text);
   const click = async (name: string) => { await act(async () => { button(name)!.props.onClick(); }); await flush(); };
-  const tick = async (index: number) => { await act(async () => { boxes()[index]!.props.onChange({ target: { checked: true } }); }); };
+  const tick = async (name: "terms" | "news") => { await act(async () => { boxes().find((b) => b.props.name === name)!.props.onChange({ target: { checked: true } }); }); };
   const type = async (id: string, value: string) => { await act(async () => { root().find((n) => n.type === "input" && n.props.id === id).props.onChange({ target: { value } }); }); };
   const send = async () => { await act(async () => { root().findAll((n) => n.type === "form" && typeof n.props.onSubmit === "function")[0]!.props.onSubmit({ preventDefault: () => {} }); }); await flush(); };
   return { heading, submit, button, boxes, lines, click, tick, type, send };
@@ -66,14 +66,14 @@ describe("Sign in and Create an account", () => {
     const f = await form(check(true));
     await f.click("Create an account");
     expect(f.heading()).toBe("Create your Riff account");
-    const [terms, news] = f.boxes();
+    const [news, terms] = f.boxes(); // News and offers first, the Terms last, right above the action
     expect(terms!.props.checked).toBe(false);
     expect(news!.props.checked).toBe(false);
     expect(f.button("Continue with Google")!.props.disabled).toBe(true);
     expect(f.submit().props.disabled).toBe(true);
     expect(f.lines()).toContain("Agree to the Terms and Privacy Policy to continue.");
     expect(f.button("Use a password instead")).toBeUndefined();
-    await f.tick(0);
+    await f.tick("terms");
     expect(f.button("Continue with Google")!.props.disabled).toBe(false);
     expect(f.submit().props.disabled).toBe(false);
     expect(f.lines()).not.toContain("Agree to the Terms and Privacy Policy to continue.");
@@ -89,8 +89,8 @@ describe("Sign in and Create an account", () => {
   it("carries the Terms and the news choice into the code sign-in that makes the account", async () => {
     const f = await form(check(true));
     await f.click("Create an account");
-    await f.tick(0);
-    await f.tick(1);
+    await f.tick("terms");
+    await f.tick("news");
     await f.type("email", `ada${DOMAIN}`);
     await f.send();
     expect(posted[0]).toMatchObject({ url: "/api/account/code", body: { email: `ada${DOMAIN}`, purpose: "sign-in" } });
@@ -121,7 +121,7 @@ describe("Sign in and Create an account", () => {
     await f.send();
     expect(f.heading()).toBe("Create your Riff account");
     expect(f.submit().props.disabled).toBe(true);
-    await f.tick(0);
+    await f.tick("terms");
     reply = { status: 200, body: { status: "signed-in" } };
     await f.send();
     expect(posted.at(-1)).toEqual({ url: "/api/account/sign-in", body: { email: `new${DOMAIN}`, code: "654321", terms: true, news: false } });

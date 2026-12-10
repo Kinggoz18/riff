@@ -276,10 +276,6 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
   // in a new tab, so the form keeps what was typed.
   const consent = (
     <div className="grid" data-sign-up-consent="">
-      <label className="flex min-h-11 items-center gap-3" htmlFor={termsId}>
-        <input id={termsId} name="terms" type="checkbox" className="h-5 w-5 flex-none accent-[var(--hot)]" checked={terms} disabled={busy} onChange={(e) => setTerms(e.target.checked)} />
-        <span className="text-sm">I agree to the <a className="text-link" href={brand.legal.terms} target="_blank" rel="noopener noreferrer">Terms</a> and <a className="text-link" href={brand.legal.privacy} target="_blank" rel="noopener noreferrer">Privacy Policy</a></span>
-      </label>
       {news ? (
         <label className="flex min-h-11 items-start gap-3 py-2" htmlFor={newsId}>
           <input id={newsId} name="news" type="checkbox" className="mt-px h-5 w-5 flex-none accent-[var(--hot)]" checked={wantsNews} disabled={busy} onChange={(e) => setWantsNews(e.target.checked)} />
@@ -289,6 +285,10 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
           </span>
         </label>
       ) : null}
+      <label className="flex min-h-11 items-center gap-3" htmlFor={termsId}>
+        <input id={termsId} name="terms" type="checkbox" className="h-5 w-5 flex-none accent-[var(--hot)]" checked={terms} disabled={busy} onChange={(e) => setTerms(e.target.checked)} />
+        <span className="text-sm">I agree to the <a className="text-link" href={brand.legal.terms} target="_blank" rel="noopener noreferrer">Terms</a> and <a className="text-link" href={brand.legal.privacy} target="_blank" rel="noopener noreferrer">Privacy Policy</a></span>
+      </label>
     </div>
   );
   const codeSteps = step === "code" || step === "two-step" || step === "reset" || step === "restore" || step === "new-account";
@@ -332,7 +332,6 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
         </div>
       ) : (
         <form className="setup-fields" data-sign-in-mode={mode} onSubmit={(e) => void onSubmit(e)}>
-          {step === "email" && mode === "create" ? consent : null}
           {step === "email" && google ? (
             <>
               <button type="button" className="btn-outline cut label min-h-11 text-sm flex w-full items-center justify-center gap-2.5" disabled={busy || (mode === "create" && !terms)} onClick={continueWithGoogle}>
@@ -364,7 +363,6 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
               {spamNote}
             </div>
           )}
-          {step === "new-account" ? consent : null}
           {codeSteps && step !== "new-account" ? codeField : null}
           {step === "password" ? (
             <div>
@@ -378,6 +376,8 @@ export function SignInForm({ google = false, botCheck = null, freeAppUrl = null,
               <input id="new-password" name="new-password" type="password" className="field cut-sm w-full" value={password} required minLength={10} maxLength={256} autoComplete="new-password" disabled={busy} onChange={(e) => setPassword(e.target.value)} />
             </div>
           ) : null}
+          {/* The choices sit last, right above the action they unlock. */}
+          {consentNeeded ? consent : null}
           {checkBox}
           {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
           {/* The main action spans the field's width, right under it; any other way on sits centred beneath, quiet. */}
