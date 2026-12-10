@@ -1,11 +1,12 @@
 "use client";
 
-import { aspectValue } from "@riff/core";
+import { aspectValue, type StudioOutputCapabilities } from "@riff/core";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Sheet } from "@/ui/dialog";
 import { FieldLabel } from "@/ui/fields";
 import { PriceLine } from "@/ui/price-line";
 import { useEstimate } from "@/ui/use-estimate";
+import { SizeSelect, fittedSize } from "@/ui/size-select";
 import { AreaBox, AreaControls, useMarkedArea } from "./marked-area";
 
 /** The take being improved: a finished picture or clip. A shot picture with no job behind it is named by its shot. */
@@ -73,7 +74,21 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
   }, [clip]);
   const changeMax = options?.promptMax ? Math.min(CHANGE_MAX, options.promptMax) : CHANGE_MAX;
   const spanSec = clip && (marking || motion) ? Math.max(0.5, to - from) : length;
-  const estimate = useEstimate(clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)) } : { kind: "image-edit", count: 1 });
+  // A picture: the sizes the picture edit model lists, the default chosen first. A clip keeps its own size.
+  const [sizes, setSizes] = useState<{ values: string[]; fallback: string } | null>(null);
+  const [size, setSize] = useState<string | null>(null);
+  useEffect(() => {
+    if (clip) return;
+    let live = true;
+    fetch("/api/generate/caps").then(r => (r.ok ? r.json() : null)).then((got: { outputs?: StudioOutputCapabilities } | null) => {
+      const caps = got?.outputs?.imageEdit;
+      if (live && caps?.status === "ready") setSizes({ values: caps.resolutions, fallback: caps.defaultResolution });
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [clip]);
+  const resolution = sizes ? fittedSize(sizes.values, size ?? undefined, sizes.fallback) : undefined;
+  const sized = resolution && resolution !== "model default" ? { resolution } : {};
+  const estimate = useEstimate(clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)) } : { kind: "image-edit", count: 1, ...sized });
   // The picture's own shape once it loads (a take may differ from the project's), so a marked area lands where it was drawn.
   const [aspect, setAspect] = useState(aspectValue(target.aspectRatio ?? "16:9") ?? 16 / 9);
   const shape = (w: number, h: number) => { if (w > 0 && h > 0) setAspect(w / h); };
@@ -100,6 +115,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
         ...(clip && kind !== "look" ? { kind } : {}),
         ...(marking && box ? { region: box } : {}),
         ...(free ? { startSec: sec(from) } : clip && (marking || motion) ? { startSec: sec(from), endSec: sec(to) } : {}),
+        ...(clip ? {} : sized),
       };
       const res = await fetch("/api/improve-take", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string; hint?: string };
@@ -163,6 +179,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
           <p className="text-xs text-muted">{change.length}/{changeMax}</p>
         </div>}
         <p className="text-sm text-muted">{free ? "Made on this computer. No model, no charge. It comes back as a new take of this shot." : motion ? "Made on the model this take was made on, so it looks the same. It comes back as a new take of this shot." : `Only this take is sent. The people, product and place it shows are kept by name. ${clip ? "It comes back as a new take of this shot, at the clip's own size and length." : "It comes back as a new picture take."}`}</p>
+        {!clip && sizes && resolution ? <SizeSelect id="improve-size" label="Size" sizes={sizes.values} value={resolution} onChange={setSize} disabled={sending} /> : null}
         {lengthProblem ? <p className="text-sm" role="alert">{lengthProblem}</p> : null}
         {free ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Free</p> : motion ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Priced as {Math.max(1, Math.ceil(to - from))} s or more of this take's own model. The price is on the take when it is done.</p> : <PriceLine estimate={estimate} />}
         {error ? <p className="text-sm" role="alert">{error}</p> : null}

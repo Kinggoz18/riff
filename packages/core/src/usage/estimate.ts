@@ -3,6 +3,7 @@ import { DEFAULT_BUDGET } from "../paid/budget.js";
 import type { MicroUsd } from "../types.js";
 import { estimateVideo, estimateVideoCall, inputVideoRateListed } from "../provider/rates.js";
 import { modelIdKey } from "../provider/real-faces.js";
+import { sizeTierEdge } from "../provider/image-size.js";
 
 /** `character`: a model billed for the words it reads (a voice), one character at a time. */
 export type RateUnit = "second" | "image" | "run" | "character";
@@ -130,8 +131,29 @@ export type EstimateJob = EnabledCalls & (
       upscaleModel?: string | null;
     });
 
+/**
+ * A picture model's price at the size asked (`usd_per_image_2k` for "2K"): that size's own price, else the smallest listed
+ * size above it. Null when the size names no tier or the model lists no price per size; its bare price (the top) then stands.
+ */
+function imageTierRate(rates: Record<string, string>, resolution: string): MicroUsd | null {
+  const asked = sizeTierEdge(resolution);
+  if (asked === null) return null;
+  const tiers = Object.entries(rates).flatMap(([key, raw]) => {
+    const m = /^(usd|cents)_per_image_(.+)$/i.exec(key);
+    const edge = m ? sizeTierEdge(m[2]) : null;
+    const n = Number(raw);
+    if (!m || edge === null || !Number.isFinite(n) || n < 0) return [];
+    return [{ suffix: m[2]!.toLowerCase(), edge, usd: m[1]!.toLowerCase() === "cents" ? n / 100 : n }];
+  });
+  const exact = tiers.find((t) => t.suffix === resolution.trim().toLowerCase());
+  const above = exact ?? tiers.filter((t) => t.edge >= asked).sort((a, b) => a.edge - b.edge)[0];
+  return above ? usdToMicros(above.usd) : null;
+}
+
 export function listedRateFromRaw(id: string, rates: Record<string, string>, resolution = "model default", generateAudio = false): ListedRate {
   if (veoAudioRateUnknown(id, generateAudio, rates)) return { model: id, unit: "second", microUsd: null };
+  const perPicture = imageTierRate(rates, resolution);
+  if (perPicture !== null) return { model: id, unit: "image", microUsd: perPicture };
   const perSecond = estimateVideo(
     { rates },
     { durationSec: 1, resolution, mode: "text", generateAudio, referenceImages: 0 },
@@ -219,7 +241,7 @@ function runLine(label: string, model: string, count: number, rates: RateTable):
 /** Pre-job estimate. `upTo` follows Settings: one take plus HD when auto is off, caps when auto is on. */
 function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSettings = DEFAULT_ESTIMATE_SETTINGS): Estimate {
   if (job.kind === "image") {
-    const lines = priceCallPlan([{ label: "Still", model: job.model, calls: 1, images: Math.max(1, job.count) }], rates);
+    const lines = priceCallPlan([{ label: "Still", model: job.model, calls: 1, images: Math.max(1, job.count), ...(job.resolution ? { resolution: job.resolution } : {}) }], rates);
     const oneTake = sumLines(lines);
     return { oneTake, upTo: oneTake, lines };
   }
@@ -235,7 +257,7 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
     return { oneTake, upTo: oneTake, lines };
   }
   if (job.kind === "style-previews") {
-    const lines = [runLine("Previews", job.model, Math.max(1, job.packs), rates)];
+    const lines = priceCallPlan([{ label: "Previews", model: job.model, calls: Math.max(1, job.packs), images: 1, ...(job.resolution ? { resolution: job.resolution } : {}) }], rates);
     const oneTake = sumLines(lines);
     return { oneTake, upTo: oneTake, lines };
   }

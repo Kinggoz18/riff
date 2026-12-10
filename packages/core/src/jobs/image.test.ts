@@ -135,8 +135,11 @@ describe("image input", () => {
     });
   });
 
-  it("picks a listed size when the schema has no resolution field", () => {
-    expect(imageResolution(schema({ resolution: { type: "string", enum: ["1K", "2K", "4K"] } }))).toBe("1K");
+  it("picks the listed full HD size when the person names none", () => {
+    expect(imageResolution(schema({ resolution: { type: "string", enum: ["1K", "2K", "4K"] } }))).toBe("2K");
+    expect(imageResolution(schema({ resolution: { type: "string", enum: ["0.5K", "1K"] } }))).toBe("1K");
+    // A size field with no size tiers keeps its first listed value.
+    expect(imageResolution(schema({ size: { type: "string", enum: ["small", "large"] } }))).toBe("small");
     expect(imageResolution(schema({ size: { type: "string", enum: ["2K", "4K", "custom"] } }))).toBe("2K");
   });
 

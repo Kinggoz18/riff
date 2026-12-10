@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./test";
 import { plannerSetup, plannerState, seedPlan } from "./planner-fixture";
-import { createTakeMenu, openShotSection, shotDir, shotMenu, snap } from "./shot";
+import { createTakeMenu, openShotSection, pickSelectValue, shotDir, shotMenu, snap } from "./shot";
 
 const dir = shotDir("improve");
 test.setTimeout(240_000);
@@ -84,6 +84,9 @@ test("a Board shot's picture and prompt are improved from the shot menu and its 
   // No clip yet: nothing to say about one.
   await expect(dialog.locator("[data-improve-clip-made]")).toHaveCount(0);
   await dialog.getByLabel("What should change").fill("make the boat bright yellow");
+  // The picture edit model's sizes, its full HD size chosen first; the one picked is sent.
+  await expect(dialog.getByRole("combobox", { name: /^size$/i })).toContainText("2K");
+  await pickSelectValue(page, /^size$/i, "4K");
   expect((await axe(page)).violations).toEqual([]);
   await snap(page, dir, info, "board-improve-picture");
   const before = (await plannerState(page)).jobs.length;
@@ -94,6 +97,7 @@ test("a Board shot's picture and prompt are improved from the shot menu and its 
   expect(job.payload.shotId).toBe(first.id);
   expect(job.payload.editSource.assetId).toBe(first.startImageAssetId);
   expect(job.payload.references).toEqual([]);
+  expect((job.payload as { resolution?: string }).resolution).toBe("4K");
   expect(job.payload.prompt).toContain("Change this: make the boat bright yellow.");
   // When it is done, the improved picture replaces the one in use, and both stay as versions to step between.
   await expect.poll(async () => ((await plannerState(page)).shots[0] as { startImageAssetId: string }).startImageAssetId, { timeout: 120_000 }).not.toBe(first.startImageAssetId);

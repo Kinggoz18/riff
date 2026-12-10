@@ -540,8 +540,10 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     if (query.kind === "image") {
       const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? (imageRole === "imageEdit" ? { imageEditPick: roles.imageEdit } : { imagePick: roles.image }) : {}) });
       const output = query.imageTask === "edit" ? caps.outputs.imageEdit : caps.outputs.image;
-      const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
-      return { ...estimate, review: { output, model: output.model.id, aspectRatio: query.aspectRatio ?? "16:9", resolution: query.resolution ?? (output.status === "ready" ? output.defaultResolution : "model default"), durationSec: 0, faceNote: null, settingsNote: null } };
+      // Priced at the size that will be asked for: the person's choice, else this model's default size.
+      const resolution = query.resolution ?? (output.status === "ready" ? output.defaultResolution : "model default");
+      const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, resolution }, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
+      return { ...estimate, review: { output, model: output.model.id, aspectRatio: query.aspectRatio ?? "16:9", resolution, durationSec: 0, faceNote: null, settingsNote: null } };
     }
     return rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query });
   }
@@ -2336,14 +2338,14 @@ export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown
 }
 
 /** Improve a finished take: a change in words, an optional marked area and, for a clip, an optional span of seconds. */
-export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown }) {
+export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown; resolution?: unknown }) {
   const rt = await runtime();
   const user = await identity.currentUser();
   const s = await servicesFor(user);
   return rt.enqueueImproveTake({
     kind: body.kind,
     ownerId: user.id, groupId: typeof body.groupId === "string" && body.groupId ? body.groupId : "group_improve", jobId: typeof body.jobId === "string" ? body.jobId : "",
-    change: body.change, region: body.region, startSec: body.startSec, endSec: body.endSec, assetId: body.assetId, shotId: body.shotId,
+    change: body.change, region: body.region, startSec: body.startSec, endSec: body.endSec, assetId: body.assetId, shotId: body.shotId, resolution: body.resolution,
     queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256,
   });
 }

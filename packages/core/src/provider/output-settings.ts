@@ -2,6 +2,7 @@ import { invalidInput } from "../errors.js";
 import { ASPECT_RATIOS, isAspectRatio, type AspectRatio } from "../types.js";
 import type { RolePick } from "../router/role.js";
 import { collectEnum, statedPromptMax, inputProps, resolutionPixels, videoLimitsFromSchema, type OpenApiSchema, type VideoOutputLimits } from "./schema.js";
+import { defaultSizeTier } from "./image-size.js";
 import { GENERATE_PROMPT_MAX, IMAGE_PROMPT_MAX } from "../jobs/limits.js";
 
 /** Riff's longest output only for a model that publishes no maximum. A model's own documented range always wins. */
@@ -42,7 +43,7 @@ export function outputCapabilities(schema: OpenApiSchema | null | undefined, mod
   const declaredPrompt = statedPromptMax(schema);
   const promptMax = declaredPrompt ?? (kind === "video" ? GENERATE_PROMPT_MAX : IMAGE_PROMPT_MAX);
   return { status: "ready", model, promptMax, promptFrom: declaredPrompt === null ? "riff" : "model", aspect: aspects.length ? { kind: "choices", values: aspects } : { kind: "model" }, resolutions,
-    defaultResolution: kind === "video" ? [...resolutions].sort((a, b) => resolutionPixels(a) - resolutionPixels(b))[0] ?? "model default" : resolutions[0] ?? "model default",
+    defaultResolution: kind === "video" ? [...resolutions].sort((a, b) => resolutionPixels(a) - resolutionPixels(b))[0] ?? "model default" : defaultSizeTier(resolutions) ?? resolutions[0] ?? "model default",
     duration, referenceSettings: kind === "video" ? limits.referenceSettings ?? null : null };
 }
 

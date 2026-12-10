@@ -19,6 +19,10 @@ import {
   type EstimateSettings,
   type ProviderClient,
   type RateTable,
+  FAL_SCHEMA_SNAPSHOT,
+  REPLICATE_SCHEMA_SNAPSHOT,
+  pricedImageSize,
+  sizeTierEdge,
 } from "@riff/core";
 import type { SettingsStore } from "../settings/settings-store.js";
 import { loadRates } from "./rates-cache.js";
@@ -173,6 +177,24 @@ export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>
   }
 }
 
+function imageRoleFor(kind: string): "image" | "imageEdit" {
+  return kind === "image-edit" ? "imageEdit" : "image";
+}
+
+/**
+ * The size tier a picture request will name, read from the model's recorded schema the way the request reads its live one
+ * (`pricedImageSize`). A model with no recorded schema is priced at the size asked when that names a tier. Undefined
+ * leaves the model's top listed price.
+ */
+function pictureSize(query: EstimateQuery, role: "image" | "imageEdit" | null, roles: Record<string, string>): string | undefined {
+  if (!role) return undefined;
+  const pick = parseRolePick(roles[role] ?? "");
+  if (!pick) return undefined;
+  const schema = (pick.provider === "fal" ? FAL_SCHEMA_SNAPSHOT : pick.provider === "replicate" ? REPLICATE_SCHEMA_SNAPSHOT : {})[pick.id];
+  if (schema) return pricedImageSize(schema, query.resolution);
+  return query.resolution && sizeTierEdge(query.resolution) !== null ? query.resolution : undefined;
+}
+
 export async function estimateFromQuery(opts: {
   dataDir: string;
   settings: SettingsStore;
@@ -191,7 +213,7 @@ export async function estimateFromQuery(opts: {
   // Recast prices the model the take runs on (or the one Settings name), its draft and its HD.
   const recastAt = (quality: "draft" | "final") => { const pick = recastPick({ setting: opts.settings.getRecast().videoModel, started: opts.recastStarted as never, quality }); return encodeRolePick(pick.provider, pick.id); };
   const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") } : selected;
-  const job = jobFromQuery(opts.query, roles, opts.settings.getModelRoster());
+  const job = jobFromQuery(opts.query, roles);
   // A layout clip is billed per shot at the model's minimum length plus a flat request fee, both read from the routing policy.
   if (opts.query.layout && (job.kind === "video" || job.kind === "reshoot" || job.kind === "hd")) {
     const model = job.kind === "hd" ? job.finalModel : job.previewModel;
@@ -207,6 +229,8 @@ export async function estimateFromQuery(opts: {
   job.pieceCalls = opts.query.pieceCalls;
   job.chunked = opts.query.chunked;
   job.resolution = opts.query.resolution;
+  // A picture is priced at the size its request will name: the person's choice, else the model's full HD tier.
+  if (job.kind === "image" || job.kind === "style-previews") job.resolution = pictureSize(opts.query, job.kind === "image" && opts.query.kind === "cutout" ? null : imageRoleFor(opts.query.kind), roles);
   if (job.kind === "video" || job.kind === "hd" || job.kind === "reshoot") job.generateAudio = opts.query.hasAudio === true;
   // Several drafts of a shot at once: every extra take is priced, and checked.
   if (job.kind === "video" && opts.query.takeShotsSec?.length) { job.takes = opts.settings.getQa().draftTakes; job.takeShotsSec = opts.query.takeShotsSec; }

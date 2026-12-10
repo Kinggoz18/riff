@@ -1,5 +1,5 @@
 import { test, expect } from "./test";
-import { createOutput, openEditorExport, pickSelectValue } from "./shot";
+import { createKind, createOutput, openEditorExport, pickSelectValue } from "./shot";
 import { seedEditorMedia } from "./editor-fixture";
 
 async function setup(page: import("./test").Page) {
@@ -25,6 +25,92 @@ test("chosen native resolution is submitted and restored after reload", async ({
   await page.reload();
   await createOutput(page);
   await expect(page.getByRole("combobox", { name: /native resolution/i })).toContainText("720p");
+});
+
+test("a picture model's sizes are offered with its full HD size first chosen, and the size picked is sent and priced", async ({ page }) => {
+  await setup(page);
+  await page.goto("/generate");
+  await createKind(page, "still");
+  await page.getByLabel(/^prompt$/i).fill("A paper boat on a pond");
+  const output = await createOutput(page);
+  const size = output.getByRole("combobox", { name: /native resolution/i });
+  await expect(size).toContainText("2K");
+  const priced = page.waitForRequest(r => r.url().includes("/api/usage/estimate") && r.url().includes("resolution=4K"));
+  await pickSelectValue(page, /native resolution/i, "4K");
+  await priced;
+  await output.getByRole("button", { name: "Done", exact: true }).click();
+  const request = page.waitForRequest(r => r.url().endsWith("/api/jobs") && r.method() === "POST");
+  await page.getByRole("button", { name: /^let it rip$/i }).click();
+  expect((await request).postDataJSON().resolution).toBe("4K");
+});
+
+test("Home offers the picked model's sizes for a still, its full HD size first, and sends the one picked", async ({ page }) => {
+  await setup(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Output options" }).click();
+  const options = page.getByRole("dialog", { name: "Output options" });
+  await options.getByRole("tab", { name: "Still" }).click();
+  await expect(options.getByRole("combobox", { name: /^size$/i })).toContainText("2K");
+  const priced = page.waitForRequest(r => r.url().includes("/api/usage/estimate") && r.url().includes("resolution=4K"));
+  await pickSelectValue(page, /^size$/i, "4K");
+  await priced;
+  await options.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("textbox", { name: /describe what you want to make/i }).fill("A paper boat on a pond.");
+  const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/jobs" && r.method() === "POST", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Let it rip" }).click();
+  expect((await request).postDataJSON().resolution).toBe("4K");
+});
+
+/** The options a combobox lists, read by opening it. */
+async function listed(page: import("./test").Page, box: import("@playwright/test").Locator) {
+  await box.click();
+  await expect(page.getByRole("option").first()).toBeVisible();
+  const names = await page.getByRole("option").allInnerTexts();
+  await page.keyboard.press("Escape");
+  return names;
+}
+
+// Two clip models with different offerings, as their schemas list them: 720p to 4K in three shapes from 3 seconds, and 480p
+// or 720p with the shape left to the model from 4 seconds. Every choice follows the model picked, and a size the new model
+// lacks falls back to its default.
+const FIRST_VIDEO = "replicate:kwaivgi/kling-v3-omni-video";
+const SECOND_VIDEO = "fal:bytedance/seedance-2.0/fast/reference-to-video";
+async function pickModel(page: import("./test").Page, within: import("@playwright/test").Locator) {
+  await within.getByRole("combobox", { name: "Model", exact: true }).click();
+  await page.locator(`[role="option"][data-value="${SECOND_VIDEO}"]`).click();
+}
+
+test("Create's choices follow the model picked: sizes, shapes and lengths change with it", async ({ page }) => {
+  await setup(page);
+  await page.request.put("/api/settings", { data: { modelRoles: { videoPreview: FIRST_VIDEO } } });
+  await page.goto("/generate");
+  const output = await createOutput(page);
+  const size = output.getByRole("combobox", { name: /native resolution/i });
+  expect(await listed(page, size)).toEqual(["720p", "1080p", "4k"]);
+  await pickSelectValue(page, /native resolution/i, "4k");
+  await expect(output.getByRole("radiogroup", { name: "Native aspect ratio" }).getByRole("radio")).toHaveText(["16:9", "9:16", "1:1"]);
+  await pickModel(page, output);
+  await expect(size).toContainText("480p");
+  expect(await listed(page, size)).toEqual(["480p", "720p"]);
+  await expect(output.getByText("Aspect ratio is set by the model or source.")).toBeVisible();
+});
+
+test("Home's choices follow the model picked: sizes, shapes and lengths change with it", async ({ page }) => {
+  await setup(page);
+  await page.request.put("/api/settings", { data: { modelRoles: { videoPreview: FIRST_VIDEO } } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Output options" }).click();
+  const options = page.getByRole("dialog", { name: "Output options" });
+  const size = options.getByRole("combobox", { name: /^size$/i });
+  expect(await listed(page, size)).toEqual(["720p", "1080p", "4k"]);
+  expect(await listed(page, options.getByRole("combobox", { name: /^aspect$/i }))).toEqual(["16:9 · Landscape", "9:16 · Portrait", "1:1 · Square"]);
+  expect((await listed(page, options.getByRole("combobox", { name: /^length$/i })))[0]).toBe("3s");
+  await pickSelectValue(page, /^size$/i, "4k");
+  await pickModel(page, options);
+  await expect(size).toContainText("480p");
+  expect(await listed(page, size)).toEqual(["480p", "720p"]);
+  expect((await listed(page, options.getByRole("combobox", { name: /^length$/i })))[0]).toBe("4s");
+  await expect(options.getByRole("combobox", { name: /^aspect$/i })).toHaveCount(0);
 });
 
 test("Editor offers a delivery size that is not a generation setting", async ({ page }) => {

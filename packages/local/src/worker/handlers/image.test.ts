@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyStyle, clearProviderCache, createProviderClient, FAL_PRICES, picksForTier, resolveRole, RiffError, type ProviderClient } from "@riff/core";
+import { applyStyle, clearProviderCache, createProviderClient, FAL_PRICES, imageResolution, picksForTier, resolveRole, RiffError, type ProviderClient } from "@riff/core";
 import { fakeStillBytes, createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
@@ -613,13 +613,64 @@ describe("a picture with a reference on the online service's default picture mod
       const job = (await s.jobQueue.claim({ kinds: ["image"] }))!;
       const result = await handler(job, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal) as { assetIds: string[] };
       expect(result.assetIds).toHaveLength(1);
-      // Held at the recorded "up to" for one picture of a size not named: the top of the model's range.
-      expect(held).toEqual([180_000]);
+      // Held at the price of the size the request names (1K here), not the top of the model's range.
+      expect(captured.input.resolution).toBe("1K");
+      expect(held).toEqual([90_000]);
       expect(captured.input.image_urls).toEqual(["https://files.example/fake/assets/ast_ref"]);
       // Fal's price list was never asked: the recorded price stands, so a call does not spend a read of it.
       expect(asked.filter((url) => url.includes(FAL_PRICES))).toEqual([]);
     } finally { s.db.close(); }
   }, 45_000);
+});
+
+describe("a picture is held at the size its request names", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    clearProviderCache();
+  });
+
+  // Nano Banana 2.1 on both providers, read from its recorded schema and page: no size named is its full HD tier (2K),
+  // and 4K chosen is 4K. The hold is that size's price.
+  const CASES = [
+    { provider: "fal" as const, id: "google/nano-banana-2.1/edit", sizes: { default: 110_000, "4K": 180_000 } },
+    { provider: "replicate" as const, id: "google/nano-banana-2.1", sizes: { default: 50_400, "4K": 113_400 } },
+  ];
+  for (const row of CASES) {
+    for (const [chosen, price] of Object.entries(row.sizes)) {
+      it(`${row.provider} ${row.id} at ${chosen === "default" ? "its default size" : chosen}`, async () => {
+        const dataDir = tmp();
+        const s = openLocal({ dataDir, start: false });
+        try {
+          s.secrets.set(row.provider, Buffer.from("fake-token"));
+          const pick = { provider: row.provider, id: row.id, version: null };
+          vi.stubEnv("VITEST", "false");
+          vi.stubEnv("NODE_ENV", "production");
+          vi.stubEnv("RIFF_E2E", "");
+          vi.stubEnv("RIFF_FAKE_PROVIDER", "");
+          clearProviderCache();
+          // The real adapter, every read of the provider failing: the recorded schema and prices stand in.
+          const real = createProviderClient({ key: "fake-token", kind: row.provider, fetch: (async () => new Response("down", { status: 503 })) as unknown as typeof fetch });
+          vi.unstubAllEnvs();
+          const base = createFakeProvider({ kind: row.provider });
+          const captured: { input: Record<string, unknown> } = { input: {} };
+          const client: ProviderClient = { ...base, getModel: (id, signal) => real.getModel(id, signal), getVersion: (id, version, signal) => real.getVersion(id, version, signal),
+            submit: async (body, signal) => { captured.input = body.input ?? {}; return base.submit(body, signal); } };
+          const model = await client.getModel(row.id);
+          const resolution = chosen === "default" ? imageResolution(model.schema) : chosen;
+          const held: Array<number | null | undefined> = [];
+          const ledger = new Proxy(s.ledger, { get: (target, key, receiver) => key === "reserve"
+            ? async (input: Parameters<typeof s.ledger.reserve>[0]) => { held.push(input.upToMicroUsd); return target.reserve(input); }
+            : Reflect.get(target, key, receiver) });
+          const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+          await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(row.id, { resolution }) });
+          const job = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+          await handler(job, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal);
+          expect(captured.input.resolution).toBe(chosen === "default" ? "2K" : chosen);
+          expect(held).toEqual([price]);
+        } finally { s.db.close(); }
+      }, 45_000);
+    }
+  }
 });
 
 it("tags all four sheet outputs with one batched, idempotent job", async () => {

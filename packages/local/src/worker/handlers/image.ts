@@ -3,6 +3,7 @@ import { crowdedPictures } from "../../face-track/inputs.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  requestedImageSize,
   assertInputFits,
   parsePick,
   QA_PICK_SYSTEM,
@@ -212,6 +213,8 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       }
 
       assertInputFits(model.schema, input);
+      // The size this request names, so the hold and the charge are the price of that size, not the model's top one.
+      const sentSize = requestedImageSize(model.schema, input);
       const result = await runPaid(
         { jobId: job.id, projectId: payload.projectId, role, inputs: input },
         {
@@ -268,7 +271,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
               caps: deps.settings.getBudget(),
               provider: pick.provider,
               model: pick.id,
-              upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: requestedImages(input) }),
+              upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: requestedImages(input), resolution: sentSize }),
             });
             return { id: row.id };
           },
@@ -312,6 +315,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
           modelRates: model.rates,
           units: Math.max(1, saved.length),
           unit: "image",
+          resolution: sentSize,
         }),
       );
       if (saved.length === 0) {

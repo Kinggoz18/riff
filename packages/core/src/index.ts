@@ -301,6 +301,7 @@ export {
   IMAGE_PROMPT_MAX,
 } from "./jobs/image.js";
 export type { ImagePayload, ImageResult, ImageCheckpoint, ImageUseAs } from "./jobs/image.js";
+export { FHD_LONG_EDGE, IMAGE_SIZE_KEYS, sizeTierEdge, imageSizeTiers, defaultSizeTier, defaultImageSize, requestedImageSize, pricedImageSize } from "./provider/image-size.js";
 export { buildVisionInput, visionSlotLabel, visionTakesVideo, withVisionLabels } from "./jobs/vision.js";
 export type { VisionStill } from "./jobs/vision.js";
 export {

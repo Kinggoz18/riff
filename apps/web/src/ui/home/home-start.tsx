@@ -10,6 +10,7 @@ import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
 import { Select } from "@/ui/select";
+import { SizeSelect, fittedSize } from "@/ui/size-select";
 import { PriceLine } from "@/ui/price-line";
 import { useEstimate } from "@/ui/use-estimate";
 import { queueGenerateStart, queueIdea, type HandoffRef } from "@/ui/generate/handoff";
@@ -150,7 +151,9 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   // A take stops at its model's own prompt limit; a plan is a brief for the planner and has none.
   const promptCap = sequence ? null : caps.status === "ready" ? caps.promptMax : null;
   const overBy = promptCap === null ? 0 : prompt.length - promptCap;
-  const format = formats[takeOutput];
+  // The size sent and priced: the one chosen when this model lists it, else this model's own default.
+  const sizes = caps.status === "ready" ? caps.resolutions : [];
+  const format = { ...formats[takeOutput], resolution: fittedSize(sizes, formats[takeOutput].resolution, caps.status === "ready" ? caps.defaultResolution : "model default") };
   const setFormat = (patch: Partial<NativeOutput>) => setFormats(current => ({ ...current, [takeOutput]: { ...current[takeOutput], ...patch } }));
   const referenceQuote = { references: refs.map(row => row.use), hasReferences: refs.length > 0 };
   const estimate = useEstimate(sequence ? null : output === "video" ? { kind: "video", ...format, ...referenceQuote, modelOverride: ownPick } : { kind: "image", ...format, ...referenceQuote, imageTask: refs.length ? "edit" : "keyframe", count: 1, modelOverride: ownPick });
@@ -434,6 +437,11 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
                 <div className="home-field">
                   <FieldLabel htmlFor="home-duration">Length</FieldLabel>
                   <Select id="home-duration" value={String(format.durationSec)} options={durations.map(value => ({ value: String(value), label: `${value}s` }))} onChange={value => setFormat({ durationSec: Number(value) })} />
+                </div>
+              ) : null}
+              {!sequence && caps.status === "ready" ? (
+                <div className="home-field">
+                  <SizeSelect id="home-size" label="Size" sizes={sizes} value={format.resolution} onChange={resolution => setFormat({ resolution })} />
                 </div>
               ) : null}
               {output === "video" && CAN_BLOCK ? <label className="harness-check"><input type="checkbox" checked={blockShot} onChange={event => setBlockShot(event.target.checked)} />Block the shot with a 3D layout</label> : null}

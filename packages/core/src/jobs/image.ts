@@ -7,6 +7,7 @@ import type { Json } from "../json.js";
 import type { PredictionUrls } from "../provider/models.js";
 import { bindReferencePrompt, assignIdentityImages, schemaTakesVisuals, type ImageSlot } from "../provider/face.js";
 import { assignSchemaScalar, imageCountField, inputProps, negativeKey, schemaScalar, type OpenApiSchema } from "../provider/schema.js";
+import { defaultImageSize } from "../provider/image-size.js";
 import { isStylePackId } from "../styles/packs.js";
 import { isAspectRatio, type AspectRatio, type ReferenceUse } from "../types.js";
 import { assertReferenceCombination, parseReferenceUses } from "../validate.js";
@@ -138,7 +139,13 @@ export function imageCountMax(schema: OpenApiSchema | null | undefined): number 
   return imageCountField(inputProps(schema)).max;
 }
 
+/**
+ * The size a picture is asked for when the person names none: the model's full HD tier where it lists size tiers
+ * (`defaultImageSize`), else the first size it lists, else the fallback (which a model with no size field never receives).
+ */
 export function imageResolution(schema: OpenApiSchema | null | undefined, fallback = "1K"): string {
+  const tier = defaultImageSize(schema);
+  if (tier) return tier;
   const props = inputProps(schema);
   for (const key of ["resolution", "size"] as const) {
     const raw = props[key]?.enum;

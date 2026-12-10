@@ -120,6 +120,8 @@ export async function enqueueImproveTake(opts: Deps & {
   kind?: unknown;
   /** Another app's own key for this request: the same key and request return the same job instead of a new one. */
   replayKey?: string;
+  /** A picture only: the size to make it at, one the picture edit model lists. Absent is that model's default size. */
+  resolution?: unknown;
 }): Promise<Job> {
   const change = typeof opts.change === "string" ? opts.change.replace(/\s+/g, " ").trim() : "";
   const fixKind: FixKind = FIX_KINDS.find((kind) => kind === opts.kind) ?? "look";
@@ -140,6 +142,7 @@ export async function enqueueImproveTake(opts: Deps & {
       body: {
         prompt, useAs: "edit", editSource: { assetId: take.assetId, sourceJobId: take.job.id, change }, references: [], stylePresetId: null, lookPresetId: null, sendAsWritten: true, n: 1,
         ...(take.aspectRatio ? { aspectRatio: take.aspectRatio } : {}),
+        ...(typeof opts.resolution === "string" && opts.resolution.trim() ? { resolution: opts.resolution.trim().slice(0, 40) } : {}),
         // A shot's improved picture is a new picture take of that shot; it waits for Use this picture.
         ...(known.shot ? { projectId: known.shot.projectId, shotId: known.shot.id, shotPicture: "first" } : {}),
         retry: true, groupId: opts.groupId, ...(opts.replayKey ? { idempotencyKey: opts.replayKey } : {}),
