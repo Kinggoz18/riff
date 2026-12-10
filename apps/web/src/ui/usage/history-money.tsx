@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useLedgerChange } from "./usage-events";
 import { formatCredits, formatPrice, jobModel, paidAmount, type Statement, type StatementLine, type StorageDetail } from "@riff/core";
 import { deployment } from "@/brand";
 import { historyKindLabel } from "@/history-target";
@@ -80,6 +81,8 @@ export function HistoryBalance() {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [revision, refresh] = useState(0);
+  // A charge recorded or settled while the statement is open shows its settled amount.
+  useLedgerChange(() => refresh((v) => v + 1));
   const pager = useCursorPages("balance");
   const { cursor, accept } = pager;
   useEffect(() => {

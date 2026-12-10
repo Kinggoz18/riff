@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UsageEventsProvider, useUsageTotal, type UsageTotal } from "./usage-events";
+import { UsageEventsProvider, useLedgerChange, useUsageTotal, type UsageTotal } from "./usage-events";
 
 class Events {
   static all: Events[] = [];
@@ -93,4 +93,46 @@ it("keeps the last total and retries after a usage-error event", async () => {
   expect(fetch).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+// A screen with its own "spent so far" (Create, Planner, Recast, History, the Activity tray) reads it again on each change.
+function Screen({ read }: { read: () => unknown }) { useLedgerChange(read); return null; }
+function screens(read: () => unknown, later?: () => unknown) {
+  return <StrictMode><UsageEventsProvider><Screen read={read} />{later ? <Screen read={later} /> : null}</UsageEventsProvider></StrictMode>;
+}
+it("reads a screen's spent again after each ledger change, not for the total the stream opened with", async () => {
+  const read = vi.fn();
+  await act(async () => { view = create(screens(read)); });
+  await act(async () => { Events.all.at(-1)!.send(total); });
+  expect(read).not.toHaveBeenCalled();
+  // A cost settles: the estimate becomes the actual amount.
+  await act(async () => { Events.all.at(-1)!.send({ ...total, estimated: false }); });
+  expect(read).toHaveBeenCalledTimes(1);
+  // A change that leaves the total as it was (an estimate that settles at the same amount) is still a change.
+  await act(async () => { Events.all.at(-1)!.send({ ...total, estimated: false }); });
+  expect(read).toHaveBeenCalledTimes(2);
+});
+it("reads once more after a read that changes arrived during, and only changes after a screen opened", async () => {
+  let finish!: () => void;
+  const read = vi.fn(() => new Promise<void>(done => { finish = done; }));
+  await act(async () => { view = create(screens(read)); });
+  await act(async () => { Events.all.at(-1)!.send(total); });
+  await act(async () => { Events.all.at(-1)!.send({ ...total, microUsd: 200 }); });
+  for (const microUsd of [300, 400, 500]) await act(async () => { Events.all.at(-1)!.send({ ...total, microUsd }); });
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => { finish(); });
+  expect(read).toHaveBeenCalledTimes(2);
+  const later = vi.fn();
+  await act(async () => { view!.update(screens(read, later)); });
+  expect(later).not.toHaveBeenCalled();
+  await act(async () => { Events.all.at(-1)!.send({ ...total, microUsd: 600 }); });
+  expect(later).toHaveBeenCalledTimes(1);
+});
+it("does nothing without the usage stream", async () => {
+  const read = vi.fn();
+  await act(async () => { view = create(<StrictMode><Screen read={read} /></StrictMode>); });
+  await act(async () => { view!.update(<StrictMode><Screen read={read} /></StrictMode>); });
+  expect(read).not.toHaveBeenCalled();
 });

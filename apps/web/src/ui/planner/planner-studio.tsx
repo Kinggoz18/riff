@@ -40,6 +40,7 @@ import { isBlockedShot, layoutPeople, samePerson,
 } from "@riff/core";
 import type { ReferenceUse } from "@riff/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLedgerChange } from "@/ui/usage/usage-events";
 import { changedPieces, scriptPieces, shotPromptRoom } from "@riff/core";
 import { ShotScene, isSceneUse } from "./scene-stills";
 import { ShotPicture, takesPicture } from "./shot-picture";
@@ -360,6 +361,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     }
     setSelectedId((prev) => prev ?? got.data.shots[0]?.id ?? null);
   }, [edits]);
+  // A cost recorded or settled after the clips finished still reaches Spent so far in Planner, as it reaches the header.
+  useLedgerChange(load);
 
   // A project the person switched to is named in the address, so a reload or a shared link opens it.
   useEffect(() => onProjectChange(change => syncProjectQuery(change.to)), []);

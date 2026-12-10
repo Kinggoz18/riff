@@ -44,6 +44,7 @@ import {
   type ReferenceUse,
 } from "@riff/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLedgerChange } from "@/ui/usage/usage-events";
 import { TakeStage } from "./take-stage";
 import { type HdMode, type JobView } from "./types";
 import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode } from "@/ui/hd-request";
@@ -428,6 +429,8 @@ export function GenerateStudio({
     setJobs(got.items);
     return got.items;
   }, [initialTake?.id, visitor]);
+  // A cost recorded or settled after the takes finished still reaches Spent so far in Create, as it reaches the header.
+  useLedgerChange(refresh);
 
   // A take that starts uses a free generation and one that ends with nothing kept gives it back, so the count is read again.
   const takeStates = jobs.map((job) => `${job.id}:${job.status}`).join(",");

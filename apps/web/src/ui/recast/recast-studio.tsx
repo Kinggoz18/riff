@@ -41,6 +41,7 @@ import {
 import { deployment } from "@/brand";
 import { postUpload } from "@/ui/upload-file";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLedgerChange } from "@/ui/usage/usage-events";
 import { Canvas, CanvasHeader, Dock, Inspector, InspectorSection, Workspace, useAppFrame } from "@/ui/kit";
 import { Menu } from "@/ui/kit/menu";
 import { ChevronIcon, CloseIcon } from "@/ui/nav-icons";
@@ -282,6 +283,8 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     setSpent(data.spent ?? null);
     return data.items ?? [];
   }, [visitor]);
+  // A cost recorded or settled after the takes finished still reaches Spent so far in Recast, as it reaches the header.
+  useLedgerChange(refresh);
 
   useEffect(() => {
     groupRef.current = sessionId();

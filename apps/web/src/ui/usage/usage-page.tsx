@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useLedgerChange } from "./usage-events";
 import { jobModel, OUTCOME_LABELS, shortModelName } from "@riff/core";
 import { deployment } from "@/brand";
 import type { readHistory, readHistoryTake } from "@/composition";
@@ -58,6 +59,8 @@ export function UsagePage({ initialRange, initialJobId = null, initialKind = nul
   const [failed, setFailed] = useState(false);
   const [chart, setChart] = useState(false);
   const [revision, refresh] = useState(0);
+  // A cost recorded or settled while History is open updates its totals and takes, as it updates the header.
+  useLedgerChange(() => refresh(value => value + 1));
   const pager = useCursorPages(`${range}:${kind ?? ""}:${status ?? ""}`);
   const { cursor, accept } = pager;
   const view: View = { range, kind, status, tab };

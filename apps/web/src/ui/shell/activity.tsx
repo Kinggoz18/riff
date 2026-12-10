@@ -9,7 +9,7 @@ import { Dialog } from "@/ui/dialog";
 import { PriceAmount } from "@/ui/price-line";
 import { getJson } from "@/settings/api";
 import { UsageHeaderTotal, usageTotalText } from "@/ui/usage/header-total";
-import { useUsageTotal } from "@/ui/usage/usage-events";
+import { useLedgerChange, useUsageTotal } from "@/ui/usage/usage-events";
 import { useProviderKeys } from "./provider-pill";
 
 type Outcome = "queued" | "working" | "ready" | "needs_you" | "failed";
@@ -71,6 +71,9 @@ function ActivityTray({ onClose }: { onClose: () => void }) {
   const [data, setData] = useState<Activity | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const running = useUsageTotal()?.running === true;
+  // Today and This week follow each cost recorded or settled while the tray is open, as the figure beside it does.
+  const [ledger, setLedger] = useState(0);
+  useLedgerChange(() => setLedger(value => value + 1));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,8 +82,9 @@ function ActivityTray({ onClose }: { onClose: () => void }) {
       if (got.ok) { setData(got.data); setState("ready"); } else setState("error");
     }).catch(() => { if (!controller.signal.aborted) setState("error"); });
     return () => controller.abort();
-    // The list refreshes when work starts or stops, through the one usage stream. It is never polled on its own.
-  }, [running]);
+    // The list refreshes when work starts or stops and when a cost is recorded or settles, through the one usage stream. It
+    // is never polled on its own.
+  }, [running, ledger]);
 
   return (
     <Dialog label="Activity" className="activity-dialog" onClose={onClose}>
