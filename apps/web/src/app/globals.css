@@ -2002,6 +2002,9 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .app-mark-type { border-radius: 5px; background: var(--color-text); color: var(--color-surface); font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace; }
 @media (prefers-reduced-motion: reduce) { .app-pick { transition: none; } }
 
+/* A small picture before an option's words (a frame shape, a mark). */
+.select-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; color: var(--color-muted); }
+
 /* The cutout being made: what it is doing, over the checkerboard, until the picture is ready. */
 .cutout-checker { position: relative; }
 .cutout-working { position: absolute; inset: 0 0 1.5rem; display: grid; align-content: center; justify-items: stretch; gap: 0.25rem; padding: 1rem; background: color-mix(in oklab, var(--color-bg) 78%, transparent); }

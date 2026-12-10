@@ -39,6 +39,7 @@ import { CloseIcon } from "@/ui/nav-icons";
 import { ImproveTake, type ImproveTarget } from "@/ui/improve/improve-take";
 import { CutoutDialog } from "@/ui/library/asset-actions";
 import { StillTools } from "./still-tools";
+import { PictureExport, type PictureFormat, type PictureSize } from "./picture-export";
 import { START_FILES_EVENT, type StartFiles } from "@/ui/start-card";
 import { HD_MODE_LABELS, hdModeSays, hdRequest, suggestedHdMode, type HdMode } from "@/ui/hd-request";
 import type { EditorData, EditorJobView, EditorShotView } from "./types";
@@ -53,6 +54,14 @@ const CAN_PLAN = toolShown(deployment, "planner");
 const CAN_BLOCK = toolShown(deployment, "blocking");
 
 const SESSION_KEY = "riff.session";
+
+/** What an import is bringing in, in the words a person would use: a photo, clips, or clips and photos. */
+export function importLine(files: ReadonlyArray<{ type: string }>): string {
+  const photos = files.filter(file => file.type.startsWith("image/")).length, clips = files.length - photos;
+  if (photos && clips) return "Importing your clips and photos…";
+  if (photos) return photos === 1 ? "Importing your photo…" : "Importing your photos…";
+  return clips === 1 ? "Importing your clip…" : "Importing your clips…";
+}
 
 function sessionId(): string {
   const existing = sessionStorage.getItem(SESSION_KEY);
@@ -124,7 +133,17 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const [seekRevision, setSeekRevision] = useState(0);
   const [seekMs, setSeekMs] = useState<number | null>(null);
   const [inspector, setInspector] = useState<InspectorMode>(review ? "review" : "clip");
-  const [importing, setImporting] = useState(false);
+  // What is being brought in, said plainly while it uploads ("Importing your photo…"); null when nothing is.
+  const [importing, setImporting] = useState<string | null>(null);
+  // Add to your edit: from Assets or from this device, chosen first.
+  const [adding, setAdding] = useState(false);
+  // What Export makes: the film, or a photo as a picture; chosen in the sheet, Picture first when the edit is only photos.
+  const [exportAs, setExportAs] = useState<"video" | "picture">("video");
+  // Something that finished out of sight, said once: a trimmed clip saved, an export ready, a take being scored.
+  const [note, setNote] = useState<{ text: string; href?: string; link?: string } | null>(null);
+  // A paid run being started from its confirmation: the sheet stays, saying so, until it has started.
+  const [starting, setStarting] = useState(false);
+  const watchedJobs = useRef<Set<string>>(new Set());
   const [genScope, setGenScope] = useState<"all" | "picture" | "sound" | null>(null);
   const [menu, setMenu] = useState<"clip" | "save" | "export" | null>(null);
   const clipAnchor = useRef<HTMLElement | null>(null);
@@ -257,6 +276,22 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
 
   useEffect(() => watchJobs({ initial: data?.jobs ?? [], read: load, visible: () => !document.hidden }), [data?.jobs, load]);
 
+  // Saves and exports run as jobs: when one you started finishes, say so, with where to find it.
+  useEffect(() => {
+    for (const row of data?.jobs ?? []) {
+      if (row.kind !== "trim" && row.kind !== "stitch" && row.kind !== "export") continue;
+      if (row.status === "queued" || row.status === "running") { watchedJobs.current.add(row.id); continue; }
+      if (!watchedJobs.current.delete(row.id) || row.status !== "succeeded") continue;
+      if (row.kind === "trim") setNote({ text: "The trimmed clip is saved to Assets.", href: "/library", link: "See it in Assets" });
+      else if (data?.stitchAssetId) setNote({ text: "Your video is ready.", href: `/api/media/${data.stitchAssetId}?download=1`, link: "Download the video" });
+    }
+  }, [data?.jobs, data?.stitchAssetId]);
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(null), 12_000);
+    return () => window.clearTimeout(id);
+  }, [note]);
+
   useEffect(() => {
     if (!exporting || busy) return;
     const live = data?.jobs.some(
@@ -292,8 +327,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const saving = (data?.jobs ?? []).some((row) => row.kind === "trim" && (row.status === "queued" || row.status === "running"));
   const blocked = missingShotNumber(shots);
   const rendering = (data?.jobs ?? []).some(row => row.kind === "video" && (row.status === "queued" || row.status === "running"));
-  const exportDisabled = rangeInvalid || gesturing || importing || rendering || Boolean(uploading) || busy || exporting || shots.length === 0 || blocked !== null;
-  const editLocked = busy || importing || gesturing;
+  const exportDisabled = rangeInvalid || gesturing || Boolean(importing) || rendering || Boolean(uploading) || busy || exporting || shots.length === 0 || blocked !== null;
+  const editLocked = busy || Boolean(importing) || gesturing;
   const reviewLocked = editLocked || Boolean(uploading) || rendering || exporting || saving;
   const spec = selected?.spec as { blocking?: string; scene?: SceneSpec } | undefined;
   const layout = spec?.blocking && spec.scene ? spec.scene : null;
@@ -747,7 +782,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (!files?.length || importAbort.current || lock.current) return null;
     if (!await edits.flush()) return null;
     let lastStill: { assetId: string; clipId: string; name: string } | null = null;
-    const controller = new AbortController(); importAbort.current = controller; setImporting(true); setError(null);
+    const controller = new AbortController(); importAbort.current = controller; setImporting(importLine(Array.from(files))); setError(null);
     try {
       for (const file of Array.from(files)) {
         const upload = await postUpload(file, { signal: controller.signal });
@@ -761,7 +796,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         projectRef.current = added.data.projectId; setSelectedId(added.data.shotId); writeShotQuery(added.data.shotId); edits.invalidateReads(); await load();
       }
     } catch (cause) { if (!controller.signal.aborted) setError({ message: cause instanceof Error ? cause.message : "The clip could not be imported.", hint: "Check the file and try again. Clips already imported are still here." }); }
-    finally { importAbort.current = null; setImporting(false); if (importRef.current) importRef.current.value = ""; }
+    finally { importAbort.current = null; setImporting(null); if (importRef.current) importRef.current.value = ""; }
     return lastStill;
   }
   // Files from a start card (someone arriving from a tool page): imported as if chosen here, then the step the card promised.
@@ -796,20 +831,24 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   }
 
   async function confirmPaid() {
-    if (!paid || !quote || quote.reviewError || reviewLocked) return;
-    setPaid(null);
-    if (paid === "reshoot") { await onReshoot(); return; }
-    if (paid === "frame") { const blob = frameBlob.current; frameBlob.current = null; if (blob) await onReshoot(blob); return; }
-    if (paid === "hd") { if (hdDraft && selected) await startHd(hdDraft, selected, quote.reviewKey); return; }
-    if (job) {
-      const result = await sendJson(`/api/jobs/${encodeURIComponent(job.id)}`, "POST", { action: "score-again" });
-      if (result.ok) await load();
-      else setError({ message: result.message, hint: result.hint });
-    }
+    if (!paid || !quote || quote.reviewError || reviewLocked || starting) return;
+    setStarting(true);
+    try {
+      if (paid === "reshoot") { await onReshoot(); return; }
+      if (paid === "frame") { const blob = frameBlob.current; frameBlob.current = null; if (blob) await onReshoot(blob); return; }
+      if (paid === "hd") { if (hdDraft && selected) await startHd(hdDraft, selected, quote.reviewKey); return; }
+      if (job) {
+        const result = await sendJson(`/api/jobs/${encodeURIComponent(job.id)}`, "POST", { action: "score-again" });
+        if (result.ok) { setNote({ text: "Scoring the take again. The new score shows in Review." }); await load(); }
+        else setError({ message: result.message, hint: result.hint });
+      }
+    } finally { setStarting(false); setPaid(null); }
   }
 
   const closeMenu = () => setMenu(null);
   const importFile = () => importRef.current?.click();
+  /** Add to the edit: the choice of Assets or this device comes first, so a click never drops straight into the computer's files. */
+  const addToEdit = () => setAdding(true);
   const aspect = data?.canvas ? data.canvas.width / data.canvas.height : aspectValue(data?.project?.aspectRatio ?? "") ?? 16 / 9;
   const fit = selected?.effects?.fit ?? data?.canvas?.fit ?? "pad";
   const saveEl = <SaveStatus queue={edits} previewing={gesturing || rangeInvalid} onReload={async () => {
@@ -821,7 +860,17 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const playingProps = { playing, onPlaying: setPlaying };
   const effectsProps = selected ? { shot: selected, index: selectedIndex, disabled: editLocked, playheadInClipMs: Math.max(0, Math.round(playheadMs - (clipStartsMs(shots)[selectedIndex] ?? 0))), onEffects: editEffects } : null;
   const menuButton = "btn-quiet justify-start text-left";
-  const exportButton = <button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled} onClick={() => setMenu("export")}>{exporting ? "Exporting…" : "Export"}</button>;
+  // The photo Export can save as a picture: the selected one, else the only kind of thing in the edit.
+  const photoToExport = selected?.media === "still" ? selected : shots.find(shot => shot.media === "still") ?? null;
+  /** A photo saved as a picture in its type and size; tells what was saved, or why not. */
+  async function savePicture(clipId: string, picture: { format: PictureFormat; size: PictureSize }): Promise<{ assetId: string; name: string } | { error: string }> {
+    if (!await edits.flush()) return { error: "The edit could not be saved. Try again." };
+    const got = await sendJson<{ assetId: string; name: string }>("/api/editor", "POST", { action: "save-picture", projectId: projectRef.current, clipId, picture });
+    if (!got.ok) return { error: `${got.message} ${got.hint}`.trim() };
+    setBinRevision(value => value + 1);
+    return got.data;
+  }
+  const exportButton = <button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled && !photoToExport} onClick={() => { setExportAs(shots.length > 0 && shots.every(shot => shot.media === "still") ? "picture" : "video"); setMenu("export"); }}>{exporting ? "Exporting…" : "Export"}</button>;
   const splitPosition = selected ? splitAtMs() : 0;
   const working = new Set(clipWork.work.flatMap(row => row.clipId ? [row.clipId] : []));
   const selectedWork = selected ? clipWork.work.filter(row => row.clipId === selected.id) : [];
@@ -843,10 +892,13 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       <input ref={importRef} type="file" accept="video/mp4,video/webm,video/quicktime,image/png,image/jpeg,image/webp" multiple hidden aria-label="Import clips or photos" onChange={event => void importClips(event.target.files)} />
       {error ? <div role="alert" className="editor-notice editor-notice-dismiss"><span>{error.message} {error.hint}</span>{error.jobId ? <FailureReport key={error.jobId} jobId={error.jobId} /> : null}<button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}><CloseIcon /></button></div> : null}
       {layoutLine ? <div role="status" className="editor-notice" data-blocking-progress>{layoutLine}</div> : null}
-      {importing ? <div className="editor-notice"><UploadStatus message="Importing your clips…" /><button type="button" className={menuButton} onClick={() => importAbort.current?.abort()}>Cancel import</button></div> : null}
+      {!importing && !error && exporting ? <div className="editor-notice" data-export-progress=""><UploadStatus message="Exporting your video…" /></div> : null}
+      {!importing && !error && !exporting && saving ? <div className="editor-notice" data-save-progress=""><UploadStatus message="Saving the trimmed clip to Assets…" /></div> : null}
+      {note && !importing && !error && !exporting && !saving ? <div role="status" className="editor-notice editor-notice-dismiss" data-editor-note=""><span>{note.text}{note.href ? <> <a className="underline" href={note.href}>{note.link}</a></> : null}</span><button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setNote(null)}><CloseIcon /></button></div> : null}
+      {importing ? <div className="editor-notice"><UploadStatus message={importing} /><button type="button" className={menuButton} onClick={() => importAbort.current?.abort()}>Cancel import</button></div> : null}
       <UploadStatus message={uploading} />
       {selected?.rangeAdjusted ? <p role="alert" className="editor-notice">Review this clip’s In and Out before exporting. Its saved trim exceeded the source.</p> : null}
-      {!data ? <EmptyState>{error ? "Reload the edit to continue." : <span role="status">Loading edit…</span>}</EmptyState> : !shots.length ? <EmptyState action={<button type="button" className="btn-outline label min-h-11 px-4" onClick={importFile}>Import clips or photos</button>}>Nothing in the edit yet.</EmptyState> : <div className="editor-monitor" tabIndex={-1} style={{ "--delivery-aspect": aspect } as CSSProperties} data-guides={guides || undefined}>
+      {!data ? <EmptyState>{error ? "Reload the edit to continue." : <span role="status">Loading edit…</span>}</EmptyState> : !shots.length ? <EmptyState action={<button type="button" className="btn-outline label min-h-11 px-4" onClick={addToEdit}>Add clips or photos</button>}>Nothing in the edit yet.</EmptyState> : <div className="editor-monitor" tabIndex={-1} style={{ "--delivery-aspect": aspect } as CSSProperties} data-guides={guides || undefined}>
         {selected && comparing && selected.takes.length >= 2 ? <div className="editor-compare">
           {selected.takes.slice(0, 2).map(take => <EditorPlayer key={take.generationId} assetId={take.assetId} missing={false} {...playingProps} trimInMs={selected.trimInMs} trimOutMs={selected.trimOutMs} durationMs={selected.durationMs} prompt={selected.prompt} fit={fit} />)}
         </div> : selected ? <>
@@ -878,13 +930,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
           onHold={ms => onTrim(selected.id, 0, ms)}
           onImprove={() => selected.assetId && setImprove({ target: { media: "image", assetId: selected.assetId, name: selected.title || "Photo" }, clipId: selected.id })}
           onRemoveBackground={() => selected.assetId && setCutout({ assetId: selected.assetId, name: selected.title || "Photo", clipId: selected.id, kind: "image" })}
-          onSavePicture={async () => {
-            if (!await edits.flush()) return { error: "The edit could not be saved. Try again." };
-            const got = await sendJson<{ assetId: string; name: string }>("/api/editor", "POST", { action: "save-picture", projectId: projectRef.current, clipId: selected.id });
-            if (!got.ok) return { error: `${got.message} ${got.hint}`.trim() };
-            setBinRevision(value => value + 1);
-            return got.data;
-          }} />
+          onExportPicture={() => { setExportAs("picture"); setMenu("export"); }} />
           : <><EffectsPanel section="clip" {...effectsProps} /><TrimFields clip={selected} draft={trim} disabled={editLocked} onChange={next => {
           setTrimDraft(next);
           const range = parseTrim(next, selected.durationMs);
@@ -918,17 +964,30 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     ]} /> : null}
     {previewClip && selected?.assetId ? <MediaPreview src={`/api/media/${selected.assetId}`} kind={selected.media === "still" ? "image" : "video"} name={selected.title || (selected.media === "still" ? "Selected photo" : "Selected clip")} onClose={() => setPreviewClip(false)} /> : null}
 
+    {adding ? <Sheet title="Add to your edit" size="md" dismiss="light" onClose={() => setAdding(false)}>
+      <div className="grid gap-4" data-add-to-edit="">
+        <button type="button" className="btn-primary cut label min-h-11 w-full px-4" data-dialog-initial="" onClick={() => { setAdding(false); importFile(); }}>Upload from this device</button>
+        <p className="label text-xs text-muted">Or pick from your Assets</p>
+        <EditorMediaBin media={data?.media ?? []} sounds={data?.sounds ?? []} disabled={editLocked} revision={binRevision} onAdd={id => { setAdding(false); void addMedia(id); }} onImport={() => { setAdding(false); importFile(); }}
+          onStills={stills => { stillNames.current = new Map(stills.map(row => [row.assetId, row.name])); }} />
+      </div>
+    </Sheet> : null}
     {menu === "save" ? <Sheet title="Save trimmed clip" size="sm" onClose={closeMenu} footer={<><button type="button" className="btn-quiet" onClick={closeMenu}>Cancel</button><button type="button" className="btn-outline cut label min-h-11 px-4" disabled={reviewLocked || !clipName.trim()} onClick={() => void onSaveClip()}>Save</button></>}>
       <label className="grid gap-2"><span className="label field-label">Clip name</span><input className="field" value={clipName} maxLength={80} onChange={event => { setClipName(event.target.value); setClipError(null); }} /></label>
       {clipError ? <p role="alert">{clipError}</p> : null}
     </Sheet> : null}
 
-    {menu === "export" ? <Sheet title="Export edit" size="md" onClose={closeMenu} footer={<><button type="button" className="btn-quiet" onClick={closeMenu}>Cancel</button><button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled} onClick={() => { closeMenu(); void onExport(); }}>Export</button></>}>
-      <DeliveryControl canvas={data?.canvas ?? null} disabled={editLocked || !data?.project} onChange={canvas => { void post({ action: "sequence-edit", edit: { action: "canvas", canvas } }); }} />
-      <FinishControl value={finish} available={data?.finishAvailable} disabled={editLocked || exporting} onChange={setFinish} />
+    {menu === "export" ? <Sheet title="Export edit" size="md" onClose={closeMenu} footer={<><button type="button" className="btn-quiet" onClick={closeMenu}>{exportAs === "picture" ? "Done" : "Cancel"}</button>{exportAs === "video" ? <button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled} onClick={() => { closeMenu(); void onExport(); }}>Export video</button> : null}</>}>
+      {photoToExport ? <div className="settings-segments mb-4" role="radiogroup" aria-label="Export as" data-export-as="">
+        {(["video", "picture"] as const).map(kind => <label key={kind}><input type="radio" name="export-as" checked={exportAs === kind} onChange={() => setExportAs(kind)} /><span>{kind === "video" ? "Video" : "Picture"}</span></label>)}
+      </div> : null}
+      {exportAs === "picture" && photoToExport ? <PictureExport photo={{ id: photoToExport.id, title: photoToExport.title }} disabled={editLocked} onSave={options => savePicture(photoToExport.id, options)} /> : <>
+        <DeliveryControl canvas={data?.canvas ?? null} disabled={editLocked || !data?.project} onChange={canvas => { void post({ action: "sequence-edit", edit: { action: "canvas", canvas } }); }} />
+        <FinishControl value={finish} available={data?.finishAvailable} disabled={editLocked || exporting} onChange={setFinish} />
+      </>}
     </Sheet> : null}
 
-    {paid ? <Sheet title={paid === "score" ? "Score again" : paid === "hd" ? "Make it HD" : paid === "frame" ? "Reshoot from this frame" : "Reshoot"} label="Confirm generation" size="sm" onClose={() => { frameBlob.current = null; setPaid(null); }} footer={<><button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPaid(null)}>Cancel</button><button type="button" className="btn-primary cut label min-h-11 px-4" disabled={reviewLocked || !quote || Boolean(quote.reviewError)} onClick={() => void confirmPaid()}>Let it rip</button></>}>
+    {paid ? <Sheet title={paid === "score" ? "Score again" : paid === "hd" ? "Make it HD" : paid === "frame" ? "Reshoot from this frame" : "Reshoot"} label="Confirm generation" size="sm" onClose={() => { frameBlob.current = null; setPaid(null); }} footer={<><button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPaid(null)}>Cancel</button><button type="button" className="btn-primary cut label min-h-11 px-4" disabled={reviewLocked || starting || !quote || Boolean(quote.reviewError)} onClick={() => void confirmPaid()}>{starting ? "Starting…" : "Let it rip"}</button></>}>
       {paid === "hd" ? <><div role="radiogroup" aria-label="How to make it HD">{(["upscale-draft", "rerender"] as const).map(mode => <button type="button" className="btn-quiet min-h-11" key={mode} role="radio" aria-checked={hdMode === mode} onClick={() => setHdMode(mode)}>{HD_MODE_LABELS[mode]}</button>)}</div>
         <p className="text-muted">{hdModeSays(hdMode)}</p></> : null}
       {paid === "frame" ? <p className="text-muted">The take starts from the frame you were looking at.</p> : null}

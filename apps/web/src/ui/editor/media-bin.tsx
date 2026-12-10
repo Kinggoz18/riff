@@ -20,22 +20,29 @@ type Item = { assetId: string; name: string; kind: "video" | "audio" | "image"; 
  * photo to the video track (a photo holds for a few seconds, and its picture tools are in the inspector), a sound to the
  * sound track. `revision` changes when a new picture is ready, so it shows here.
  */
+/**
+ * The photos in Assets that the edit can use, as the Assets Stills tab lists them (pictures made here and photos uploaded
+ * there), loaded again when `revision` changes; `failed` when they could not be.
+ */
+export function useEditorStills(revision = 0): { stills: Still[]; failed: boolean; loaded: boolean } {
+  const [state, setState] = useState<{ stills: Still[]; failed: boolean; loaded: boolean }>({ stills: [], failed: false, loaded: false });
+  useEffect(() => {
+    let active = true;
+    void getJson<{ items: Still[] }>("/api/library/collection?filter=stills").then(result => {
+      if (active) setState(result.ok ? { stills: result.data.items, failed: false, loaded: true } : { stills: [], failed: true, loaded: true });
+    }).catch(() => { if (active) setState({ stills: [], failed: true, loaded: true }); });
+    return () => { active = false; };
+  }, [revision]);
+  return state;
+}
+
 export function EditorMediaBin({ media, sounds, disabled, revision = 0, onAdd, onImport, onStills }: { media: EditorMediaView[]; sounds: EditorMediaView[]; disabled: boolean; revision?: number; onAdd: (assetId: string) => void; onImport: () => void; onStills: (stills: Array<{ assetId: string; name: string }>) => void }) {
   const [filter, setFilter] = useState<Filter>("All");
   const [query, setQuery] = useState("");
-  const [stills, setStills] = useState<Still[]>([]);
-  const [failed, setFailed] = useState(false);
+  const { stills, failed, loaded } = useEditorStills(revision);
   const told = useRef(onStills);
   told.current = onStills;
-  useEffect(() => {
-    let active = true;
-    void getJson<{ items: Still[] }>("/api/library/generated?kind=still&limit=50").then(result => {
-      if (!active) return;
-      if (result.ok) { setStills(result.data.items); told.current(result.data.items.flatMap(row => row.assetIds[0] ? [{ assetId: row.assetIds[0], name: row.name }] : [])); }
-      else setFailed(true);
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [revision]);
+  useEffect(() => { told.current(stills.flatMap(row => row.assetIds[0] ? [{ assetId: row.assetIds[0], name: row.name }] : [])); }, [stills]);
   const items: Item[] = [
     ...media.map((row): Item => ({ ...row, name: row.title, kind: "video" })),
     ...stills.flatMap((row): Item[] => row.assetIds[0] ? [{ assetId: row.assetIds[0], name: row.name, kind: "image" }] : []),
@@ -50,7 +57,7 @@ export function EditorMediaBin({ media, sounds, disabled, revision = 0, onAdd, o
     </div>
     <div className="editor-bin-filters" role="group" aria-label="Media type">{FILTERS.map(value => <button key={value} type="button" aria-pressed={filter === value} className="btn-quiet min-h-11" onClick={() => setFilter(value)}>{value}</button>)}</div>
     {failed && (filter === "All" || filter === "Stills") ? <p role="status" className="text-muted">Stills could not be loaded.</p> : null}
-    {!matches.length ? <p className="text-muted">{query ? "No matching media." : "No media in this view."}</p> : <ul className="editor-bin-grid">{matches.map(item => <li key={item.assetId} draggable={!disabled} onDragStart={event => {
+    {!matches.length ? <p className="text-muted">{query ? "No matching media." : !loaded && (filter === "All" || filter === "Stills") ? "Loading your media…" : "No media in this view."}</p> : <ul className="editor-bin-grid">{matches.map(item => <li key={item.assetId} draggable={!disabled} onDragStart={event => {
       if (disabled) { event.preventDefault(); return; }
       event.dataTransfer.setData("application/x-riff-editor-asset", item.assetId);
       event.dataTransfer.effectAllowed = "copy";

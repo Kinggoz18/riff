@@ -12,18 +12,15 @@ const sec = (ms: number) => Math.round(ms / 100) / 10;
  * tools that make a new picture from it (Improve, Remove background). The new picture takes the photo's place on the
  * timeline; Undo brings the old one back.
  */
-export function StillTools({ shot, disabled, onHold, onImprove, onRemoveBackground, onSavePicture }: {
+export function StillTools({ shot, disabled, onHold, onImprove, onRemoveBackground, onExportPicture }: {
   shot: EditorShotView;
   disabled: boolean;
   onHold: (ms: number) => void;
   onImprove: () => void;
   onRemoveBackground: () => void;
-  /** Saves the photo, as the preview shows it, as a picture in Assets; tells its new id and name, or why it could not. */
-  onSavePicture: () => Promise<{ assetId: string; name: string } | { error: string }>;
+  /** Opens Export on Picture, for this photo. */
+  onExportPicture: () => void;
 }) {
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<{ assetId: string; name: string } | { error: string } | null>(null);
-  useEffect(() => setSaved(null), [shot.id, shot.assetId, shot.effects]);
   const holdMs = (shot.trimOutMs ?? shot.durationMs) - shot.trimInMs;
   const [hold, setHold] = useState(String(sec(holdMs)));
   useEffect(() => setHold(String(sec(holdMs))), [holdMs]);
@@ -48,10 +45,8 @@ export function StillTools({ shot, disabled, onHold, onImprove, onRemoveBackgrou
     </div>
     <div className="editor-inspector-group" data-page-section="" data-save-picture="">
       <p className="label text-xs">Save as a picture</p>
-      <p className="text-xs text-muted">Keeps the crop, the zoom and the text as you see them, at the photo’s own size.</p>
-      <button type="button" className="btn-outline cut label min-h-11 px-4" disabled={disabled || saving} onClick={() => { setSaving(true); setSaved(null); void onSavePicture().then(setSaved).finally(() => setSaving(false)); }}>{saving ? "Saving…" : "Save to Assets"}</button>
-      {saved && "assetId" in saved ? <p role="status" className="text-xs">Saved as {saved.name}. <a className="underline" href={`/library?id=${encodeURIComponent(saved.assetId)}`}>See it in Assets</a></p> : null}
-      {saved && "error" in saved ? <p role="alert" className="text-xs">{saved.error}</p> : null}
+      <p className="text-xs text-muted">Keeps the crop, the zoom and the text as you see them, as PNG, JPEG or WebP, at its own size or one for a feed or a story.</p>
+      <button type="button" className="btn-outline cut label min-h-11 px-4" disabled={disabled} onClick={onExportPicture}>Export as a picture</button>
     </div>
   </>;
 }
