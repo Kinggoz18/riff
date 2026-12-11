@@ -911,7 +911,7 @@ export function GenerateStudio({
   const draftEstimate = useEstimate(needsDraft ? { kind: "plan", count: 1, ...(blocking.revise ? { reviseScene: true } : {}) } : null);
   const shownEstimate = needsDraft && draftEstimate && reviewEstimate ? { ...reviewEstimate, ...combineEstimates([draftEstimate, reviewEstimate]) } : reviewEstimate;
 
-  if (allowed && !inputIssue) inputIssue = reviewEstimate?.reviewError ?? (!reviewEstimate ? "Checking inputs and cost…" : null);
+  if (allowed && !inputIssue) inputIssue = reviewEstimate?.reviewError ?? null; // Let it rip stays locked until the review is back (`enabled`), without a line saying so.
   // A guest has no project yet; their Let it rip only asks them to sign in, so it needs none.
   const enabled = !needsCredit && allowed && (visitor || (projectData.state === "ready" && Boolean(projectData.project))) && Boolean(reviewEstimate) && !busy && !working && !loading && !pickerOpen && !inputIssue && (output === "still" || !motionFile);
 
