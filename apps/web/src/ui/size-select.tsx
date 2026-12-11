@@ -8,10 +8,12 @@ import { LockGlyph, Select } from "./select";
  * the sizes, their order and the words are the same everywhere. A saved size the model does not list is shown as such,
  * so it is never silently swapped.
  */
-export function SizeSelect({ id, label, sizes, value, onChange, disabled = false, free = null }: {
+export function SizeSelect({ id, label, sizes, value, onChange, disabled = false, free = null, labels }: {
   id: string;
   label: string;
   sizes: readonly string[];
+  /** Plain words for sizes whose values are not plain ("Full HD"), from the model's capabilities. */
+  labels?: Record<string, string>;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -24,13 +26,14 @@ export function SizeSelect({ id, label, sizes, value, onChange, disabled = false
   if (!sizes.length) return <p className="text-sm text-muted" data-size-select="model">{label} · Model default</p>;
   const limit = free?.upTo ? sizeTierEdge(free.upTo) : null;
   const paid = (size: string) => limit !== null && (sizeTierEdge(size) ?? 0) > limit;
-  const options = [...(!sizes.includes(value) ? [{ value, label: `Saved ${value} · unavailable` }] : []),
-    ...sizes.map(size => paid(size) ? { value: size, label: `${size} · needs credit`, icon: <LockGlyph decorative /> } : { value: size, label: size })];
+  const word = (size: string) => labels?.[size] ?? size;
+  const options = [...(!sizes.includes(value) ? [{ value, label: `Saved ${word(value)} · unavailable` }] : []),
+    ...sizes.map(size => paid(size) ? { value: size, label: `${word(size)} · needs credit`, icon: <LockGlyph decorative /> } : { value: size, label: word(size) })];
   return <div data-size-select="">
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
     <Select id={id} value={value} options={options} onChange={onChange} disabled={disabled} />
     {free?.upTo && sizes.some(paid) ? <p className="create-model-lock mt-1 text-xs text-muted" data-free-size="">
-      Free at {free.upTo} · <LockGlyph decorative /> larger sizes {free.locked ? "need" : "use"} credit{free.locked ? <> · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></> : null}
+      Free at {word(free.upTo)} · <LockGlyph decorative /> larger sizes {free.locked ? "need" : "use"} credit{free.locked ? <> · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></> : null}
     </p> : null}
   </div>;
 }

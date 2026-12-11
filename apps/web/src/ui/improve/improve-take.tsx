@@ -76,14 +76,14 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
   const changeMax = options?.promptMax ? Math.min(CHANGE_MAX, options.promptMax) : CHANGE_MAX;
   const spanSec = clip && (marking || motion) ? Math.max(0.5, to - from) : length;
   // A picture: the sizes the picture edit model lists, the default chosen first. A clip keeps its own size.
-  const [sizes, setSizes] = useState<{ values: string[]; fallback: string; pick: string } | null>(null);
+  const [sizes, setSizes] = useState<{ values: string[]; fallback: string; pick: string; labels?: Record<string, string> } | null>(null);
   const [size, setSize] = useState<string | null>(null);
   useEffect(() => {
     if (clip) return;
     let live = true;
     fetch("/api/generate/caps").then(r => (r.ok ? r.json() : null)).then((got: { outputs?: StudioOutputCapabilities } | null) => {
       const caps = got?.outputs?.imageEdit;
-      if (live && caps?.status === "ready") setSizes({ values: caps.resolutions, fallback: caps.defaultResolution, pick: `${caps.model.provider}:${caps.model.id}` });
+      if (live && caps?.status === "ready") setSizes({ values: caps.resolutions, fallback: caps.defaultResolution, pick: `${caps.model.provider}:${caps.model.id}`, ...(caps.sizeLabels ? { labels: caps.sizeLabels } : {}) });
     }).catch(() => undefined);
     return () => { live = false; };
   }, [clip]);
@@ -182,7 +182,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
           <p className="text-xs text-muted">{change.length}/{changeMax}</p>
         </div>}
         <p className="text-sm text-muted">{free ? "Made on this computer. No model, no charge. It comes back as a new take of this shot." : motion ? "Made on the model this take was made on, so it looks the same. It comes back as a new take of this shot." : `Only this take is sent. The people, product and place it shows are kept by name. ${clip ? "It comes back as a new take of this shot, at the clip's own size and length." : "It comes back as a new picture take."}`}</p>
-        {!clip && sizes && resolution ? <SizeSelect id="improve-size" label="Size" sizes={sizes.values} value={resolution} onChange={setSize} disabled={sending} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} /> : null}
+        {!clip && sizes && resolution ? <SizeSelect id="improve-size" label="Size" sizes={sizes.values} value={resolution} onChange={setSize} disabled={sending} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} labels={sizes.labels} /> : null}
         {lengthProblem ? <p className="text-sm" role="alert">{lengthProblem}</p> : null}
         {free ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Free</p> : motion ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Priced as {Math.max(1, Math.ceil(to - from))} s or more of this take's own model. The price is on the take when it is done.</p> : freeSize.needsCredit ? <p className="price-line font-mono text-xs text-muted" data-price-line="" data-needs-credit="">Larger sizes need credit · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></p> : <PriceLine estimate={estimate} freeLeft={freeSize.freeLeft} />}
         {error ? <p className="text-sm" role="alert">{error}</p> : null}

@@ -445,7 +445,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
               ) : null}
               {!sequence && caps.status === "ready" ? (
                 <div className="home-field">
-                  <SizeSelect id="home-size" label="Size" sizes={sizes} value={format.resolution} onChange={resolution => setFormat({ resolution })} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} />
+                  <SizeSelect id="home-size" label="Size" sizes={sizes} value={format.resolution} onChange={resolution => setFormat({ resolution })} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} labels={caps.sizeLabels} />
                 </div>
               ) : null}
               {output === "video" && CAN_BLOCK ? <label className="harness-check"><input type="checkbox" checked={blockShot} onChange={event => setBlockShot(event.target.checked)} />Block the shot with a 3D layout</label> : null}

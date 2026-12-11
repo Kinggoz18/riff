@@ -7,7 +7,7 @@ import type { Json } from "../json.js";
 import type { PredictionUrls } from "../provider/models.js";
 import { bindReferencePrompt, assignIdentityImages, schemaTakesVisuals, type ImageSlot } from "../provider/face.js";
 import { assignSchemaScalar, imageCountField, inputProps, negativeKey, schemaScalar, type OpenApiSchema } from "../provider/schema.js";
-import { defaultImageSize } from "../provider/image-size.js";
+import { aspectFrame, customDimensions, defaultImageSize, defaultSizeTier, imageSizeField, presetForAspect, shapePresets, sizeTierEdge } from "../provider/image-size.js";
 import { isStylePackId } from "../styles/packs.js";
 import { isAspectRatio, type AspectRatio, type ReferenceUse } from "../types.js";
 import { assertReferenceCombination, parseReferenceUses } from "../validate.js";
@@ -252,11 +252,24 @@ export function buildImageInput(
   const count = imageCountField(props);
   if (count.key) assignSchemaScalar(input, props, count.key, payload.n);
   assignSchemaScalar(input, props, "aspect_ratio", payload.aspectRatio);
-  assignSchemaScalar(input, props, "resolution", payload.resolution);
-  assignSchemaScalar(input, props, "size", payload.resolution);
-  if ("image_size" in props) {
-    const fromRes = schemaScalar(props.image_size, payload.resolution);
+  // An aspect field that also lists exact frames ("1152x2048") is sent the frame of the shape picked at full HD or above.
+  const frame = aspectFrame(schema, payload.aspectRatio);
+  if (frame) input.aspect_ratio = frame;
+  // A size field that takes the picture's own width and height is sent the shape picked at the size picked (the default
+  // when the model does not offer the one asked). A field that lists tiers ("2K") is sent the tier; one that names shapes
+  // only ("landscape_16_9") gets the preset of the shape picked. A shape preset never overrides the aspect picked.
+  const field = imageSizeField(schema);
+  for (const key of ["resolution", "size", "image_size"] as const) {
+    if (!(key in props)) continue;
+    if (field?.custom && field.key === key) {
+      input[key] = customDimensions(field.custom, payload.aspectRatio, field.tiers.includes(payload.resolution) ? payload.resolution : defaultSizeTier(field.tiers) ?? "1080p");
+      continue;
+    }
+    if (key !== "image_size") { assignSchemaScalar(input, props, key, payload.resolution); continue; }
+    const fromRes = sizeTierEdge(payload.resolution) !== null ? schemaScalar(props.image_size, payload.resolution) : undefined;
+    const preset = presetForAspect(shapePresets(schema), payload.aspectRatio);
     if (fromRes !== undefined) input.image_size = fromRes;
+    else if (preset) input.image_size = preset;
     else assignSchemaScalar(input, props, "image_size", payload.aspectRatio);
   }
   const slots: ImageSlot[] =

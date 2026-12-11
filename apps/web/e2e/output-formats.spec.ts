@@ -122,3 +122,44 @@ test("Editor offers a delivery size that is not a generation setting", async ({ 
   await expect(output.getByText("Delivery size", { exact: true })).toBeVisible();
   await expect(output.getByRole("combobox", { name: /native resolution/i })).toHaveCount(0);
 });
+
+// A picture model whose size field names shapes ("square_hd") and also takes its own width and height: the shape picked is
+// what it makes, its sizes are shown in plain words, and full HD is chosen first.
+const SHAPED_STILL = "fal:alibaba/qwen-image-3/text-to-image";
+
+test("Create sends the shape picked to a model that names sizes by shape, with plain size words and full HD first", async ({ page }) => {
+  await setup(page);
+  await page.request.put("/api/settings", { data: { modelRoles: { image: SHAPED_STILL } } });
+  await page.goto("/generate");
+  await createKind(page, "still");
+  await page.getByLabel(/^prompt$/i).fill("A paper boat on a pond");
+  const output = await createOutput(page);
+  const size = output.getByRole("combobox", { name: /native resolution/i });
+  await expect(size).toContainText("Full HD");
+  expect(await listed(page, size)).toEqual(["HD", "Full HD", "2K"]);
+  await output.getByRole("radiogroup", { name: "Native aspect ratio" }).getByRole("radio", { name: "9:16" }).click();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/create-shaped-${test.info().project.name}.png` });
+  await output.getByRole("button", { name: "Done", exact: true }).click();
+  const request = page.waitForRequest(r => r.url().endsWith("/api/jobs") && r.method() === "POST");
+  await page.getByRole("button", { name: /^let it rip$/i }).click();
+  expect((await request).postDataJSON()).toMatchObject({ aspectRatio: "9:16", resolution: "1080p" });
+});
+
+test("Home sends the shape picked to a model that names sizes by shape, with plain size words and full HD first", async ({ page }) => {
+  await setup(page);
+  await page.request.put("/api/settings", { data: { modelRoles: { image: SHAPED_STILL } } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Output options" }).click();
+  const options = page.getByRole("dialog", { name: "Output options" });
+  await options.getByRole("tab", { name: "Still" }).click();
+  const size = options.getByRole("combobox", { name: /^size$/i });
+  await expect(size).toContainText("Full HD");
+  expect(await listed(page, size)).toEqual(["HD", "Full HD", "2K"]);
+  await pickSelectValue(page, /^aspect$/i, "9:16");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/home-shaped-${test.info().project.name}.png` });
+  await options.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("textbox", { name: /describe what you want to make/i }).fill("A paper boat on a pond.");
+  const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/jobs" && r.method() === "POST", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Let it rip" }).click();
+  expect((await request).postDataJSON()).toMatchObject({ aspectRatio: "9:16", resolution: "1080p" });
+});

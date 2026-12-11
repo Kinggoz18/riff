@@ -105,13 +105,18 @@ export const FAL_LISTED_RATES: Record<string, Record<string, string>> = {
   // https://fal.ai/models/fal-ai/nano-banana-pro/edit fetched 2026-12-10: "$0.15 per image", and 4K outputs are charged at double
   // the standard rate.
   "fal-ai/nano-banana-pro/edit": { usd_per_image: "0.30", usd_per_image_1k: "0.15", usd_per_image_2k: "0.15", usd_per_image_4k: "0.30" },
-  // https://fal.ai/models/openai/gpt-image-2 fetched 2026-12-10: billed by tokens; the page's table at the default (high)
-  // quality runs from $0.145 (1024 x 768) to $0.401 (3840 x 2160). The top, rounded up.
-  "openai/gpt-image-2": { usd_per_image: "0.41" },
-  // https://fal.ai/models/openai/gpt-image-2/edit fetched 2026-12-10: the same table with one picture sent, $0.151 to $0.413 at
-  // high quality. Each further picture sent adds about $0.008 (the edit row less the text row at 1024 x 1024), up to the 16 the
-  // schema takes: $0.413 + 15 x $0.008, rounded up.
-  "openai/gpt-image-2/edit": { usd_per_image: "0.54" },
+  // https://fal.ai/models/openai/gpt-image-2 fetched 2026-12-11: billed by tokens; the page's table at the default (high)
+  // quality: 1024 x 768 $0.145, 1024 x 1024 $0.211, 1024 x 1536 $0.165, 1920 x 1080 $0.158, 2560 x 1440 $0.222, 3840 x 2160
+  // $0.401. Riff sends a width and height at one of its sizes (720p HD, 1080p Full HD, 1440p 2K, 2160p 4K, by long edge), so
+  // each size is held at the most a frame of that size can cost: the wide rows rise about $0.039 a megapixel from $0.076,
+  // and a square frame costs about $0.094 more than that line (the 1024 x 1024 row), so a size's top is its square frame
+  // (1280², 1920², 2560², and at 4K the 8,294,400 pixels the schema allows) on that line plus $0.094, rounded up. The bare
+  // key is the top, for a call that names no size.
+  "openai/gpt-image-2": { usd_per_image: "0.50", usd_per_image_720p: "0.24", usd_per_image_1080p: "0.32", usd_per_image_1440p: "0.43", usd_per_image_2160p: "0.50" },
+  // https://fal.ai/models/openai/gpt-image-2/edit fetched 2026-12-10: the same table with one picture sent ($0.006 more at
+  // 1024 x 768). Each further picture sent adds about $0.008 (the edit row less the text row at 1024 x 1024), up to the 16 the
+  // schema takes: each size above plus $0.006 + 15 x $0.008, rounded up.
+  "openai/gpt-image-2/edit": { usd_per_image: "0.63", usd_per_image_720p: "0.37", usd_per_image_1080p: "0.45", usd_per_image_1440p: "0.56", usd_per_image_2160p: "0.63" },
   // https://fal.ai/models/bytedance/seedance-2.0/reference-to-video fetched 2026-12-10: $0.014 per 1,000 video tokens, tokens being
   // height x width x (seconds sent + seconds made) x 24 / 1024 (the fast page's formula), $0.008 per 1,000 at 4K. A second made:
   // 480p (854 x 480) $0.1345, 720p $0.3024, 1080p $0.6804, 4K $1.5552. A second of clip sent is billed with the output at the

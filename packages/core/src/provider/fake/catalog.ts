@@ -1,4 +1,6 @@
-import { capabilitiesFromSchema, type OpenApiSchema } from "../schema.js";
+import { capabilitiesFromSchema, inputProps, normalizeOpenApi, type JsonSchema, type OpenApiSchema } from "../schema.js";
+import { FAL_SCHEMA_SNAPSHOT } from "../fal/snapshot.js";
+import { REPLICATE_SCHEMA_SNAPSHOT } from "../replicate/snapshot.js";
 import type { CatalogModel, ProviderKind } from "../models.js";
 import { cutoutModelFor } from "../../jobs/cutout.js";
 import { providerPresets, type PresetRow } from "../presets.js";
@@ -25,6 +27,19 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
     delete props.videos;
     props.image_urls = { type: "array", items: { type: "string" } };
     props.model = { type: "string", enum: ["qwen/qwen3-vl-30b-a3b-instruct", "google/gemini-2.5-flash", "google/gemini-2.5-pro"] };
+  }
+  if (pin.role === "image" || pin.role === "imageEdit") {
+    // A picture model sized by its own `image_size` field (shape presets, or a width and height) takes no aspect or size tier:
+    // the fake lists that field as the model's recorded schema has it, with the named schema it points to.
+    const real = (pin.provider === "fal" ? FAL_SCHEMA_SNAPSHOT : REPLICATE_SCHEMA_SNAPSHOT)[pin.id];
+    const raw = real ? (normalizeOpenApi(real).components?.schemas ?? {}) as Record<string, JsonSchema> : {};
+    const own = real && "image_size" in inputProps(real) ? Object.values(raw).find((node) => node.properties?.image_size && node.properties?.prompt)?.properties?.image_size : undefined;
+    if (own) {
+      delete props.resolution;
+      delete props.aspect_ratio;
+      props.image_size = own;
+      for (const [name, node] of Object.entries(raw)) if (node.properties?.width && node.properties?.height) schema.components!.schemas![name] = node;
+    }
   }
   if (pin.role === "videoPreview" || pin.role === "videoFinal") {
     delete props.video;

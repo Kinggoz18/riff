@@ -49,3 +49,13 @@ it("marks the sizes past the free one as needing credit while the picture would 
   const paid = render(<SizeSelect id="s" label="Size" sizes={sizes} value="4K" onChange={() => undefined} free={{ upTo: "2K", locked: false }} />);
   expect(text(paid.root.findByProps({ "data-free-size": "" }))).toBe("Free at 2K ·  larger sizes use credit");
 });
+
+it("shows a model's sizes in plain words, never the values sent, and words the free size the same way", () => {
+  const sizes = ["720p", "1080p", "1440p", "2160p"];
+  const labels = { "720p": "HD", "1080p": "Full HD", "1440p": "2K", "2160p": "4K" };
+  const r = render(<SizeSelect id="s" label="Size" sizes={sizes} labels={labels} value={fittedSize(sizes, "square_hd", defaultSizeTier(sizes)!)} onChange={() => undefined} free={{ upTo: "1080p", locked: true }} />);
+  expect(options(r)).toEqual(["HD", "Full HD", "2K · needs credit", "4K · needs credit"]);
+  expect(r.root.findByType("select").props.value).toBe("1080p");
+  const text = (node: unknown): string => typeof node === "string" ? node : (node as { children?: unknown[] }).children?.map(text).join("") ?? "";
+  expect(text(r.root.findByProps({ "data-free-size": "" }))).toBe("Free at Full HD ·  larger sizes need credit · Add credit");
+});

@@ -2,7 +2,7 @@ import { invalidInput } from "../errors.js";
 import { ASPECT_RATIOS, isAspectRatio, type AspectRatio } from "../types.js";
 import type { RolePick } from "../router/role.js";
 import { collectEnum, statedPromptMax, inputProps, resolutionPixels, videoLimitsFromSchema, type OpenApiSchema, type VideoOutputLimits } from "./schema.js";
-import { defaultSizeTier } from "./image-size.js";
+import { customSizeField, defaultSizeTier, imageSizeTiers, presetAspects, shapePresets, sizeLabel } from "./image-size.js";
 import { GENERATE_PROMPT_MAX, IMAGE_PROMPT_MAX } from "../jobs/limits.js";
 
 /** Riff's longest output only for a model that publishes no maximum. A model's own documented range always wins. */
@@ -18,6 +18,8 @@ export type OutputCapabilities = { status: "unavailable"; model: RolePick; messa
   promptFrom: "model" | "riff";
   aspect: { kind: "choices"; values: AspectRatio[] } | { kind: "model" };
   resolutions: string[];
+  /** Plain words for a size whose value is not itself plain ("Full HD" for a custom size); absent where the value is. */
+  sizeLabels?: Record<string, string>;
   defaultResolution: string;
   duration: DurationOptions | null;
   referenceSettings: VideoOutputLimits["referenceSettings"] | null;
@@ -32,10 +34,17 @@ export function outputCapabilities(schema: OpenApiSchema | null | undefined, mod
   const props = inputProps(schema);
   const aspectField = props.aspect_ratio ?? props.ratio;
   const aspectChoices = collectEnum(aspectField);
-  const aspects = aspectField ? aspectChoices.length ? aspectChoices.filter((value): value is AspectRatio => typeof value === "string" && isAspectRatio(value)) : [...ASPECT_RATIOS] : [];
+  // A picture model with no aspect field may still make the shape picked: from its own width and height, or from the
+  // shape preset closest to it.
+  const custom = kind === "still" ? customSizeField(schema) : null;
+  const presets = kind === "still" ? shapePresets(schema) : [];
+  const shaped: AspectRatio[] = !aspectField && custom ? [...ASPECT_RATIOS] : !aspectField && presets.length ? presetAspects(presets, ASPECT_RATIOS).filter(isAspectRatio) : [];
+  const aspects = aspectField ? aspectChoices.length ? aspectChoices.filter((value): value is AspectRatio => typeof value === "string" && isAspectRatio(value)) : [...ASPECT_RATIOS] : [...shaped];
   const limits = videoLimitsFromSchema(schema, model.id).output;
   const sizeField = props.resolution ?? props.size ?? props.image_size;
-  const sizes = collectEnum(sizeField).filter((value): value is string => typeof value === "string" && Boolean(value.trim()) && !["auto", "custom", "match_input_image"].includes(value) && !isAspectRatio(value));
+  // A picture's sizes: the tiers it lists, or the sizes Riff can ask of its own width and height. Shape presets are not sizes.
+  const tiers = kind === "still" ? imageSizeTiers(schema) : [];
+  const sizes = tiers.length ? tiers : collectEnum(sizeField).filter((value): value is string => typeof value === "string" && Boolean(value.trim()) && !["auto", "custom", "match_input_image"].includes(value) && !isAspectRatio(value) && !presets.includes(value));
   const resolutions = kind === "video" ? limits.resolutions === "none" ? [] : limits.resolutions : sizes;
   const duration: DurationOptions | null = kind === "still" ? null : limits.durations.length ? { kind: "choices", values: limits.durations.filter(value => value > 0) }
     : limits.min !== null || limits.max !== null ? { kind: "range", min: Math.max(1, limits.min ?? 1), max: limits.max ?? FALLBACK_MAX_SEC, step: limits.step ?? 1 } : { kind: "model" };
@@ -44,7 +53,8 @@ export function outputCapabilities(schema: OpenApiSchema | null | undefined, mod
   const promptMax = declaredPrompt ?? (kind === "video" ? GENERATE_PROMPT_MAX : IMAGE_PROMPT_MAX);
   return { status: "ready", model, promptMax, promptFrom: declaredPrompt === null ? "riff" : "model", aspect: aspects.length ? { kind: "choices", values: aspects } : { kind: "model" }, resolutions,
     defaultResolution: kind === "video" ? [...resolutions].sort((a, b) => resolutionPixels(a) - resolutionPixels(b))[0] ?? "model default" : defaultSizeTier(resolutions) ?? resolutions[0] ?? "model default",
-    duration, referenceSettings: kind === "video" ? limits.referenceSettings ?? null : null };
+    duration, referenceSettings: kind === "video" ? limits.referenceSettings ?? null : null,
+    ...(custom && tiers.length ? { sizeLabels: Object.fromEntries(tiers.map(value => [value, sizeLabel(value, true)])) } : {}) };
 }
 
 /** An explicit unsupported value is retained as an error, never silently converted. */

@@ -1,4 +1,4 @@
-import { inputProps, requiredInputFields, type JsonSchema, type OpenApiSchema } from "./schema.js";
+import { inputProps, normalizeOpenApi, requiredInputFields, type JsonSchema, type OpenApiSchema } from "./schema.js";
 
 export type InputProblem = { field: string; problem: string };
 
@@ -26,10 +26,31 @@ function itemsOf(prop: JsonSchema): JsonSchema | undefined {
   return undefined;
 }
 
+/** A field's alternatives with each named schema (`$ref`) read in place, so `{ width, height }` is seen as the object it is. */
+function resolved(prop: JsonSchema, schemas: Record<string, JsonSchema>): JsonSchema {
+  const named = (node: JsonSchema): JsonSchema => {
+    const ref = (node as { $ref?: string }).$ref;
+    const name = typeof ref === "string" ? ref.split("/").pop() : undefined;
+    const base = name && schemas[name] ? ({ ...schemas[name], ...node, $ref: undefined } as JsonSchema) : node;
+    const alts = (list: JsonSchema[] | undefined) => list?.map(named);
+    return { ...base, ...(base.anyOf ? { anyOf: alts(base.anyOf) } : {}), ...(base.oneOf ? { oneOf: alts(base.oneOf) } : {}) };
+  };
+  return named(prop);
+}
+
 function check(field: string, value: unknown, prop: JsonSchema, out: InputProblem[]): void {
   if (value === null || value === undefined) return;
-  const types = typesOf(prop);
   const kind = Array.isArray(value) ? "array" : typeof value;
+  // An object sent to a field that takes either an object or listed names (a size as `{ width, height }` or a preset):
+  // it is judged against the object it is, field by field.
+  if (kind === "object") {
+    const shape = [prop, ...(prop.anyOf ?? []), ...(prop.oneOf ?? [])].find((alt) => alt.properties);
+    if (shape?.properties) {
+      for (const [name, inner] of Object.entries(value as Record<string, unknown>)) if (shape.properties[name]) check(`${field}.${name}`, inner, shape.properties[name]!, out);
+      return;
+    }
+  }
+  const types = typesOf(prop);
   if (types.size) {
     const fits = types.has(kind) || (kind === "number" && (types.has("integer") ? Number.isInteger(value) : types.has("number")));
     if (!fits) { out.push({ field, problem: `is ${kind === "number" && types.has("integer") ? "not a whole number" : `a ${kind}`}; the model lists ${[...types].filter((t) => t !== "null").join(" or ")}` }); return; }
@@ -62,6 +83,7 @@ export function inputProblems(input: Record<string, unknown>, schema: OpenApiSch
     const v = input[name];
     if (v === undefined || v === null || v === "") out.push({ field: name, problem: "is required and was not sent" });
   }
-  for (const [name, value] of Object.entries(input)) if (props[name]) check(name, value, props[name]!, out);
+  const schemas = (normalizeOpenApi(schema).components?.schemas ?? {}) as Record<string, JsonSchema>;
+  for (const [name, value] of Object.entries(input)) if (props[name]) check(name, value, resolved(props[name]!, schemas), out);
   return out;
 }
