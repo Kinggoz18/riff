@@ -5,9 +5,12 @@ import { FieldLabel } from "./fields";
 import { Select } from "./select";
 import { SizeSelect } from "./size-select";
 import { useModelLock } from "./model-access";
-const aspectLabel = (value: string) => ({ "16:9": "Landscape · 16:9", "9:16": "Portrait · 9:16", "1:1": "Square · 1:1", "4:5": "Portrait · 4:5", "4:3": "Landscape · 4:3", "3:4": "Portrait · 3:4", "21:9": "Wide · 21:9" })[value] ?? value;
-export function OutputControls({ caps, value, onChange, hasReferences = false, disabled = false, compact = false, delivery = "ready", free = null }: {
+import { PICTURE_SHAPE } from "./picture-shape";
+const aspectLabel = (value: string) => ({ [PICTURE_SHAPE]: "Same shape as the picture", "16:9": "Landscape · 16:9", "9:16": "Portrait · 9:16", "1:1": "Square · 1:1", "4:5": "Portrait · 4:5", "4:3": "Landscape · 4:3", "3:4": "Portrait · 3:4", "21:9": "Wide · 21:9" })[value] ?? value;
+export function OutputControls({ caps, value, onChange, hasReferences = false, disabled = false, compact = false, delivery = "ready", free = null, pictureShape = false }: {
  caps: OutputCapabilities; value: NativeOutput; onChange: (value: NativeOutput) => void; hasReferences?: boolean; disabled?: boolean; compact?: boolean;
+ /** An edit of a picture: the picture's own shape is offered first (`PICTURE_SHAPE`), and is the shape until another is picked. */
+ pictureShape?: boolean;
  /** A picture that would use a free generation: the sizes past the free one are marked as needing credit. */
  free?: { upTo: string | null; locked: boolean } | null;
  /** Delivery size is an Editor setting for a clip: offered once there is a clip to deliver, and left out for an image. */
@@ -16,9 +19,11 @@ export function OutputControls({ caps, value, onChange, hasReferences = false, d
  // While models wait for credit, the one way forward is the Add credit line beside them, so Settings is left out.
  const locked = useModelLock() !== null;
  if (caps.status === "unavailable") return <p role="alert" className="text-sm text-muted">{caps.message}</p>;
- const issue = outputIssue(caps, value, hasReferences);
  const rule = hasReferences ? caps.referenceSettings : null;
- const aspects = caps.aspect.kind === "choices" ? caps.aspect.values.filter(aspect => !rule?.aspectRatio || rule.aspectRatio === aspect) : [];
+ const listed = caps.aspect.kind === "choices" ? caps.aspect.values.filter(aspect => !rule?.aspectRatio || rule.aspectRatio === aspect) : [];
+ const aspects = pictureShape ? [PICTURE_SHAPE, ...listed] : listed;
+ // The picture's own shape is always one the model can be sent (the nearest it lists, or its own match), so it is never an issue.
+ const issue = outputIssue(caps, value.aspectRatio === PICTURE_SHAPE ? { ...value, aspectRatio: listed[0] ?? "16:9" } : value, hasReferences);
  const sizes = caps.resolutions.filter(size => !rule?.excludedResolutions?.includes(size));
  const durations = caps.duration?.kind === "choices" ? caps.duration.values.filter(seconds => !rule?.durationSec || seconds === rule.durationSec) : rule?.durationSec ? [rule.durationSec] : null;
  const choices = (values: string[], selected: string, label: (value: string) => string = value => value) => [...(!values.includes(selected) ? [{ value: selected, label: `Saved ${selected} · unavailable` }] : []), ...values.map(value => ({ value, label: label(value) }))];
@@ -34,7 +39,7 @@ export function OutputControls({ caps, value, onChange, hasReferences = false, d
  </div>;
 }
 
-const TILE_SHAPE: Record<string, [number, number]> = { "16:9": [22, 12.4], "9:16": [12.4, 22], "1:1": [17, 17], "4:5": [15, 18.8], "4:3": [20, 15], "3:4": [15, 20], "21:9": [24, 10.3] };
+const TILE_SHAPE: Record<string, [number, number]> = { [PICTURE_SHAPE]: [18, 14], "16:9": [22, 12.4], "9:16": [12.4, 22], "1:1": [17, 17], "4:5": [15, 18.8], "4:3": [20, 15], "3:4": [15, 20], "21:9": [24, 10.3] };
 
 /** Aspect ratios this model renders natively, as tiles. Only what the model lists is offered. */
 function AspectTiles({ aspects, value, disabled, onChange }: { aspects: string[]; value: string; disabled: boolean; onChange: (value: string) => void }) {
@@ -46,8 +51,8 @@ function AspectTiles({ aspects, value, disabled, onChange }: { aspects: string[]
         const [w, h] = TILE_SHAPE[aspect] ?? [18, 14];
         const on = aspect === value;
         return <button key={aspect} type="button" role="radio" aria-checked={on} aria-label={aspectLabel(aspect)} disabled={disabled} className={on ? "aspect-tile aspect-tile-on cut-sm" : "aspect-tile cut-sm"} onClick={() => onChange(aspect)}>
-          <span className="aspect-tile-shape" style={{ width: w, height: h }} aria-hidden="true" />
-          <span className="font-mono text-[11px]">{aspect}</span>
+          <span className={aspect === PICTURE_SHAPE ? "aspect-tile-shape aspect-tile-shape-own" : "aspect-tile-shape"} style={{ width: w, height: h }} aria-hidden="true" />
+          <span className={aspect === PICTURE_SHAPE ? "text-[11px]" : "font-mono text-[11px]"}>{aspect === PICTURE_SHAPE ? "Picture" : aspect}</span>
         </button>;
       })}
     </div>

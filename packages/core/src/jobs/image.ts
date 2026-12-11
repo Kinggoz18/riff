@@ -7,7 +7,7 @@ import type { Json } from "../json.js";
 import type { PredictionUrls } from "../provider/models.js";
 import { bindReferencePrompt, assignIdentityImages, schemaTakesVisuals, type ImageSlot } from "../provider/face.js";
 import { assignSchemaScalar, imageCountField, inputProps, negativeKey, schemaScalar, type OpenApiSchema } from "../provider/schema.js";
-import { aspectFrame, customDimensions, defaultImageSize, defaultSizeTier, imageSizeField, presetForAspect, shapePresets, sizeTierEdge } from "../provider/image-size.js";
+import { aspectFrame, customDimensions, defaultImageSize, defaultSizeTier, imageSizeField, keptShapeInput, presetForAspect, shapePresets, sizeTierEdge } from "../provider/image-size.js";
 import { isStylePackId } from "../styles/packs.js";
 import { isAspectRatio, type AspectRatio, type ReferenceUse } from "../types.js";
 import { assertReferenceCombination, parseReferenceUses } from "../validate.js";
@@ -61,6 +61,12 @@ export type ImagePayload = {
    * words are never cut there.
    */
   ruleLines?: string[];
+  /**
+   * An edit of a picture with no shape picked: the picture whose own shape the result keeps (the picture improved, or the
+   * picture a Create edit changes), with its width and height when known. Absent when a shape was picked: `aspectRatio` then
+   * decides. `aspectRatio` holds Riff's aspect nearest this shape, for the record.
+   */
+  keepShape?: { assetId: string; width: number | null; height: number | null };
   /** Improve a picture: the picture to change. It is the only picture sent; no other reference goes with it. */
   editSource?: { assetId: string; sourceJobId: string; /** The change asked for, shown with the version. */ change?: string };
   /** What Riff added to the words, frozen with the still. */
@@ -210,6 +216,7 @@ export function assertImagePayload(raw: unknown): ImagePayload {
     ...(asCastSheet(row.castSheet) ? { castSheet: asCastSheet(row.castSheet)! } : {}),
     ...(row.editSource && typeof row.editSource === "object" && typeof (row.editSource as { assetId?: unknown }).assetId === "string" && typeof (row.editSource as { sourceJobId?: unknown }).sourceJobId === "string" ? { editSource: { assetId: (row.editSource as { assetId: string }).assetId.slice(0, 80), sourceJobId: (row.editSource as { sourceJobId: string }).sourceJobId.slice(0, 80), ...(typeof (row.editSource as { change?: unknown }).change === "string" ? { change: ((row.editSource as { change: string }).change).slice(0, 600) } : {}) } } : {}),
     ...(typeof row.replaces === "string" && row.replaces ? { replaces: row.replaces } : {}),
+    ...(asKeepShape(row.keepShape) ? { keepShape: asKeepShape(row.keepShape)! } : {}),
     ...(asCheck(row.check) ? { check: asCheck(row.check)! } : {}),
     ...(Array.isArray(row.priorFaults) ? { priorFaults: asFaults(row.priorFaults) } : {}),
     ...(Array.isArray(row.ruleLines) ? { ruleLines: row.ruleLines.filter((line): line is string => typeof line === "string" && line.trim().length > 0).map((line) => line.slice(0, 2000)).slice(0, 40) } : {}),
@@ -251,6 +258,13 @@ export function buildImageInput(
   if (negKey && payload.compile?.negative) input[negKey] = payload.compile.negative;
   const count = imageCountField(props);
   if (count.key) assignSchemaScalar(input, props, count.key, payload.n);
+  // An edit that keeps its source picture's shape: that shape, in whatever form the model takes it (`keptShapeInput`). Size
+  // tiers ("2K") are still the size asked.
+  const kept = payload.keepShape?.width && payload.keepShape.height ? keptShapeInput(schema, { width: payload.keepShape.width, height: payload.keepShape.height }, payload.resolution) : null;
+  if (kept) {
+    Object.assign(input, kept);
+    for (const key of ["resolution", "size", "image_size"] as const) if (key in props && !(key in kept)) assignSchemaScalar(input, props, key, payload.resolution);
+  } else {
   assignSchemaScalar(input, props, "aspect_ratio", payload.aspectRatio);
   // An aspect field that also lists exact frames ("1152x2048") is sent the frame of the shape picked at full HD or above.
   const frame = aspectFrame(schema, payload.aspectRatio);
@@ -272,6 +286,7 @@ export function buildImageInput(
     else if (preset) input.image_size = preset;
     else assignSchemaScalar(input, props, "image_size", payload.aspectRatio);
   }
+  }
   const slots: ImageSlot[] =
     urls.slots ?? (urls.references ?? []).map((url) => ({ url, role: "identity" as const, strength: 1 }));
   assignIdentityImages(input, props, slots, urls.splitStyle ?? payload.referenceSnapshot?.splitStyle);
@@ -281,6 +296,13 @@ export function buildImageInput(
 
 export function schemaTakesImageIn(schema: OpenApiSchema | null | undefined): boolean {
   return schemaTakesVisuals(schema, { identity: [{ url: "https://files.example/x.png", role: "identity", strength: 1 }] });
+}
+
+function asKeepShape(raw: unknown): ImagePayload["keepShape"] | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const side = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.round(value) : null);
+  return typeof rec.assetId === "string" && rec.assetId ? { assetId: rec.assetId.slice(0, 80), width: side(rec.width), height: side(rec.height) } : null;
 }
 
 function asCheck(raw: unknown): ImagePayload["check"] | null {

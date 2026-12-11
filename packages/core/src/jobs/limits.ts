@@ -11,3 +11,6 @@ export const COMPILE_LEGEND_RESERVE = 200;
 export const EDIT_PROMPT_MAX = 1500;
 /** Words a voiceover reads, when its speech model lists no limit. */
 export const SPEECH_TEXT_MAX = 4000;
+/** Recast's source clip, shortest and longest, for a Recast model that states no length of its own (`recastLengthLimits`). */
+export const RECAST_SOURCE_FALLBACK_MIN_SEC = 3;
+export const RECAST_SOURCE_FALLBACK_MAX_SEC = 30;

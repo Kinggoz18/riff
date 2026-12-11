@@ -12,6 +12,8 @@ import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertInputFits,
+  recastSourceRefusal,
+  REPLICATE_CLIP_LIMITS,
   RECAST_VIDEO_MODEL,
   recastUsesLine,
   runningProviderNames,
@@ -49,6 +51,7 @@ import {
   progressCopy,
   readPaidCheckpoint,
   RiffError,
+  isRiffError,
   runPaid,
   runPipeline,
   type Artifact,
@@ -1186,6 +1189,14 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
         ...await referenceResult(deps.queue, job.id),
       };
       return jsonValue(result);
+    } catch (error) {
+      // The model's own refusal of the source clip (a shot longer than it takes, a length it does not take), said plainly
+      // and pointing to the Editor. A refused run is not billed: its hold is given back like any failed run.
+      if (isRiffError(error, "provider_rejected")) {
+        const plain = recastSourceRefusal(error.message, payload.faceModel ? REPLICATE_CLIP_LIMITS[payload.faceModel.id]?.shotMax ?? null : null);
+        if (plain) throw new RiffError("provider_rejected", plain.message, plain.hint, { cause: error });
+      }
+      throw error;
     } finally {
       await removeDir(tmp);
     }

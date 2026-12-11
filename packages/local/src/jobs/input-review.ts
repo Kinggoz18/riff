@@ -3,8 +3,9 @@ import { freezePiecePlan } from "../person-track/cuts.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { styleProfile, recastPick, recastModelName, recastUsesLine, runningProviderNames, outputCapabilities, requireNativeOutput, invalidInput, assertVideoModel, encodeRolePick, recastAspectFromSize, videoInputSecondsBilled, hasPhotorealFace, hasVeoReferenceImages, modelIdKey, resolveVideoModel, pickResolutions, loadRoleModel, resolveRole, videoSettingsForModel, type ProviderKind, type ModelRole, type ReferenceUse, type Repository, type Storage } from "@riff/core";
+import { styleProfile, recastLengthLimits, recastPick, recastModelName, recastUsesLine, runningProviderNames, outputCapabilities, requireNativeOutput, invalidInput, assertVideoModel, encodeRolePick, recastAspectFromSize, videoInputSecondsBilled, hasPhotorealFace, hasVeoReferenceImages, modelIdKey, resolveVideoModel, pickResolutions, loadRoleModel, resolveRole, videoSettingsForModel, type ProviderKind, type ModelRole, type ReferenceUse, type Repository, type Storage } from "@riff/core";
 import { clientForRole } from "../provider/for-role.js";
+import { assertRecastSourceLength } from "./recast-length.js";
 import { freezeReferenceUses } from "./library-api.js";
 import { mediaHaveFaces } from "../face-track/inputs.js";
 
@@ -68,8 +69,8 @@ export async function reviewVideoInputs(opts: {
   for (const id of new Set([input.sourceAssetId, guideId].filter((id): id is string => Boolean(id)))) {
     const asset = await opts.repository.getAsset(id);
     if (!asset || (opts.ownerId && asset.ownerId !== opts.ownerId)) throw new Error("The source clip was not found.");
-    // Recast keeps its own 30 s rule. Other clips are checked against the model's own window below, with 30 s only as the fallback.
-    if (input.recast && (asset.durationSec ?? 0) > 30) throw invalidInput("Video references are limited to 30 seconds.", "Trim the reference clip before attaching it.");
+    // Recast's source follows its own model's lengths (`recastLengthLimits`). Other clips are checked against the model's own window below.
+    if (input.recast && id === input.sourceAssetId) assertRecastSourceLength({ durationSec: asset.durationSec, limits: recastLengthLimits(current.caps.sourceClip, initial) });
     sources.push({ durationSec: asset.durationSec ?? input.durationSec ?? 4, bytes: asset.bytes, width: input.recast ? null : asset.width, height: input.recast ? null : asset.height });
   }
   const need = { allowSplit: opts.allowSplit, requireSeed: input.recast !== true, quality: input.quality === "final" ? "final" as const : "draft" as const, resolution: input.resolution, durationSec: input.durationSec, sources,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReferenceUse, Estimate } from "@riff/core";
 import { getJson } from "@/settings/api";
 
@@ -8,6 +8,10 @@ export type EstimateQuery = {
   kind: string;
   projectId?: string;
   projectRevision?: number;
+  /**
+   * The words, for a review made when Let it rip is pressed (`reviewEstimateNow`) or of words already saved. Never pass text
+   * that is being typed to `useEstimate`: the price shown while typing follows the settings only.
+   */
   prompt?: string;
   castIds?: string[];
   /** Create: the take is tied to the project, so the project's place pictures and pinned cast are sent and counted too. */
@@ -153,28 +157,27 @@ function loadEstimate(params: string, signal: AbortSignal): Promise<Estimate | n
   });
 }
 
+/**
+ * One review made when the person presses Let it rip: the settings and the words together, for what only the words decide
+ * (cast named in them, the face route that follows). Never called while typing.
+ */
+export async function reviewEstimateNow(query: EstimateQuery): Promise<Estimate> {
+  const controller = new AbortController();
+  return (await loadEstimate(estimateParams(query), controller.signal)) ?? failedEstimate();
+}
+
+/** The review at Let it rip agrees with the price shown from the settings: same model, same price. */
+export function sameQuote(shown: Estimate | null, reviewed: Estimate): boolean {
+  if (!shown) return false;
+  if (shown.reviewKey || reviewed.reviewKey) return shown.reviewKey === reviewed.reviewKey;
+  return shown.oneTake === reviewed.oneTake && shown.upTo === reviewed.upTo && shown.review?.model === reviewed.review?.model;
+}
+
 export function useEstimate(query: EstimateQuery | null): Estimate | null {
   const [estimate, setEstimate] = useState<{ params: string; value: Estimate } | null>(null);
-  const mediaKey = JSON.stringify({ projectId: query?.projectId, projectRevision: query?.projectRevision, prompt: query?.prompt, castIds: query?.castIds, useProject: query?.useProject, photoreal: query?.photoreal, shotIds: query?.shotIds, shotRevision: query?.shotRevision, aspectRatio: query?.aspectRatio, resolution: query?.resolution, imageTask: query?.imageTask, jobId: query?.jobId, motionGuideAssetId: query?.motionGuideAssetId, rejectedFaceModels: query?.rejectedFaceModels, references: query?.references, startImageAssetId: query?.startImageAssetId, lastImageAssetId: query?.lastImageAssetId, sourceAssetId: query?.sourceAssetId, stylePresetId: query?.stylePresetId, modelOverride: query?.modelOverride, hdMode: query?.hdMode, pickBest: query?.pickBest, likeness: query?.likeness , reviseScene: query?.reviseScene, planReview: query?.planReview, pictureCheck: query?.pictureCheck, layout: query?.layout});
-  const kind = query?.kind;
-  const durationSec = query?.durationSec;
-  const shots = query?.shots;
-  const durationsKey = query?.durationsSec?.join(",");
-  const count = query?.count;
-  const packs = query?.packs;
-  const motionGuide = query?.motionGuide;
-  const upscale = query?.upscale;
-  const missing = query?.missing;
-  const hasReferences = query?.hasReferences;
-  const hasGuide = query?.hasGuide;
-  const hasAudio = query?.hasAudio;
-  const describe = query?.describe;
-  // Which generative edit: sound effects, a voice or a lip sync each have their own model and price.
-  const op = query?.op;
-  const params = useMemo(() => {
-    if (!kind) return "";
-    return estimateParams({ ...JSON.parse(mediaKey), kind, durationSec, durationsSec: durationsKey?.split(",").map(Number), shots, count, packs, motionGuide, upscale, missing, hasReferences, hasGuide, hasAudio, describe, op });
-  }, [mediaKey, kind, durationSec, durationsKey, shots, count, packs, motionGuide, upscale, missing, hasReferences, hasGuide, hasAudio, describe, op]);
+  // The request itself is the key, so every field the query names is sent (a voice's characters, a Planner draft's extra
+  // takes) and a change to any of them asks again.
+  const params = query?.kind ? estimateParams(query) : "";
 
   useEffect(() => {
     if (!params) {

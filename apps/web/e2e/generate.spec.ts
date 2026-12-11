@@ -409,13 +409,13 @@ test("camera chip selects and clears", async ({ page }, info) => {
   await onboard(page); await page.goto("/generate");
   await closeCreateInspector(page);
   await page.getByLabel("Prompt", { exact: true }).fill("boat");
-  await createSection(page, "Advanced"); await expect(page.locator("[data-prompt-count]")).toHaveText("4/1000");
+  await createSection(page, "Advanced"); await expect(page.locator("[data-prompt-count]")).toHaveText(/^4\/\d+$/);
   await createSection(page, "Shot");
   await pickSelect(page, /^camera$/i, /^push in$/i); await expect(page.getByRole("combobox", { name: "Camera", exact: true })).toContainText("Push in");
   await pickSelect(page, /^camera$/i, /^orbit left$/i); await expect(page.getByRole("combobox", { name: "Camera", exact: true })).toContainText("Orbit left");
   await pickSelect(page, /^camera$/i, /^no camera move$/i); await expect(page.getByRole("combobox", { name: "Camera", exact: true })).toContainText("No camera move");
   await pickSelect(page, /^camera$/i, /^push in$/i); await createSection(page, "Advanced");
-  await expect(page.locator("[data-prompt-count]")).toHaveText("18/1000"); await snap(page, cameraDir, info, "generate-camera");
+  await expect(page.locator("[data-prompt-count]")).toHaveText(/^18\/\d+$/); await snap(page, cameraDir, info, "generate-camera");
 });
 
 test("selected chip is not a solid fill", async ({ page }) => {

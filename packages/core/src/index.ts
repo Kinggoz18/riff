@@ -178,6 +178,7 @@ export {
   schemaNumberInput,
   schemaScalar,
   assignSchemaScalar,
+  REPLICATE_CLIP_LIMITS,
 } from "./provider/schema.js";
 export type { ModelCapabilities, OpenApiSchema, JsonSchema } from "./provider/schema.js";
 export type { CatalogModel, CostBasis, RoleOption, Prediction, PredictionMetrics, PredictionStatus, PredictionUrls } from "./provider/models.js";
@@ -301,7 +302,7 @@ export {
   IMAGE_PROMPT_MAX,
 } from "./jobs/image.js";
 export type { ImagePayload, ImageResult, ImageCheckpoint, ImageUseAs } from "./jobs/image.js";
-export { FHD_LONG_EDGE, IMAGE_SIZE_KEYS, sizeTierEdge, imageSizeTiers, defaultSizeTier, defaultImageSize, requestedImageSize, pricedImageSize, atDefaultImageSize, withinDefaultSize, imageSizeField, aspectFrame, CUSTOM_SIZE_TIERS, customSizeField, customDimensions, presetForAspect, presetAspects, presetRatio, shapePresets, sizeLabel } from "./provider/image-size.js";
+export { FHD_LONG_EDGE, IMAGE_SIZE_KEYS, sizeTierEdge, imageSizeTiers, defaultSizeTier, defaultImageSize, requestedImageSize, pricedImageSize, atDefaultImageSize, withinDefaultSize, imageSizeField, aspectFrame, CUSTOM_SIZE_TIERS, customSizeField, customDimensions, presetForAspect, presetAspects, presetRatio, shapePresets, sizeLabel, keptShapeInput, nearestAspectRatio, shapeRatio, SHAPE_FIT, type PictureShape } from "./provider/image-size.js";
 export { buildVisionInput, visionSlotLabel, visionTakesVideo, withVisionLabels } from "./jobs/vision.js";
 export type { VisionStill } from "./jobs/vision.js";
 export {
@@ -413,6 +414,7 @@ export {
 } from "./styles/packs.js";
 export type { PlanLimits } from "./planner/parse.js";
 export { COMPILE_LEGEND_RESERVE, EDIT_PROMPT_MAX, SPEECH_TEXT_MAX } from "./jobs/limits.js";
+export { recastLengthLimits, recastLengthIssue, recastLengthRange, recastSourceRefusal, asksEditorTrim, withoutEditorTrim, RECAST_TRIM_IN_EDITOR_HINT, type RecastLengthLimits, type RecastLengthIssue } from "./jobs/recast-length.js";
 export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, scriptFieldRoom, SHOT_ROOM_FLOOR, PLAN_FIELD_FLOORS, type PlanFieldRoom } from "./planner/room.js";
 export { clipText } from "./planner/clip.js";
 export { clipDroppable, directionLine } from "./jobs/clip-fit.js";

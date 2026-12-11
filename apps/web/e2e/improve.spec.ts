@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./test";
 import { plannerSetup, plannerState, seedPlan } from "./planner-fixture";
-import { createTakeMenu, openShotSection, pickSelectValue, shotDir, shotMenu, snap } from "./shot";
+import { seedEditorMedia } from "./editor-fixture";
+import { createOutput, createSection, createTakeMenu, openEditorControls, openShotSection, pickSelectValue, shotDir, shotMenu, snap } from "./shot";
 
 const dir = shotDir("improve");
 test.setTimeout(240_000);
@@ -98,6 +101,9 @@ test("a Board shot's picture and prompt are improved from the shot menu and its 
   expect(job.payload.editSource.assetId).toBe(first.startImageAssetId);
   expect(job.payload.references).toEqual([]);
   expect((job.payload as { resolution?: string }).resolution).toBe("4K");
+  // A shot's picture starts a clip of its film, so it keeps the film's shape.
+  expect(job.payload).toMatchObject({ aspectRatio: (await plannerState(page)).project.aspectRatio });
+  expect(job.payload).not.toHaveProperty("keepShape");
   expect(job.payload.prompt).toContain("Change this: make the boat bright yellow.");
   // When it is done, the improved picture replaces the one in use, and both stay as versions to step between.
   await expect.poll(async () => ((await plannerState(page)).shots[0] as { startImageAssetId: string }).startImageAssetId, { timeout: 120_000 }).not.toBe(first.startImageAssetId);
@@ -124,4 +130,114 @@ test("a Board shot's picture and prompt are improved from the shot menu and its 
   await snap(page, dir, info, "board-improve-prompt");
   await promptDialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(promptDialog).toBeHidden();
+});
+
+// A picture edit model whose size field takes a width and height: what it is sent shows the shape kept, exactly.
+const SIZED_EDIT = "fal:openai/gpt-image-2/edit";
+
+function fixtureDir(): string {
+  const dir = process.env.RIFF_DATA_DIR;
+  if (!dir || !basename(dir).startsWith("riff-e2e-run-")) throw new Error("A disposable browser fixture is required.");
+  return dir;
+}
+
+/** What the fake provider was sent for a finished picture job. */
+async function sentFor(page: Page, jobId: string): Promise<Record<string, unknown>> {
+  let providerJobId = "";
+  await expect.poll(async () => {
+    const job = await (await page.request.get(`/api/jobs/${jobId}`)).json() as { status: string; result?: { providerJobId?: string } };
+    providerJobId = job.result?.providerJobId ?? "";
+    return job.status;
+  }, { timeout: 90_000 }).toBe("succeeded");
+  const stored = JSON.parse(readFileSync(join(fixtureDir(), "fake-jobs-fal.json"), "utf8")) as { jobs: Record<string, { request?: { input: Record<string, unknown> } }> };
+  return stored.jobs[providerJobId]!.request!.input;
+}
+
+async function picture(width: number, height: number) {
+  const { default: sharp } = await import("sharp");
+  return sharp({ create: { width, height, channels: 3, background: "#2050d0" } }).png().toBuffer();
+}
+
+async function uploadPicture(page: Page, name: string, width: number, height: number) {
+  const response = await page.request.post("/api/uploads", { multipart: { file: { name, mimeType: "image/png", buffer: await picture(width, height) } } });
+  expect(response.ok(), await response.text()).toBe(true);
+  return ((await response.json()) as { assetId: string }).assetId;
+}
+
+test("an uploaded picture is improved in its own shape from the Editor; a square and an odd shape too; a shape picked still wins", async ({ page }, info) => {
+  await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14, replicateKey: "fake-token", falKey: "fake-token", modelRoles: { ...ROLES, imageEdit: SIZED_EDIT } } });
+  await seedEditorMedia(page, false, 1);
+  await page.goto("/editor");
+  await expect(page.getByRole("button", { name: /^export$/i })).toBeVisible({ timeout: 60_000 });
+  // A portrait photo, put on the timeline: nothing records a shape for it.
+  await page.locator('input[aria-label="Import clips or photos"]').setInputFiles({ name: "Portrait.png", mimeType: "image/png", buffer: await picture(540, 960) });
+  await expect(page.locator("[data-timeline-still]")).toHaveCount(1, { timeout: 30_000 });
+  await openEditorControls(page, "Photo");
+  await page.getByRole("button", { name: "Improve this picture", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Improve this picture", exact: true });
+  await expect(dialog.getByText(/in the same shape\./)).toBeVisible();
+  await dialog.getByLabel("What should change").fill("make the light warmer");
+  await expect(dialog.getByRole("combobox", { name: /^size$/i })).toContainText("Full HD");
+  await snap(page, dir, info, "editor-improve-portrait");
+  const started = page.waitForResponse(r => new URL(r.url()).pathname === "/api/improve-take" && r.request().method() === "POST");
+  await dialog.getByRole("button", { name: /^let it rip$/i }).click();
+  const response = await started;
+  expect(response.ok(), await response.text()).toBe(true);
+  const portrait = (await response.json()) as { id: string };
+  expect(response.request().postDataJSON()).not.toHaveProperty("aspectRatio");
+  expect(((await (await page.request.get(`/api/jobs/${portrait.id}`)).json()) as { payload: unknown }).payload).toMatchObject({ aspectRatio: "9:16", keepShape: { width: 540, height: 960 } });
+  // Full HD in the picture's shape, never the default 16:9.
+  expect((await sentFor(page, portrait.id)).image_size).toEqual({ width: 1088, height: 1920 });
+
+  // A square and an odd shape, improved the same way (as the Editor, Create and the Board send it).
+  for (const [name, width, height, sent] of [["Square.png", 800, 800, { width: 1920, height: 1920 }], ["Odd.png", 1000, 625, { width: 1920, height: 1200 }]] as const) {
+    const assetId = await uploadPicture(page, name, width, height);
+    const res = await page.request.post("/api/improve-take", { data: { assetId, change: "make the light warmer", groupId: "group_shape" } });
+    expect(res.ok(), await res.text()).toBe(true);
+    expect((await sentFor(page, ((await res.json()) as { id: string }).id)).image_size, name).toEqual(sent);
+  }
+  // A shape picked wins over the picture's own, and the size picked is sent at that shape.
+  const assetId = await uploadPicture(page, "Picked.png", 540, 960);
+  const picked = await page.request.post("/api/improve-take", { data: { assetId, change: "make the light warmer", groupId: "group_shape", aspectRatio: "16:9", resolution: "1440p" } });
+  expect(picked.ok(), await picked.text()).toBe(true);
+  expect((await sentFor(page, ((await picked.json()) as { id: string }).id)).image_size).toEqual({ width: 2560, height: 1440 });
+});
+
+test("Create's picture edit keeps the attached picture's shape until another is picked", async ({ page }, info) => {
+  await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14, replicateKey: "fake-token", falKey: "fake-token", modelRoles: { ...ROLES, imageEdit: SIZED_EDIT } } });
+  const assetId = await uploadPicture(page, "Portrait.png", 540, 960);
+  const name = `Portrait ${Date.now()}`;
+  const made = await page.request.post("/api/library/references", { data: { name, kind: "character", notes: "", assetIds: [assetId] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.goto("/generate?output=still&use=edit");
+  await page.getByLabel("Prompt", { exact: true }).fill("make the light warmer");
+  await createSection(page, "Cast & references");
+  await page.getByRole("button", { name: "References", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "References", exact: true });
+  await picker.getByRole("button", { name: `${name} Character` }).click();
+  await picker.getByRole("button", { name: "Use 1", exact: true }).click();
+  // The picture's own shape is the shape, shown first, until another is picked.
+  const output = await createOutput(page);
+  const shapes = output.getByRole("radiogroup", { name: "Native aspect ratio" });
+  await expect(shapes.getByRole("radio", { name: "Same shape as the picture" })).toHaveAttribute("aria-checked", "true");
+  await snap(page, dir, info, "create-edit-picture-shape");
+  await output.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Output settings/ })).toContainText("Picture's shape");
+  let request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/jobs" && r.method() === "POST");
+  let reply = page.waitForResponse(r => new URL(r.url()).pathname === "/api/jobs" && r.request().method() === "POST");
+  await page.getByRole("button", { name: /^let it rip$/i }).click();
+  expect((await request).postDataJSON()).not.toHaveProperty("aspectRatio");
+  const kept = (await (await reply).json()) as { id: string };
+  expect(((await (await page.request.get(`/api/jobs/${kept.id}`)).json()) as { payload: unknown }).payload).toMatchObject({ aspectRatio: "9:16", keepShape: { width: 540, height: 960 } });
+  expect((await sentFor(page, kept.id)).image_size).toEqual({ width: 1088, height: 1920 });
+  // A shape picked wins.
+  const again = await createOutput(page);
+  await again.getByRole("radiogroup", { name: "Native aspect ratio" }).getByRole("radio", { name: "Square · 1:1" }).click();
+  await again.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByLabel("Prompt", { exact: true }).fill("make the light cooler");
+  request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/jobs" && r.method() === "POST");
+  reply = page.waitForResponse(r => new URL(r.url()).pathname === "/api/jobs" && r.request().method() === "POST");
+  await page.getByRole("button", { name: /^let it rip$/i }).click();
+  expect((await request).postDataJSON()).toMatchObject({ aspectRatio: "1:1" });
+  expect((await sentFor(page, ((await (await reply).json()) as { id: string }).id)).image_size).toEqual({ width: 1920, height: 1920 });
 });

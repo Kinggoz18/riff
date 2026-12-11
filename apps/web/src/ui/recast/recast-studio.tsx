@@ -37,6 +37,12 @@ import {
   recastModelOf,
   recastModesOf,
   missingKeyLine,
+  recastLengthIssue,
+  recastLengthLimits,
+  recastLengthRange,
+  RECAST_TRIM_IN_EDITOR_HINT,
+  withoutEditorTrim,
+  type RecastLengthLimits,
 } from "@riff/core";
 import { deployment } from "@/brand";
 import { postUpload } from "@/ui/upload-file";
@@ -46,13 +52,16 @@ import { Canvas, CanvasHeader, Dock, Inspector, InspectorSection, Workspace, use
 import { Menu } from "@/ui/kit/menu";
 import { ChevronIcon, CloseIcon } from "@/ui/nav-icons";
 import { PriceLine } from "@/ui/price-line";
-import { useEstimate } from "@/ui/use-estimate";
+import { reviewEstimateNow, sameQuote, useEstimate, type EstimateQuery } from "@/ui/use-estimate";
+import type { Estimate } from "@riff/core";
 import { MediaActions } from "@/ui/media-actions";
 import { MediaPreviewButton } from "@/ui/media-preview";
 import { UploadStatus } from "@/ui/upload-status";
 import { Picker } from "@/ui/references/picker";
 import { QaBlock, type QaView } from "@/ui/qa/qa-block";
-import { SourceTrim } from "./source-trim";
+import { SourceTrim, cutSourceRange } from "./source-trim";
+import { TrimInEditor } from "./trim-in-editor";
+import { MediaSoundContext, PlayerControls, useHeldSound, useScreenSound } from "@/ui/player-controls";
 import { RecastSentPanel } from "./sent-panel";
 import { PairingDialog, type PairingRow } from "./pairing-dialog";
 import { TailorButton } from "./tailor-button";
@@ -145,11 +154,6 @@ function sessionId(): string {
   return id;
 }
 
-function playTc(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
 function savedAgo(iso: string): string {
   const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
   if (sec < 60) return `Saved ${sec} s ago`;
@@ -162,8 +166,11 @@ function scoreDigits(n: number | null | undefined): string {
 }
 
 
-export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = null, previewPick }: { canGenerate: boolean; referenceMax?: number; previewPick?: string; modelPromptMax?: number | null }) {
+export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = null, previewPick, lengths: givenLengths }: { canGenerate: boolean; referenceMax?: number; previewPick?: string; modelPromptMax?: number | null; /** The source lengths the Recast model takes (`recastSourceLimits`). */ lengths?: RecastLengthLimits }) {
   const frame = useAppFrame();
+  // Every player on Recast starts muted and stays so until the person unmutes; that choice is remembered for Recast.
+  const sound = useScreenSound("riff.recast.sound");
+  const stageRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<RecastMode>("transfer");
   const [motionGuide, setMotionGuide] = useState<RecastMotionGuide>("fast");
   const [suggested, setSuggested] = useState<RecastMotionGuide | null>(null);
@@ -238,6 +245,8 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   // The model's own record says what it carries out: the one-step model reads no mode and builds no motion guide, so neither
   // is offered on it.
   const oneStep = recastModelOf(facePick)?.direct === true;
+  const lengths = givenLengths ?? recastLengthLimits(null, facePick);
+  const lengthRange = recastLengthRange(lengths);
   const modes = MODES.filter(row => recastModesOf(facePick).includes(row.id) && (!hasAvatars || row.id !== "restyle"));
   const firstMode = modes[0]?.id;
   const modeOffered = modes.some(row => row.id === mode);
@@ -256,13 +265,19 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const qaBlocksHd = Boolean(qaStatus && qaStatus !== "pass" && qaStatus !== "approved") || Boolean(result?.qualityWarnings?.length && qaStatus !== "approved");
   const draftComplete = job?.payload.sourceAssetId === source?.assetId && Boolean(source) && job?.status === "succeeded" && Boolean(result?.draftSha256) && !needsYou;
   const draftReady = draftComplete && !qaBlocksHd;
-  const matchesFailed = job?.status === "failed" && job.payload.quality !== "export" && job.payload.sourceAssetId === source?.assetId && job.payload.prompt === prompt.trim() && job.payload.mode === mode && job.payload.motionGuide === motionGuide && JSON.stringify(job.payload.references ?? []) === JSON.stringify(refs.map(row => row.use));
+  // The price follows the settings, never the words being typed: a failed take with these settings is quoted as its redo. When
+  // the words differ from that take's, Let it rip asks for the fresh price once before anything starts.
+  const matchesFailed = job?.status === "failed" && job.payload.quality !== "export" && job.payload.sourceAssetId === source?.assetId && job.payload.mode === mode && job.payload.motionGuide === motionGuide && JSON.stringify(job.payload.references ?? []) === JSON.stringify(refs.map(row => row.use));
   // A refusal belongs to the inputs it was given for: changing the clip, the mode, the words or the cast clears it.
   const formKey = JSON.stringify([source?.assetId ?? null, mode, motionGuide, replaceRole, prompt.trim(), refs.map(row => row.use)]);
   useEffect(() => { setDropError(null); }, [formKey]);
   const jobMatchesForm = Boolean(job) && job!.payload.sourceAssetId === source?.assetId && job!.payload.prompt === prompt.trim() && job!.payload.mode === mode;
   const { visitor } = useGuest();
-  const draftEstimate = useEstimate({ jobId: matchesFailed ? job.id : null, kind: "recast", durationSec: source?.durationSec ?? 4, references: refs.map(row => row.use), sourceAssetId: source?.assetId, hasReferences: refs.length > 0, motionGuide, hasAudio: source?.hasAudio !== false });
+  const draftQuery: EstimateQuery = { kind: "recast", durationSec: source?.durationSec ?? 4, references: refs.map(row => row.use), sourceAssetId: source?.assetId, hasReferences: refs.length > 0, motionGuide, hasAudio: source?.hasAudio !== false };
+  const fetchedDraftEstimate = useEstimate({ ...draftQuery, jobId: matchesFailed ? job.id : null });
+  // A fresh price Let it rip found for new words holds for these inputs (the key is only compared here).
+  const [freshQuote, setFreshQuote] = useState<{ key: string; estimate: Estimate } | null>(null);
+  const draftEstimate = freshQuote?.key === formKey ? freshQuote.estimate : fetchedDraftEstimate;
   const hdEstimate = useEstimate({ jobId: job?.status === "succeeded" ? job.id : null, references: job?.payload.references ?? refs.map(row => row.use), sourceAssetId: job?.payload.sourceAssetId ?? source?.assetId, kind: "recast-hd", durationSec: job?.payload.durationSec ?? source?.durationSec ?? 4, motionGuide: job?.payload.motionGuide ?? motionGuide, hasReferences: (job?.payload.references ?? refs).length > 0, hasAudio: source?.hasAudio !== false, upscale: true });
 
   const refresh = useCallback(async () => {
@@ -308,10 +323,27 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     const clip = url.searchParams.get("clip");
     if (clip) {
       const durationSec = Number(url.searchParams.get("dur"));
-      setSource({ assetId: clip, name: url.searchParams.get("name") || "Clip", durationSec: Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 4 });
+      const name = url.searchParams.get("name") || "Clip";
+      setSource({ assetId: clip, name, durationSec: Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 4 });
       const after = url.searchParams.get("after");
       if (after) setFromClip({ assetId: clip, clipId: after });
-      for (const key of ["clip", "name", "dur", "after"]) url.searchParams.delete(key);
+      // A clip trimmed in the Editor comes with its In and Out: that part is cut into a new clip (saved to Assets, nothing
+      // spent) and becomes the source, so Recast gets what the Editor shows, not the whole file.
+      const inMs = Number(url.searchParams.get("in")), outMs = Number(url.searchParams.get("out"));
+      if (Number.isFinite(inMs) && Number.isFinite(outMs) && outMs > inMs && url.searchParams.has("out")) {
+        const request = new AbortController(); sourceUpload.current = request;
+        setUploading(`Cutting the trimmed part · ${name}`);
+        const label = `${name} ${(inMs / 1000).toFixed(1)}–${(outMs / 1000).toFixed(1)} s`;
+        void cutSourceRange({ assetId: clip, name: label, inSec: inMs / 1000, outSec: outMs / 1000, signal: request.signal })
+          .then(cut => {
+            if ("error" in cut) { setDropError(cut.error); return; }
+            setSource({ assetId: cut.assetId, name: label, durationSec: (outMs - inMs) / 1000 });
+            if (after) setFromClip({ assetId: cut.assetId, clipId: after });
+          })
+          .catch(() => { if (!request.signal.aborted) setDropError("The trimmed part could not be cut. Try again."); })
+          .finally(() => { if (sourceUpload.current === request) sourceUpload.current = null; setUploading(null); });
+      }
+      for (const key of ["clip", "name", "dur", "after", "in", "out"]) url.searchParams.delete(key);
       window.history.replaceState(null, "", `${url.pathname}${url.search}`);
     }
   }, []);
@@ -379,7 +411,8 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
       });
       const data = (await res.json().catch(() => ({}))) as RecastJob & { message?: string; hint?: string };
       if (!res.ok) {
-        setDropError(data.message ?? "The job could not be started.");
+        // A refusal that sends the clip to the Editor keeps that sentence, so the line can offer the Editor.
+        setDropError(data.hint?.includes(RECAST_TRIM_IN_EDITOR_HINT) ? `${data.message ?? "The job could not be started."} ${RECAST_TRIM_IN_EDITOR_HINT}` : data.message ?? "The job could not be started.");
         return null;
       }
       setDropError(null);
@@ -409,7 +442,10 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const room = flight?.room ?? null;
   const promptCap = Math.max(0, Math.min(RECAST_PROMPT_MAX, room ?? roomGuess));
   const roomIssue = room === null ? null : recastRoomIssue(room, prompt.trim().length);
-  const inputIssue = roomIssue ? `${roomIssue.message} ${roomIssue.hint}` : prompt.length > promptCap ? `The direction is ${prompt.length - promptCap} characters over the limit. Shorten it.` : !source ? "Add a source clip." : source.durationSec < 3 ? "Kling Omni needs a source clip of at least 3 seconds." : source.durationSec > 30 ? "Recast takes up to 30 seconds. Use Trim to choose the part." : (mode === "transfer" || mode === "restyle") && refs.length === 0 ? "Add a reference or an avatar." : null;
+  // The source's length against the model's own (`recastSourceLimits`); a clip it does not take offers the Editor to trim it.
+  const lengthIssue = source ? recastLengthIssue(source.durationSec, lengths) : null;
+  const lengthText = lengthIssue ? lengthIssue.kind === "long" ? lengthIssue.message : `${lengthIssue.message} ${lengthIssue.hint}` : null;
+  const inputIssue = roomIssue ? `${roomIssue.message} ${roomIssue.hint}` : prompt.length > promptCap ? `The direction is ${prompt.length - promptCap} characters over the limit. Shorten it.` : !source ? "Add a source clip." : lengthText ? lengthText : (mode === "transfer" || mode === "restyle") && refs.length === 0 ? "Add a reference or an avatar." : null;
   // A direction longer than its room can be tailored to fit: only then, and only when the clip itself leaves room.
   // Shown as soon as the direction is over the first figure, without waiting for the clip to be looked at: Tailor works out
   // the exact room itself when it runs. Not shown when the clip is known to leave no room at all, nor on a one-step model,
@@ -458,13 +494,19 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
         const issue = got.room === null ? null : recastRoomIssue(got.room, prompt.trim().length);
         if (issue) return;
       }
+      // New words on a failed take's settings: the take starts fresh, so its price is asked for now, once, and shown if it differs.
+      if (matchesFailed && job.payload.prompt !== prompt.trim()) {
+        const fresh = await reviewEstimateNow(draftQuery);
+        if (fresh.reviewError) { setDropError(fresh.reviewError); return; }
+        if (!sameQuote(draftEstimate, fresh)) { setFreshQuote({ key: formKey, estimate: fresh }); setDropError("The cost changed. Review the updated estimate, then Let it rip."); return; }
+      }
       if (needsPairing && !confirmed && pairingConfirmed.current !== pairingKey) { setPairingAsk(true); return; }
       await enqueue({ quality: "draft" });
     } finally {
       setBusy(false);
       lock.current = false;
     }
-  }, [enabled, enqueue, needsPairing, source, flight, pairingKey, findPeople, refs, prompt]);
+  }, [enabled, enqueue, needsPairing, source, flight, pairingKey, findPeople, refs, prompt, matchesFailed, job, draftQuery, draftEstimate, formKey]);
   const submit = useCallback(() => start(false), [start]);
   const swapCast = useCallback(async (a: number, b: number) => {
     if (!source) return;
@@ -490,7 +532,8 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   const heldChoice = needsYou ? heldPieceChoice(result?.qualityHold, job?.payload.piecePlan, draftEstimate) : null;
   // Said on the take for as long as it is the take shown, HD included: a kept piece is never passed off as checked.
   const keptPieces = [...new Set((result?.qualityWarnings ?? []).filter(warning => warning.accepted && warning.pieceIndex !== null).map(warning => (job?.payload.piecePlan?.pieces.findIndex(piece => piece.index === warning.pieceIndex) ?? warning.pieceIndex!) + 1))].sort((a, b) => a - b);
-  const problem = recastProblem({ dropError, reviewError: draftEstimate?.reviewError ?? null, jobError: job?.error ?? null, jobMatchesForm, loadFailed: Boolean(error) });
+  // A length the composer line already says (with its Editor link) is not said twice.
+  const problem = recastProblem({ dropError, reviewError: lengthIssue ? null : draftEstimate?.reviewError ?? null, jobError: job?.error ?? null, jobMatchesForm, loadFailed: Boolean(error) });
 
   const reshoot = useCallback(() => {
     if (job?.error?.code === "likeness_rejected") {
@@ -625,6 +668,17 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
 
   // A draft is only shown beside the source it was made from; a new source starts with an empty Draft panel.
   const pairedDraft = job && source && job.payload.sourceAssetId === source.assetId ? draftAssetId : null;
+  // Beside a draft, the draft's sound plays and the source stays silent, so one soundtrack is heard; alone, the source's.
+  useHeldSound(sourceVideo, sound, !pairedDraft, source?.assetId);
+  useHeldSound(draftVideo, sound, true, pairedDraft);
+  /** Move both players to a point of the shown span, as the scrub bar under them is dragged. */
+  const seekStage = (sec: number) => {
+    const src = sourceVideo.current, draft = draftVideo.current;
+    if (preview.partial && preview.startSec === null) { if (draft) draft.currentTime = sec; setNow(sec); return; }
+    if (src) src.currentTime = (preview.startSec ?? 0) + sec;
+    if (draft) draft.currentTime = Number.isFinite(draft.duration) ? Math.min(sec, draft.duration) : sec;
+    setNow(sec);
+  };
   // A draft made in this visit opens Review once it is ready. A draft already there when the page opened leaves Settings in view.
   const reviewedJob = useRef<string | null | undefined>(undefined);
   useEffect(() => {
@@ -658,8 +712,8 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
     </InspectorSection> : refs.filter(row => row.use.role === "identity").length > 1 ? <p className="field-note" data-recast-pairing-rule="">{RECAST_PAIRING_RULE}</p> : null}
     <InspectorSection label="Source" summary={source ? source.name : "None"} open={!source}>
       {source ? (
-        <SourceTrim source={source} disabled={Boolean(uploading) || busy || working} onTrimmed={next => { setPlaying(false); setNow(0); setDuration(next.durationSec); setSource(next); }} />
-      ) : <p className="field-note">Add a source clip of 3 to 30 seconds. Its motion and timing drive the recast.</p>}
+        <SourceTrim source={source} lengths={lengths} disabled={Boolean(uploading) || busy || working} onTrimmed={next => { setPlaying(false); setNow(0); setDuration(next.durationSec); setSource(next); }} />
+      ) : <p className="field-note">Add a source clip of {lengthRange}. Its motion and timing drive the recast.</p>}
       <UploadStatus message={uploading} />
       {uploading ? <button type="button" className="btn-outline cut label min-h-11 self-start px-3 text-xs" onClick={() => sourceUpload.current?.abort()}>Cancel upload</button> : <div className="flex flex-wrap gap-2">
         {source ? <MediaPreviewButton assetId={source.assetId} kind="video" name={source.name} onOpen={() => setPlaying(false)} /> : null}
@@ -710,35 +764,35 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
   </div> : <p className="text-muted">{source ? "Make a draft to review it here." : "Add a source clip to start."}</p>;
 
   return (
+    <MediaSoundContext.Provider value={sound}>
     <Workspace className="recast-kit">
       <CanvasHeader title="Recast" actions={source && job ? <span className="kit-status">{source.name} · {savedAgo(job.createdAt)}</span> : null} />
       <input ref={fileRef} type="file" accept="video/mp4,video/webm,video/quicktime" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { void onFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
       <Canvas className="recast-canvas" label="Source and draft">
-        <div className="recast-stage">
+        <div ref={stageRef} className="recast-stage">
           <figure className="recast-panel">
             <figcaption className="label">Source</figcaption>
             {source ? (
-              <video ref={sourceVideo} aria-label="Source clip" src={`/api/media/${source.assetId}`} className="recast-media" playsInline muted={Boolean(pairedDraft)} preload="auto" onTimeUpdate={onTime} onLoadedMetadata={onTime} onEnded={() => setPlaying(false)} />
+              <video ref={sourceVideo} aria-label="Source clip" src={`/api/media/${source.assetId}`} className="recast-media" playsInline muted preload="auto" onTimeUpdate={onTime} onLoadedMetadata={onTime} onEnded={() => setPlaying(false)} />
             ) : (
               <button type="button" disabled={Boolean(uploading) || busy || working} className="recast-drop cut-sm" onClick={() => fileRef.current?.click()}>
                 <span className="label">{uploading ? "Uploading source…" : "Add a source clip"}</span>
-                <span className="field-note">MP4, WebM or MOV, 3 to 30 seconds. Its motion and timing drive the recast.</span>
+                <span className="field-note">MP4, WebM or MOV, {lengthRange}. Its motion and timing drive the recast.</span>
               </button>
             )}
           </figure>
           <figure className="recast-panel">
             <figcaption className="label">{preview.partial && pairedDraft ? "Partial take" : "Draft"}</figcaption>
             {pairedDraft ? (
-              <video ref={draftVideo} aria-label={preview.partial ? "Partial take" : "Draft clip"} src={`/api/media/${pairedDraft}`} className="recast-media" playsInline preload="auto" onTimeUpdate={preview.startSec === null ? onTime : undefined} onLoadedMetadata={onTime} onEnded={() => setPlaying(false)} />
+              <video ref={draftVideo} aria-label={preview.partial ? "Partial take" : "Draft clip"} src={`/api/media/${pairedDraft}`} className="recast-media" playsInline muted preload="auto" onTimeUpdate={preview.startSec === null ? onTime : undefined} onLoadedMetadata={onTime} onEnded={() => setPlaying(false)} />
             ) : (
               <div className="recast-empty"><p className="text-muted">{loading ? "Loading…" : source ? "The recast plays here, beside the source." : "Add a source clip to start."}</p></div>
             )}
           </figure>
         </div>
         {source ? <div className="recast-transport">
-          <button type="button" className="btn-quiet" onClick={() => setPlaying((on) => !on)} aria-keyshortcuts="Space">{playing ? "Pause" : "Play"}</button>
-          <p className="font-mono text-xs text-muted">{playTc(now)} / {playTc(duration || source?.durationSec || 0)}</p>
-          <div className="progress-track min-h-[3px] flex-1"><div className="progress-fill" style={{ width: `${duration > 0 ? Math.min(100, (now / duration) * 100) : 0}%` }} /></div>
+          <PlayerControls label={pairedDraft ? "Source and draft" : "Source clip"} playing={playing} onPlaying={setPlaying} now={now} duration={duration || source?.durationSec || 0} onSeek={seekStage} sound={sound}
+            fullscreen={{ target: () => stageRef.current, video: () => draftVideo.current ?? sourceVideo.current }} />
         </div> : null}
         {pairedDraft ? <MediaRange partial={preview.partial} startSec={preview.startSec} durationSec={preview.durationSec} /> : null}
         <div className="recast-notes">
@@ -754,7 +808,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
             </div>
           ) : null}
           {keptPieces.length ? <p className="text-muted" role="status" data-kept-below-minimum="">{keptPieces.length === 1 ? `Piece ${keptPieces[0]} was` : `Pieces ${keptPieces.join(", ")} were`} kept below the minimum score on your word. Reshoot the take if a kept piece shows the wrong person or look.</p> : null}
-          {problem ? <p role="alert" data-recast-problem={problem.from}><span className="text-blood-text">{problem.message}</span>{problem.hint ? <> <span className="text-muted">{problem.hint}</span></> : null}{problem.from === "start" ? <> <button type="button" className="text-link" onClick={() => setDropError(null)}>Dismiss</button></> : null}</p> : null}
+          {problem ? <p role="alert" data-recast-problem={problem.from}><span className="text-blood-text">{withoutEditorTrim(problem.message)}</span>{problem.hint && withoutEditorTrim(problem.hint) ? <> <span className="text-muted">{withoutEditorTrim(problem.hint)}</span></> : null}{source && [problem.message, problem.hint ?? ""].some(text => text.includes(RECAST_TRIM_IN_EDITOR_HINT)) ? <> <TrimInEditor assetId={problem.from === "take" && job?.payload.sourceAssetId ? job.payload.sourceAssetId : source.assetId} fromClip={fromClip} /></> : null}{problem.from === "start" ? <> <button type="button" className="text-link" onClick={() => setDropError(null)}>Dismiss</button></> : null}</p> : null}
           {problem?.from === "take" && job?.status === "failed" ? <FailureReport jobId={job.id} /> : null}
           {draftEstimate?.review?.settingsNote ? <p className="font-mono text-xs text-muted">{draftEstimate.review.settingsNote}</p> : null}
           {job ? <RecastSentPanel sent={job.sent} /> : null}
@@ -787,7 +841,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
         </div>
         <div className="recast-dock-line">
           {progressText ? <><p className="font-mono text-xs text-muted" role={working ? undefined : "status"}>{progressText}</p><div className="progress-track">{working ? <div className="progress-fill" style={{ width: `${Math.round(fraction * 100)}%` }} /> : <div className={LOADING.animated ? "loading-bar-fill" : "progress-fill"} />}</div></>
-            : <p className="text-xs text-muted" role="status"><PromptCount id="recast-prompt-count" length={prompt.length} cap={promptCap} from={modelPromptMax ? "model" : "riff"} />{!canGenerate ? deployment.providerNames === "hidden" ? <>{missingKeyLine(deployment, facePick?.provider ?? "replicate").message}</> : <>Add a {facePick?.provider === "fal" ? "fal" : "Replicate"} key to make recasts. <Link className="text-link" href="/settings/keys">Add a key</Link></> : inputIssue ? <>{inputIssue}{tailorable ? <> <TailorButton prompt={prompt} room={room} disabled={busy || working} onAccept={next => setPrompt(next)} body={{ sourceAssetId: source!.assetId, references: refs.map(row => row.use), mode, replaceRole: mode === "swap" ? replaceRole : null, motionGuide, groupId: groupRef.current ?? undefined }} /></> : null}</> : (canGenerate && source && !draftEstimate ? null : job ? outcomeLabel(job.status, needsYou) : hasAvatars ? "Avatars keep their saved look. Remove them to add products or outfits." : "")}{looking ? <span data-recast-looking=""> · Finding the people in your clip…</span> : null}</p>}
+            : <p className="text-xs text-muted" role="status"><PromptCount id="recast-prompt-count" length={prompt.length} cap={promptCap} from={modelPromptMax ? "model" : "riff"} />{!canGenerate ? deployment.providerNames === "hidden" ? <>{missingKeyLine(deployment, facePick?.provider ?? "replicate").message}</> : <>Add a {facePick?.provider === "fal" ? "fal" : "Replicate"} key to make recasts. <Link className="text-link" href="/settings/keys">Add a key</Link></> : inputIssue ? <>{inputIssue}{tailorable ? <> <TailorButton prompt={prompt} room={room} disabled={busy || working} onAccept={next => setPrompt(next)} body={{ sourceAssetId: source!.assetId, references: refs.map(row => row.use), mode, replaceRole: mode === "swap" ? replaceRole : null, motionGuide, groupId: groupRef.current ?? undefined }} /></> : null}{lengthIssue && source && inputIssue === lengthText ? <> <TrimInEditor assetId={source.assetId} fromClip={fromClip} short={lengthIssue.kind === "short"} /></> : null}</> : (canGenerate && source && !draftEstimate ? null : job ? outcomeLabel(job.status, needsYou) : hasAvatars ? "Avatars keep their saved look. Remove them to add products or outfits." : "")}{looking ? <span data-recast-looking=""> · Finding the people in your clip…</span> : null}</p>}
         </div>
       </Dock>
       <Inspector name="Recast" availableTabs={["settings", "review"]} settings={settings} review={review} />
@@ -838,6 +892,7 @@ export function RecastStudio({ canGenerate, referenceMax = 4, modelPromptMax = n
         </ConfirmDialog>
       ) : null}
     </Workspace>
+    </MediaSoundContext.Provider>
   );
 }
 

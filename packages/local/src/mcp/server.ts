@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { EDIT_RESULT, PART_MIN_SEC, PART_OPS, editPartSec, LOCAL, RECAST_MODELS, assertEditPayload, creditsToMicroUsd, microUsdToCredits, notFound, usdToMicros, type Deployment, type EditOp, type HashFactory, type JobQueue, type MicroUsd, type ReferenceUse, type Repository, type Storage, type UsageMeter } from "@riff/core";
+import { EDIT_RESULT, PART_MIN_SEC, PART_OPS, editPartSec, LOCAL, RECAST_MODELS, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, assertEditPayload, creditsToMicroUsd, microUsdToCredits, notFound, usdToMicros, type Deployment, type EditOp, type HashFactory, type JobQueue, type MicroUsd, type ReferenceUse, type Repository, type Storage, type UsageMeter } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
 import type { AgentLog } from "../ledger/agent-log.js";
 import { enqueueEditJob, readEditChoices } from "../jobs/edit-api.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
+import { recastSourceLimits } from "../jobs/recast-length.js";
 import { enqueueCutoutJob } from "../jobs/cutout-api.js";
 import { enqueueImproveTake } from "../jobs/improve-api.js";
 import { enqueueRecastJob, type EnqueueRecastBody } from "../jobs/recast-api.js";
@@ -375,7 +376,7 @@ function spendingTools(deps: McpDeps): Tool[] {
       name: "recast_video",
       description: [
         "Recast a clip from the library: the people in it become the people in the pictures, one picture each, and the motion, camera and sound stay.",
-        "Say who becomes whom in prompt; people are also matched by where they stand, left to right. The source clip may be up to 30 seconds. The draft it makes is a new library item.",
+        "Say who becomes whom in prompt; people are also matched by where they stand, left to right. The source clip must be as long as the one-step model takes (its own shortest and longest clip); a clip it does not take is refused before anything is spent, and can be trimmed in the Editor. The draft it makes is a new library item.",
         ...guardWords(deps, "recast_video"),
       ].join(" "),
       inputSchema: {
@@ -395,7 +396,9 @@ function spendingTools(deps: McpDeps): Tool[] {
           const model = RECAST_MODELS.find((row) => row.key === deps.settings.getRecast().videoModel);
           if (!model?.direct) throw toolError("Recast from an AI app runs on the one-step Recast model. Choose it in Settings, or recast this clip in the app.");
           const source = await ownAsset(deps, args.sourceAssetId, "video", "sourceAssetId");
-          if ((source.durationSec ?? 0) > 30) throw toolError("Clips to recast are limited to 30 seconds. Trim the clip first.");
+          // The clip's known length against the one-step model's own limits; nothing is read from the clip itself.
+          const issue = recastLengthIssue(source.durationSec ?? 0, await recastSourceLimits({ settings: deps.settings, secrets: deps.spend?.secrets, pick: { provider: model.provider, id: model.draft } }));
+          if (issue) throw toolError(`${issue.message} ${issue.kind === "short" ? issue.hint : RECAST_TRIM_IN_EDITOR_HINT}`);
           if (!Array.isArray(args.people) || args.people.length === 0) throw bad("people needs one picture for each person.");
           const references: ReferenceUse[] = [];
           for (const [i, raw] of args.people.entries()) {
@@ -446,7 +449,7 @@ function spendingTools(deps: McpDeps): Tool[] {
       name: "improve_take",
       description: [
         "Improve a finished take (its jobId from create_job, or a picture's assetId) with one change, as the app's Improve does; the result is a new take and the original stays.",
-        "kind, for a clip: look changes how something looks and keeps the motion (change, optional region as fractions of the frame, optional startSec and endSec); motion makes the marked seconds again on the take's own model (change, startSec and endSec); cut ends the clip at startSec and hold freezes the frame at startSec to the end, both free. A picture takes change and an optional region.",
+        "kind, for a clip: look changes how something looks and keeps the motion (change, optional region as fractions of the frame, optional startSec and endSec); motion makes the marked seconds again on the take's own model (change, startSec and endSec); cut ends the clip at startSec and hold freezes the frame at startSec to the end, both free. A picture takes change, an optional region, and optional aspectRatio and resolution; with no aspectRatio it keeps the picture's own shape.",
         ...guardWords(deps, "improve_take"),
       ].join(" "),
       inputSchema: {
@@ -454,7 +457,7 @@ function spendingTools(deps: McpDeps): Tool[] {
         properties: {
           jobId: { type: "string" }, assetId: { type: "string" }, kind: { type: "string", enum: ["look", "motion", "cut", "hold"] }, change: { type: "string" },
           region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
-          startSec: { type: "number" }, endSec: { type: "number" },
+          startSec: { type: "number" }, endSec: { type: "number" }, aspectRatio: { type: "string" }, resolution: { type: "string" },
           ...limitProps(deps),
         },
         required: [limit, "idempotencyKey"],
@@ -479,16 +482,17 @@ function spendingTools(deps: McpDeps): Tool[] {
           const end = typeof args.endSec === "number" ? args.endSec : null;
           const spanSec = clip ? (start !== null && end !== null ? Math.max(0, end - start) : row.durationSec ?? 4) : 0;
           const free = clip && (kind === "cut" || kind === "hold");
-          const priced = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)), shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } : { kind: "image-edit", durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+          const priced = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)), shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } : { kind: "image-edit", durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false, ...(str(args.resolution) ? { resolution: str(args.resolution) } : {}) } });
           // A cut or a hold is made on this computer or server with no model: it is free.
           const quote: Quote = free ? { ...priced, oneTake: 0 as MicroUsd, upTo: 0 as MicroUsd, lines: [{ label: "Edit", model: "riff-local", microUsd: 0 as MicroUsd }] } : priced;
           const spend = deps.spend!;
           const key = str(args.idempotencyKey)!;
           return {
             quote, main: clip ? "Edit" : priced.lines[0]?.label ?? "Still", video: clip && !free,
-            binds: ["improve_take", key, row.id, kind, str(args.change) ?? "", String(start), String(end), JSON.stringify(args.region ?? null)],
+            binds: ["improve_take", key, row.id, kind, str(args.change) ?? "", String(start), String(end), JSON.stringify(args.region ?? null), ...(clip ? [] : [str(args.aspectRatio) ?? "", str(args.resolution) ?? ""])],
             start: () => enqueueImproveTake({
               ownerId: deps.ownerId, groupId: "mcp", jobId: job?.id ?? "", assetId: job ? undefined : row.id, kind, change: args.change, region: args.region, startSec: args.startSec, endSec: args.endSec,
+              ...(clip ? {} : { aspectRatio: args.aspectRatio, resolution: args.resolution }),
               replayKey: `mcp:${key}`, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash,
             }),
           };

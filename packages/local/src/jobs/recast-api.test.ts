@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { emptyRecastPayload, isRiffError, RECAST_CHECK_VERSION } from "@riff/core";
+import { emptyRecastPayload, isRiffError, RECAST_CHECK_VERSION, RECAST_TRIM_IN_EDITOR_HINT } from "@riff/core";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
 import { enqueueRecastJob } from "./recast-api.js";
@@ -394,3 +394,36 @@ it("reads whether a saved clip has sound, only for its owner", async () => {
     }
   } finally { s.db.close(); }
 }, 60_000);
+
+describe("Recast's source length follows the Recast model", () => {
+  const take = async (videoModel: string, durationSec: number) => {
+    const dir = mkdtempSync(join(tmpdir(), "riff-recast-length-"));
+    dirs.push(dir);
+    mkdirSync(join(dir, "files"), { recursive: true });
+    writeFileSync(join(dir, "secret.key"), randomBytes(32));
+    const s = openLocal({ dataDir: dir, start: false });
+    const refs = [{ source: { type: "reference" as const, id: "ref_1" }, role: "identity" as const, strength: 1 }];
+    const repository = { getAsset: async () => ({ id: "ast_1", ownerId: "local", kind: "video", durationSec }) } as unknown as import("@riff/core").Repository;
+    const settings = { getRecast: () => ({ videoModel }), getModelRoles: () => ({}) } as unknown as import("../settings/settings-store.js").SettingsStore;
+    try {
+      return await enqueueRecastJob({ ownerId: "local", body: { sourceAssetId: "ast_1", references: refs, prompt: "cast" }, queue: s.jobQueue, hash: nodeSha256, repository, settings });
+    } finally { s.db.close(); }
+  };
+
+  it("refuses a clip outside the one-step model's 5 to 30 seconds before anything is queued, and names the Editor for a long one", async () => {
+    const long = await take("fal-one-step", 42).catch((e: unknown) => e);
+    expect(isRiffError(long, "invalid_input") && { message: long.message, hint: long.hint }).toEqual({ message: "Recast takes clips up to 30 seconds; this one is 42 seconds.", hint: RECAST_TRIM_IN_EDITOR_HINT });
+    const short = await take("fal-one-step", 4).catch((e: unknown) => e);
+    expect(isRiffError(short, "invalid_input") && short.message).toBe("Recast needs a clip of at least 5 seconds; this one is 4 seconds.");
+    expect((await take("fal-one-step", 12)).status).toBe("queued");
+  });
+
+  it("holds the guided Recast to its model's shortest clip and Riff's fallback total, since it splits the clip into pieces", async () => {
+    expect((await take("replicate-omni", 4)).status).toBe("queued");
+    expect((await take("replicate-omni", 25)).status).toBe("queued");
+    const short = await take("replicate-omni", 2).catch((e: unknown) => e);
+    expect(isRiffError(short) && short.message).toBe("Recast needs a clip of at least 3 seconds; this one is 2 seconds.");
+    const long = await take("replicate-omni", 31).catch((e: unknown) => e);
+    expect(isRiffError(long) && long.message).toBe("Recast takes clips up to 30 seconds; this one is 31 seconds.");
+  });
+});

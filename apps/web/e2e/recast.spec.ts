@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeInspector, openInspector, pickSelect, shotDir, snap } from "./shot";
+import { closeInspector, hideDevBadge, openInspector, pickSelect, shotDir, snap } from "./shot";
 
 const dir = shotDir("recast");
 
@@ -31,7 +31,8 @@ async function seed(page: Page) {
       falKey: "fake-token",
       modelRoles: MEDIUM_ROLES,
       qa: { autoReshoot: false, floor: 70, maxReshoots: 2 },
-      recast: { autoRetry: false },
+      // Every test starts on the default Recast model; a test that picks another sets it itself.
+      recast: { autoRetry: false, videoModel: "replicate-omni" },
     },
   });
 }
@@ -614,4 +615,167 @@ for (const knownRange of [true, false]) test(`partial take playback ${knownRange
   await recastReview(page);
   await expect(page.getByRole("button", { name: /^make it hd$/i })).toBeDisabled();
   await snap(page, dir, info, `recast-partial-${knownRange ? "aligned" : "unknown"}`);
+});
+
+/** Serves a real clip for every `/api/media` read, with ranges, so the players load and play. */
+async function serveClips(page: Page, clips: Record<string, string>, fallback: string) {
+  await page.route("**/api/media/**", route => {
+    const url = route.request().url();
+    if (url.includes("poster=1")) return route.fulfill({ path: "apps/web/public/styles/cel.webp", contentType: "image/webp" });
+    const key = Object.keys(clips).find(id => url.includes(id));
+    const bytes = readFileSync(key ? clips[key]! : fallback);
+    const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? "");
+    const start = range ? Number(range[1]) : 0, end = range?.[2] ? Math.min(Number(range[2]), bytes.length - 1) : bytes.length - 1;
+    return route.fulfill({ status: range ? 206 : 200, contentType: "video/mp4", headers: { "Accept-Ranges": "bytes", "Content-Length": String(end - start + 1), ...(range ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` } : {}) }, body: bytes.subarray(start, end + 1) });
+  });
+}
+
+test("the one-step Recast takes its own 5 to 30 seconds; a clip outside them offers the Editor, and opens there", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seed(page);
+  await page.request.put("/api/settings", { data: { recast: { autoRetry: false, videoModel: "fal-one-step" } } });
+  await page.goto("/recast");
+  // The model's own lengths, not a fixed 30, in the lines that say what Recast takes.
+  await expect(page.getByText("MP4, WebM or MOV, 5 to 30 seconds.", { exact: false })).toBeVisible();
+  const upload = async (seconds: number, name: string) => (await (await page.request.post("/api/recast/source", { multipart: { file: { name, mimeType: "video/mp4", buffer: readFileSync(makeClip(seconds)) } } })).json()) as { assetId: string; durationSec: number };
+  const short = await upload(4, "short.mp4");
+  const long = await upload(42, "long.mp4");
+  const form = (clip: { assetId: string; durationSec: number }, name: string) => JSON.stringify({ source: { assetId: clip.assetId, name, durationSec: clip.durationSec }, refs: [], mode: "transfer", motionGuide: "fast", audioExport: "full", prompt: "" });
+
+  await page.evaluate(value => sessionStorage.setItem("riff.recast.form", value), form(short, "Short clip"));
+  await page.reload();
+  await expect(page.getByText(/Recast needs a clip of at least 5 seconds; this one is 4(\.\d)? seconds\. Use a longer clip\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open it in the Editor" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^let it rip$/i })).toBeDisabled();
+  await snap(page, dir, info, "recast-too-short-editor", false);
+
+  await page.evaluate(value => sessionStorage.setItem("riff.recast.form", value), form(long, "Long clip"));
+  await page.reload();
+  await expect(page.getByText(/Recast takes clips up to 30 seconds; this one is 42 seconds\./)).toBeVisible();
+  const cta = page.getByRole("button", { name: "Trim it in the Editor" });
+  await expect(cta).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^let it rip$/i })).toBeDisabled();
+  // The cost check says the same once, not a second time beside it.
+  await expect(page.locator("[data-recast-problem]")).toHaveCount(0);
+  await snap(page, dir, info, "recast-too-long-editor", false);
+  // The server refuses it too, before anything is queued, and its words name the Editor.
+  const refused = await page.request.post("/api/recast", { data: { mode: "transfer", motionGuide: "fast", sourceAssetId: long.assetId, references: [{ source: { type: "asset", id: long.assetId }, role: "identity", strength: 1 }], prompt: "", groupId: "group_lengthcheck00000000000000" } });
+  expect(refused.status()).toBe(400);
+  expect(await refused.json()).toMatchObject({ message: "Recast takes clips up to 30 seconds; this one is 42 seconds.", hint: "Trim it in the Editor, then use the trimmed clip from Assets." });
+
+  await cta.click();
+  await expect(page).toHaveURL(/\/editor\?project=[^&]+&shot=/, { timeout: 20_000 });
+  await expect(page.locator(".editor-v3.editor-ready")).toBeVisible({ timeout: 20_000 });
+});
+
+test("a model's refusal of a long shot is said plainly, with the Editor beside it", async ({ page }, info) => {
+  await seed(page);
+  await page.request.put("/api/settings", { data: { recast: { autoRetry: false, videoModel: "fal-one-step" } } });
+  const clip = makeClip(12);
+  await serveClips(page, {}, clip);
+  await page.addInitScript(() => sessionStorage.setItem("riff.recast.form", JSON.stringify({ source: { assetId: "ast_src", name: "Clip", durationSec: 12 }, refs: [], mode: "transfer", motionGuide: "fast", audioExport: "full", prompt: "" })));
+  await page.route("**/api/recast**", route => route.request().method() !== "GET" ? route.continue() : route.fulfill({ json: { items: [{ id: "job_shot", kind: "recast", status: "failed", payload: { sourceAssetId: "ast_src", quality: "draft", references: [], prompt: "", mode: "transfer" }, result: null, progress: null, error: { code: "provider_rejected", message: "One shot in this clip runs longer than 15 seconds.", hint: "Trim it in the Editor, then use the trimmed clip from Assets." }, createdAt: "2026-12-11T04:00:00Z" }] } }));
+  await page.goto("/recast");
+  const problem = page.locator("[data-recast-problem=take]");
+  await expect(problem).toContainText("One shot in this clip runs longer than 15 seconds.");
+  await expect(problem.getByRole("button", { name: "Trim it in the Editor" })).toBeVisible();
+  // The Editor sentence is the link, not repeated as words; no provider is named.
+  await expect(problem).not.toContainText("then use the trimmed clip");
+  await expect(problem).not.toContainText(/fal|replicate|minimax/i);
+  await snap(page, dir, info, "recast-shot-refused", false);
+});
+
+test("every Recast player has its own controls, starts muted and stays muted across takes until the person unmutes", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await seed(page);
+  const source = makeClip(6), takeA = makeClip(6), takeB = makeClip(6);
+  await serveClips(page, { ast_src: source, ast_take_a: takeA, ast_take_b: takeB }, takeA);
+  await page.addInitScript(() => sessionStorage.setItem("riff.recast.form", JSON.stringify({ source: { assetId: "ast_src", name: "Clip", durationSec: 6 }, refs: [], mode: "transfer", motionGuide: "fast", audioExport: "full", prompt: "" })));
+  const take = (id: string, asset: string | null, status: string) => ({ id, kind: "recast", status, payload: { sourceAssetId: "ast_src", quality: "draft", references: [], prompt: "", mode: "transfer" }, result: asset ? { ...recastResult({ draftSha256: "cd".repeat(32), needsYou: false }), assetId: asset } : null, progress: status === "running" ? { fraction: 0.5, label: "Working", etaSec: 10 } : null, error: null, createdAt: "2026-12-11T04:00:00Z" });
+  let calls = 0;
+  let second = false;
+  await page.route("**/api/recast**", route => {
+    if (route.request().method() !== "GET") return route.continue();
+    calls += 1;
+    // The first take is shown while a second runs; then the second take is shown in its place.
+    return route.fulfill({ json: { items: second ? [take("job_b", "ast_take_b", "succeeded"), take("job_a", "ast_take_a", "succeeded")] : [take("job_a", "ast_take_a", "succeeded"), take("job_b", null, "running")] } });
+  });
+  await page.goto("/recast");
+  const src = page.getByLabel("Source clip", { exact: true }), draft = page.getByLabel("Draft clip", { exact: true });
+  await expect.poll(() => draft.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThanOrEqual(2);
+  const controls = page.getByRole("group", { name: "Source and draft controls" });
+  for (const name of ["Play", "Unmute"]) await expect(controls.getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(controls.getByRole("slider", { name: "Seek source and draft" })).toBeVisible();
+  await expect(controls.getByRole("slider", { name: "Volume" })).toBeVisible();
+  await expect(controls.getByRole("button", { name: "Full screen" })).toBeVisible();
+  // Every control is at least 44 px tall, under the picture and not over it.
+  for (const box of await controls.locator("button, input").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
+  const stageBottom = await page.locator(".recast-stage").evaluate(node => node.getBoundingClientRect().bottom);
+  expect(await controls.evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(stageBottom - 1);
+  await expect(src).toHaveJSProperty("muted", true);
+  await expect(draft).toHaveJSProperty("muted", true);
+  await snap(page, dir, info, "recast-players", false);
+  // Playing, scrubbing and replaying never unmute.
+  await controls.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => draft.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0.2);
+  await controls.getByRole("button", { name: "Pause", exact: true }).click();
+  await controls.getByRole("slider", { name: "Seek source and draft" }).fill("5.9");
+  await controls.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(draft).toHaveJSProperty("muted", true);
+  await expect(src).toHaveJSProperty("muted", true);
+  // A new take loads in its place: still muted.
+  second = true;
+  await expect.poll(() => draft.getAttribute("src"), { timeout: 20_000 }).toContain("ast_take_b");
+  await expect(draft).toHaveJSProperty("muted", true);
+  expect(calls).toBeGreaterThan(1);
+  // The person unmutes: the draft is heard and the source stays silent beside it, and the choice holds after a reload.
+  // On a phone a finished take opens Review as a sheet; it is closed to reach the players.
+  if (page.viewportSize()!.width < 600) await closeInspector(page);
+  await controls.getByRole("button", { name: "Unmute", exact: true }).click();
+  await expect(draft).toHaveJSProperty("muted", false);
+  await expect(src).toHaveJSProperty("muted", true);
+  await page.reload();
+  await expect(page.getByLabel("Draft clip", { exact: true })).toHaveJSProperty("muted", false);
+  if (page.viewportSize()!.width < 600) await closeInspector(page);
+  await page.getByRole("group", { name: "Source and draft controls" }).getByRole("button", { name: "Mute", exact: true }).click();
+  await expect(page.getByLabel("Draft clip", { exact: true })).toHaveJSProperty("muted", true);
+  // The preview of the source keeps the same sound, with the same controls under it.
+  await page.evaluate(() => window.localStorage.removeItem("riff.recast.sound"));
+  await page.reload();
+  await openInspector(page);
+  const preview = page.getByRole("button", { name: "Preview Clip", exact: true });
+  if (await preview.count()) {
+    await preview.first().click();
+    const dialog = page.getByRole("dialog", { name: "Preview Clip" });
+    await expect(dialog.getByRole("group", { name: "Clip controls" })).toBeVisible();
+    await expect(dialog.locator("video")).toHaveJSProperty("muted", true);
+    await snap(page, dir, info, "recast-preview-player", false);
+  }
+});
+
+test("the source, the draft and their whole controls row sit clear of the composer on a phone, a tablet and a desktop", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Walks every size itself.");
+  test.setTimeout(120_000);
+  await seed(page);
+  const clip = makeClip(6);
+  await serveClips(page, {}, clip);
+  await page.addInitScript(() => sessionStorage.setItem("riff.recast.form", JSON.stringify({ source: { assetId: "ast_src", name: "Clip", durationSec: 6 }, refs: [], mode: "transfer", motionGuide: "fast", audioExport: "full", prompt: "" })));
+  await page.route("**/api/recast**", route => route.request().method() !== "GET" ? route.continue() : route.fulfill({ json: { items: [{ id: "job_fit", kind: "recast", status: "succeeded", payload: { sourceAssetId: "ast_src", quality: "draft", references: [], prompt: "", mode: "transfer" }, result: { ...recastResult({ draftSha256: "ef".repeat(32), needsYou: false }), assetId: "ast_take" }, progress: null, error: null, createdAt: "2026-12-11T04:00:00Z" }] } }));
+  const out = process.env.RIFF_SHOT_COPY_DIR;
+  for (const size of [{ width: 390, height: 664 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/recast");
+    await closeInspector(page);
+    const draft = page.getByLabel("Draft clip", { exact: true });
+    await expect.poll(() => draft.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThanOrEqual(2);
+    const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+    const controls = await box("[data-player-controls]"), composer = await box(".recast-composer");
+    const source = await box("[aria-label='Source clip']"), picture = await box("[aria-label='Draft clip']");
+    // The whole row is in view and above the composer; both pictures are fully in view above it too.
+    expect(controls.y).toBeGreaterThanOrEqual(0);
+    expect(controls.y + controls.height, `controls at ${size.width}x${size.height}`).toBeLessThanOrEqual(composer.y);
+    for (const shown of [source, picture]) { expect(shown.y).toBeGreaterThanOrEqual(0); expect(shown.y + shown.height).toBeLessThanOrEqual(controls.y); }
+    await hideDevBadge(page);
+    if (out) await page.screenshot({ path: join(out, `recast-players-fit-${size.width}x${size.height}.png`) });
+  }
 });

@@ -102,10 +102,12 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   const wholePart = !part || (part.startMs <= 0 && part.endMs >= clipMs - 1);
   // Extend makes only the seconds it adds; every other edit makes a clip as long as the part it works on.
   const workedMs = partOp && part ? part.endMs - part.startMs : clip?.durationMs ?? 4000;
-  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round(workedMs / 1000)), ...(op === "speech" ? { characters: text.trim().length } : {}) } : null);
+  // A voice billed by the character is priced on the words' length once the person leaves the box, never per keystroke.
+  const [quotedChars, setQuotedChars] = useState(0);
+  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round(workedMs / 1000)), ...(op === "speech" && quotedChars ? { characters: quotedChars } : {}) } : null);
 
   // A closed sheet starts over at the list next time, with empty words: a draft lasts only while the sheet is open.
-  useEffect(() => { if (!open) { setPhase({ name: "pick" }); setPrompt(""); setText(""); } }, [open]);
+  useEffect(() => { if (!open) { setPhase({ name: "pick" }); setPrompt(""); setText(""); setQuotedChars(0); } }, [open]);
 
   if (!open) return null;
 
@@ -180,7 +182,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
             {op === "lipsync" ? <div><FieldLabel htmlFor="edit-sound">Sound to speak</FieldLabel>{sounds.length ? <Select id="edit-sound" ariaLabel="Sound to speak" value={soundId} emptyLabel="Choose a sound…" options={sounds.map(s => ({ value: s.assetId, label: s.title }))} onChange={setSoundId} /> : <p className="text-sm text-muted">Upload a sound in Assets first.</p>}</div> : null}
             {["fix", "bridge", "reframe", "sfx", "extend"].includes(op) ? <div><FieldLabel htmlFor="edit-prompt">{op === "fix" ? "What should be there" : op === "sfx" ? "What it sounds like" : "Words (optional)"}</FieldLabel><textarea id="edit-prompt" className="field-area min-h-20 w-full text-sm" value={prompt} aria-describedby="edit-prompt-count" onChange={e => setPrompt(e.target.value)} />{limit ? <PromptCount id="edit-prompt-count" length={prompt.trim().length} cap={limit.max} from={limit.from} /> : null}</div> : null}
             {op === "speech" ? <>
-              <div><FieldLabel htmlFor="edit-text">Words to say</FieldLabel><textarea id="edit-text" className="field-area min-h-24 w-full text-sm" value={text} aria-describedby="edit-text-count" onChange={e => setText(e.target.value)} />{limit ? <PromptCount id="edit-text-count" length={text.trim().length} cap={limit.max} from={limit.from} /> : null}</div>
+              <div><FieldLabel htmlFor="edit-text">Words to say</FieldLabel><textarea id="edit-text" className="field-area min-h-24 w-full text-sm" value={text} aria-describedby="edit-text-count" onChange={e => setText(e.target.value)} onBlur={() => setQuotedChars(text.trim().length)} />{limit ? <PromptCount id="edit-text-count" length={text.trim().length} cap={limit.max} from={limit.from} /> : null}</div>
               {voices.length ? <div><FieldLabel htmlFor="edit-voice">Voice</FieldLabel><Select id="edit-voice" value={voice} emptyLabel="Default voice" options={[{ value: "", label: "Default voice" }, ...voices.map(id => ({ value: id, label: id.replace(/_/g, " ") }))]} onChange={setVoice} /></div> : null}
             </> : null}
             {op === "speech" || op === "lipsync" ? <label className="harness-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> {VOICE_CONSENT_LINE}</label> : null}

@@ -2,6 +2,7 @@ import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, Em
 import { readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
+import { recastPick, recastLengthIssue, RECAST_TRIM_IN_EDITOR_HINT } from "@riff/core";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail, parseContactLink, contactLinkText } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
@@ -414,6 +415,13 @@ export async function readGenerateCaps(videoPick?: string) {
   return rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, videoPick });
 }
 
+/** The source lengths the Recast model in Settings takes: its own, else Riff's fallback (`recastSourceLimits`). */
+export async function readRecastLengths() {
+  const rt = await runtime();
+  const s = await ownServices();
+  return rt.recastSourceLimits({ settings: s.settings, secrets: s.secrets });
+}
+
 /** The prompt, picture and clip limits read from every model the app can send media to, from each live schema. */
 export async function readModelLimits() {
   const rt = await runtime();
@@ -581,10 +589,16 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     ?? (frozen && "motionGuide" in frozen && frozen.motionGuide && typeof frozen.motionGuide === "object" ? frozen.motionGuide.clipAssetId : undefined);
   const source = sourceId ? await s.repository.getAsset(sourceId) : null;
   const recastEstimate = query.kind === "recast" || query.kind === "recast-hd";
-  // Recast keeps its own 30 s rule. Other video follows each model's documented lengths, checked where the job is made.
-  if (recastEstimate && source && source.ownerId === user.id && (source.durationSec ?? 0) > 30) throw invalidInput("Video references are limited to 30 seconds.", "Trim the reference clip.");
+  // Recast follows its own model's lengths, source and output alike (`recastLengthLimits`). Other video follows each model's
+  // documented lengths, checked where the job is made.
   const durationSec = (recastEstimate && source && source.ownerId === user.id && source.durationSec) || frozen?.durationSec || query.durationSec;
-  if (recastEstimate && durationSec > 30) throw invalidInput("Videos are limited to 30 seconds.", "Choose a shorter output.");
+  // Only a length that is known is checked: a price asked before any clip is chosen has none.
+  if (recastEstimate && ((source && source.ownerId === user.id) || frozen)) {
+    const frozenPick = frozen && "faceModel" in frozen ? frozen.faceModel ?? null : null;
+    const limits = await rt.recastSourceLimits({ settings: s.settings, secrets: s.secrets, pick: frozenPick ?? recastPick({ setting: s.settings.getRecast().videoModel, quality: query.kind === "recast-hd" ? "final" : "draft" }) });
+    const issue = recastLengthIssue(durationSec, limits);
+    if (issue) throw invalidInput(issue.message, issue.kind === "short" ? issue.hint : RECAST_TRIM_IN_EDITOR_HINT);
+  }
   if (!recastEstimate && !redo) {
     const input = { ...query, ...(frozen ?? {}), quality: role === "videoFinal" ? "final" : "draft", model: undefined,
       faceModel: undefined, durationSec, aspectRatio: frozen && "aspectRatio" in frozen ? frozen.aspectRatio : query.aspectRatio,
@@ -1782,6 +1796,8 @@ export async function enqueueSourceTrim(body: { assetId?: unknown; name?: unknow
     trimOutMs: typeof body.trimOutMs === "number" ? body.trimOutMs : Number.NaN,
     queue: s.jobQueue,
     repository: s.repository,
+    // Recast's own trim keeps to the lengths its model takes.
+    limits: await rt.recastSourceLimits({ settings: s.settings, secrets: s.secrets }),
   });
 }
 
@@ -2338,14 +2354,14 @@ export async function enqueueImprove(body: { prompt?: unknown; modelId?: unknown
 }
 
 /** Improve a finished take: a change in words, an optional marked area and, for a clip, an optional span of seconds. */
-export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown; resolution?: unknown }) {
+export async function enqueueImproveTake(body: { jobId?: unknown; assetId?: unknown; shotId?: unknown; change?: unknown; region?: unknown; startSec?: unknown; endSec?: unknown; groupId?: unknown; kind?: unknown; resolution?: unknown; aspectRatio?: unknown }) {
   const rt = await runtime();
   const user = await identity.currentUser();
   const s = await servicesFor(user);
   return rt.enqueueImproveTake({
     kind: body.kind,
     ownerId: user.id, groupId: typeof body.groupId === "string" && body.groupId ? body.groupId : "group_improve", jobId: typeof body.jobId === "string" ? body.jobId : "",
-    change: body.change, region: body.region, startSec: body.startSec, endSec: body.endSec, assetId: body.assetId, shotId: body.shotId, resolution: body.resolution,
+    change: body.change, region: body.region, startSec: body.startSec, endSec: body.endSec, assetId: body.assetId, shotId: body.shotId, resolution: body.resolution, aspectRatio: body.aspectRatio,
     queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256,
   });
 }

@@ -18,6 +18,7 @@ import { Picker } from "@/ui/references/picker";
 import { ModelControls, type OverrideRole } from "@/ui/generate/model-controls";
 import { getJson, sendJson } from "@/settings/api";
 import { fetchAllPages } from "@/settings/fetch-pages";
+import { useSettled } from "@/ui/use-settled";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
 import { openProjectMenu, runProjectChange, selectProject } from "@/ui/project-context";
@@ -226,7 +227,9 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
     });
   }
 
-  const read = useMemo(() => (prompt.trim().length > 20 ? readScript(prompt) : null), [prompt]);
+  // Whether the words read as a script with scenes is worked out once typing pauses, not per keystroke.
+  const settledPrompt = useSettled(prompt);
+  const read = useMemo(() => (settledPrompt.trim().length > 20 ? readScript(settledPrompt) : null), [settledPrompt]);
   const planLine = CAN_PLAN && read && read.kind === "script" && read.scenes.length >= 2 ? read.scenes.length : null;
   const summary = sequence ? "Sequence · Auto" : [
     output === "video" ? "Video" : "Still",

@@ -1,5 +1,6 @@
 "use client";
 
+import { recastHref } from "./recast-href";
 import { Menu, MenuList } from "@/ui/kit/menu";
 import { Sheet } from "@/ui/dialog";
 import { needsLayout } from "@/ui/blocking/blocking-switch";
@@ -98,12 +99,6 @@ function writeReviewQuery(on: boolean) {
 }
 
 function authoredShotId(clip: EditorShotView): string { return clip.sourceShotId ?? clip.id; }
-
-/** Recast with this clip as its source. Add to edit there puts the result right after this clip. */
-function recastHref(clip: EditorShotView): string {
-  const query = new URLSearchParams({ clip: clip.assetId ?? "", name: clip.title || "Clip", dur: String(Math.round(clip.durationMs / 100) / 10), after: clip.id });
-  return `/recast?${query}`;
-}
 
 function videoJobFor(jobs: EditorJobView[], shotId: string, generationId: string | null, clipId: string): EditorJobView | undefined {
   const selected = jobs.find(job => job.kind === "video" && (job.result as { generationId?: string } | null)?.generationId === generationId && generationId !== null);

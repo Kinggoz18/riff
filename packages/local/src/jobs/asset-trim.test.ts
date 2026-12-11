@@ -29,3 +29,11 @@ it("refuses foreign clips, reversed ranges and lengths outside 3 to 30 seconds",
   await repository.saveAsset({ ...clip, id: "theirs", ownerId: "someone" });
   await expect(enqueueAssetTrim({ ...base, assetId: "theirs", trimInMs: 0, trimOutMs: 5000 })).rejects.toThrow(/missing/);
 });
+
+it("keeps a Recast trim to the lengths the Recast model takes", async () => {
+  const { base } = await setup();
+  const limits = { minSec: 5, maxSec: 12 };
+  await expect(enqueueAssetTrim({ ...base, limits, trimInMs: 0, trimOutMs: 4000 })).rejects.toThrow(/between 5 and 12 seconds/);
+  await expect(enqueueAssetTrim({ ...base, limits, trimInMs: 0, trimOutMs: 13000 })).rejects.toThrow(/between 5 and 12 seconds/);
+  expect((await enqueueAssetTrim({ ...base, limits, trimInMs: 1000, trimOutMs: 13000 })).kind).toBe("trim");
+});

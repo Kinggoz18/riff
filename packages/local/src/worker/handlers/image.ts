@@ -124,14 +124,36 @@ const EDIT_FALLBACKS = 2;
 /** What to try when a model's safety check refuses an edit: say what she should be wearing, not what to take off or show. */
 const EDIT_REFUSED_HINT = "Try other words: describe the result you want (for example \"she wears a black sleeveless one-piece swimsuit, matching the other scenes\") instead of what to remove or expose.";
 
+/**
+ * The payload with the width and height of the picture whose shape it keeps, read from the picture's record, else measured
+ * from its file. A picture that cannot be read leaves the shape to the aspect recorded with the job.
+ */
+export async function withSourceShape(payload: import("@riff/core").ImagePayload, deps: { repository: Repository; storage: Storage; ownerId: string; tmp: string }): Promise<import("@riff/core").ImagePayload> {
+  const keep = payload.keepShape;
+  if (!keep || (keep.width && keep.height)) return payload;
+  const asset = await deps.repository.getAsset(keep.assetId);
+  if (!asset || asset.ownerId !== deps.ownerId || asset.kind !== "image") return payload;
+  if (asset.width && asset.height) return { ...payload, keepShape: { ...keep, width: asset.width, height: asset.height } };
+  try {
+    const path = join(deps.tmp, "shape-source");
+    await writeObjectFile(deps.storage, asset.storageKey, path);
+    const probe = await probeMedia(path);
+    return probe.width && probe.height ? { ...payload, keepShape: { ...keep, width: probe.width, height: probe.height } } : payload;
+  } catch {
+    return payload;
+  }
+}
+
 export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler {
   const attempt = async (job: ClaimedJob, ctx: WorkerCtx, signal: AbortSignal, rejectedIds: string[], used: { id?: string }) => {
     const deps = getDeps();
-    const payload = assertImagePayload(job.payload);
+    const asked = assertImagePayload(job.payload);
     if (liveProviderAllowed()) deps.artifacts.requireRemote();
     const tmp = jobTmpDir(deps.dataDir, job.id);
     await mkdir(tmp, { recursive: true });
     try {
+      // An edit with no shape picked keeps its source picture's shape: measured from the file when it was not recorded.
+      const payload = await withSourceShape(asked, { repository: deps.repository, storage: deps.storage, ownerId: job.ownerId, tmp });
       const resolveClient = deps.clientFor ?? defaultClientForRole;
       const role = payload.useAs === "edit" ? "imageEdit" : "image";
       const resolved = resolveClient({

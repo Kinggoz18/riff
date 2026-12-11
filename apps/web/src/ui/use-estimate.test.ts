@@ -1,7 +1,7 @@
 import { createElement, StrictMode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useEstimate, type EstimateQuery } from "./use-estimate";
+import { reviewEstimateNow, sameQuote, useEstimate, type EstimateQuery } from "./use-estimate";
 import type { Estimate } from "@riff/core";
 let latest: Estimate | null = null;
 let view: ReactTestRenderer | undefined;
@@ -12,10 +12,11 @@ afterEach(async () => { if (view) await act(async () => view!.unmount()); view =
 it("quotes the project cast and invalidates the quote when project memory changes", async () => {
   const fetcher = vi.fn(async (_url: string) => Response.json({ oneTake: 100000, upTo: 100000, lines: [] }));
   vi.stubGlobal("fetch", fetcher);
-  const query = { kind: "video", projectId: "project-quote", projectRevision: 3, prompt: "Mara waits.", castIds: ["mara"], photoreal: true };
+  const query = { kind: "video", projectId: "project-quote", projectRevision: 3, castIds: ["mara"], photoreal: true };
   await act(async () => { view = create(createElement(Probe, { query })); });
   const first = new URL(String(fetcher.mock.calls[0]?.[0]), "http://localhost");
-  expect(Object.fromEntries(first.searchParams)).toMatchObject({ projectId: "project-quote", projectRevision: "3", prompt: "Mara waits.", castIds: "mara", photoreal: "1" });
+  expect(Object.fromEntries(first.searchParams)).toMatchObject({ projectId: "project-quote", projectRevision: "3", castIds: "mara", photoreal: "1" });
+  expect(first.searchParams.has("prompt")).toBe(false);
   await act(async () => { view!.update(createElement(Probe, { query: { ...query, projectRevision: 4 } })); });
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
@@ -89,4 +90,25 @@ it("asks for each generative edit's own price, not the price of an area fix", as
   expect(new URL(fetcher.mock.calls[1]![0], "http://localhost").searchParams.get("op")).toBe("sfx");
   await act(async () => { pending[1]!(Response.json({ oneTake: 75_000, upTo: 75_000, lines: [] })); });
   expect(latest?.oneTake).toBe(75_000);
+});
+
+it("sends every field it is given: a voice's characters and a Planner draft's extra takes are priced", async () => {
+  const fetcher = vi.fn(async (_url: string) => Response.json({ oneTake: 1, upTo: 1, lines: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { view = create(createElement(Probe, { query: { kind: "edit", op: "speech", count: 2, characters: 340 } })); });
+  expect(new URL(fetcher.mock.calls[0]![0], "http://localhost").searchParams.get("characters")).toBe("340");
+  await act(async () => { view!.update(createElement(Probe, { query: { kind: "video", shotIds: ["a", "b"], takeShotsSec: [4, 6] } })); });
+  expect(new URL(fetcher.mock.calls[1]![0], "http://localhost").searchParams.get("takeShotsSec")).toBe("4,6");
+});
+
+it("the review at Let it rip sends the words; a different model or price is not the same quote", async () => {
+  const fetcher = vi.fn(async (_url: string) => Response.json({ oneTake: 2, upTo: 2, lines: [], reviewKey: "with-words" }));
+  vi.stubGlobal("fetch", fetcher);
+  const reviewed = await reviewEstimateNow({ kind: "video", projectId: "project-press", prompt: "Mara waves." });
+  expect(new URL(fetcher.mock.calls[0]![0], "http://localhost").searchParams.get("prompt")).toBe("Mara waves.");
+  expect(sameQuote({ oneTake: 2, upTo: 2, lines: [], reviewKey: "with-words" }, reviewed)).toBe(true);
+  expect(sameQuote({ oneTake: 2, upTo: 2, lines: [], reviewKey: "settings" }, reviewed)).toBe(false);
+  expect(sameQuote({ oneTake: 1, upTo: 1, lines: [] }, { oneTake: 1, upTo: 1, lines: [] })).toBe(true);
+  expect(sameQuote({ oneTake: 1, upTo: 1, lines: [] }, { oneTake: 3, upTo: 3, lines: [] })).toBe(false);
+  expect(sameQuote(null, reviewed)).toBe(false);
 });

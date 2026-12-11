@@ -42,6 +42,8 @@ export type SourceClipLimits = {
   count: number | null; sizeMb: number | null; pxRange: [number, number] | null; minFps: number | null;
   /** Smallest and largest picture area (width × height, in pixels) a model takes, when it states its size as example sizes such as "between 640x640 and 834x1112" rather than as sides. */
   pxArea?: [number, number] | null;
+  /** The longest single shot (the run between two cuts) a clip may hold, when the model states one: "no single shot longer than 15 seconds". */
+  shotMax?: number | null;
 };
 export type VideoOutputLimits = {
   min: number | null; max: number | null; step: number | null;
@@ -802,6 +804,12 @@ function describedLongest(text: string): [string, string] | null {
   return [hit[0], String(seconds)];
 }
 
+/** The longest single shot a sentence allows inside a clip ("with no single shot longer than 15 seconds"), with the words matched. */
+function shotLimitIn(text: string): [string, number] | null {
+  const hit = /(?:no\s+(?:single\s+)?shot|each\s+shot|every\s+shot|any\s+(?:single\s+)?shot|shots?)\s+(?:may\s+be\s+|can\s+be\s+|is\s+|are\s+)?(?:longer\s+than|over|more\s+than|up\s+to|at\s+most|of\s+at\s+most)\s*(\d+(?:\.\d+)?)\s*(?:seconds?|s)\b/i.exec(text);
+  return hit ? [hit[0], Number(hit[1])] : null;
+}
+
 /** What a schema says about its model as a whole: its title, description and the provider's about text. */
 function modelAboutText(schema: OpenApiSchema | null | undefined): string {
   const info = (schema as { info?: { description?: unknown; "x-fal-metadata"?: { about?: unknown } } } | null | undefined)?.info;
@@ -809,8 +817,8 @@ function modelAboutText(schema: OpenApiSchema | null | undefined): string {
 }
 
 /**
- * The clips a Replicate model takes, where its page or readme states a limit its schema does not (Replicate's schemas carry no
- * `x-fal` block). They fill only what the schema leaves open, for a model that takes a clip at all. Each line names its source.
+ * The clips a model takes, where its page or readme states a limit its schema does not (Replicate's schemas carry no `x-fal`
+ * block, and a fal page can say more than its schema). They fill only what the schema leaves open, for a model that takes a clip at all. Each line names its source.
  * A limit the schema's own words already state is read from them (Kling O1 Edit's "3-10s duration, max 200MB", Kling 4.0
  * Flash's "3-20 seconds ... max 300MB"), so it is not repeated here.
  */
@@ -826,6 +834,9 @@ export const REPLICATE_CLIP_LIMITS: Readonly<Record<string, Partial<SourceClipLi
   "mirelo/video-to-sfx-v1": { max: 10 },
   // https://replicate.com/bria/video-remove-background/readme fetched 2026-12-10: at most 60 seconds, up to 16,000 pixels a side.
   "bria/video-remove-background": { max: 60 },
+  // https://fal.ai/models/minimax/h3-max/recast fetched 2026-11-18: "The source video, 5 to 30 seconds long, with no single shot
+  // longer than 15 seconds." A fal model, recorded here for when its live schema does not say it.
+  "minimax/h3-max/recast": { min: 5, max: 30, shotMax: 15 },
 };
 
 export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, modelId = ""): VideoLimits {
@@ -853,7 +864,11 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
     const describedCount = descriptionTree(prop).match(/up to (\d+) (?:reference )?videos?/i)?.[1] ?? descriptionTree(prop).match(/\(up to (\d+)\b(?![\d.]*\s*(?:mb|gb|kb|s|sec|seconds?|px|%))/i)?.[1];
     const count = VIDEO_MANY.has(key) ? nestedMaxItems(prop) ?? (describedCount ? Number(describedCount) : null) : 1;
     sourceClip.count = sourceClip.count === null || count === null ? null : Math.max(sourceClip.count, count);
-    const text = descriptionTree(prop).replace(/[–—]/g, "-");
+    const described = descriptionTree(prop).replace(/[–—]/g, "-");
+    // A limit on one shot inside the clip is read first and taken out, so "each shot up to 15 seconds" is not read as the clip's own limit.
+    const shot = shotLimitIn(described);
+    if (shot) sourceClip.shotMax = typeof sourceClip.shotMax === "number" ? Math.min(sourceClip.shotMax, shot[1]) : shot[1];
+    const text = shot ? described.replace(shot[0], "") : described;
     const range = text.match(/(?:between\s+)?(\d+(?:\.\d+)?)\s*(?:-|to|and)\s*(\d+(?:\.\d+)?)\s*(?:seconds?|s)\b/i);
     const total = /total|combined/i.test(text);
     if (range) {
@@ -906,6 +921,7 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
     sourceClip.totalMax ??= stated.totalMax ?? null;
     sourceClip.sizeMb ??= stated.sizeMb ?? null;
     sourceClip.pxRange ??= stated.pxRange ?? null;
+    if (typeof stated.shotMax === "number") sourceClip.shotMax ??= stated.shotMax;
   }
   // https://replicate.com/google/veo-3.1/api/schema fetched 2026-10-27.
   // Used only by callers without a loaded schema; loaded fields remain authoritative.

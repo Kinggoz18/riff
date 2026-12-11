@@ -1,5 +1,5 @@
 import {
-  FIX_KINDS, invalidInput, isProviderKind, loadRoleModel, parseEditRegion, parseRolePick, picksForTier, regionWords, shotPromptRoom, takeContext, withContext,
+  FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseRolePick, picksForTier, regionWords, shotPromptRoom, takeContext, withContext,
   type EditRegion, type FixKind, type ProviderKind, type HashFactory, type Job, type JobQueue, type ModelRole, type Repository,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -122,6 +122,8 @@ export async function enqueueImproveTake(opts: Deps & {
   replayKey?: string;
   /** A picture only: the size to make it at, one the picture edit model lists. Absent is that model's default size. */
   resolution?: unknown;
+  /** A picture only: the shape to make it at. Absent keeps the picture's own shape. */
+  aspectRatio?: unknown;
 }): Promise<Job> {
   const change = typeof opts.change === "string" ? opts.change.replace(/\s+/g, " ").trim() : "";
   const fixKind: FixKind = FIX_KINDS.find((kind) => kind === opts.kind) ?? "look";
@@ -133,15 +135,19 @@ export async function enqueueImproveTake(opts: Deps & {
   const take = await readTake(opts, opts.ownerId, opts.jobId, typeof opts.assetId === "string" ? { assetId: opts.assetId, ...(typeof opts.shotId === "string" ? { shotId: opts.shotId } : {}) } : undefined);
   const known = await projectContext(opts, opts.ownerId, take.projectId, take.shotId, take.words);
   if (take.media === "image") {
+    if (opts.aspectRatio !== undefined && opts.aspectRatio !== null && !isAspectRatio(opts.aspectRatio)) throw invalidInput("That shape is not offered.", "Pick a listed shape, or leave it out to keep the picture's own.");
     const cap = await promptMaxFor(opts, "imageEdit");
     const words = region ? `Change only this${regionWords(region)}: ${change.replace(/[.\s]+$/, "")}. Keep everything else exactly as it is.` : `Change this: ${change.replace(/[.\s]+$/, "")}. Keep everything else exactly as it is: the same people, faces, clothes, objects, place, light and framing.`;
+    const filmShape = known.shot ? (await opts.repository.getProject(known.shot.projectId))?.aspectRatio ?? null : null;
     // Room is kept for the line that says which picture is being changed.
     const prompt = withContext(words, known.context, cap ? Math.max(200, cap - 260) : null);
     return enqueueImageJob({
       ownerId: opts.ownerId,
       body: {
         prompt, useAs: "edit", editSource: { assetId: take.assetId, sourceJobId: take.job.id, change }, references: [], stylePresetId: null, lookPresetId: null, sendAsWritten: true, n: 1,
-        ...(take.aspectRatio ? { aspectRatio: take.aspectRatio } : {}),
+        // A shape picked wins. A shot's picture is the start of a clip of its film, so it keeps the film's shape. Any other picture
+        // keeps its own shape, measured from the picture, whatever was recorded when it was made.
+        ...(isAspectRatio(opts.aspectRatio) ? { aspectRatio: opts.aspectRatio } : filmShape ? { aspectRatio: filmShape } : {}),
         ...(typeof opts.resolution === "string" && opts.resolution.trim() ? { resolution: opts.resolution.trim().slice(0, 40) } : {}),
         // A shot's improved picture is a new picture take of that shot; it waits for Use this picture.
         ...(known.shot ? { projectId: known.shot.projectId, shotId: known.shot.id, shotPicture: "first" } : {}),

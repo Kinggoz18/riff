@@ -23,6 +23,7 @@ import {
   isStylePackId,
   isLookPresetId,
   emptyImagePayload,
+  nearestAspectRatio,
   IMAGE_JOB_TIMEOUT_MS,
   IMAGE_PROMPT_MAX,
   fitPrompt,
@@ -161,6 +162,8 @@ export async function enqueueImageJob(opts: {
     parseModelOverride(opts.body.modelOverride) ??
     (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? parseModelOverride((sourceForOverride.payload as { modelOverride?: unknown }).modelOverride) : null);
   const modelOverride = effectiveOverride(roles, imageRole, requested);
+  // A reshoot of an improved picture changes the same picture again: its picture to change rides along.
+  const editSource = opts.body.editSource ?? (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? (sourceForOverride.payload as ImagePayload).editSource : undefined);
   // Where a service chooses the models, only its roster's run: a pick it never listed, or has since turned off, is refused.
   assertRosterAllows(opts.settings.getModelRoster(), imageRole, withModelOverride(roles, imageRole, modelOverride)[imageRole]);
   const { client, pick } = clientForRole({
@@ -171,7 +174,7 @@ export async function enqueueImageJob(opts: {
   const model = await loadRoleModel(client, pick);
   const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });
   // Improving a picture sends the picture alone; its people are kept by the words, never by attaching their pictures.
-  const castInputs = opts.body.editSource ? { references: [] as typeof oneOff, excluded: [] as string[], blocked: undefined } : attachProjectCast(projectData.memory, prompt, oneOff, imageReferenceCap(model.caps.referenceImageMax, model.caps.imageIn || schemaTakesImageIn(model.schema), model.caps.imagesIn), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
+  const castInputs = editSource ? { references: [] as typeof oneOff, excluded: [] as string[], blocked: undefined } : attachProjectCast(projectData.memory, prompt, oneOff, imageReferenceCap(model.caps.referenceImageMax, model.caps.imageIn || schemaTakesImageIn(model.schema), model.caps.imagesIn), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
   if (castInputs.blocked) throw invalidInput(castInputs.blocked, "Choose a model that takes more pictures, or change the cast.");
   const promptCap = cameraCap(model.caps.promptMax, IMAGE_PROMPT_MAX);
   // A Planner shot may be a whole scripted scene; the picture is made from it shortened to the same model-sized room.
@@ -182,7 +185,7 @@ export async function enqueueImageJob(opts: {
   const ruleRoom = promptCap - words.length - RULES_RESERVE - LEGEND_LINE_RESERVE * (parseReferenceUses(opts.body.references ?? []).length + (projectData.memory?.cast.length ?? 0));
   // A still made in Create holds to the same rules as a Planner still and is looked at the same way: through the same
   // functions, with the people it names or lists counted from the project cast.
-  const ownTake = !opts.body.rules && !opts.body.shotPicture && !opts.body.castSheet && !opts.body.avatarId && !opts.body.stylePackId && !opts.body.editSource && !opts.body.reshoot && !opts.body.panelShotIds?.length && opts.body.useAs !== "sheet" && opts.body.mode !== "style";
+  const ownTake = !opts.body.rules && !opts.body.shotPicture && !opts.body.castSheet && !opts.body.avatarId && !opts.body.stylePackId && !editSource && !opts.body.reshoot && !opts.body.panelShotIds?.length && opts.body.useAs !== "sheet" && opts.body.mode !== "style";
   const takeUses = parseReferenceUses(opts.body.references ?? []);
   const pickedIds = new Set(parseShotSpec(opts.body.spec ?? {}).subjects.flatMap((subject) => (subject.castId ? [subject.castId] : [])));
   const takeCast = (projectData.memory?.cast ?? []).filter((item) => pickedIds.has(item.id) || namedCast(prompt, projectData.memory).includes(item.name));
@@ -231,9 +234,9 @@ export async function enqueueImageJob(opts: {
   const pickBest = opts.body.pickBest === true && useAs !== "sheet" && max >= 2;
   const n = pickBest ? 2 : asked > 0 ? asked : useAs === "sheet" ? sheetCount(model.schema) : 1;
   const references = await freezeReferenceUses({ repository: opts.repository, uses: castInputs.references, cap: Number.MAX_SAFE_INTEGER });
-  if ((opts.body.mode === "image" || useAs === "edit") && references.length === 0 && !opts.body.editSource) throw invalidInput("Add a reference on Look.", "");
-  if (opts.body.editSource) {
-    const source = await opts.repository.getAsset(opts.body.editSource.assetId);
+  if ((opts.body.mode === "image" || useAs === "edit") && references.length === 0 && !editSource) throw invalidInput("Add a reference on Look.", "");
+  if (editSource) {
+    const source = await opts.repository.getAsset(editSource.assetId);
     if (!source || source.ownerId !== opts.ownerId || source.kind !== "image") throw invalidInput("The picture to improve was not found.", "Choose the take again.");
   }
   const takesIn = schemaTakesImageIn(model.schema);
@@ -247,6 +250,9 @@ export async function enqueueImageJob(opts: {
   }
   const sourceGen = opts.body.reshoot ? await opts.repository.getGeneration(opts.body.reshoot) : null;
   const source = opts.body.reshoot ? await opts.queue.get(sourceGen?.jobId ?? opts.body.reshoot) : null;
+  // An edit with no shape picked keeps the shape of the picture it changes: the picture improved, else the first picture
+  // attached. A reshoot of such an edit keeps it too, unless another shape is picked now.
+  const keepShape = keptShapeOf(source?.ownerId === opts.ownerId ? source : null, opts.body.aspectRatio) ?? (!opts.body.aspectRatio && useAs === "edit" ? await sourceShape(opts.repository, opts.ownerId, editSource?.assetId ?? references.find((use) => use.source.type === "asset")?.source.id ?? null) : null);
   const referenceSnapshot = await matchingReferenceSnapshot({ snapshot: source?.ownerId === opts.ownerId ? (source.result as import("@riff/core").ImageResult | null)?.referenceSnapshot : undefined, references, stylePresetId, ownerId: opts.ownerId, repository: opts.repository });
   const payload = assertImagePayload({
     ...emptyImagePayload(),
@@ -259,7 +265,8 @@ export async function enqueueImageJob(opts: {
     ...(referenceSnapshot ? { referenceSnapshot } : {}),
     model: pick.version ? `${pick.id}:${pick.version}` : pick.id,
     useAs,
-    aspectRatio: opts.body.aspectRatio ?? "16:9",
+    aspectRatio: opts.body.aspectRatio ?? (keepShape?.width && keepShape.height ? nearestAspectRatio({ width: keepShape.width, height: keepShape.height }) : source?.ownerId === opts.ownerId && keepShape ? (source.payload as ImagePayload).aspectRatio : "16:9"),
+    ...(keepShape ? { keepShape } : {}),
     resolution: typeof opts.body.resolution === "string" && opts.body.resolution ? opts.body.resolution : imageResolution(model.schema),
     n: Math.min(n, max),
     references,
@@ -276,7 +283,7 @@ export async function enqueueImageJob(opts: {
     // The look at a Planner still is a Quality setting, on unless turned off.
     ...((opts.body.check ?? takeCheck) && opts.settings.getQa().pictureCheck !== false ? { check: (opts.body.check ?? takeCheck)! } : {}),
     ...(opts.body.priorFaults?.length ? { priorFaults: opts.body.priorFaults } : {}),
-    ...(opts.body.editSource ? { editSource: opts.body.editSource } : {}),
+    ...(editSource ? { editSource } : {}),
     ...(modelOverride ? { modelOverride } : {}),
     stylePresetId,
     stylePackId,
@@ -295,6 +302,25 @@ export async function enqueueImageJob(opts: {
     timeoutMs: IMAGE_JOB_TIMEOUT_MS,
     maxAttempts: 3,
   });
+}
+
+/**
+ * The picture an edit keeps the shape of, with its width and height when its record has them (the worker measures the file
+ * otherwise). Null when the picture is not the owner's or not a picture.
+ */
+async function sourceShape(repository: Repository, ownerId: string, assetId: string | null): Promise<ImagePayload["keepShape"] | null> {
+  if (!assetId) return null;
+  const asset = await repository.getAsset(assetId);
+  if (!asset || asset.ownerId !== ownerId || asset.kind !== "image") return null;
+  return { assetId: asset.id, width: asset.width, height: asset.height };
+}
+
+/** A reshoot keeps the shape its take kept, unless a shape other than the one recorded with it is picked now. */
+function keptShapeOf(source: Job | null, aspect: string | undefined): ImagePayload["keepShape"] | null {
+  if (!source || source.kind !== "image") return null;
+  const payload = source.payload as ImagePayload;
+  if (!payload.keepShape || (aspect && aspect !== payload.aspectRatio)) return null;
+  return payload.keepShape;
 }
 
 /**

@@ -1,11 +1,33 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { recastLengthLimits, type RecastLengthLimits } from "@riff/core";
+import { ControlledVideo } from "@/ui/player-controls";
 
 type Source = { assetId: string; name: string; durationSec: number; hasAudio?: boolean };
 
-const MIN_SEC = 3;
-const MAX_SEC = 30;
+/**
+ * Cut [inSec, outSec) of an owned clip into a new clip through the trim job, and wait for it. The new clip is saved to
+ * Assets; the original stays. Nothing is spent.
+ */
+export async function cutSourceRange(opts: { assetId: string; name: string; inSec: number; outSec: number; signal: AbortSignal }): Promise<{ assetId: string } | { error: string }> {
+  const res = await fetch("/api/recast/source/trim", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ assetId: opts.assetId, name: opts.name, trimInMs: Math.round(opts.inSec * 1000), trimOutMs: Math.round(opts.outSec * 1000) }),
+    signal: opts.signal,
+  });
+  const job = (await res.json().catch(() => ({}))) as { id?: string; message?: string; hint?: string };
+  if (!res.ok || !job.id) return { error: `${job.message ?? "The clip could not be cut."} ${job.hint ?? ""}`.trim() };
+  for (let i = 0; i < 600 && !opts.signal.aborted; i++) {
+    const got = await fetch(`/api/jobs/${job.id}`, { cache: "no-store", signal: opts.signal });
+    const row = (await got.json().catch(() => ({}))) as { status?: string; result?: { assetId?: string } | null; error?: { message?: string; hint?: string } | null };
+    if (row.status === "succeeded" && row.result?.assetId) return { assetId: row.result.assetId };
+    if (row.status === "failed" || row.status === "cancelled") return { error: `${row.error?.message ?? "The clip could not be cut."} ${row.error?.hint ?? ""}`.trim() };
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  return { error: "The clip could not be cut. Try again." };
+}
 const round = (value: number) => Math.round(value * 10) / 10;
 const tc = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
 
@@ -13,7 +35,9 @@ const tc = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${
  * The source clip with In and Out. Using a range cuts a new clip through the trim job and makes it the source;
  * the original stays in Assets. Nothing is spent.
  */
-export function SourceTrim({ source, disabled, onTrimmed }: { source: Source; disabled: boolean; onTrimmed: (next: Source) => void }) {
+export function SourceTrim({ source, disabled, onTrimmed, lengths = recastLengthLimits(null, null) }: { source: Source; disabled: boolean; onTrimmed: (next: Source) => void; /** The lengths the Recast model takes. */ lengths?: RecastLengthLimits }) {
+  const MIN_SEC = lengths.minSec;
+  const MAX_SEC = lengths.maxSec;
   const total = round(source.durationSec || 0);
   const [inSec, setIn] = useState(0);
   const [outSec, setOut] = useState(Math.min(total, MAX_SEC));
@@ -21,12 +45,12 @@ export function SourceTrim({ source, disabled, onTrimmed }: { source: Source; di
   const video = useRef<HTMLVideoElement>(null);
   const abort = useRef<AbortController | null>(null);
 
-  useEffect(() => { setIn(0); setOut(Math.min(total, MAX_SEC)); setState({ kind: "idle" }); }, [source.assetId, total]);
+  useEffect(() => { setIn(0); setOut(Math.min(total, MAX_SEC)); setState({ kind: "idle" }); }, [source.assetId, total, MAX_SEC]);
   useEffect(() => () => abort.current?.abort(), []);
 
   const length = round(outSec - inSec);
   const whole = inSec <= 0.05 && outSec >= total - 0.05;
-  const issue = outSec <= inSec ? "Set In before Out." : length < MIN_SEC ? "Keep at least 3 seconds." : length > MAX_SEC ? "Keep 30 seconds or less." : null;
+  const issue = outSec <= inSec ? "Set In before Out." : length < MIN_SEC ? `Keep at least ${MIN_SEC} seconds.` : length > MAX_SEC ? `Keep ${MAX_SEC} seconds or less.` : null;
 
   function seek(sec: number) {
     if (video.current) video.current.currentTime = sec;
@@ -49,28 +73,10 @@ export function SourceTrim({ source, disabled, onTrimmed }: { source: Source; di
     setState({ kind: "cutting" });
     const name = `${source.name} ${inSec.toFixed(1)}–${outSec.toFixed(1)} s`;
     try {
-      const res = await fetch("/api/recast/source/trim", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assetId: source.assetId, name, trimInMs: Math.round(inSec * 1000), trimOutMs: Math.round(outSec * 1000) }),
-        signal: request.signal,
-      });
-      const job = (await res.json().catch(() => ({}))) as { id?: string; message?: string; hint?: string };
-      if (!res.ok || !job.id) { setState({ kind: "error", message: `${job.message ?? "The clip could not be cut."} ${job.hint ?? ""}`.trim() }); return; }
-      for (let i = 0; i < 600 && !request.signal.aborted; i++) {
-        const got = await fetch(`/api/jobs/${job.id}`, { cache: "no-store", signal: request.signal });
-        const row = (await got.json().catch(() => ({}))) as { status?: string; result?: { assetId?: string } | null; error?: { message?: string; hint?: string } | null };
-        if (row.status === "succeeded" && row.result?.assetId) {
-          setState({ kind: "idle" });
-          onTrimmed({ assetId: row.result.assetId, name, durationSec: length, hasAudio: source.hasAudio });
-          return;
-        }
-        if (row.status === "failed" || row.status === "cancelled") {
-          setState({ kind: "error", message: `${row.error?.message ?? "The clip could not be cut."} ${row.error?.hint ?? ""}`.trim() });
-          return;
-        }
-        await new Promise(resolve => setTimeout(resolve, 500));
-      }
+      const cut = await cutSourceRange({ assetId: source.assetId, name, inSec, outSec, signal: request.signal });
+      if ("error" in cut) { setState({ kind: "error", message: cut.error }); return; }
+      setState({ kind: "idle" });
+      onTrimmed({ assetId: cut.assetId, name, durationSec: length, hasAudio: source.hasAudio });
     } catch {
       if (!request.signal.aborted) setState({ kind: "error", message: "The clip could not be cut. Check your connection and try again." });
     } finally {
@@ -83,7 +89,7 @@ export function SourceTrim({ source, disabled, onTrimmed }: { source: Source; di
   const right = total > 0 ? 100 - (outSec / total) * 100 : 0;
   return (
     <div className="recast-trim">
-      <video ref={video} aria-label="Reference video" src={`/api/media/${source.assetId}`} poster={`/api/media/${source.assetId}?poster=1`} className="recast-reference cut-sm" controls playsInline muted preload="metadata" />
+      <ControlledVideo videoRef={video} label="Reference video" src={`/api/media/${source.assetId}`} poster={`/api/media/${source.assetId}?poster=1`} className="recast-reference cut-sm" />
       <div className="recast-trim-track" aria-hidden="true">
         <span className="recast-trim-keep" style={{ left: `${left}%`, right: `${right}%` }} />
       </div>
@@ -98,7 +104,7 @@ export function SourceTrim({ source, disabled, onTrimmed }: { source: Source; di
         <span className="text-muted" aria-hidden="true">–</span>
         <label className="sr-only" htmlFor="recast-trim-out">Out (seconds)</label>
         <input id="recast-trim-out" className="field cut-sm w-24 font-mono text-xs" type="number" min={0} max={total} step={0.1} value={outSec} disabled={busy} onChange={event => setOutAt(Number(event.target.value) || 0)} />
-        <span className="ml-auto font-mono text-xs text-[color:var(--steel-text)]" title="Recast takes 3 to 30 seconds">{tc(length)} · 3–30 s</span>
+        <span className="ml-auto font-mono text-xs text-[color:var(--steel-text)]" title={`Recast takes ${MIN_SEC} to ${MAX_SEC} seconds`}>{tc(length)} · {MIN_SEC}–{MAX_SEC} s</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-outline cut label inline-flex min-h-11 items-center px-4 text-xs" disabled={busy || Boolean(issue) || whole} onClick={() => void cut()}>

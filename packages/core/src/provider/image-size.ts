@@ -1,4 +1,5 @@
 import { collectEnum, inputProps, normalizeOpenApi, schemaScalar, type JsonSchema, type OpenApiSchema } from "./schema.js";
+import { ASPECT_RATIOS, type AspectRatio } from "../types.js";
 
 /**
  * Picture sizes, read from each model's own schema. The aspect picked always decides the shape; the size decides how big.
@@ -11,6 +12,10 @@ import { collectEnum, inputProps, normalizeOpenApi, schemaScalar, type JsonSchem
  * - A model whose size field names shapes only is sent the preset of the shape picked, the larger of two alike.
  * - An aspect field that lists exact frames ("1152x2048") is sent the frame of the shape picked at full HD or above.
  * A model with none of these is left to its own default. The person's own choice always wins.
+ *
+ * An edit of a picture the person picked no shape for keeps that picture's own shape (`keptShapeInput`): the width and height
+ * of that shape where the size field takes them, else the nearest shape the model lists, else its "match the input" or "auto"
+ * value where it offers one and no listed shape is close.
  */
 
 /** The long edge of a full HD picture, 1920 × 1080: the size a picture is made at unless the person picks another. */
@@ -124,6 +129,12 @@ export function customDimensions(custom: CustomSize, aspect: string, size: strin
   if (out.width * out.height > custom.maxPixels) {
     long = long * Math.sqrt(custom.maxPixels / (out.width * out.height));
     out = dims(long, floor);
+  }
+  // A very long or very tall shape can fall under the fewest pixels the model takes: it is made bigger, never sent too small.
+  if (out.width * out.height < custom.minPixels) {
+    long = long * Math.sqrt(custom.minPixels / (out.width * out.height));
+    const ceil = (n: number) => Math.max(custom.multiple, Math.ceil(n / custom.multiple) * custom.multiple);
+    out = dims(Math.min(long, custom.maxEdge), ceil);
   }
   return out;
 }
@@ -265,4 +276,106 @@ export function withinDefaultSize(sizes: readonly string[], value: string | null
   if (!fallback) return true;
   const edge = sizeTierEdge(value);
   return edge !== null && sizes.includes(value!) && edge <= sizeTierEdge(fallback)!;
+}
+
+/** A picture's own width and height in pixels. */
+export type PictureShape = { width: number; height: number };
+
+/**
+ * How far a listed shape may be from a picture's own and still be sent for it: 3% in width over height. Further off, a model
+ * that offers to match the input picture is asked to, so the picture is neither squeezed nor cropped.
+ */
+export const SHAPE_FIT = 0.03;
+
+/** The values a field lists that ask the model to make the input picture's own shape, in the order Riff prefers them. */
+const MATCH_INPUT_VALUES = ["match_input_image", "match_input", "auto"] as const;
+
+/** Width over height of a listed shape: "16:9", or an exact frame "2048x1152". Null for words ("auto", "square_hd"). */
+export function shapeRatio(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(value.trim());
+  return m && Number(m[1]) > 0 && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null;
+}
+
+function apart(a: number, b: number): number {
+  return Math.abs(Math.log(a / b));
+}
+
+function fits(a: number, b: number): boolean {
+  return apart(a, b) <= Math.log(1 + SHAPE_FIT);
+}
+
+/** Riff's aspect nearest a picture's own shape, to record with the job and show; the model is sent the shape itself. */
+export function nearestAspectRatio(shape: PictureShape): AspectRatio {
+  const want = shape.width / shape.height;
+  return [...ASPECT_RATIOS].sort((a, b) => apart(shapeRatio(a)!, want) - apart(shapeRatio(b)!, want))[0]!;
+}
+
+/**
+ * The listed value for a shape: of the listed shapes nearest it, an exact frame at full HD or above (the smallest such), else
+ * the largest frame, else the shape itself ("16:9"). Null when the list names no shape.
+ */
+function nearestListed(values: readonly unknown[], want: number): { value: string; fits: boolean } | null {
+  const shaped = values.flatMap((value) => { const ratio = shapeRatio(value); return ratio === null ? [] : [{ value: value as string, ratio }]; });
+  if (!shaped.length) return null;
+  const best = [...shaped].sort((a, b) => apart(a.ratio, want) - apart(b.ratio, want))[0]!;
+  const same = shaped.filter((item) => apart(item.ratio, best.ratio) < 0.01);
+  const frames = same.flatMap((item) => { const m = /^(\d+)\s*x\s*(\d+)$/.exec(item.value.trim()); return m ? [{ value: item.value, edge: Math.max(Number(m[1]), Number(m[2])) }] : []; });
+  const frame = frames.filter((f) => f.edge >= FHD_LONG_EDGE).sort((a, b) => a.edge - b.edge)[0] ?? [...frames].sort((a, b) => b.edge - a.edge)[0];
+  const named = same.find((item) => item.value.includes(":"));
+  return { value: frame?.value ?? named?.value ?? best.value, fits: fits(best.ratio, want) };
+}
+
+function matchInputValue(values: readonly unknown[]): string | null {
+  return MATCH_INPUT_VALUES.find((value) => values.includes(value)) ?? null;
+}
+
+/**
+ * The size and shape fields of a picture edit that keeps the source picture's own shape, read from the model's schema:
+ * - a size field that takes a width and height gets the picture's shape at the size asked (`size`, a value the field
+ *   offers; its default otherwise);
+ * - an aspect field gets the listed shape nearest the picture's, as its exact frame where it lists frames, when that is
+ *   within `SHAPE_FIT`; else its "match the input" or "auto" value where it lists one; else the nearest listed shape;
+ * - a separate yes-or-no "match the input" field is turned on when no listed shape is close;
+ * - a size field that names shapes ("portrait_4_3") gets the nearest preset, or its "auto" when none is close.
+ * Only fields the schema lists are set, and only with values it lists. Size tiers ("2K") are left to the caller.
+ */
+export function keptShapeInput(schema: OpenApiSchema | null | undefined, shape: PictureShape, size: string): Record<string, string | boolean | { width: number; height: number }> {
+  const props = inputProps(schema);
+  const want = shape.width / shape.height;
+  const out: Record<string, string | boolean | { width: number; height: number }> = {};
+  let close = false;
+  const aspectField = props.aspect_ratio;
+  if (aspectField) {
+    const listed = collectEnum(aspectField);
+    if (!listed.length) {
+      // A free field: Riff's aspect nearest the picture.
+      const value = nearestAspectRatio(shape);
+      out.aspect_ratio = value;
+      close = fits(shapeRatio(value)!, want);
+    } else {
+      const near = nearestListed(listed, want);
+      const match = matchInputValue(listed);
+      close = Boolean(near?.fits);
+      if (near?.fits) out.aspect_ratio = near.value;
+      else if (match) out.aspect_ratio = match;
+      else if (near) out.aspect_ratio = near.value;
+    }
+  }
+  const field = imageSizeField(schema);
+  if (field?.custom) {
+    out[field.key] = customDimensions(field.custom, `${shape.width}:${shape.height}`, field.tiers.includes(size) ? size : defaultSizeTier(field.tiers) ?? "1080p");
+    close = true;
+  }
+  const presets = shapePresets(schema);
+  if (presets.length && !(field?.custom && field.key === "image_size")) {
+    const preset = presetForAspect(presets, `${shape.width}:${shape.height}`)!;
+    const auto = matchInputValue(collectEnum(props.image_size));
+    const near = fits(presetRatio(preset)!, want);
+    out.image_size = near || !auto ? preset : auto;
+    close = close || near;
+  }
+  const matchField = props.match_input_image;
+  if (!close && matchField && (matchField.type === "boolean" || collectEnum(matchField).includes(true))) out.match_input_image = true;
+  return out;
 }

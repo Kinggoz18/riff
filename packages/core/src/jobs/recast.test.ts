@@ -13,6 +13,7 @@ import {
   recastHoldPlan,
   recastIdempotencyKey,
   RECAST_FIX_LABEL,
+  VIDEO_IMPORT_MAX_SEC,
 } from "./recast.js";
 
 class SumHash implements IncrementalHash {
@@ -350,10 +351,11 @@ describe("recast Needs you fixes", () => {
   });
 });
 
-it("accepts 30 seconds and rejects a longer Recast output", () => {
-  const payload = { ...emptyRecastPayload(), sourceAssetId: "source", references: [REF], durationSec: 30 };
-  expect(assertRecastPayload(payload).durationSec).toBe(30);
-  expect(() => assertRecastPayload({ ...payload, durationSec: 30.01 })).toThrow(/30 seconds/);
+it("leaves a Recast output's length to its model, holding only the longest clip Riff imports", () => {
+  // The model's own lengths are checked where the take is made (`recastLengthLimits`); a payload has no model to read.
+  const payload = { ...emptyRecastPayload(), sourceAssetId: "source", references: [REF], durationSec: 45 };
+  expect(assertRecastPayload(payload).durationSec).toBe(45);
+  expect(() => assertRecastPayload({ ...payload, durationSec: VIDEO_IMPORT_MAX_SEC + 0.01 })).toThrow(new RegExp(`${VIDEO_IMPORT_MAX_SEC} seconds`));
 });
 
 it("uses Omni's native reference tags and explicit video-edit mode", async () => {

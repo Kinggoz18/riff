@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { paidWorkNeedsBucket, recastPick } from "@riff/core";
-import { readGenerateCaps, readSettingsSnapshot } from "@/composition";
+import { readGenerateCaps, readRecastLengths, readSettingsSnapshot } from "@/composition";
 import { guestOptions } from "@/guest-view";
 import { AppShell } from "@/ui/app-shell";
 import { RecastStudio } from "@/ui/recast/recast-studio";
@@ -43,12 +43,12 @@ export default async function RecastPage({
   // The Recast model Settings name: its limits, its price and the key it needs.
   const chosen = recastPick({ setting: snap.recast?.videoModel, quality: "draft" });
   const previewPick = `${chosen.provider}:${chosen.id}`;
-  const caps = await readGenerateCaps(previewPick);
+  const [caps, lengths] = await Promise.all([readGenerateCaps(previewPick), readRecastLengths()]);
   const canGenerate = Boolean(snap.secrets[chosen.provider]?.last4);
   const guest = await guestOptions("/recast");
   return (
     <AppShell current="recast" guest={guest}>
-      <RecastStudio previewPick={previewPick} canGenerate={canGenerate} referenceMax={caps.videoReferenceMax} modelPromptMax={caps.outputs.video.status === "ready" && caps.outputs.video.promptFrom === "model" ? caps.outputs.video.promptMax : null} />
+      <RecastStudio previewPick={previewPick} lengths={lengths} canGenerate={canGenerate} referenceMax={caps.videoReferenceMax} modelPromptMax={caps.outputs.video.status === "ready" && caps.outputs.video.promptFrom === "model" ? caps.outputs.video.promptMax : null} />
     </AppShell>
   );
 }

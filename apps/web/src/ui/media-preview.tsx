@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useModalLifecycle } from "./dialog";
 import { createPortal } from "react-dom";
+import { ControlledVideo, useMediaSound } from "./player-controls";
 
 export function MediaPreview({ src, kind, name, onClose }: { src: string; kind: "image" | "video"; name: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useModalLifecycle(dialog);
+  // A screen that holds its players to one sound (Recast) holds this one to it too, with the same playback row.
+  const sound = useMediaSound();
   useEffect(() => {
     const playing = [...document.querySelectorAll("video")].filter(video => !video.paused && !dialog.current?.contains(video));
     playing.forEach(video => video.pause());
@@ -18,7 +21,7 @@ export function MediaPreview({ src, kind, name, onClose }: { src: string; kind: 
       <button type="button" autoFocus className="btn-outline cut label min-h-11 px-4 text-xs" onClick={onClose}>Close preview</button>
     </header>
     <div className="flex min-h-0 flex-1 items-center justify-center p-2 min-[900px]:p-4">
-      {kind === "video" ? <video src={src} controls autoPlay playsInline className="h-full w-full object-contain" /> : <img src={src} alt={name} className="h-full w-full object-contain" />}
+      {kind === "video" ? sound ? <ControlledVideo src={src} label={name} className="h-full w-full min-h-0 object-contain" autoPlay /> : <video src={src} controls autoPlay playsInline className="h-full w-full object-contain" /> : <img src={src} alt={name} className="h-full w-full object-contain" />}
     </div>
   </dialog>, document.body);
 }

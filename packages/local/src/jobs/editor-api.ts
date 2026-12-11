@@ -1,5 +1,7 @@
 import {
   defaultCanvasFor,
+  recastLengthLimits,
+  type RecastLengthLimits,
   parseFinish,
   assertTrimPayload,
   conflict,
@@ -426,6 +428,8 @@ export async function enqueueEditorSaveClip(opts: {
   expectedRevision?: number;
   queue: JobQueue;
   repository: Repository;
+  /** The lengths the Recast model takes (`recastSourceLimits`); Riff's fallback when not given. */
+  limits?: Pick<RecastLengthLimits, "minSec" | "maxSec">;
 }): Promise<Job<TrimPayload>> {
   const name = opts.name.trim();
   if (!name) throw invalidInput("The clip needs a name.", "");
@@ -678,9 +682,6 @@ export async function addEditorClip(opts: {
 }
 
 
-/** Shortest and longest clip a source trim may produce; Recast takes 3 to 30 seconds of motion. */
-export const SOURCE_TRIM_MIN_MS = 3_000;
-export const SOURCE_TRIM_MAX_MS = 30_000;
 
 /**
  * Cut an owned video to [trimInMs, trimOutMs) as a new clip, through the same trim job as Save clip.
@@ -695,6 +696,8 @@ export async function enqueueAssetTrim(opts: {
   trimOutMs: number;
   queue: JobQueue;
   repository: Repository;
+  /** The lengths the Recast model takes (`recastSourceLimits`); Riff's fallback when not given. */
+  limits?: Pick<RecastLengthLimits, "minSec" | "maxSec">;
 }): Promise<Job<TrimPayload>> {
   const name = opts.name.trim();
   if (!name) throw invalidInput("The clip needs a name.", "");
@@ -707,7 +710,8 @@ export async function enqueueAssetTrim(opts: {
     throw invalidInput("Set In before Out, inside the clip.", "Move the handles and try again.");
   }
   const length = outMs - inMs;
-  if (length < SOURCE_TRIM_MIN_MS || length > SOURCE_TRIM_MAX_MS) throw invalidInput("Keep between 3 and 30 seconds.", "Move the handles and try again.");
+  const limits = opts.limits ?? recastLengthLimits(null, null);
+  if (length < Math.round(limits.minSec * 1000) || length > Math.round(limits.maxSec * 1000)) throw invalidInput(`Keep between ${limits.minSec} and ${limits.maxSec} seconds.`, "Move the handles and try again.");
   const payload = assertTrimPayload({ shotId: `asset:${asset.id}`, assetId: asset.id, name, trimInMs: inMs, trimOutMs: outMs });
   return opts.queue.enqueue<TrimPayload>({
     ownerId: opts.ownerId,

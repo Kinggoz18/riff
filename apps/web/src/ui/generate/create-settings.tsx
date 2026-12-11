@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CAMERA_PRESETS, LOOK_PRESETS, SHOT_TYPES, VIEW_ANGLES, styleProfile, type CastItem, type ImageUseAs, type ReferenceUse } from "@riff/core";
 import { InspectorSection } from "@/ui/kit";
@@ -26,12 +26,28 @@ function FrameInput({ label, asset, busy, onChange }: { label: string; asset: { 
   </div>;
 }
 
+/** The length of what is sent, against the model's limit. Worked out only while its section is open, never per keystroke otherwise. */
+function SentCount({ length, limit }: { length: () => number; limit: number }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const section = line.current?.closest("details");
+    if (!section) { setOpen(true); return; }
+    const sync = () => setOpen(section.open);
+    sync();
+    section.addEventListener("toggle", sync);
+    return () => section.removeEventListener("toggle", sync);
+  }, []);
+  return <p ref={line} className="font-mono text-muted" data-prompt-count>{open ? `${length()}/${limit}` : null}</p>;
+}
+
 export function CreateSettings(p: {
   defaultSection: "shot" | "frames" | "look";
   blocking: BlockingState; blockingNote: string | null;
   /** The layout's own sections (scene, stand-ins, moments, camera path) when the shot is blocked. */
   layout?: ReactNode;
-  sentLength: number; output: GenerateOutput; busy: boolean; harness: HarnessState; onHarness: (patch: Partial<HarnessState>) => void;
+  /** The sent prompt's length, worked out when asked; `sentLimit` is the model's own limit. */
+  sentLength: () => number; sentLimit: number; output: GenerateOutput; busy: boolean; harness: HarnessState; onHarness: (patch: Partial<HarnessState>) => void;
   camera: string | null; onCamera: (id: string | null) => void; lens: string; viewpoint: string; onLens: (value: string) => void; onViewpoint: (value: string) => void;
   cast: CastItem[]; selectedCast: string[]; onCast: (id: string, selected: boolean) => void;
   references: CreateReference[]; projectReferences: ReferenceUse[]; onOpenRefs: () => void; onRemoveRef: (index: number) => void;
@@ -89,7 +105,7 @@ export function CreateSettings(p: {
       {p.packImagesLeftOut ? <p className="text-muted" role="status">Some pack images were left out.</p> : null}
     </InspectorSection>
     <InspectorSection label="Advanced" summary={p.harness.sendAsWritten ? "As written" : "Auto"}>
-      <p className="font-mono text-muted" data-prompt-count>{p.sentLength}/1000</p>
+      <SentCount length={p.sentLength} limit={p.sentLimit} />
       {!still ? <SeedField value={p.seed} onChange={p.onSeed} disabled={p.busy} /> : null}
       {still && p.useAs !== "sheet" && p.imageCountMax >= 2 ? <label className="harness-check"><input type="checkbox" checked={p.pickBest} onChange={event => p.onPickBest(event.target.checked)} />Make two and pick the better · two stills and one check</label> : null}
       {p.nativeAudio && !still ? <label className="harness-check"><input type="checkbox" checked={p.audio} onChange={event => p.onAudio(event.target.checked)} />Native sound</label> : null}

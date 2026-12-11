@@ -2,7 +2,7 @@
 
 import { TipLine } from "@/ui/engagement/engagement-ui";
 import { refreshEngagement } from "@/ui/engagement/use-engagement";
-import { useEstimate } from "@/ui/use-estimate";
+import { reviewEstimateNow, sameQuote, useEstimate } from "@/ui/use-estimate";
 import { pacingIssue } from "./pacing";
 import { LayoutRedraft } from "@/ui/blocking/layout-redraft";
 import { UploadStatus } from "@/ui/upload-status";
@@ -81,6 +81,7 @@ import type { ImproveTarget } from "@/ui/improve/improve-take";
 import { toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 import { useGuest } from "@/ui/guest";
+import { PICTURE_SHAPE } from "@/ui/picture-shape";
 
 // Scene blocking is part of a deployment; where it is left out, Create offers no 3D layout (`deployment.ts`).
 const CAN_BLOCK = toolShown(deployment, "blocking");
@@ -383,6 +384,16 @@ export function GenerateStudio({
   const modelLock = useModelLock();
   // Free pictures are made at the model's default size or smaller; a larger one is paid from credit.
   const stillCaps = outputs?.[useAs === "edit" ? "imageEdit" : "image"];
+  // A picture's size is one its model lists. Switching between a new picture and an edit switches models (Image, Image edit),
+  // which may list other sizes: a size the new one lacks becomes its default. A restored size stays until then.
+  const stillRole = useRef<"image" | "imageEdit">("image");
+  useEffect(() => {
+    const role = useAs === "edit" ? "imageEdit" : "image";
+    if (stillRole.current === role || stillCaps?.status !== "ready") return;
+    stillRole.current = role;
+    if (!stillCaps.resolutions.length) return;
+    setFormats(current => stillCaps.resolutions.includes(current.still.resolution) ? current : { ...current, still: { ...current.still, resolution: stillCaps.defaultResolution } });
+  }, [useAs, stillCaps]);
   const freeSize = freeAtSize(freeGenerations, modelLock, ownPick ? overrideRoleValue(ownPick) : settingsPicks?.[overrideRole], stillCaps?.status === "ready" ? stillCaps.resolutions : [], formats.still.resolution);
   const freeLeft = output === "still" ? freeSize.freeLeft : null;
   const largerNeedsCredit = output === "still" && freeSize.needsCredit;
@@ -771,12 +782,15 @@ export function GenerateStudio({
     setRefs(current => current.filter(row => row.use.source.type === "avatar").map(row => ({ ...row, use: { ...row.use, role: "identity" } })));
   }, [hasAvatars]);
 
-  const namesInPrompt = new Set(namedCast(prompt, projectData.memory));
+  // The cast the settings bring: pinned or picked. Cast named in the words is read when Let it rip is pressed, never while typing.
   const projectReferences = projectData.cast
-    .filter(item => item.pin === "always" || selectedCast.includes(item.id) || namesInPrompt.has(item.name))
+    .filter(item => item.pin === "always" || selectedCast.includes(item.id))
     .flatMap(item => item.references);
   const hasReferences = refs.length > 0 || projectReferences.length > 0;
   const editing = output === "still" && useAs === "edit";
+  // An edit keeps the shape of the picture it changes until another shape is picked for it.
+  const [editShape, setEditShape] = useState<string | null>(null);
+  const keepPictureShape = editing && editShape === null;
   const activeStep = visibleGenerateStep(step, output);
   const sentViewAngleId = canChooseView(output, useAs, [...refs.map(row => row.use), ...projectReferences]) ? viewAngleId : null;
 
@@ -856,7 +870,8 @@ export function GenerateStudio({
   else if (prompt.length > promptLimit) inputIssue = `The prompt is ${prompt.length - promptLimit} characters over this model's limit. Shorten it, or use Improve.`;
   else if (output === "video" && mode === "image" && startFile && startAsset?.file !== startFile) inputIssue = "Saving the start frame. Review the model and cost when it is ready.";
   else if (output === "video" && mode === "image" && !startFile && !savedStart) inputIssue = "Add a start frame in Frames.";
-  else if (output === "still" && editing && !hasReferences) inputIssue = "Add a reference in Cast & references.";
+  // Cast named in the words can still bring a picture; that is checked when Let it rip is pressed.
+  else if (output === "still" && editing && !hasReferences && !projectData.cast.some(item => item.references.length > 0)) inputIssue = "Add a reference in Cast & references.";
 
   else if (refs.length > 0 && output === "still" && stillPromptOnly) inputIssue = "Choose a model that accepts references in Settings.";
   else if (userImageCount > refCap) inputIssue = `This model accepts ${refCap} references. Remove one in Cast & references.`;
@@ -874,17 +889,21 @@ export function GenerateStudio({
         })
       : null;
   if (!inputIssue && faceRoute?.blocked) inputIssue = `${faceRoute.blocked.message} ${faceRoute.blocked.hint}`;
-  if (!inputIssue) {
+  // Whether the words still fit once Camera and Style are added: worked out when Let it rip is pressed, not while typing.
+  const fitIssue = (): string | null => {
     try {
       const styled = output === "still" ? applyStyle(prompt, stylePhraseText, promptLimit) : applyLook(prompt, cameraPresetId, stylePhraseText, promptLimit, effectiveLook);
       if (editing) applyView(styled, sentViewAngleId);
+      return null;
     } catch (error) {
-      inputIssue = isRiffError(error) ? `${error.message} Shorten the prompt.` : "Shorten the prompt to fit Camera and Style.";
+      return isRiffError(error) ? `${error.message} Shorten the prompt.` : "Shorten the prompt to fit Camera and Style.";
     }
-  }
-  const format = formats[output];
+  };
+  const format = editing && editShape ? { ...formats.still, aspectRatio: editShape } : formats[output];
   const outputCaps = outputs?.[output === "video" ? "video" : editing ? "imageEdit" : "image"];
-  const formatIssue = outputCaps ? outputIssue(outputCaps, format, hasReferences) : null;
+  // The picture's own shape is sent as the nearest shape the model takes, or its own match: never a shape issue.
+  const keptAspect = outputCaps?.status === "ready" && outputCaps.aspect.kind === "choices" ? outputCaps.aspect.values[0] ?? "16:9" : "16:9";
+  const formatIssue = outputCaps ? outputIssue(outputCaps, keepPictureShape ? { ...format, aspectRatio: keptAspect } : format, hasReferences) : null;
   if (!inputIssue && formatIssue) inputIssue = formatIssue.message;
   // Blocking with no layout yet is always drafted by the model when Let it rip runs; nothing fills in stand-ins on its own.
   useEffect(() => {
@@ -902,8 +921,10 @@ export function GenerateStudio({
     else if (mode === "image" || endFrame) inputIssue = "A layout can't be combined with a start or end frame yet. Remove the frame, or turn blocking off.";
   }
   const estimateQuery = output === "still" ? { kind: "image", ...format, imageTask: useAs, references: refs.map(row => row.use), count: useAs === "sheet" ? Math.min(4, imageCountMax) : pickBest && imageCountMax >= 2 ? 2 : 1, hasReferences, pickBest: pickBest && useAs !== "sheet", modelOverride: ownPick } : { kind: "video", ...format, motionGuideAssetId: motionClip?.assetId, references: refs.map(row => row.use), startImageAssetId: startFile && startAsset?.file === startFile ? startAsset?.id : savedStart?.id ?? null, lastImageAssetId: endFrame?.id ?? null, stylePresetId: effectiveStyle, hasReferences, hasGuide: Boolean(startFile || motionFile || motionClip), hasAudio: nativeAudio && generateAudio, modelOverride: ownPick, ...(blockingScene ? { durationSec: blockingScene.durationSec, aspectRatio: blockingScene.aspect, layout: { durationSec: blockingScene.durationSec, cuts: blockingScene.cuts } } : {}) };
-  const projectEstimateQuery = { ...estimateQuery, projectId: projectData.project?.id, projectRevision: projectData.revision, prompt, castIds: selectedCast, ...(harness.useProject ? { useProject: true } : {}), photoreal: effectivePhotoreal };
-  const estimateKey = JSON.stringify(projectEstimateQuery);
+  // The price shown follows the settings only: typing the words sends nothing. The words are reviewed when Let it rip is pressed.
+  const projectEstimateQuery = { ...estimateQuery, projectId: projectData.project?.id, projectRevision: projectData.revision, castIds: selectedCast, ...(harness.useProject ? { useProject: true } : {}), photoreal: effectivePhotoreal };
+  // A quote the review at Let it rip (or the server) replaced holds for these settings and these words; the key is only compared here.
+  const estimateKey = JSON.stringify({ ...projectEstimateQuery, prompt });
   quoteInput.current = estimateKey;
   const fetchedEstimate = useEstimate(projectEstimateQuery);
   const reviewEstimate = replacementQuote?.key === estimateKey ? replacementQuote.estimate : fetchedEstimate;
@@ -931,7 +952,8 @@ export function GenerateStudio({
     document.addEventListener("focusin", onFocus);
     return () => document.removeEventListener("focusin", onFocus);
   }, []);
-  const compiled = useMemo(() => prompter && prompt.trim() ? prompter.compileShot({
+  // The same compile runs only where its result is looked at: the Sent tab, or the sent length in Advanced. Never per keystroke elsewhere.
+  const compileSent = useCallback(() => prompter && prompt.trim() ? prompter.compileShot({
     userText: prompt,
     spec: prompter.parseShotSpec(harnessBody.spec),
     memory: projectData.memory,
@@ -945,11 +967,13 @@ export function GenerateStudio({
     sendAsWritten: harness.sendAsWritten,
     hasStartFrame: mode === "image",
     room: Math.max(0, promptLimit - prompt.length - 200),
-  }) : null, [prompter, prompt, harness, output, previewParsed.id, mode, harnessBody, projectData.memory, effectivePhotoreal, overrideLook, refs, selectedCast, projectData.cast]);
-  const finalPrompt = (() => {
-    const base = compiled?.prompt ?? prompt;
+  }) : null, [prompter, prompt, harness, output, previewParsed.id, mode, harnessBody, projectData.memory, effectivePhotoreal, overrideLook, refs, selectedCast, projectData.cast, promptLimit]);
+  const sentShown = frame.inspector && frame.tab === "sent";
+  const compiled = useMemo(() => sentShown ? compileSent() : null, [sentShown, compileSent]);
+  const sentPrompt = (made: typeof compiled) => {
+    const base = made?.prompt ?? prompt;
     try { return output === "still" ? applyStyle(base, stylePhraseText, promptLimit) : applyLook(base, cameraPresetId, stylePhraseText, promptLimit, effectiveLook); } catch { return base; }
-  })();
+  };
 
   // Start from a take restores its frozen inputs; the next paid run remains explicit.
   function startFromTake(job: JobView, opts: { newSeed?: boolean } = {}) {
@@ -991,6 +1015,25 @@ export function GenerateStudio({
     } finally { setDrafting(false); }
   }
 
+  // Let it rip reviews what only the words decide, once: that they fit with Camera and Style, the cast named in them, and the
+  // face route and price that follow. A problem is said then and nothing starts. The server's checks when the job is made
+  // stay the real guard.
+  const reviewWords = async (): Promise<{ issue: string } | { reviewKey?: string }> => {
+    const fit = fitIssue();
+    if (fit) return { issue: fit };
+    const named = new Set(namedCast(prompt, projectData.memory));
+    if (editing && !hasReferences && !projectData.cast.some(item => named.has(item.name) && item.references.length > 0)) return { issue: "Add a reference in Cast & references." };
+    if (!projectData.project) return { reviewKey: reviewEstimate?.reviewKey };
+    const reviewed = await reviewEstimateNow({ ...projectEstimateQuery, prompt });
+    if (reviewed.reviewError) return { issue: reviewed.reviewError };
+    if (!sameQuote(reviewEstimate, reviewed)) {
+      // The words change the model or the price (a photoreal face named in them, say): the new price is shown before anything runs.
+      setReplacementQuote({ key: estimateKey, estimate: reviewed });
+      return { issue: "The inputs or cost changed. Review the updated estimate, then Let it rip." };
+    }
+    return { reviewKey: reviewed.reviewKey };
+  };
+
   const submit = useCallback(async () => {
     if (visitor && enabled) { askSignIn(); return; }
     if (lock.current || !enabled) return;
@@ -999,6 +1042,8 @@ export function GenerateStudio({
     setBusy(true);
     setDropError(null);
     try {
+      const words = await reviewWords();
+      if ("issue" in words) { setDropError(words.issue); return; }
       if (needsDraft) {
         // One Let it rip: draft the layout, then make the take once the price for the drafted layout is back.
         setDrafting(true);
@@ -1026,6 +1071,8 @@ export function GenerateStudio({
           ...(pickBest && useAs !== "sheet" ? { pickBest: true } : {}),
           ...harnessBody,
           ...format,
+          // No shape picked for an edit: none is sent, and the picture keeps its own.
+          ...(keepPictureShape ? { aspectRatio: undefined } : {}),
           references: refs.map((row) => row.use),
           ...(ownPick ? { modelOverride: ownPick } : {}),
         });
@@ -1046,7 +1093,7 @@ export function GenerateStudio({
       if (!motionGuide && motionFile) return;
       await enqueue({
         ...format,
-        reviewKey: reviewEstimate?.reviewKey,
+        reviewKey: words.reviewKey,
         startImageAssetId,
         lastImageAssetId: endFrame?.id ?? null,
         motionGuide,
@@ -1066,7 +1113,7 @@ export function GenerateStudio({
       setBusy(false);
       lock.current = false;
     }
-  }, [visitor, askSignIn, needsDraft, draftRequest, blocking.revise, blocking.reviewFirst, harnessBody, blockingScene, cameraPresetId, enabled, enqueue, generateAudio, mode, motionClip, motionFile, motionMode, nativeAudio, output, refs, startFile, startAsset, useAs, sentViewAngleId, format, seed, ownPick, lookPresetId, pickBest, overrideLook, savedStart, endFrame, reviewEstimate]);
+  }, [visitor, askSignIn, needsDraft, draftRequest, blocking.revise, blocking.reviewFirst, harnessBody, blockingScene, cameraPresetId, enabled, enqueue, generateAudio, mode, motionClip, motionFile, motionMode, nativeAudio, output, refs, startFile, startAsset, useAs, sentViewAngleId, format, seed, ownPick, lookPresetId, pickBest, overrideLook, savedStart, endFrame, reviewWords]);
 
   // After a draft, the take starts as soon as the price for the drafted layout is checked.
   useEffect(() => {
@@ -1287,14 +1334,14 @@ export function GenerateStudio({
         <TipLine tipKey="plan-free-used" className="eng-create-note" />
         <Dock variant="composer"><Composer prompt={prompt} cap={promptLimit} capFrom={promptCaps?.status === "ready" ? promptCaps.promptFrom : "riff"} output={output} busy={locked} onPrompt={setPrompt} onOpenRefs={openRefs} cast={projectData.cast}
           improve={<ImproveButton prompt={prompt} model={previewParsed.id || null} media={output === "still" ? "image" : "video"} projectId={projectData.project?.id ?? null} onAccept={setPrompt} groupId={groupRef.current ?? "group_improve"} disabled={locked} />}
-          chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
+          chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", keepPictureShape ? "Picture's shape" : format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
           line={<p data-harness-line><button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
           blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} disabled={locked} /> : undefined}
           action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}{needsCredit ? <span className="price-line font-mono text-xs text-muted" data-needs-credit="">{output === "video" ? "Videos need credit" : largerNeedsCredit ? "Larger sizes need credit" : "No free generations left"} · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></span> : <PriceLine estimate={shownEstimate} compact freeLeft={freeLeft} />}<button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />
         </Dock>
         {showLayout && !visibleJobs.length && !loading ? null : <Dock variant="takes"><TakeStrip jobs={jobs} selectedId={selectedId} loading={loading} error={error} onSelect={id => { setSelectedId(id); setSentPreview(false); }} onStartFrom={startFromTake} /></Dock>}
       </div>
-      <Inspector name={takeName} onTab={tab => replaceQuery({ sent: tab === "sent", step: tab === "review" ? "review" : "shot" })} settings={settingsPart ? <settingsPart.CreateSettings defaultSection={initialStep === "look" || initialMode === "style" ? "look" : initialStep === "motion" ? "frames" : "shot"} blocking={blocking} layout={blocked && blocking.scene ? layout ? <layout.LayoutSections /> : <></> : undefined} blockingNote={reviewEstimate?.review?.faceNote ?? null} sentLength={finalPrompt.length} output={output} busy={locked} harness={{ ...harness, photoreal: effectivePhotoreal }} onHarness={patchHarness} camera={cameraPresetId} onCamera={setCameraPresetId} lens={lens} viewpoint={viewpoint} onLens={setLens} onViewpoint={setViewpoint}
+      <Inspector name={takeName} onTab={tab => replaceQuery({ sent: tab === "sent", step: tab === "review" ? "review" : "shot" })} settings={settingsPart ? <settingsPart.CreateSettings defaultSection={initialStep === "look" || initialMode === "style" ? "look" : initialStep === "motion" ? "frames" : "shot"} blocking={blocking} layout={blocked && blocking.scene ? layout ? <layout.LayoutSections /> : <></> : undefined} blockingNote={reviewEstimate?.review?.faceNote ?? null} sentLength={() => sentPrompt(compiled ?? compileSent()).length} sentLimit={promptLimit} output={output} busy={locked} harness={{ ...harness, photoreal: effectivePhotoreal }} onHarness={patchHarness} camera={cameraPresetId} onCamera={setCameraPresetId} lens={lens} viewpoint={viewpoint} onLens={setLens} onViewpoint={setViewpoint}
         cast={projectData.cast} selectedCast={selectedCast} onCast={(id, selected) => setSelectedCast(current => selected ? [...current, id] : current.filter(item => item !== id))} references={refs} projectReferences={projectReferences} onOpenRefs={openRefs} onRemoveRef={index => {
           const next = refs.filter((_, i) => i !== index);
           setRefs(next);
@@ -1308,7 +1355,7 @@ export function GenerateStudio({
         overrideLook={overrideLook} onOverrideLook={on => { if (on) { setStylePresetId(effectiveStyle); setLookPresetId(effectiveLook); patchHarness({ photoreal: effectivePhotoreal }); } setOverrideLook(on); }} lookLabel={currentLookLabel} lookPresetId={effectiveLook} onLook={setLookPresetId}
         style={effectiveStyle} packs={stylePacks} onStyle={setStylePresetId} previewing={new Set([...pendingPacks, ...jobs.filter(job => job.payload.stylePackId && ["queued", "running"].includes(job.status)).map(job => job.payload.stylePackId!)])} canPreview={canImage && !locked && !loading} onPreview={pack => ask({ kind: "style", pack })} packImagesLeftOut={packImagesLeftOut}
         seed={seed} onSeed={setSeed} pickBest={pickBest} onPickBest={setPickBest} imageCountMax={imageCountMax} useAs={useAs} onUseAs={value => { setUseAs(value); if (value !== "edit") setViewAngleId(null); replaceQuery({ use: value, output: "still", view: value === "edit" ? sentViewAngleId : null }); }} angle={sentViewAngleId} onAngle={id => { setViewAngleId(id); replaceQuery({ view: id, output: "still" }); }} promptOnly={stillPromptOnly} frontOnly={false} /> : <></>}
-        sent={<TakeSent words={!sentPreview && selectedJob ? selectedJob.payload.userText ?? selectedJob.payload.prompt : prompt} prompt={!sentPreview && selectedJob ? selectedJob.payload.prompt : finalPrompt} model={!sentPreview && selectedJob ? selectedJob.payload.model : sentModel} compile={!sentPreview && selectedJob ? frozen : compiled && prompter ? prompter.freezeCompile(compiled) : undefined} references={!sentPreview && selectedJob ? picturesSent(selectedJob) : refs.map(row => row.use)} />}
+        sent={<TakeSent words={!sentPreview && selectedJob ? selectedJob.payload.userText ?? selectedJob.payload.prompt : prompt} prompt={!sentPreview && selectedJob ? selectedJob.payload.prompt : sentShown ? sentPrompt(compiled) : prompt} model={!sentPreview && selectedJob ? selectedJob.payload.model : sentModel} compile={!sentPreview && selectedJob ? frozen : compiled && prompter ? prompter.freezeCompile(compiled) : undefined} references={!sentPreview && selectedJob ? picturesSent(selectedJob) : refs.map(row => row.use)} />}
         review={selectedJob ? <><TakeReview jobId={selectedJob.id} status={selectedJob.status} qa={selectedJob.qa} approved={selectedJob.approved} canApprove={selectedJob.kind === "video"} disabled={locked} onChange={async () => { await refresh(); }} onReshoot={() => ask({ kind: "reshoot", job: selectedJob })} onScore={() => ask({ kind: "score", job: selectedJob })} onHd={selectedJob.kind !== "image" && selectedJob.payload.quality !== "final" && !selectedJob.payload.improvedFrom ? () => ask({ kind: "hd", job: selectedJob }) : undefined} onImprove={selectedAsset && (selectedJob.kind === "image" || selectedJob.kind === "video") ? () => openImprove(selectedJob, selectedAsset) : undefined} />
           {selectedJob.error?.code === "likeness_rejected" && selectedJob.recovery ? <button type="button" className="btn-quiet min-h-11" onClick={() => ask({ kind: "recover", job: selectedJob })}>Try {selectedJob.recovery.label}</button> : null}
           {selectedJob.faceNote || selectedJob.result?.note ? <p className="text-muted">{selectedJob.faceNote ?? selectedJob.result?.note}</p> : null}
@@ -1319,7 +1366,10 @@ export function GenerateStudio({
     {summaryOpen && sheets ? <Sheet title="Output settings" size="sm" dismiss="light" onClose={() => setSummaryOpen(false)} footer={<button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" data-dialog-initial="" onClick={() => setSummaryOpen(false)}>Done</button>}>
       <Select id="create-output" ariaLabel="Output" value={output} options={[{ value: "video", label: "Video" }, { value: "still", label: "Image" }]} onChange={value => goOutput(value as GenerateOutput)} disabled={locked} />
       <ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />
-      {outputCaps ? <sheets.OutputControls compact caps={outputCaps} value={format} onChange={value => setFormats(current => ({ ...current, [output]: value }))} hasReferences={hasReferences} disabled={locked} free={output === "still" && freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
+      {outputCaps ? <sheets.OutputControls compact caps={outputCaps} value={keepPictureShape ? { ...format, aspectRatio: PICTURE_SHAPE } : format} pictureShape={editing} onChange={value => {
+        if (editing) { setEditShape(value.aspectRatio === PICTURE_SHAPE ? null : value.aspectRatio); setFormats(current => ({ ...current, still: { ...value, aspectRatio: current.still.aspectRatio } })); return; }
+        setFormats(current => ({ ...current, [output]: value }));
+      }} hasReferences={hasReferences} disabled={locked} free={output === "still" && freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
     </Sheet> : null}
     {sheets ? <sheets.CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} freeLeft={freeLeft} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} /> : null}
     {improveTarget && sheets ? <sheets.ImproveTake target={improveTarget} groupId={groupRef.current ?? "group_improve"} onClose={() => setImproveTarget(null)} onStarted={id => { setNotice("Improving. The new take appears here when it is ready."); setSelectedId(id); void refresh(); }} /> : null}

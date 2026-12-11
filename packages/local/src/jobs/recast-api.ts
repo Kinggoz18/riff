@@ -8,6 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { probeUpload } from "./intake.js";
+import { assertRecastSourceLength, recastSourceLimits } from "./recast-length.js";
 import { writeObjectFile } from "../ffmpeg/files.js";
 import { probeMedia } from "../ffmpeg/poster.js";
 import {
@@ -168,10 +169,13 @@ export async function enqueueRecastJob(opts: {
       resolution: opts.body.resolution,
     });
   }
-  for (const id of [payload.sourceAssetId]) {
-    if (!id || !opts.repository) continue;
-    const asset = await opts.repository.getAsset(id);
-    if (asset?.ownerId === opts.ownerId && (asset.durationSec ?? 0) > 30) throw invalidInput("Video references are limited to 30 seconds.", "Trim the clip before generating.");
+  // The source's known length against the take's own model, before anything is paid for. An export sends nothing to a model.
+  if (payload.sourceAssetId && opts.repository && payload.quality !== "export") {
+    const asset = await opts.repository.getAsset(payload.sourceAssetId);
+    if (asset?.ownerId === opts.ownerId) {
+      const pick = payload.faceModel ?? recastPick({ setting: opts.settings?.getRecast().videoModel, quality: payload.quality === "final" ? "final" : "draft" });
+      assertRecastSourceLength({ durationSec: asset.durationSec, limits: await recastSourceLimits({ settings: opts.settings, secrets: opts.secrets, pick }) });
+    }
   }
   if (quality !== "export" && opts.settings && opts.repository && opts.storage && opts.dataDir) {
     try {

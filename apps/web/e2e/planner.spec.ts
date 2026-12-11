@@ -16,7 +16,10 @@ async function editOutput(page: Page, option: RegExp) { await openPlanOptions(pa
 
 test("planner empty state", async ({ page }, info) => {
   await plannerSetup(page); await page.request.put("/api/settings", { data: { replicateKey: "", falKey: "" } }); await page.goto("/planner");
-  await expect(page.getByRole("heading", { name: "Planner", exact: true })).toHaveClass(/sr-only/); await expect(page.getByLabel("Brief or script", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: /^Let it rip/ })).toBeDisabled(); await expect(page.locator("[data-plan-options]")).toBeVisible(); await expect(page.getByRole("tablist", { name: "Planner views", exact: true })).toBeVisible(); await expect(page.locator(".btn-primary")).toHaveCount(1); await snap(page, dir, info, "empty");
+  await expect(page.getByRole("heading", { name: "Planner", exact: true })).toHaveClass(/sr-only/); await expect(page.getByLabel("Brief or script", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: /^Let it rip/ })).toBeDisabled(); // Plan options sits in the top bar; on phones it is the first item in Plan tools instead (globals.css).
+  if ((page.viewportSize()?.width ?? 1440) > 519) await expect(page.locator("[data-plan-options]")).toBeVisible();
+  else { await page.getByRole("button", { name: "Plan tools", exact: true }).click(); await expect(page.getByRole("menuitem", { name: "Plan options" })).toBeVisible(); await page.keyboard.press("Escape"); }
+  await expect(page.getByRole("tablist", { name: "Planner views", exact: true })).toBeVisible(); await expect(page.locator(".btn-primary")).toHaveCount(1); await snap(page, dir, info, "empty");
 });
 test("planner shows the kept-twenty line", async ({ page }, info) => {
   await plannerSetup(page); await page.goto("/planner"); await plan(page, "[over] A paper boat crosses a rainy city."); await page.goto("/planner"); await expect(page.getByText("Kept the first 20 shots.")).toBeVisible(); await page.getByRole("tab", { name: "Board", exact: true }).click(); await expect(page.getByRole("list", { name: "Shot board", exact: true }).locator(".kit-card")).toHaveCount(20); await snap(page, dir, info, "twenty");

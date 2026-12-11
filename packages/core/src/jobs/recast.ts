@@ -37,7 +37,7 @@ export const RECAST_JOB_TIMEOUT_MS = 20 * 60_000;
 export const RECAST_SOURCE_MAX_BYTES = 200 * 1024 * 1024;
 /**
  * The longest video Riff imports. It bounds no model: each edit is checked against its own model and may send a part
- * (`PART_OPS`), and Recast takes its own 3 to 30 seconds through Trim. It keeps imports, probes and exports quick.
+ * (`PART_OPS`), and Recast takes the lengths its model states (`recastLengthLimits`) through Trim. It keeps imports, probes and exports quick.
  */
 export const VIDEO_IMPORT_MAX_SEC = 80;
 export const RECAST_SOURCE_TYPES = ["video/mp4", "video/webm", "video/quicktime"] as const;
@@ -267,7 +267,8 @@ export function assertRecastPayload(raw: unknown): RecastPayload {
     throw invalidInput("Add a reference or an avatar.", "");
   }
   const durationSec = typeof row.durationSec === "number" && Number.isFinite(row.durationSec) ? row.durationSec : 4;
-  if (durationSec > 30) throw invalidInput("Videos are limited to 30 seconds.", "Trim the clip or choose a shorter output.");
+  // Each model's own length is checked where the take is made (`recastLengthLimits`); no clip Riff holds is longer than this.
+  if (durationSec > VIDEO_IMPORT_MAX_SEC) throw invalidInput(`Videos are limited to ${VIDEO_IMPORT_MAX_SEC} seconds.`, "Trim the clip or choose a shorter output.");
   return {
     ...emptyRecastPayload(),
     ...(typeof row.pieceResumeFrom === "string" ? { pieceResumeFrom: row.pieceResumeFrom } : {}),

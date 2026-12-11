@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyStyle, clearProviderCache, createProviderClient, FAL_PRICES, imageResolution, picksForTier, resolveRole, RiffError, type ProviderClient } from "@riff/core";
+import { applyStyle, clearProviderCache, createProviderClient, FAL_PRICES, FAL_SCHEMA_SNAPSHOT, imageResolution, inputProblems, picksForTier, presetRatio, providerPresets, REPLICATE_SCHEMA_SNAPSHOT, resolveRole, RiffError, shapeRatio, type ProviderClient } from "@riff/core";
+import { resolveFfmpeg } from "../../ffmpeg/bin.js";
 import { fakeStillBytes, createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
@@ -703,4 +705,127 @@ it("tags all four sheet outputs with one batched, idempotent job", async () => {
     await enqueueTagJob({ ownerId: "local", queue: s.jobQueue, assetId: result.assetIds[0]!, assetIds: [...result.assetIds].reverse(), generationId: result.generationId, mediaKind: "image" });
     expect((await s.jobQueue.list({ ownerId: "local", kind: ["tag"] })).items).toHaveLength(1);
   } finally { s.db.close(); }
+});
+
+describe("an improved picture keeps its own shape on every pinned picture edit model", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    clearProviderCache();
+  });
+
+  /** A picture file of this size, made with ffmpeg, so its shape can only be read from the file. */
+  function pictureFile(dir: string, width: number, height: number): Buffer {
+    const path = join(dir, `pic-${width}x${height}.png`);
+    const made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", `color=c=red:s=${width}x${height}`, "-frames:v", "1", path], { encoding: "utf8" });
+    if (made.status !== 0) throw new Error(made.stderr);
+    return readFileSync(path);
+  }
+
+  /** The width over height a request asks for; a match value when it asks the model to keep the input's own shape. */
+  function shapeAsked(input: Record<string, unknown>): number | "match" | null {
+    if (input.match_input_image === true) return "match";
+    for (const key of ["image_size", "size", "resolution"]) {
+      const v = input[key];
+      if (v && typeof v === "object") { const { width, height } = v as { width: number; height: number }; return width / height; }
+      if (typeof v === "string" && presetRatio(v) !== null) return presetRatio(v);
+    }
+    const a = input.aspect_ratio;
+    if (a === "match_input_image" || a === "auto") return "match";
+    return typeof a === "string" ? shapeRatio(a) : null;
+  }
+
+  const SHAPES = { portrait: [1080, 1920], square: [1024, 1024], odd: [1600, 1000] } as const;
+  const PINS = [...new Set(providerPresets().filter((pin) => pin.role === "imageEdit").map((pin) => `${pin.provider} ${pin.id}`))].sort();
+
+  it("each pin is sent the upload's own shape, measured from the file, in a request its schema takes", async () => {
+    const dataDir = tmp();
+    const s = openLocal({ dataDir, start: false });
+    try {
+      for (const [name, [width, height]] of Object.entries(SHAPES)) {
+        const key = `assets/local/ast_${name}/original.png`;
+        const bytes = pictureFile(join(dataDir, "tmp"), width, height);
+        await s.getStorage().put(key, (async function* () { yield new Uint8Array(bytes); })(), { contentType: "image/png" });
+        // An upload whose size was never recorded.
+        await s.repository.saveAsset({ id: `ast_${name}`, ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: null, height: null, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+      }
+      expect(PINS).toHaveLength(10);
+      for (const row of PINS) {
+        const [provider, id] = row.split(" ") as ["fal" | "replicate", string];
+        const schema = (provider === "fal" ? FAL_SCHEMA_SNAPSHOT : REPLICATE_SCHEMA_SNAPSHOT)[id]!;
+        s.secrets.set(provider, Buffer.from("fake-token"));
+        const pick = { provider, id, version: null };
+        const base = createFakeProvider({ kind: provider, schemas: { [id]: schema } });
+        const captured: { input: Record<string, unknown> } = { input: {} };
+        const client: ProviderClient = { ...base, submit: async (body, signal) => { captured.input = body.input ?? {}; return base.submit(body, signal); } };
+        const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+        for (const [name, [width, height]] of Object.entries(SHAPES)) {
+          await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(id, { useAs: "edit", prompt: "Change this: warmer light.", resolution: imageResolution(schema), editSource: { assetId: `ast_${name}`, sourceJobId: "" }, keepShape: { assetId: `ast_${name}`, width: null, height: null } }) });
+          const job = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+          await handler(job, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal);
+          const label = `${row} ${name}`;
+          expect(inputProblems(captured.input, schema), label).toEqual([]);
+          const asked = shapeAsked(captured.input);
+          // The shape itself within 3%, or the model's own match where nothing it lists is that close.
+          if (asked === "match") expect(name, label).toBe("odd");
+          else expect(Math.abs(Math.log(asked! / (width / height))), label).toBeLessThan(0.03);
+        }
+      }
+    } finally { s.db.close(); }
+  }, 90_000);
+
+  // The hold follows the size, never the shape: the picture's own shape is held at the price of the same size picked any shape.
+  const PRICED = [
+    { provider: "fal" as const, id: "openai/gpt-image-2/edit", sizes: ["1080p", "1440p"] },
+    // Qwen's page prices 1K and 2K pictures: Full HD and 2K frames are both past 1K, so both are held at the 2K price.
+    { provider: "fal" as const, id: "alibaba/qwen-image-3/edit", sizes: ["1080p", "1440p"], same: true },
+    { provider: "replicate" as const, id: "google/nano-banana-2.1", sizes: ["2K", "4K"] },
+  ];
+  for (const row of PRICED) {
+    it(`${row.provider} ${row.id} holds the size asked, and covers only the default as free`, async () => {
+      const dataDir = tmp();
+      const s = openLocal({ dataDir, start: false });
+      try {
+        s.secrets.set(row.provider, Buffer.from("fake-token"));
+        const pick = { provider: row.provider, id: row.id, version: null };
+        vi.stubEnv("VITEST", "false");
+        vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("RIFF_E2E", "");
+        vi.stubEnv("RIFF_FAKE_PROVIDER", "");
+        clearProviderCache();
+        const real = createProviderClient({ key: "fake-token", kind: row.provider, fetch: (async () => new Response("down", { status: 503 })) as unknown as typeof fetch });
+        vi.unstubAllEnvs();
+        const base = createFakeProvider({ kind: row.provider });
+        const sent: Record<string, unknown>[] = [];
+        const client: ProviderClient = { ...base, getModel: (id, signal) => real.getModel(id, signal), getVersion: (id, version, signal) => real.getVersion(id, version, signal),
+          submit: async (body, signal) => { sent.push(body.input ?? {}); return base.submit(body, signal); } };
+        const held: Array<{ microUsd: number | null | undefined; free: boolean | undefined }> = [];
+        const ledger = new Proxy(s.ledger, { get: (target, key, receiver) => key === "reserve"
+          ? async (input: Parameters<typeof s.ledger.reserve>[0]) => { held.push({ microUsd: input.upToMicroUsd, free: input.atDefaultSize }); return target.reserve(input); }
+          : Reflect.get(target, key, receiver) });
+        await s.getStorage().put("assets/local/ast_p/original.png", (async function* () { yield fakeStillBytes(); })(), { contentType: "image/png" });
+        await s.repository.saveAsset({ id: "ast_p", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/ast_p/original.png", contentType: "image/png", bytes: 3, width: 1080, height: 1920, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+        const handler = createImageHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }) }));
+        const run = async (over: Record<string, unknown>) => {
+          await s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: payloadBase(row.id, { useAs: "edit", prompt: "Change this: warmer light.", editSource: { assetId: "ast_p", sourceJobId: "" }, ...over }) });
+          const job = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+          await handler(job, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(job.id, job.claimToken, update) }, new AbortController().signal);
+          return held.at(-1)!;
+        };
+        const [small, large] = row.sizes as [string, string];
+        const keptSmall = await run({ resolution: small, keepShape: { assetId: "ast_p", width: 1080, height: 1920 } });
+        const pickedSmall = await run({ resolution: small, aspectRatio: "16:9" });
+        const keptLarge = await run({ resolution: large, keepShape: { assetId: "ast_p", width: 1080, height: 1920 } });
+        const pickedLarge = await run({ resolution: large, aspectRatio: "16:9" });
+        expect(keptSmall).toEqual(pickedSmall);
+        expect(keptLarge).toEqual(pickedLarge);
+        expect(keptSmall.free).toBe(true);
+        expect(keptLarge.free).toBe(false);
+        if ("same" in row) expect(keptLarge.microUsd).toBe(keptSmall.microUsd);
+        else expect(keptLarge.microUsd!).toBeGreaterThan(keptSmall.microUsd!);
+        // The picked shape wins: 16:9 is sent, not the picture's portrait.
+        const shape = shapeAsked(sent[1]!);
+        expect(typeof shape === "number" && Math.abs(Math.log(shape / (16 / 9))) < 0.03).toBe(true);
+      } finally { s.db.close(); }
+    }, 45_000);
+  }
 });

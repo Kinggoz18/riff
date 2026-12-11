@@ -8,6 +8,7 @@ import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
 import { enqueueImproveTake, enqueuePromptImprove, withImprovedTakes } from "./improve-api.js";
 import { enqueuePlanJob } from "./plan-api.js";
+import { enqueueImageJob } from "./image-api.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -95,6 +96,98 @@ describe("improve a take", () => {
     // The Planner keeps its voice lines and lip syncs in the same list.
     const planner = await withImprovedTakes([improved, other], (id) => s.jobQueue.get(id), { keepOtherEdits: true });
     expect(planner.map((row) => [row.id, row.kind])).toEqual([["job_edit", "video"], ["job_sfx", "edit"]]);
+  });
+});
+
+describe("an improved picture keeps its own shape", () => {
+  const SHAPES = { portrait: [1080, 1920, "9:16"], square: [1024, 1024, "1:1"], odd: [1600, 1000, "16:9"] } as const;
+  async function upload(s: Awaited<ReturnType<typeof setup>>["s"], id: string, width: number | null, height: number | null) {
+    await s.repository.saveAsset({ id, ownerId: "local", kind: "image", source: "upload", storageKey: `assets/local/${id}/original`, contentType: "image/png", bytes: 1, width, height, durationSec: null, posterKey: null, createdAt: NOW });
+  }
+
+  it("an upload with no recorded aspect keeps its width and height, whatever shape it is, from Editor and Create; a Board shot keeps its film's", async () => {
+    const { s, finished, deps } = await setup();
+    // Takes are made first: a finished take is the oldest queued picture job when it is claimed.
+    const takes: Record<string, string> = {};
+    for (const name of Object.keys(SHAPES)) {
+      const [width, height] = SHAPES[name as keyof typeof SHAPES];
+      await upload(s, `ast_${name}`, width, height);
+      // A Create take whose job recorded another shape.
+      takes[name] = (await finished("image", { prompt: "a kitchen", aspectRatio: "16:9", references: [] }, { assetIds: [`ast_${name}`] })).id;
+    }
+    for (const [name, [width, height, nearest]] of Object.entries(SHAPES)) {
+      // Editor and Assets: a picture with no take behind it.
+      const loose = (await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_editor", jobId: "", assetId: `ast_${name}`, change: "warmer light" })).payload as ImagePayload;
+      expect(loose.keepShape, name).toEqual({ assetId: `ast_${name}`, width, height });
+      expect(loose.aspectRatio, name).toBe(nearest);
+      // Create: the picture's own shape is kept, not the one recorded with its take.
+      const created = (await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_create", jobId: takes[name]!, change: "warmer light" })).payload as ImagePayload;
+      expect(created.keepShape, name).toEqual({ assetId: `ast_${name}`, width, height });
+      // A Board shot's picture starts a clip of its film: it keeps the film's shape (the 9:16 the project was made at).
+      const shot = (await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_board", jobId: "", assetId: `ast_${name}`, shotId: "sht_a", change: "warmer light" })).payload as ImagePayload;
+      expect(shot.keepShape, name).toBeUndefined();
+      expect(shot.aspectRatio, name).toBe("9:16");
+      expect(shot.shotId).toBe("sht_a");
+    }
+  });
+
+  it("a picture whose size was never recorded is measured when it is sent", async () => {
+    const { s, deps } = await setup();
+    await upload(s, "ast_unknown", null, null);
+    const payload = (await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_editor", jobId: "", assetId: "ast_unknown", change: "warmer light" })).payload as ImagePayload;
+    expect(payload.keepShape).toEqual({ assetId: "ast_unknown", width: null, height: null });
+  });
+
+  it("a shape the person picks wins, and a shape that is not offered is refused", async () => {
+    const { s, deps } = await setup();
+    await upload(s, "ast_portrait", 1080, 1920);
+    const payload = (await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_editor", jobId: "", assetId: "ast_portrait", change: "warmer light", aspectRatio: "16:9" })).payload as ImagePayload;
+    expect(payload.keepShape).toBeUndefined();
+    expect(payload.aspectRatio).toBe("16:9");
+    await expect(enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_editor", jobId: "", assetId: "ast_portrait", change: "x", aspectRatio: "7:3" })).rejects.toThrow("That shape is not offered.");
+  });
+
+  it("the size asked is the size kept: the shape changes nothing about the size", async () => {
+    const { s, deps } = await setup();
+    await upload(s, "ast_portrait", 1080, 1920);
+    const payload = (await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_editor", jobId: "", assetId: "ast_portrait", change: "warmer light", resolution: "4K" })).payload as ImagePayload;
+    expect(payload.resolution).toBe("4K");
+    expect(payload.keepShape?.width).toBe(1080);
+  });
+
+  it("a reshoot of an improved picture changes the same picture again, in its own shape", async () => {
+    const { s, deps } = await setup();
+    await upload(s, "ast_portrait", 1080, 1920);
+    const job = await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_editor", jobId: "", assetId: "ast_portrait", change: "warmer light" });
+    const improved = job.payload as ImagePayload;
+    const claimed = (await s.jobQueue.claim({ kinds: ["image"] }))!;
+    expect(claimed.id).toBe(job.id);
+    await s.jobQueue.complete(claimed.id, claimed.claimToken, { assetIds: ["ast_pic"] });
+    const done = job;
+    // As Create's Reshoot sends it: the take's words, use and recorded shape, with no picture attached.
+    const again = (await enqueueImageJob({ ...deps, ownerId: "local", body: { retry: true, reshoot: done.id, groupId: "group_editor", output: "still", mode: "text", useAs: "edit", aspectRatio: improved.aspectRatio, prompt: improved.prompt, references: [] } as never })).payload as ImagePayload;
+    expect(again.editSource?.assetId).toBe("ast_portrait");
+    expect(again.keepShape).toEqual({ assetId: "ast_portrait", width: 1080, height: 1920 });
+    // Another shape picked for the reshoot wins.
+    const square = (await enqueueImageJob({ ...deps, ownerId: "local", body: { retry: true, reshoot: done.id, groupId: "group_editor", output: "still", mode: "text", useAs: "edit", aspectRatio: "1:1", prompt: improved.prompt, references: [] } as never })).payload as ImagePayload;
+    expect(square.keepShape).toBeUndefined();
+    expect(square.aspectRatio).toBe("1:1");
+  });
+
+  it("a Create edit with no shape picked keeps the first attached picture's shape; a picked shape wins", async () => {
+    const { s, deps } = await setup();
+    await upload(s, "ast_portrait", 1080, 1920);
+    const body = { groupId: "group_create", output: "still", mode: "text", useAs: "edit", prompt: "make the sky orange", references: [{ source: { type: "asset", id: "ast_portrait" }, role: "object", strength: 1 }] };
+    const kept = (await enqueueImageJob({ ...deps, ownerId: "local", body: body as never })).payload as ImagePayload;
+    expect(kept.keepShape).toEqual({ assetId: "ast_portrait", width: 1080, height: 1920 });
+    expect(kept.aspectRatio).toBe("9:16");
+    const picked = (await enqueueImageJob({ ...deps, ownerId: "local", body: { ...body, aspectRatio: "16:9" } as never })).payload as ImagePayload;
+    expect(picked.keepShape).toBeUndefined();
+    expect(picked.aspectRatio).toBe("16:9");
+    // A new picture (not an edit) with no shape is made at the default shape, as before.
+    const fresh = (await enqueueImageJob({ ...deps, ownerId: "local", body: { ...body, useAs: "keyframe" } as never })).payload as ImagePayload;
+    expect(fresh.keepShape).toBeUndefined();
+    expect(fresh.aspectRatio).toBe("16:9");
   });
 });
 
