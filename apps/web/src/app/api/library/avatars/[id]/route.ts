@@ -1,4 +1,4 @@
-import { deleteLibraryAvatar, getLibraryAvatar, httpError, patchLibraryAvatar } from "@/composition";
+import { deleteLibraryAvatar, getLibraryAvatar, httpError, patchLibraryAvatar, UNEXPECTED_ERROR } from "@/composition";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
   } catch (e) {
     const err = httpError(e);
     return Response.json(
-      { message: err.message === "Settings could not be loaded." ? "The avatar could not be saved." : err.message, hint: err.hint || "Try again." },
+      { message: err.message === UNEXPECTED_ERROR.message ? "The avatar could not be saved." : err.message, hint: err.hint || "Try again." },
       { status: err.status },
     );
   }

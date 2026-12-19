@@ -1,4 +1,4 @@
-import { httpError, listLibraryReferences, saveLibraryReference } from "@/composition";
+import { httpError, listLibraryReferences, saveLibraryReference, UNEXPECTED_ERROR } from "@/composition";
 import { pageFromUrl } from "@/settings/page-params";
 
 export const runtime = "nodejs";
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   } catch (e) {
     const err = httpError(e);
     return Response.json(
-      { message: err.message === "Settings could not be loaded." ? "The reference could not be saved." : err.message, hint: err.hint || "Try again." },
+      { message: err.message === UNEXPECTED_ERROR.message ? "The reference could not be saved." : err.message, hint: err.hint || "Try again." },
       { status: err.status },
     );
   }

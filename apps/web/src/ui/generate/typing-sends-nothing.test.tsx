@@ -30,7 +30,9 @@ beforeEach(() => {
   vi.stubGlobal("document", { hidden: false, visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal("window", { location: { href: "http://localhost/generate", search: "" }, history: { replaceState() {} }, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") { posts.push(JSON.parse(String(init.body))); return Response.json({ id: "new-take", kind: "video", status: "queued", payload: {}, progress: null, result: null, error: null, createdAt: "2026-12-11T00:00:00Z" }); }
+    // The review with the words is a form-encoded POST to the same address; every other POST here is a new take.
+    if (url === "/api/usage/estimate" && init?.method === "POST") url = `/api/usage/estimate?${String(init.body)}`;
+    else if (init?.method === "POST") { posts.push(JSON.parse(String(init.body))); return Response.json({ id: "new-take", kind: "video", status: "queued", payload: {}, progress: null, result: null, error: null, createdAt: "2026-12-11T00:00:00Z" }); }
     if (url.startsWith("/api/usage/estimate?")) {
       const asked = new URL(url, "http://localhost");
       estimates.push(asked);

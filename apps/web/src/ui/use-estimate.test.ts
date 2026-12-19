@@ -101,14 +101,27 @@ it("sends every field it is given: a voice's characters and a Planner draft's ex
   expect(new URL(fetcher.mock.calls[1]![0], "http://localhost").searchParams.get("takeShotsSec")).toBe("4,6");
 });
 
-it("the review at Let it rip sends the words; a different model or price is not the same quote", async () => {
-  const fetcher = vi.fn(async (_url: string) => Response.json({ oneTake: 2, upTo: 2, lines: [], reviewKey: "with-words" }));
+it("the review at Let it rip sends the words in the body, however long; a different model or price is not the same quote", async () => {
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ oneTake: 2, upTo: 2, lines: [], reviewKey: "with-words" }));
   vi.stubGlobal("fetch", fetcher);
-  const reviewed = await reviewEstimateNow({ kind: "video", projectId: "project-press", prompt: "Mara waves." });
-  expect(new URL(fetcher.mock.calls[0]![0], "http://localhost").searchParams.get("prompt")).toBe("Mara waves.");
+  // Longer than the 8 KB request line the proxy in front of the online service accepts.
+  const words = `Mara waves. ${"A calm, flat product screenshot with exact text. ".repeat(400)}`;
+  const reviewed = await reviewEstimateNow({ kind: "video", projectId: "project-press", prompt: words });
+  const [url, init] = fetcher.mock.calls[0]!;
+  expect(url).toBe("/api/usage/estimate");
+  expect(init?.method).toBe("POST");
+  const body = new URLSearchParams(String(init?.body));
+  expect(body.get("prompt")).toBe(words);
+  expect(body.get("projectId")).toBe("project-press");
   expect(sameQuote({ oneTake: 2, upTo: 2, lines: [], reviewKey: "with-words" }, reviewed)).toBe(true);
   expect(sameQuote({ oneTake: 2, upTo: 2, lines: [], reviewKey: "settings" }, reviewed)).toBe(false);
   expect(sameQuote({ oneTake: 1, upTo: 1, lines: [] }, { oneTake: 1, upTo: 1, lines: [] })).toBe(true);
   expect(sameQuote({ oneTake: 1, upTo: 1, lines: [] }, { oneTake: 3, upTo: 3, lines: [] })).toBe(false);
   expect(sameQuote(null, reviewed)).toBe(false);
+});
+
+it("an error page that is not Riff's own says Riff could not be reached, not that settings failed", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>520: Web server is returning an unknown error</html>", { status: 520, headers: { "Content-Type": "text/html" } })));
+  const reviewed = await reviewEstimateNow({ kind: "image", projectId: "project-press", prompt: "Five screens." });
+  expect(reviewed.reviewError).toBe("Riff could not be reached. Reload the page.");
 });

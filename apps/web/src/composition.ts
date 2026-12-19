@@ -279,8 +279,11 @@ export function httpError(e: unknown): { message: string; hint: string; status: 
     return { message: e.message, hint: e.hint, status };
   }
   console.error("[riff] unexpected request error", e);
-  return { message: "Settings could not be loaded.", hint: "Reload the page.", status: 500 };
+  return { ...UNEXPECTED_ERROR, status: 500 };
 }
+
+/** What any route says for an error it does not know. Every route uses this reader, so it names no one screen's data. */
+export const UNEXPECTED_ERROR = { message: "Something went wrong.", hint: "Reload the page." } as const;
 
 export { paidWorkNeedsBucket };
 

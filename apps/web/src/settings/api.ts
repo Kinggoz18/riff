@@ -4,6 +4,16 @@ async function readBody<T>(res: Response): Promise<T & Partial<Fail>> {
   return (await res.json().catch(() => ({}))) as T & Partial<Fail>;
 }
 
+/**
+ * A failed answer that is not Riff's own (a proxy's error page, a dropped connection) names that, never one screen's data:
+ * the same reader serves every screen.
+ */
+const UNREACHED: Fail = { message: "Riff could not be reached.", hint: "Reload the page." };
+
+function failure(data: Partial<Fail>): Fail {
+  return data.message ? { message: data.message, hint: data.hint ?? UNREACHED.hint } : UNREACHED;
+}
+
 const inflight = new Map<string, Promise<{ ok: true; data: unknown } | { ok: false } & Fail>>();
 
 export async function getJson<T>(url: string, opts?: { signal?: AbortSignal; revision?: number }): Promise<{ ok: true; data: T } | { ok: false } & Fail> {
@@ -14,7 +24,7 @@ export async function getJson<T>(url: string, opts?: { signal?: AbortSignal; rev
     const res = await fetch(url, { cache: "no-store", signal: opts?.signal });
     const data = await readBody<T>(res);
     if (!res.ok) {
-      return { ok: false, message: data.message ?? "Settings could not be loaded.", hint: data.hint ?? "Reload the page." } as const;
+      return { ok: false, ...failure(data) } as const;
     }
     return { ok: true, data } as const;
   })();
@@ -24,6 +34,20 @@ export async function getJson<T>(url: string, opts?: { signal?: AbortSignal; rev
   } finally {
     if (!opts?.signal) inflight.delete(key);
   }
+}
+
+/** A read whose fields are too long for a web address (a prompt), sent form-encoded in a POST body. */
+export async function postForm<T>(url: string, body: string, opts?: { signal?: AbortSignal }): Promise<{ ok: true; data: T } | { ok: false } & Fail> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+    cache: "no-store",
+    signal: opts?.signal,
+  });
+  const data = await readBody<T>(res);
+  if (!res.ok) return { ok: false, ...failure(data) };
+  return { ok: true, data };
 }
 
 export async function sendJson<T>(

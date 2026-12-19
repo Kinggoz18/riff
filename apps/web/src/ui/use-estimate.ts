@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ReferenceUse, Estimate } from "@riff/core";
-import { getJson } from "@/settings/api";
+import { getJson, postForm } from "@/settings/api";
 
 export type EstimateQuery = {
   kind: string;
@@ -127,7 +127,11 @@ function loadEstimate(params: string, signal: AbortSignal): Promise<Estimate | n
     const timedOut = new Promise<Estimate | null>(resolve => {
       controller.signal.addEventListener("abort", () => resolve(cancelled() ? null : failedEstimate()), { once: true });
     });
-    const request = getJson<Estimate>(`/api/usage/estimate?${params}`, { signal: controller.signal }).then((got) => {
+    // A review with the words goes in the body: a long prompt makes a web address the proxy in front of the server refuses.
+    const ask = new URLSearchParams(params).has("prompt")
+      ? postForm<Estimate>("/api/usage/estimate", params, { signal: controller.signal })
+      : getJson<Estimate>(`/api/usage/estimate?${params}`, { signal: controller.signal });
+    const request = ask.then((got) => {
       if (controller.signal.aborted) return cancelled() ? null : failedEstimate();
       if (!got.ok) return { oneTake: null, upTo: null, lines: [], reviewError: `${got.message} ${got.hint}` };
       cache.set(params, { at: Date.now(), value: got.data });
