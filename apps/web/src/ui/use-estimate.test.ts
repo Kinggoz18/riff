@@ -125,3 +125,18 @@ it("an error page that is not Riff's own says Riff could not be reached, not tha
   const reviewed = await reviewEstimateNow({ kind: "image", projectId: "project-press", prompt: "Five screens." });
   expect(reviewed.reviewError).toBe("Riff could not be reached. Reload the page.");
 });
+
+it("a quote with long lists and no words goes in the body too; a short one stays a GET", async () => {
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ oneTake: 1, upTo: 1, lines: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  const shotIds = Array.from({ length: 50 }, (_, at) => `shot_01MA7BFW45XHZMT7W2QV59BB${String(at).padStart(2, "0")}`);
+  const castIds = Array.from({ length: 50 }, (_, at) => `cast_01MA7BFW45XHZMT7W2QV59BB${String(at).padStart(2, "0")}`);
+  await reviewEstimateNow({ kind: "plan", shotIds, castIds, durationsSec: shotIds.map(() => 4) });
+  const [url, init] = fetcher.mock.calls[0]!;
+  expect(url).toBe("/api/usage/estimate");
+  expect(init?.method).toBe("POST");
+  expect(new URLSearchParams(String(init?.body)).get("shotIds")?.split(",")).toHaveLength(50);
+  await reviewEstimateNow({ kind: "video", durationSec: 6 });
+  expect(String(fetcher.mock.calls[1]![0])).toMatch(/^\/api\/usage\/estimate\?/);
+  expect(fetcher.mock.calls[1]![1]?.method).toBeUndefined();
+});

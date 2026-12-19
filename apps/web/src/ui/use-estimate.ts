@@ -65,6 +65,8 @@ export type EstimateQuery = {
 };
 
 export const ESTIMATE_TIMEOUT_MS = 15_000;
+/** Past this, a quote is sent as a POST body, well inside what any proxy accepts in a web address. */
+const GET_MAX_CHARS = 2_000;
 const cache = new Map<string, { at: number; value: Estimate }>();
 const inflight = new Map<string, Shared>();
 const failedEstimate = (): Estimate => ({ oneTake: null, upTo: null, lines: [], reviewError: "Inputs and cost could not be checked. Reload the page." });
@@ -127,8 +129,9 @@ function loadEstimate(params: string, signal: AbortSignal): Promise<Estimate | n
     const timedOut = new Promise<Estimate | null>(resolve => {
       controller.signal.addEventListener("abort", () => resolve(cancelled() ? null : failedEstimate()), { once: true });
     });
-    // A review with the words goes in the body: a long prompt makes a web address the proxy in front of the server refuses.
-    const ask = new URLSearchParams(params).has("prompt")
+    // The words, or any long quote (many shots, cast or references), go in the body: the proxy in front of the server refuses
+    // a web address past 8 KB, and the lists that make a quote long follow the model, so they have no ceiling of their own.
+    const ask = params.length > GET_MAX_CHARS || new URLSearchParams(params).has("prompt")
       ? postForm<Estimate>("/api/usage/estimate", params, { signal: controller.signal })
       : getJson<Estimate>(`/api/usage/estimate?${params}`, { signal: controller.signal });
     const request = ask.then((got) => {
