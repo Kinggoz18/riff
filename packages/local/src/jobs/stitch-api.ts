@@ -213,7 +213,7 @@ export async function enqueueFinalStitch(opts: {
     if (shot.kept) { clips.push({ shotId: shot.shotId, assetId: shot.kept, inMs: shot.inMs, outMs: shot.outMs }); continue; }
     const hd = jobs.find(job => {
       const p = job.payload as VideoPayload;
-      return p.projectId === project.id && p.shotId === shot.shotId && p.quality === "final" && (!run || runKey(p.hdRun) === runKey(run)) && job.status === "succeeded";
+      return p.projectId === project.id && (p.shotId === shot.shotId || p.shotGroup?.shotIds.includes(shot.shotId)) && p.quality === "final" && (!run || runKey(p.hdRun) === runKey(run)) && job.status === "succeeded";
     });
     const assetId = (hd?.result as { assetId?: string } | null)?.assetId;
     if (!assetId) return null;

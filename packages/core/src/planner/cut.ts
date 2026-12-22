@@ -139,7 +139,10 @@ export function planHd(shots: readonly CutShot[], jobs: readonly CutJob[]): HdPl
   }
   /** The HD clip a shot has: the one in the cut, or the one made since from the draft in it. */
   const inHd = (row: Row) => (row.clip?.hd ? row.clip : row.now?.hd ? row.now : null);
-  const make = found.rows.filter((row) => !inHd(row)), stuck = make.filter((row) => !row.clip?.draft).map((row) => row.shotId);
+  // Several shots sent as one clip share its draft: the first of them is made, and the others are parts of what it makes.
+  const drafted = new Set<string>();
+  const within = new Set(found.rows.filter((row) => { const draft = inHd(row) ? null : row.clip?.draft; if (!draft) return false; if (drafted.has(draft)) return true; drafted.add(draft); return false; }));
+  const make = found.rows.filter((row) => !inHd(row) && !within.has(row)), stuck = make.filter((row) => !row.clip?.draft).map((row) => row.shotId);
   if (!make.length) return { problem: { message: "Every clip in this film is in HD already.", hint: filmCut(shots, jobs).finished ? "Download the film." : "Join the cut to finish it." } };
   if (stuck.length) {
     const one = stuck.length === 1;
@@ -147,6 +150,6 @@ export function planHd(shots: readonly CutShot[], jobs: readonly CutJob[]): HdPl
   }
   return {
     cut: found.cut, make: make.map((row) => row.shotId),
-    run: found.rows.map((row) => ({ shotId: row.shotId, draftJobId: row.clip!.draft ?? row.clip!.job, inMs: row.inMs, outMs: row.outMs, ...(inHd(row) ? { kept: inHd(row)!.asset } : {}) })),
+    run: found.rows.map((row) => ({ shotId: row.shotId, draftJobId: row.clip!.draft ?? row.clip!.job, inMs: row.inMs, outMs: row.outMs, ...(inHd(row) ? { kept: inHd(row)!.asset } : {}), ...(within.has(row) ? { within: true as const } : {}) })),
   };
 }

@@ -746,7 +746,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   // HD makes the clips of the joined cut that are not in HD yet, and joins them with the ones that are.
   const hd = planHd(shots, jobs);
   const hdShots = hd.problem ? shots : shots.filter(shot => hd.make.includes(shot.id));
-  const hdKept = shots.length - hdShots.length;
+  const hdKept = hd.problem ? 0 : hd.run.filter(row => row.kept).length;
   const sound = data?.sound ?? null;
   // Captions follow the film's setting, else its format's: the Watch preview and the joined cut agree.
   const captionsOn = sound?.captions ?? planTemplate(format)?.captions ?? false;
@@ -859,7 +859,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     setScopeAsk(true);
   }
 
-  const scopeText = isPlanning ? `Plan from your ${pasted.kind === "script" ? "script" : "brief"}${shots.length ? " · replaces the shot list" : ""}` : renderOutput === "draft" && (generation?.body.action === "render" || generation?.body.action === "missing-pictures") ? draftScopeLine(scopeKind, scopedShots, shots.length).scope : effectiveRenderOutput === "hd" && hdKept ? `Scope: ${hdShots.length} of ${shots.length} shots, not in HD yet` : renderOutput === "draft" || renderOutput === "hd" ? `Scope: whole sequence · ${shots.length} ${shots.length === 1 ? "shot" : "shots"}` : renderOutput === "pick" ? `Scope: ${pickedList.length} of ${shots.length} ${shots.length === 1 ? "shot" : "shots"} selected` : renderOutput === "chain" ? `Scope: shot ${targetIndex + 1} and the ${dependentShots.length} that continue` : (renderOutput === "resume" || renderOutput === "from") ? `Scope: shot ${targetIndex + 1} onward · ${remainingShots.length} ${remainingShots.length === 1 ? "shot" : "shots"}` : `Scope: shot ${targetIndex + 1} only`;
+  const scopeText = isPlanning ? `Plan from your ${pasted.kind === "script" ? "script" : "brief"}${shots.length ? " · replaces the shot list" : ""}` : renderOutput === "draft" && (generation?.body.action === "render" || generation?.body.action === "missing-pictures") ? draftScopeLine(scopeKind, scopedShots, shots.length).scope : effectiveRenderOutput === "hd" && hdKept ? `Scope: ${shots.length - hdKept} of ${shots.length} shots, not in HD yet` : renderOutput === "draft" || renderOutput === "hd" ? `Scope: whole sequence · ${shots.length} ${shots.length === 1 ? "shot" : "shots"}` : renderOutput === "pick" ? `Scope: ${pickedList.length} of ${shots.length} ${shots.length === 1 ? "shot" : "shots"} selected` : renderOutput === "chain" ? `Scope: shot ${targetIndex + 1} and the ${dependentShots.length} that continue` : (renderOutput === "resume" || renderOutput === "from") ? `Scope: shot ${targetIndex + 1} onward · ${remainingShots.length} ${remainingShots.length === 1 ? "shot" : "shots"}` : `Scope: shot ${targetIndex + 1} only`;
   const readyDrafts = shots.filter(shot => videoJobFor(data?.jobs ?? [], shot.id, shot.latestGenerationId)?.status === "succeeded").length;
   const outputWord: Record<string, string> = { draft: "Draft clips", hd: "HD clips", pick: "Selected shots", reshoot: "New take", from: "Redo from here", chain: "Redo and what continues", resume: "Resume", score: "New score" };
   const moreOptions: Array<{ value: RenderOutput; label: string }> = [

@@ -75,6 +75,16 @@ describe("what Make it HD makes", () => {
     expect("run" in plan && plan.run![1]).not.toHaveProperty("kept");
   });
 
+  it("one clip for the shots that were sent as one, each keeping its own part of it", () => {
+    const shotIds = ["a", "b"], shared = job("g", "video", { shotId: "a", quality: "draft", shotGroup: { shotIds, trims: [] } }, made("g"));
+    const joined = { ...cut("cut1", [["a", "g"], ["b", "g"], ["c", "c1"]]), payload: { projectId: "p", quality: "draft", shotIds: ["a", "b", "c"], clips: [{ shotId: "a", assetId: "file-g", inMs: 0, outMs: 4000 }, { shotId: "b", assetId: "file-g", inMs: 4000, outMs: 9000 }, { shotId: "c", assetId: "file-c1", inMs: 0, outMs: null }] } };
+    const plan = planHd(film({ a: "g", b: "g", c: "c1" }), [shared, drafts[2]!, joined]);
+    expect(plan).toMatchObject({ make: ["a", "c"], run: [{ shotId: "a", draftJobId: "g", inMs: 0, outMs: 4000 }, { shotId: "b", within: true, inMs: 4000, outMs: 9000 }, { shotId: "c", draftJobId: "c1" }] });
+    // Made in HD, the one clip is the clip of both, and only the third shot is left.
+    const big = job("gh", "video", { shotId: "a", quality: "final", draftSha256: "sha-g", shotGroup: { shotIds, trims: [] } }, made("gh"));
+    expect(planHd(film({ a: "gh", b: "gh", c: "c1" }), [shared, drafts[2]!, joined, big])).toMatchObject({ make: ["c"], run: [{ shotId: "a", kept: "file-gh" }, { shotId: "b", kept: "file-gh", inMs: 4000 }, { shotId: "c" }] });
+  });
+
   it("only what a run that stopped had left, from the same cut", () => {
     // The first shot's HD was made; the second one's failed, so the third was never asked for.
     const jobs = [...drafts, first, hd("ha", "a", "a1"), { ...hd("hb", "b", "b1"), status: "failed", result: null }];
