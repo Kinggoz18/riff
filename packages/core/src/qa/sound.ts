@@ -124,7 +124,7 @@ export function soundChecks(measures: SoundMeasures, expect: SoundExpect): Sound
     out.push({ id: "silence", problem: `${Math.round(measures.silenceShare * 100)}% of the cut is dead silent, up to ${measures.longestSilenceSec.toFixed(1)} s at a time.` });
   }
   if (measures.lufs !== null && Math.abs(measures.lufs - expect.target) > LOUDNESS_TOLERANCE) {
-    out.push({ id: "loudness", problem: `The cut plays at ${measures.lufs.toFixed(1)} LUFS; it should be near ${expect.target}.` });
+    out.push({ id: "loudness", problem: `This cut is ${measures.lufs < expect.target ? "quieter" : "louder"} than most videos online.` });
   }
   if (expect.hook && expect.firstVoiceMs !== null && expect.firstVoiceMs > HOOK_VOICE_MS) {
     out.push({ id: "hook", problem: `The first words come at ${(expect.firstVoiceMs / 1000).toFixed(1)} s: this format opens on the voice.` });

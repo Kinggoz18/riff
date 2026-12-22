@@ -66,7 +66,7 @@ describe("the free checks on a cut's sound", () => {
     expect(draft.map((row) => row.id)).toEqual(["sync", "silence", "loudness", "hook"]);
     const synced = soundChecks({ durationSec: 26.2, silenceShare: 0.64, longestSilenceSec: 6.2, lufs: -25.6 }, { ...hookAd, firstVoiceMs: 6200, unsynced: 0 });
     expect(synced.map((row) => row.id)).toEqual(["silence", "loudness", "hook"]);
-    expect(synced.map((row) => row.problem).join(" ")).toMatch(/64% of the cut is dead silent.*-25\.6 LUFS.*6\.2 s/);
+    expect(synced.map((row) => row.problem).join(" ")).toMatch(/64% of the cut is dead silent.*quieter than most videos online.*6\.2 s/);
   });
   it("a cut with a bed, at the platform's loudness, that opens on the voice passes", () => {
     expect(soundChecks({ durationSec: 30, silenceShare: 0, longestSilenceSec: 0, lufs: -14.4 }, { ...hookAd, firstVoiceMs: 350, unsynced: 0 })).toEqual([]);

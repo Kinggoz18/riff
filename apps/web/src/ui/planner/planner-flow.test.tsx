@@ -267,3 +267,18 @@ it("says which later shots keep their takes only when the run leaves them out", 
   await click("Cancel"); await generationOption("Redo from the selected shot"); await primary();
   expect(text(view.root)).not.toContain("keeps its take");
 });
+
+it("hands over a film whose HD cut is made, with nothing more to pay, until a clip in it changes", async () => {
+  const at = (iso: string) => ({ createdAt: iso });
+  data.jobs = [{ id: "hd-cut", approved: false, kind: "stitch", status: "succeeded", payload: { shotIds: data.shots.map(shot => shot.id), quality: "final" }, result: { assetId: "hd-film" }, progress: null, error: null, ...at("2027-01-02T00:00:00.000Z") } as never, ...data.jobs.map(job => ({ ...job, ...at("2027-01-01T00:00:00.000Z") }))] as never;
+  await mount(); await click("Board");
+  const film = () => view.root.findAll(node => node.type === "a" && node.props["data-film-made"] !== undefined);
+  expect(film()[0]!.props.href).toBe("/api/media/hd-film?download=1");
+  expect(text(view.root)).not.toContain("Make it HD"); expect(text(view.root)).not.toContain("Then HD");
+  // HD again is still there for someone who asks for it, with its price.
+  await generationOption("HD clips"); expect(film()).toEqual([]); expect(dock()).toContain("HD clips");
+  await act(async () => view.unmount());
+  // A shot made again since: that film is no longer this one.
+  Object.assign(data.jobs.find(job => job.id === "video-shot-1")!, at("2027-01-03T00:00:00.000Z"));
+  await mount(); await click("Board"); expect(film()).toEqual([]); expect(dock()).toContain("Make it HD");
+});
