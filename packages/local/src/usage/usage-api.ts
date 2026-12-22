@@ -186,15 +186,17 @@ export async function usageHeaderTotal(opts: {
       if (job.kind === "video" || job.kind === "image" || job.kind === "recast" || job.kind === "plan") count += 1;
       if (recorded.has(job.id) || free?.has(job.id)) continue;
       if (!opts.rates || !opts.settings) continue;
-      const payload = job.payload as { durationSec?: number; quality?: string; n?: number };
+      const payload = job.payload as { durationSec?: number; quality?: string; n?: number; model?: string; resolution?: string };
       const durationSec = typeof payload.durationSec === "number" ? payload.durationSec : 4;
       if (!["video", "image"].includes(job.kind)) continue;
+      // Priced as it was sent, on its own model at its own size: a model can ask four times as much for its largest size.
+      const own = payload.model?.trim(), size = payload.resolution ? { resolution: payload.resolution } : {};
       const jobEst: EstimateJob =
         job.kind === "image"
-          ? { kind: "image", count: typeof payload.n === "number" && payload.n >= 1 ? Math.floor(payload.n) : 1, model: models.image }
+          ? { kind: "image", count: typeof payload.n === "number" && payload.n >= 1 ? Math.floor(payload.n) : 1, model: own || models.image, ...size }
           : payload.quality === "final"
-            ? { kind: "hd", durationSec, finalModel: models.final }
-            : { kind: "video", durationSec, previewModel: models.preview, finalModel: models.final };
+            ? { kind: "hd", durationSec, finalModel: own || models.final, ...size }
+            : { kind: "video", durationSec, previewModel: own || models.preview, finalModel: models.final, ...size };
       const est = estimate(jobEst, opts.rates, opts.settings);
       if (est.oneTake !== null) {
         inFlight += est.oneTake;

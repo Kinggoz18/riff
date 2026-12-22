@@ -114,6 +114,19 @@ it("counts finished unreported costs at their estimate and excludes local jobs f
   } finally { s.db.close(); }
 });
 
+it("counts a running clip on its own model at the size it was sent at", async () => {
+  const s = openLocal({ dataDir: tmp(), start: false });
+  try {
+    const sized = "kwaivgi/kling-v4.5-preview";
+    const rates = { [sized]: { model: sized, microUsd: 197_000, unit: "second" as const, tariffs: { usd_per_second_480p: "0.049", usd_per_second_1080p: "0.197" } }, other: { model: "other", microUsd: 900_000, unit: "second" as const } };
+    const running = (payload: object) => ({ list: async () => ({ items: [{ id: "clip", kind: "video", status: "running", payload: { durationSec: 12, ...payload } }], nextCursor: null }) }) as unknown as import("@riff/core").JobQueue;
+    const { usageHeaderTotal } = await import("./usage-api.js");
+    const total = (payload: object) => usageHeaderTotal({ ownerId: "local", usage: s.usage, queue: running(payload), rates, settings: { autoReshoot: false, maxReshoots: 2, autoRetry: false, maxRetries: 3, perJobCalls: 8 }, models: { preview: "other", final: "other", image: "other" } });
+    expect(await total({ quality: "draft", model: sized, resolution: "480p" })).toEqual({ microUsd: 588_000, estimated: true, running: true, count: 1 });
+    expect(await total({ quality: "final", model: sized, resolution: "1080p" })).toMatchObject({ microUsd: 2_364_000 });
+  } finally { s.db.close(); }
+});
+
 it("keeps a finished call with no estimate and no reported cost at zero", async () => {
   const s = openLocal({ dataDir: tmp(), start: false });
   try {
