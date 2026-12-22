@@ -213,7 +213,7 @@ describe("face routing", () => {
     } catch (e) {
       expect(isRiffError(e, "invalid_input")).toBe(true);
       if (isRiffError(e)) {
-        expect(e.message).toContain("does not accept these inputs");
+        expect(e.message).toContain("takes no reference pictures");
         expect(e.message).toContain("could not load its input schema");
         expect(e.hint).toMatch(/Settings/);
       }

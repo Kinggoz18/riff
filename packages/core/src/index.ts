@@ -50,7 +50,7 @@ export type { ProviderKind } from "./provider/models.js";
 export { BUNDLED_PROVIDERS, isBundledModule, registerBundledProvider, unregisterBundledProvider, type BundledProvider } from "./provider/bundled.js";
 export { LOCAL_MODULE, LOCAL_NO_KEY, LOCAL_VERSION, LOCAL_MODEL_KINDS, createLocalAdapter, listLocalServerModels, localAddress, localHost, localPresets, localRoles, localSchema, parseLocalConfig, sizeForShape, type LocalConfig, type LocalModel, type LocalModelKind } from "./provider/local/adapter.js";
 export { providerDescriptor, providerDescriptors, registerProvider, unregisterProvider, type ProviderClientContext, type ProviderDescriptor } from "./provider/registry.js";
-export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef } from "./provider/models.js";
+export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef, taskTwin } from "./provider/models.js";
 export { estimateVideo, estimateForModel, PIXEL_PRICE_FALLBACK } from "./provider/rates.js";
 export { REPLICATE_LISTED_RATES, replicateListedRates, replicatePageTiers, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates, falCallRates, hasListedPrice } from "./provider/listed-prices.js";
 export { FAL_PRICES } from "./provider/fal/adapter.js";
@@ -179,6 +179,7 @@ export {
   schemaScalar,
   assignSchemaScalar,
   REPLICATE_CLIP_LIMITS,
+  picturesBeforeReferences,
 } from "./provider/schema.js";
 export type { ModelCapabilities, OpenApiSchema, JsonSchema } from "./provider/schema.js";
 export type { CatalogModel, CostBasis, RoleOption, Prediction, PredictionMetrics, PredictionStatus, PredictionUrls } from "./provider/models.js";
@@ -419,7 +420,7 @@ export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, script
 export { clipText } from "./planner/clip.js";
 export { clipDroppable, directionLine } from "./jobs/clip-fit.js";
 export { learnPictureLimit, learnedEndFrameRoom, forgetLearnedLimits, END_FRAME_PICTURES_HINT } from "./provider/learned-limits.js";
-export { openingCast, sharedSpots, withSpotsApart, withoutFigures, withEmptyOpening, openingCastLine, NOBODY_YET_LINE } from "./planner/open.js";
+export { framesShowCast, openingCast, sharedSpots, withSpotsApart, withoutFigures, withEmptyOpening, openingCastLine, NOBODY_YET_LINE } from "./planner/open.js";
 export { CAST_LINE } from "./planner/names.js";
 export { parsePlan, plannerSystem, plannerCameraIds, PLANNER_MAX_SHOTS, PLANNER_LENSES } from "./planner/parse.js";
 export type { PlannedShot, PlannedCharacter } from "./planner/parse.js";
@@ -451,7 +452,7 @@ export {
 } from "./planner/mood-lighting.js";
 export { planWithRepair, firstPlanPrompt, repairPlanPrompt } from "./planner/repair.js";
 export type { PlanCall, PlanResult } from "./planner/repair.js";
-export { resolveAtNames, mergeReferences, keepValidLinks, castEntries, castLine, castForShot, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, ARRIVE_LOOK, LATER_LOOK, arrivingOf, usesAvatar } from "./planner/names.js";
+export { resolveAtNames, mergeReferences, keepValidLinks, castEntries, castLine, castForShot, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, ARRIVE_LOOK, LATER_LOOK, lookFromLastFrame, arrivingOf, usesAvatar } from "./planner/names.js";
 export type { NameLookup, CastEntry } from "./planner/names.js";
 export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, withoutPicturedLooks, PICTURED_LOOK_RULE } from "./planner/people.js";
 export type { People, PlanPerson, Person } from "./planner/people.js";
@@ -491,7 +492,8 @@ export { videoSettingsForModel, constrainVideoInput, hasVeoReferenceImages, VEO_
 
 export { videoLimitsFromSchema, resolutionPixels } from "./provider/schema.js";
 export type { VideoLimits, SourceClipLimits, VideoOutputLimits } from "./provider/schema.js";
-export { resolveVideoModel, assertVideoModel, videoModelProblem, videoReferenceRoom, referencesWithEndFrame, stepInputProblem } from "./provider/video-route.js";
+export { referenceRoomLine, noRoomLine } from "./provider/reference-room.js";
+export { resolveVideoModel, assertVideoModel, videoModelProblem, videoReferenceRoom, referencesWithEndFrame, sendsFramesAlone, endpointForInputs, stepInputProblem } from "./provider/video-route.js";
 export type { VideoNeed, VideoSource, VideoRouteError } from "./provider/video-route.js";
 export { cosine, bankMatch, linkPersonFrame, collapsePersonTracks, syntheticSubject, PERSON_MATCH_FLOOR, IDENTITY_MARGIN } from "./persons/tracks.js";
 export type { Box, PersonObservation, PersonTrack, PersonAnalysis, PresenceMark, ObservationKind } from "./persons/tracks.js";

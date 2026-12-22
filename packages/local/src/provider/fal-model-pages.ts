@@ -3,10 +3,11 @@ import { CUTOUT_MODELS, FAL_LISTED_RATES, FAL_PAGE_BASE, MATTE_MODELS, RECAST_MO
 
 /**
  * The Fal endpoints Riff pins, offers or names, beyond what `falModelIds` adds from the code (every Fal pin, Recast model,
- * background-removal model and hand-kept price): the models a service deployment's roster offers that no pin names.
+ * background-removal model and hand-kept price): the models a service deployment's roster offers that no pin names, and a
+ * pinned model's endpoint for the other task (`taskTwin`), which a clip made from words alone runs on.
  */
 export const FAL_OFFERED_IDS = [
-  "bria/rmbg-3", "bria/video/background-removal/v3", "fal-ai/bria/background/remove",
+  "bria/rmbg-3", "bria/video/background-removal/v3", "fal-ai/bria/background/remove", "kling/v4.5-preview/text-to-video",
 ] as const;
 
 /** Every Fal endpoint whose page the tool reads, sorted. Add a model to `FAL_OFFERED_IDS` (or pin it), then run the tool. */

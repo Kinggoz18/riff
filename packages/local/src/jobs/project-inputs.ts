@@ -1,4 +1,4 @@
-import { invalidInput, namedCast, namesOwnPlace, parseWorld, type ProjectMemory, type ReferenceUse, type Repository } from "@riff/core";
+import { invalidInput, namedCast, namesOwnPlace, noRoomLine, parseWorld, type ProjectMemory, type ReferenceUse, type Repository } from "@riff/core";
 import { freezeReferenceUses } from "./library-api.js";
 
 /**
@@ -51,7 +51,7 @@ export function attachProjectCast(memory: ProjectMemory | null, text: string, on
     const pictures = item.references.filter(use => !sent.has(key(use)));
     if (pictures.length && members + 1 > cap) {
       excluded.push(item.name);
-      if (named.has(item.name)) return { references, excluded, blocked: `${item.name} is named in the shot but this model takes only ${cap} ${cap === 1 ? "picture" : "pictures"}.` };
+      if (named.has(item.name)) return { references, excluded, blocked: noRoomLine(item.name, cap) };
       continue;
     }
     if (pictures.length) members += 1;
@@ -61,8 +61,18 @@ export function attachProjectCast(memory: ProjectMemory | null, text: string, on
   return { references, excluded };
 }
 
+/**
+ * Whether a take's start picture stands for the people its words name: the person chose that picture and attached no one by
+ * hand. A model that takes no pictures of people then makes the take from it. Someone attached or chosen by hand still needs a
+ * model that takes them.
+ */
+export function pictureStandsForCast(take: { startImageAssetId?: unknown; references?: readonly unknown[]; selectedIds?: readonly string[] }): boolean {
+  return Boolean(take.startImageAssetId) && !take.references?.length && !take.selectedIds?.length;
+}
+
 /** Cost review uses the same resolved pictures and priority as the eventual compile. It never spends. */
-export async function projectReviewInputs(opts: Parameters<typeof projectInputs>[0] & { cap: number; selectedIds?: string[] }) {
+export async function projectReviewInputs(opts: Parameters<typeof projectInputs>[0] & { cap: number; selectedIds?: string[]; /** The clip's start picture, when it has one. */ startImageAssetId?: string | null }) {
+  if (opts.cap === 0 && pictureStandsForCast(opts)) return [];
   const data = await projectInputs({ ...opts, scope: opts.scope ?? "own" });
   const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: data.references, cap: Number.MAX_SAFE_INTEGER });
   const attached = attachProjectCast(data.memory, opts.text, oneOff, opts.cap, opts.selectedIds, (opts.scope ?? "own") !== "own");

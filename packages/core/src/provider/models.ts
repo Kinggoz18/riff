@@ -95,6 +95,17 @@ export function splitModelRef(ref: string): { id: string; version: string | null
   return { id, version };
 }
 
+/**
+ * The same model's endpoint for the other task, where a provider splits one model by what it starts from:
+ * `…/text-to-video` and `…/image-to-video` are one model. Null for an id that names neither.
+ */
+export function taskTwin(id: string): string | null {
+  const key = splitModelRef(id).id || id;
+  if (/\/text-to-video$/.test(key)) return key.replace(/text-to-video$/, "image-to-video");
+  if (/\/image-to-video$/.test(key)) return key.replace(/image-to-video$/, "text-to-video");
+  return null;
+}
+
 export type CatalogModel = {
   id: string;
   name: string;

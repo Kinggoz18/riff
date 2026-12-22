@@ -8,7 +8,7 @@ import { FALLBACK_MAX_SEC } from "./output-settings.js";
 import { faceSwapMessage, modelIdKey, realFacesOf, shortModelName } from "./real-faces.js";
 import { providerPresets } from "./presets.js";
 import { fitDurationToModel } from "../planner/fit.js";
-import type { CatalogModel } from "./models.js";
+import { taskTwin, type CatalogModel } from "./models.js";
 import type { ProviderClient } from "./types.js";
 
 export type VideoSource = { durationSec: number; bytes?: number; width?: number | null; height?: number | null; fps?: number | null };
@@ -33,8 +33,29 @@ export function videoReferenceRoom(model: CatalogModel, withClip: boolean, withE
   const beside = withEndFrame ? referencesWithEndFrame(model) ?? Infinity : Infinity;
   // Elements carry several pictures each; only a stated with-clip total limits them.
   if ("elements" in inputProps(model.schema)) return Math.min(guide ?? Infinity, beside);
-  const ordinary = model.caps.referenceImageMax ?? (model.caps.imageIn && !model.caps.imagesIn ? 1 : null);
+  // A model with no picture field takes none; one with a single picture field takes one there; a list with no limit takes any.
+  const ordinary = model.caps.referenceImageMax ?? (model.caps.imagesIn ? null : model.caps.imageIn ? 1 : 0);
   return Math.min(ordinary ?? Infinity, guide ?? Infinity, beside);
+}
+
+/**
+ * Whether this clip is sent its frames and none of its cast's pictures: the model takes no reference pictures, the clip starts
+ * from a picture, and its frames already show everyone in it (`framesShowCast`, set for a planned shot). The pictures of the
+ * cast would only repeat what the first frame shows, so they are no reason to leave the model the person chose.
+ */
+export function sendsFramesAlone(model: CatalogModel, visual: Pick<VisualNeed, "startUrl" | "framesShowCast" | "guideUrl" | "sourceUrl">): boolean {
+  return Boolean(visual.framesShowCast && visual.startUrl) && videoReferenceRoom(model, Boolean(visual.guideUrl || visual.sourceUrl)) === 0;
+}
+
+/** An endpoint that animates a picture and makes nothing from words alone, told by the name providers give the task. */
+const animatesPictureOnly = (id: string) => /\/image-to-video$/.test(modelIdKey(id));
+
+/**
+ * The same model's endpoint for these inputs, where a provider splits one model by task (`taskTwin`): words alone go to
+ * `text-to-video`, a start picture to `image-to-video`. Null when the picked endpoint already takes them.
+ */
+export function endpointForInputs(id: string, visual: Pick<VisualNeed, "startUrl" | "lastUrl">): string | null {
+  return Boolean(visual.startUrl || visual.lastUrl) === animatesPictureOnly(id) ? null : taskTwin(id);
 }
 
 /**
@@ -54,16 +75,19 @@ export function videoModelProblem(model: CatalogModel, need: VideoNeed): string 
   if (publishedLongest === null && (need.durationSec ?? 0) > FALLBACK_MAX_SEC) return `publishes no longest output, so Riff allows up to ${FALLBACK_MAX_SEC} s`;
   if (model.caps.sourceClip.max === null && model.caps.sourceClip.totalMax === null && (need.sources ?? []).some((clip) => clip.durationSec > FALLBACK_MAX_SEC)) return `publishes no clip length, so Riff allows reference clips up to ${FALLBACK_MAX_SEC} s`;
   const props = inputProps(model.schema);
+  // A clip that starts from words alone has nothing for an endpoint that only animates a picture.
+  if (animatesPictureOnly(model.id) && !need.visual.startUrl && !need.visual.lastUrl) return "needs a start picture";
   if (need.visual.startUrl && !["start_image", "start_image_url", "first_frame", "first_frame_image", "start_frame", "image", "image_url"].some(key => key in props)) return "does not accept a start frame";
   const imageCap = videoReferenceRoom(model, Boolean(need.visual.guideUrl || need.visual.sourceUrl));
-  if (Number.isFinite(imageCap) && need.visual.identity.length > imageCap) return `accepts ${imageCap} reference images; this request has ${need.visual.identity.length}`;
+  const framesAlone = sendsFramesAlone(model, need.visual);
+  if (!framesAlone && Number.isFinite(imageCap) && need.visual.identity.length > imageCap) return imageCap === 0 ? "takes no reference pictures" : `accepts ${imageCap} reference images; this request has ${need.visual.identity.length}`;
   const clips = need.sources ?? [];
   const source = model.caps.sourceClip;
   if (need.visual.sourceUrl && source.count === 0) return "does not accept a source clip";
   if (need.visual.guideUrl && source.count === 0 && !model.caps.acceptsReferenceVideo && !model.caps.videoIn) {
     return "does not accept a motion guide";
   }
-  if (!schemaTakesVisuals(model.schema, need.visual)) return `does not accept these inputs (${need.visual.identity.length} reference images)`;
+  if (!schemaTakesVisuals(model.schema, framesAlone ? { ...need.visual, identity: [] } : need.visual)) return `does not accept these inputs (${need.visual.identity.length} reference images)`;
   if (source.count === 0) {
     if (need.durationSec !== undefined) {
       const output = model.caps.output;
@@ -149,6 +173,13 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   const lengthOn = (model: CatalogModel) => (opts.fitLength && opts.need.durationSec !== undefined ? fitDurationToModel(opts.need.durationSec, model.caps.output) : opts.need.durationSec);
   const faces = need.visual.hasPhotorealFace || (!need.visual.drawnCast && need.visual.identity.some(slot => slot.role === "identity")) || Boolean(opts.rejectedIds?.length);
   const rejected = new Set((opts.rejectedIds ?? []).map(modelIdKey));
+  // One model split over endpoints by task is one choice: the endpoint that takes these inputs is used, and nothing has moved.
+  const twin = need.visual.identity.length || need.visual.guideUrl || need.visual.sourceUrl ? null : endpointForInputs(opts.pick.id, need.visual);
+  if (twin && !rejected.has(twin) && !rejected.has(opts.pick.id)) {
+    const pick: RolePick = { provider: opts.pick.provider, id: twin, version: null };
+    const model = await loadRoleModel(opts.client, pick).catch(() => null);
+    if (model && !videoModelProblem(model, need) && !(faces && realFacesOf(pick.provider, pick.id).value === "no")) return { pick, model, note: null as string | null, reason: null as string | null, durationSec: lengthOn(model) };
+  }
   const currentFaces = realFacesOf(opts.pick.provider, opts.pick.id).value;
   const currentProblem = videoModelProblem(opts.model, need);
   const kept = { pick: opts.pick, model: opts.model, note: null as string | null, reason: null as string | null, durationSec: lengthOn(opts.model) };
@@ -162,7 +193,10 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
     if (seen.has(pin.id) || rejected.has(pin.id) || (faces && realFacesOf(pin.provider, pin.id).value === "no")) continue;
     seen.add(pin.id);
     try {
-      const model = pin.id === opts.pick.id ? opts.model : await loadRoleModel(opts.client, pin);
+      // A model split over endpoints by task is tried on the one that takes these inputs, never refused for its twin.
+      const other = pin.id === opts.pick.id ? null : endpointForInputs(pin.id, need.visual);
+      if (other && rejected.has(other)) continue;
+      const model = pin.id === opts.pick.id ? opts.model : await loadRoleModel(opts.client, other ? { provider: pin.provider, id: other, version: null } : pin);
       const problem = videoModelProblem(model, need);
       if (problem) { problems.push(`${shortModelName(pin.id)} ${problem}.`); continue; }
       const picks = pickResolutions(model.caps);
@@ -170,7 +204,7 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
       const target = need.quality === "draft" ? "480p" : need.resolution;
       const facesValue = realFacesOf(pin.provider, pin.id).value;
       candidates.push({
-        pick: { provider: pin.provider, id: pin.id, version: pin.version },
+        pick: other ? { provider: pin.provider, id: other, version: null } : { provider: pin.provider, id: pin.id, version: pin.version },
         model,
         rank: [
           facesValue === "yes" ? 0 : 1,

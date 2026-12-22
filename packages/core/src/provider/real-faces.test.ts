@@ -94,7 +94,7 @@ describe("video face routes", () => {
     expect(realFacesOf("fal", again.pick.id).value).toBe("yes");
   });
   it("stops when every face-capable model is excluded", async () => {
-    await expect(routed("fal", "bytedance/seedance-2.0/reference-to-video", true, ["alibaba/wan-3.0/reference-to-video", "fal-ai/kling-video/o3/standard/reference-to-video", "fal-ai/kling-video/o3/pro/reference-to-video"])).rejects.toThrow(/verified real-face support|can't take real faces/);
+    await expect(routed("fal", "bytedance/seedance-2.0/reference-to-video", true, ["alibaba/wan-3.0/reference-to-video", "fal-ai/kling-video/o3/standard/reference-to-video", "fal-ai/kling-video/o3/pro/reference-to-video", "kling/v4.5-preview/image-to-video"])).rejects.toThrow(/verified real-face support|can't take real faces/);
   });
   it("keeps identity detection and model names", () => {
     expect(hasPhotorealFace([{ role: "style" }])).toBe(false);

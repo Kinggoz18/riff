@@ -162,6 +162,14 @@ export const ARRIVE_LOOK = "Everyone who comes into frame looks exactly as in th
 /** Added to it when some of the shot's people come into frame after the first frame. */
 export const LATER_LOOK = "Anyone who comes into frame later looks exactly as in their attached picture, comes in once and stays one figure.";
 
+/**
+ * The same two lines for a clip that is sent its frames and no pictures of people (a model that takes none, or takes none beside
+ * a last frame): nothing is attached, and the last frame is what shows who came in. Any other words stay as they are.
+ */
+export function lookFromLastFrame(text: string): string {
+  return [ARRIVE_LOOK, LATER_LOOK].reduce((said, line) => said.replaceAll(line, line.replace("in their attached picture", "in the last frame")), text);
+}
+
 /** Whether a shot's people are in its first frame: all of them arrive during it, some do, or none (null). */
 export function arrivingOf(subjects: ReadonlyArray<{ enters?: boolean }> | undefined): "all" | "some" | null {
   const late = (subjects ?? []).filter((row) => row.enters).length;

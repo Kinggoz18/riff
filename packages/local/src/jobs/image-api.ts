@@ -1,5 +1,5 @@
 import { contextScope, productCheck, projectInputs, attachProjectCast } from "./project-inputs.js";
-import {
+import { referenceRoomLine,
   assertRosterAllows,
   effectiveOverride,
   parseModelOverride,
@@ -243,7 +243,7 @@ export async function enqueueImageJob(opts: {
   const cap = imageReferenceCap(model.caps.referenceImageMax, model.caps.imageIn || takesIn, model.caps.imagesIn);
   const imageCount = await countReferenceImages({ repository: opts.repository, uses: references, cap });
   if (imageCount > cap) {
-    throw invalidInput(`This model accepts ${cap} references.`, "Remove one.");
+    throw invalidInput(referenceRoomLine(cap), cap ? "Remove one." : "Choose a model that takes them, or remove them.");
   }
   if (references.length > 0 && !takesIn) {
     throw invalidInput("This model takes the prompt as words only.", "");

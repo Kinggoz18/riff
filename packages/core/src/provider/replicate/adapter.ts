@@ -53,6 +53,7 @@ const OFFICIAL_MODELS = new Set([
   "kwaivgi/kling-v3-omni-video",
   "kwaivgi/kling-v4-flash",
   "kwaivgi/kling-v4.0",
+  "kwaivgi/kling-v4.5-preview",
   "minimax/speech-02-turbo",
   "mirelo/video-to-sfx-v1",
   "mirelo/video-to-sfx-v1.5",

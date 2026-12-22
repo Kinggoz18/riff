@@ -530,7 +530,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   const settingsRoles = s.settings.getModelRoles();
   if (query.projectId && !query.jobId && !query.shotIds?.length && ["video", "image"].includes(query.kind)) {
     const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? query.kind === "video" ? { videoPick: encodeRolePick(ownPick.provider, ownPick.id) } : query.imageTask === "edit" ? { imageEditPick: encodeRolePick(ownPick.provider, ownPick.id) } : { imagePick: encodeRolePick(ownPick.provider, ownPick.id) } : {}) });
-    const references = await rt.projectReviewInputs({ repository: s.repository, ownerId: user.id, projectId: query.projectId, text: query.prompt ?? "", references: query.references ?? [], scope: query.useProject ? "tied" : "own", cap: query.kind === "video" ? caps.videoReferenceMax : query.imageTask === "edit" ? caps.imageEditReferenceMax : caps.imageReferenceMax, selectedIds: query.castIds });
+    const references = await rt.projectReviewInputs({ repository: s.repository, ownerId: user.id, projectId: query.projectId, text: query.prompt ?? "", references: query.references ?? [], scope: query.useProject ? "tied" : "own", cap: query.kind === "video" ? caps.videoReferenceMax : query.imageTask === "edit" ? caps.imageEditReferenceMax : caps.imageReferenceMax, selectedIds: query.castIds, startImageAssetId: query.startImageAssetId });
     query = { ...query, references, hasReferences: references.length > 0 };
   }
   // In auto mode a new draft is priced on the model the router would pick, so the quote matches what runs.

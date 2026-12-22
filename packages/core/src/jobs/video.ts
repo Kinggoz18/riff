@@ -73,6 +73,8 @@ export type VideoPayload = {
   shotGroup?: ShotGroup;
   /** Set on each draft of a shot made several times at once. */
   takeSet?: TakeSet;
+  /** A planned shot whose first or last frame shows everyone in it (`framesShowCast`), so a model that takes no pictures of people can make it. */
+  framesShowCast?: boolean;
   /** False when the person will join the reviewed drafts explicitly. */
   joinAfter?: boolean;
   pieceResumeFrom?: string;
@@ -270,6 +272,7 @@ export function assertVideoPayload(raw: unknown): VideoPayload {
     ...(row.routingError ? { routingError: row.routingError as import("../provider/video-route.js").VideoRouteError } : {}),
     ...(row.referenceSnapshot ? { referenceSnapshot: row.referenceSnapshot as ReferenceSnapshot } : {}),
     ...(row.joinAfter === false ? { joinAfter: false } : {}),
+    ...(row.framesShowCast === true ? { framesShowCast: true } : {}),
     ...(parseTakeSet(row.takeSet) ? { takeSet: parseTakeSet(row.takeSet)! } : {}),
     ...(parseShotGroup(row.shotGroup) ? { shotGroup: parseShotGroup(row.shotGroup)! } : {}),
     mode: mode as VideoMode,

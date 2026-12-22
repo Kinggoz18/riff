@@ -1,4 +1,4 @@
-import { invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, inputProps, orderReferenceSlots, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
+import { invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, inputProps, orderReferenceSlots, picturesBeforeReferences, referenceRoomLine, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
 import { freezeReferenceUses, sameFrozenReferences } from "../../jobs/library-api.js";
 import { resolveReferenceSlots } from "./input-urls.js";
 
@@ -36,7 +36,7 @@ export async function prepareReferences(opts: { repository: Repository; storage:
     const keep = fitReferenceSlots(slots, opts.cap, crowded);
     const selected = keep.map(i => slots[i]!);
     if (selected.length === 0 || (slots.some(slot => slot.role === "style") && !selected.some(slot => slot.role === "style"))) {
-      throw invalidInput(`This model accepts ${opts.cap} references.`, "Remove one.");
+      throw invalidInput(referenceRoomLine(opts.cap), opts.cap ? "Remove one." : "Choose a model that takes them, or remove them.");
     }
     slots = selected;
     references = keep.map(i => references[i]!);
@@ -44,12 +44,13 @@ export async function prepareReferences(opts: { repository: Repository; storage:
   return { references, slots, covers, snapshot };
 }
 
-export function snapshotReferences(model: CatalogModel, references: ReferenceUse[], slots: ImageSlot[], prompt: string, saved?: ReferenceSnapshot, hideNames = false, strictRoles = false): ReferenceSnapshot {
+export function snapshotReferences(model: CatalogModel, references: ReferenceUse[], slots: ImageSlot[], prompt: string, saved?: ReferenceSnapshot, hideNames = false, strictRoles = false, /** Pictures the model counts before these: the frames this request sends. */ before = 0): ReferenceSnapshot {
   const splitStyle = "style_reference_images" in inputProps(model.schema) && slots.some(slot => slot.role === "style" || slot.role === "colour") && saved?.splitStyle !== false;
-  const legendWith = (hide: boolean, modelId: string | undefined = model.id, strict = false) => referenceLegend(model.schema, slots, model.description, splitStyle, modelId, hide, strict);
-  // A draft made before names were hidden, or before setting pictures were named as such, keeps the legend it was made with,
-  // so its HD and reshoots still match it.
-  const older = [legendWith(false), legendWith(false, undefined), legendWith(true)].flatMap(text => [text, legacyLegend(text)]);
+  const legendWith = (hide: boolean, modelId: string | undefined = model.id, strict = false, count = before) => referenceLegend(model.schema, slots, model.description, splitStyle, modelId, hide, strict, count);
+  // A draft made before names were hidden, before setting pictures were named as such, or before a start frame was counted
+  // among the pictures, keeps the legend it was made with, so its HD and reshoots still match it.
+  const older = [0, before].flatMap(count => [legendWith(false, model.id, false, count), legendWith(false, undefined, false, count), legendWith(true, model.id, false, count)])
+    .flatMap(text => [text, legacyLegend(text), text.replace(/@image_(?=\d)/g, "image_")]);
   // A Planner still names each picture's one job strictly; a still saved before that keeps the legend it was made with.
   const legend = saved && older.includes(saved.legend) ? saved.legend : legendWith(hideNames, model.id, strictRoles);
   if (saved?.modelId === model.id && saved.legend !== legend) throw invalidInput("This model cannot keep the reference legend.", "Pick a model with the same reference syntax in Settings.");
@@ -73,11 +74,11 @@ async function castNamesFor(repository: Repository, uses: readonly ReferenceUse[
  * The prompt a video or image model gets, with people's names taken out: a name with a picture here becomes that picture's label,
  * any other becomes "the first character". The model sees the picture, not a character it may know or refuse.
  */
-export async function hideNamesIn(opts: { repository: Repository; uses: readonly ReferenceUse[]; shotId?: string | null; model: CatalogModel; slots: ImageSlot[]; prompt: string }): Promise<string> {
+export async function hideNamesIn(opts: { repository: Repository; uses: readonly ReferenceUse[]; shotId?: string | null; model: CatalogModel; slots: ImageSlot[]; prompt: string; /** Pictures the model counts before these: the frames this request sends. */ before?: number }): Promise<string> {
   const shot = opts.shotId ? await opts.repository.getShot(opts.shotId) : null;
   const names = await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]);
   if (!names.length) return opts.prompt;
-  return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id), names);
+  return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id, opts.before ?? 0), names);
 }
 
 /** Covers can only use space on the selected model, after the real references. */
@@ -100,7 +101,7 @@ export async function bindPreparedReferences(opts: {
     const ordered = orderReferenceSlots(references.map((use, i) => ({ ...use, url: String(i) })));
     references = ordered.map(slot => references[Number(slot.url)]!);
     const saved = prepared.snapshot && sameFrozenReferences(references, prepared.snapshot.references) ? prepared.snapshot : undefined;
-    const snapshot = snapshotReferences(model, references, slots, base, saved, opts.hideNames === true, opts.strictRoles === true);
+    const snapshot = snapshotReferences(model, references, slots, base, saved, opts.hideNames === true, opts.strictRoles === true, picturesBeforeReferences(model.schema, { start: Boolean(opts.need.startUrl), end: Boolean(opts.need.lastUrl) }));
     const input = opts.build(slots, snapshot);
     snapshot.prompt = String((input as Record<string, Json>).prompt ?? base);
     return { input, snapshot, slots };

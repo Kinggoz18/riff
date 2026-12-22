@@ -287,13 +287,20 @@ describe("enqueueVideoJob compile", () => {
   it("quoted lines in a Planner shot go to the prompt for a model with sound, and to the Voice track for one without", async () => {
     const { s, common } = await setup();
     const line = 'MARA: "We leave at dawn." She looks out.';
+    s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "fal:minimax/h3-max/reference-to-video" });
     const noSound = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: "c-dlg-a", shotId: "sht_dlg", projectId: "prj_dlg" } });
     expect((noSound.payload as VideoPayload).compile?.voice).toEqual([{ who: "MARA", line: "We leave at dawn." }]);
-    s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:google/veo-3.1" });
-    const talks = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: "c-dlg-b", shotId: "sht_dlg2", projectId: "prj_dlg" } });
-    // The line is already in the person's own words, so the prompt is not doubled.
-    expect((talks.payload as VideoPayload).prompt).toBe(line);
-    expect((talks.payload as VideoPayload).compile?.voice).toBeUndefined();
+    expect((noSound.payload as VideoPayload).generateAudio).toBe(false);
+    // A model with a switch for its sound, and one that always makes sound and lists no switch.
+    for (const [i, model] of ["google/veo-3.1", "kwaivgi/kling-v4.0", "kwaivgi/kling-v4.5-preview"].entries()) {
+      s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: `replicate:${model}` });
+      const talks = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: `c-dlg-b${i}`, shotId: `sht_dlg2${i}`, projectId: "prj_dlg" } });
+      // The line is already in the person's own words, so the prompt is not doubled.
+      expect((talks.payload as VideoPayload).prompt, model).toBe(line);
+      expect((talks.payload as VideoPayload).compile?.voice, model).toBeUndefined();
+      // The take says it was made with sound whenever its model always makes some, though nobody asked for it.
+      expect((talks.payload as VideoPayload).generateAudio, model).toBe(model !== "google/veo-3.1");
+    }
     s.db.close();
   });
   it("Send my words as written adds nothing, and HD of a frozen take reuses its compile", async () => {
@@ -715,6 +722,7 @@ describe("real-face enqueue", () => {
             "alibaba/wan-3.0/reference-to-video",
             "fal-ai/kling-video/o3/standard/reference-to-video",
             "fal-ai/kling-video/o3/pro/reference-to-video",
+            "kling/v4.5-preview/image-to-video",
           ],
         },
         queue: s.jobQueue,

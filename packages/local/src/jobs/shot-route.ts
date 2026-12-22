@@ -1,4 +1,4 @@
-import { styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { framesShowCast, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +34,7 @@ export type ShotRoute = {
   problem: { message: string; fix: string } | null;
   /** The model its HD will be made on, and what to know when that differs from the draft. Null when it cannot be read. */
   final: { model: string; name: string; note: string | null } | null;
-  /** The routed model lists a field for its own sound (its live schema). */
+  /** The routed model makes its own sound: its live schema lists a switch for it, or it always does. */
   speaks: boolean;
 };
 
@@ -44,6 +44,8 @@ export type RouteAsk = {
   /** The clip starts from a picture or from the last frame of the shot before it. */
   startFrame: boolean;
   endFrame?: boolean;
+  /** The clip's first or last frame shows everyone in the shot, so a model that takes no pictures of people can make it. */
+  framesShowCast?: boolean;
   references: readonly ReferenceUse[];
   durationSec: number;
   cut?: string;
@@ -83,7 +85,7 @@ export async function routeShot(env: RouteEnv, ask: RouteAsk, clock: Clock = sys
   const roles = filledRoles(env.settings);
   const mode = env.settings.getRoutingMode();
   const keys = PROVIDER_KINDS.map((id) => (env.secrets.getText(id) ? id : "")).join(",");
-  const cacheKey = JSON.stringify([roles.videoPreview, mode, keys, ask.stylePresetId ?? null, ask.layout ?? null, ask.startFrame, ask.endFrame === true, ask.references.map((use) => `${use.role}:${use.source.type}:${use.source.id}`), ask.durationSec, ask.cut ?? "", ask.cameraPresetId ?? "", ask.generateAudio === true, ask.photoreal === true, ask.aspectRatio ?? "", ask.strictOutput === true, ask.faces === true, roles.videoFinal]);
+  const cacheKey = JSON.stringify([roles.videoPreview, mode, keys, ask.stylePresetId ?? null, ask.layout ?? null, ask.startFrame, ask.endFrame === true, ask.framesShowCast === true, ask.references.map((use) => `${use.role}:${use.source.type}:${use.source.id}`), ask.durationSec, ask.cut ?? "", ask.cameraPresetId ?? "", ask.generateAudio === true, ask.photoreal === true, ask.aspectRatio ?? "", ask.strictOutput === true, ask.faces === true, roles.videoFinal]);
   const hit = recent.get(cacheKey);
   if (hit && clock.now() - hit.at < RECENT_MS) return hit.route;
   const route = await decide(env, ask, roles, mode);
@@ -115,7 +117,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   const review = (pick: ModelOverride | null, quality: "draft" | "final" = "draft") => reviewVideoInputs({
     // A layout sets its own length; any other Planner shot is fitted to the routed model.
     fitLength: !ask.layout, inspectMedia: false, strictOutput: ask.strictOutput === true && !ask.layout,
-    input: { quality, references, stylePresetId: ask.stylePresetId ?? null, ...(ask.faces ? { hasPhotorealFace: true } : {}), ...(ask.aspectRatio ? { aspectRatio: ask.aspectRatio } : {}), durationSec: ask.layout?.durationSec ?? ask.durationSec, ...(!ask.layout && ask.startFrame ? { startImageAssetId: PLANNED } : {}), ...(!ask.layout && ask.endFrame ? { lastImageAssetId: PLANNED } : {}), ...(ask.layout ? { motionGuide: null } : {}) },
+    input: { quality, references, stylePresetId: ask.stylePresetId ?? null, ...(ask.faces ? { hasPhotorealFace: true } : {}), ...(ask.aspectRatio ? { aspectRatio: ask.aspectRatio } : {}), durationSec: ask.layout?.durationSec ?? ask.durationSec, ...(!ask.layout && ask.startFrame ? { startImageAssetId: PLANNED } : {}), ...(!ask.layout && ask.endFrame ? { lastImageAssetId: PLANNED } : {}), ...(!ask.layout && ask.framesShowCast ? { framesShowCast: true } : {}), ...(ask.layout ? { motionGuide: null } : {}) },
     roles: withModelOverride(roles, quality === "final" ? "videoFinal" : "videoPreview", pick), repository: env.repository, storage: env.storage, dataDir: env.dataDir, ownerId: env.ownerId, getKey: (kind) => env.secrets.getText(kind),
   });
   let checked: Awaited<ReturnType<typeof review>>;
@@ -161,7 +163,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
     durationSec: madeSec,
     problem,
     final,
-    speaks: checked.limits.nativeAudio === true,
+    speaks: checked.limits.nativeAudio === true || checked.limits.alwaysAudio === true,
   };
 }
 
@@ -182,6 +184,7 @@ async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project
     // is routed as it will be sent once Make pictures has run.
     startFrame: !blocked && (Boolean(sentStartPicture(shot)) || shot.index === 0 || shot.cut === "hard" || shots[shot.index - 1] !== undefined),
     endFrame: !blocked && Boolean(shot.endImageAssetId),
+    ...(!blocked && framesShowCast(shot.spec?.subjects, Boolean(shot.endImageAssetId)) ? { framesShowCast: true } : {}),
     references,
     durationSec: shot.durationSec,
     cut: shot.cut,

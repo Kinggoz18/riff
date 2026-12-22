@@ -50,6 +50,8 @@ export type VideoOutputLimits = {
   resolutions: string[] | "none";
   durations: number[];
   modeResolutions?: Record<string, string>;
+  /** A clip that starts from a picture takes that picture's shape, so the listed shapes (if any) bind only a clip made from words. */
+  aspectFromPicture?: boolean;
   /** `maxWithEndFrame`: how many reference pictures go beside a first and a last frame, when the model limits that. */
   referenceSettings?: { durationSec?: number; aspectRatio?: string; excludedResolutions?: string[]; maxReferenceImages?: number; maxWithEndFrame?: number };
 };
@@ -85,7 +87,10 @@ export type ModelCapabilities = VideoLimits & {
   imageCountMax: number;
   promptMax: number | null;
   acceptsReferenceVideo: boolean;
+  /** The schema lists a switch for the model's own sound. */
   nativeAudio: boolean;
+  /** The model makes sound with every clip and lists no switch for it (`ALWAYS_SOUND`). */
+  alwaysAudio: boolean;
   negativeField: boolean;
 };
 
@@ -121,6 +126,7 @@ const EMPTY: ModelCapabilities = {
   promptMax: null,
   acceptsReferenceVideo: false,
   nativeAudio: false,
+  alwaysAudio: false,
   negativeField: false,
 };
 
@@ -149,6 +155,8 @@ const IMAGE_MANY = new Set([
   "image_urls",
   "reference_image_urls",
 ]);
+/** The single picture fields that hold a clip's first or last frame. They are not places for pictures of a cast. */
+const FRAME_ONLY = new Set(["start_image", "start_image_url", "first_frame", "first_frame_image", "start_frame", "last_frame", "last_frame_image", "end_image", "end_image_url"]);
 const VIDEO_ONE = new Set(["video", "media", "input_video", "reference_video", "start_video", "source_video", "input_image_or_video", "video_url", "video_path", "base_video"]);
 const VIDEO_MANY = new Set(["videos", "reference_videos", "video_urls", "reference_video_urls"]);
 const AUDIO_ONE = new Set(["audio", "input_audio", "audio_url", "audio_file"]);
@@ -265,6 +273,22 @@ export function nativeAudioKey(openapi: OpenApiSchema | null | undefined): strin
   if (isBooleanProp(props.audio)) return "audio";
   return null;
 }
+
+/**
+ * Models that make sound with every clip and list no switch for it, so nothing in their schema says a clip will speak. Each
+ * was read from its own page: what the page says of sound, and the sound track of the page's own example clip.
+ */
+const ALWAYS_SOUND: ReadonlySet<string> = new Set([
+  // https://replicate.com/kwaivgi/kling-v4.5-preview: "It generates video with sound"; "If you leave them out, the model chooses."
+  "kwaivgi/kling-v4.5-preview",
+  // https://replicate.com/kwaivgi/kling-v4-flash: "It makes 720p videos from 3 to 20 seconds long, with sound".
+  "kwaivgi/kling-v4-flash",
+  // https://replicate.com/kwaivgi/kling-v4.0: its page does not mention sound; its example, whose words ask for none, has a sound track.
+  "kwaivgi/kling-v4.0",
+  // https://fal.ai/models/kling/v4.5-preview/image-to-video: the same model as Replicate's 4.5 preview; fal's page does not mention sound.
+  "kling/v4.5-preview/image-to-video",
+  "kling/v4.5-preview/text-to-video",
+]);
 
 /** Live Input key for a negative prompt, or null when the model lists none. Negatives are never put in the positive prompt. */
 export function negativeKey(openapi: OpenApiSchema | null | undefined): string | null {
@@ -531,10 +555,32 @@ export function declaredMaxLength(prop: JsonSchema | undefined): number | null {
   return nested.length ? Math.max(...nested) : null;
 }
 
-/** "Max 2500 characters" or "Maximum 4000 characters" in a field's wording, for providers that state it but do not list it. */
+/**
+ * "Max 2500 characters", "Maximum 4000 characters" or "Up to 26,000 English characters" in a field's wording, for providers
+ * that state it but do not list it. Where a second, lower number is given for other scripts, `otherCharactersMax` reads it.
+ */
 function describedMaxLength(prop: JsonSchema | undefined): number | null {
-  const m = descriptionTree(prop).match(/\b(?:max(?:imum)?|up to|at most)(?: of)?\s*(\d[\d,]*)\s*(?:characters?|chars)\b/i);
+  const m = descriptionTree(prop).match(/\b(?:max(?:imum)?|up to|at most)(?: of)?\s*(\d[\d,]*)\s*(?:English\s+|Latin\s+)?(?:characters?|chars)\b/i);
   return m ? Number(m[1]!.replace(/,/g, "")) : null;
+}
+
+/**
+ * The lower limit a text field states for characters that are not English ("Up to 26,000 English characters or 11,000
+ * non-English characters"; "English characters / 52000 + other characters / 22000 must not exceed 1"), or null.
+ */
+export function otherCharactersMax(prop: JsonSchema | undefined): number | null {
+  const text = descriptionTree(prop);
+  const m = text.match(/(\d[\d,]*)\s*(?:non-English|other)\s+characters?\b/i) ?? text.match(/\bother characters?\s*\/\s*(\d[\d,]*)/i);
+  return m ? Number(m[1]!.replace(/,/g, "")) : null;
+}
+
+/** How much of a text field's limit these words use: characters outside English count for more where the field says so. */
+function countedLength(prop: JsonSchema | undefined, text: string, max: number): number {
+  const other = otherCharactersMax(prop);
+  if (other === null || other >= max) return text.length;
+  // Curly quotes, dashes and accents on Latin letters are ordinary in English text; every other script counts for more.
+  const foreign = (text.match(/[^\u0000-\u024F\u2010-\u2027\u2030-\u205E]/g) ?? []).length;
+  return Math.ceil(text.length - foreign + (foreign * max) / other);
 }
 
 /**
@@ -556,6 +602,21 @@ function promptMaxOf(props: Record<string, JsonSchema>): number | null {
     if (max !== null) return max;
   }
   return null;
+}
+
+/**
+ * How many pictures a model counts before its first reference picture in this request. Some models number every picture they
+ * are sent in one list, frames first ("Images are numbered in this order: start_image, middle_images, end_image,
+ * reference_images"), so beside a start frame the first reference is picture two. Zero for a model that says no such thing.
+ */
+export function picturesBeforeReferences(openapi: OpenApiSchema | null | undefined, sent: { start?: boolean; end?: boolean }): number {
+  if (!sent.start && !sent.end) return 0;
+  const said = Object.values(inputProps(openapi)).map(descriptionTree).join(" ").match(/\bnumbered in (?:this|the) order:?\s*([a-z_]+(?:\s*(?:,|then|and)+\s*[a-z_]+)*)/i)?.[1];
+  if (!said) return 0;
+  const order = said.toLowerCase().split(/\s*(?:,|\bthen\b|\band\b)\s*/).filter(Boolean);
+  const at = order.findIndex((name) => IMAGE_MANY.has(name) && name !== "middle_images");
+  const before = at < 0 ? [] : order.slice(0, at);
+  return (sent.start && before.some((name) => /^(?:start|first)_/.test(name)) ? 1 : 0) + (sent.end && before.some((name) => /^(?:end|last)_/.test(name)) ? 1 : 0);
 }
 
 function parseImageCountFromDescription(text: string | undefined): number | null {
@@ -699,6 +760,9 @@ export function capabilitiesFromSchema(openapi: OpenApiSchema | null | undefined
   cap.durationMin = limits.output.min;
   cap.durationMax = limits.output.max;
   cap.referenceImageMax = maxItemsOf(props, IMAGE_MANY);
+  // A clip model whose only picture fields are its first and last frame takes no reference pictures at all.
+  const pictureFields = [...names].filter((n) => IMAGE_ONE.has(n) || IMAGE_MANY.has(n) || FRAME_ONLY.has(n));
+  if (cap.referenceImageMax === null && pictureFields.length && pictureFields.every((n) => FRAME_ONLY.has(n)) && !names.has("elements")) cap.referenceImageMax = 0;
   cap.imageCountMax = imageCountField(props).max;
   cap.promptMax = promptMaxOf(props);
   cap.acceptsReferenceVideo =
@@ -707,6 +771,7 @@ export function capabilitiesFromSchema(openapi: OpenApiSchema | null | undefined
     names.has("reference_video_urls") ||
     (cap.videoIn && (cap.imageIn || cap.imagesIn) && (required.has("video") || required.has("input_video") || required.has("reference_video")));
   cap.nativeAudio = nativeAudioKey(doc) !== null;
+  cap.alwaysAudio = !cap.nativeAudio && ALWAYS_SOUND.has(modelId.split(":")[0] ?? modelId);
   cap.negativeField = negativeKey(doc) !== null;
 
   const media = outputMedia(output);
@@ -933,6 +998,10 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
   // https://replicate.com/google/veo-3.1/readme fetched 2026-10-27.
   // Reference stills constrain the output independently of the ordinary duration enum.
   if (modelId === "google/veo-3.1") output.referenceSettings = { durationSec: 8, aspectRatio: "16:9" };
+  // "Ignored when start_image or end_image is set, since the aspect ratio then comes from the input": the picture decides the
+  // shape. So it does on a model that starts from a frame and lists no shape at all.
+  const shape = props.aspect_ratio ?? props.ratio;
+  if (Object.keys(props).some((key) => FRAME_ONLY.has(key)) && (!shape || /\bignored when\b[^.]*\b(?:start|first)[_ ](?:image|frame)\b/i.test(descriptionTree(shape)))) output.aspectFromPicture = true;
   // A picture limit stated for requests with a clip ("4 with video") applies when a guide or source clip goes too.
   const withClip = Object.entries(props).filter(([key]) => IMAGE_MANY.has(key)).map(([, prop]) => imageCountWithClip(descriptionTree(prop))).filter((n): n is number => n !== null);
   if (withClip.length && output.referenceSettings?.maxReferenceImages === undefined) output.referenceSettings = { ...output.referenceSettings, maxReferenceImages: Math.min(...withClip) };
@@ -1006,6 +1075,12 @@ export function assertInputFits(schema: OpenApiSchema | null | undefined, input:
     const textMax = declaredMaxLength(prop);
     if (typeof value === "string" && textMax !== null && value.length > textMax) {
       throw invalidInput(`The ${key.replace(/_/g, " ")} is ${value.length} characters; this model takes ${textMax}.`, "Shorten it, or pick a model that takes more.");
+    }
+    // A model that takes fewer characters of other scripts than of English says so in words; the stated number is its limit too.
+    const stated = statedFieldMax(prop);
+    const other = stated === null ? null : otherCharactersMax(prop);
+    if (typeof value === "string" && stated !== null && other !== null && countedLength(prop, value, stated) > stated) {
+      throw invalidInput(`The ${key.replace(/_/g, " ")} is too long: this model takes ${stated.toLocaleString("en-US")} characters in English, or ${other.toLocaleString("en-US")} in other scripts.`, "Shorten it, or pick a model that takes more.");
     }
     const listMax = nestedMaxItems(prop);
     if (Array.isArray(value) && listMax !== null && value.length > listMax) {

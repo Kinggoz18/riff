@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepValidLinks, resolveAtNames, castEntries, castForShot, castLine, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, usesAvatar } from "./names.js";
+import { keepValidLinks, resolveAtNames, castEntries, castForShot, castLine, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, ARRIVE_LOOK, LATER_LOOK, lookFromLastFrame, usesAvatar } from "./names.js";
 
 const lookup = {
   avatars: [{ id: "avt_1", name: "Rina" }],
@@ -153,6 +153,23 @@ describe("empty cast and framed notes", () => {
   });
   it("without avatars nothing is added", () => {
     expect(framedNotes([], "ast_frame", "cel")).toEqual([]);
+  });
+});
+
+describe("a clip sent its frames and no pictures of people", () => {
+  it("knows who comes in by the last frame, not by a picture that is not there", () => {
+    for (const line of [ARRIVE_LOOK, LATER_LOOK]) {
+      const said = lookFromLastFrame(`Bolt rolls in. ${line} Cel look.`);
+      expect(said).not.toContain("attached picture");
+      expect(said).toContain("looks exactly as in the last frame");
+      expect(said.startsWith("Bolt rolls in. ")).toBe(true);
+      expect(lookFromLastFrame(said)).toBe(said);
+    }
+  });
+  it("leaves a person's own words as they are", () => {
+    const typed = "A clerk looks exactly as in their attached picture on the wall.";
+    expect(lookFromLastFrame(typed)).toBe(typed);
+    expect(lookFromLastFrame(HOLD_LOOK)).toBe(HOLD_LOOK);
   });
 });
 

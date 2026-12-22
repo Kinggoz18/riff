@@ -9,7 +9,7 @@ import { join } from "node:path";
 import {
   assertInputFits,
   applyLook,
-  videoReferenceRoom, referencesWithEndFrame,
+  videoReferenceRoom, referencesWithEndFrame, sendsFramesAlone, picturesBeforeReferences, lookFromLastFrame,
   compactIdentityMap,
   assertVideoPayload,
   assertVideoModel,
@@ -187,10 +187,11 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       // A draft gets as many pictures as its model takes, chosen fairly across the cast; HD and reshoots keep the draft's.
       // A model that takes a first and a last frame but no reference pictures beside them is sent the two frames alone: they
       // already show who is in the shot. Sent all of them, the clip was refused by the model.
+      // So is a planned shot on a model that takes no reference pictures at all: its frames show its cast (`sendsFramesAlone`).
       const besideFrames = startUrl && lastUrl ? referencesWithEndFrame(model) : null;
-      const framesOnly = besideFrames === 0;
+      const framesOnly = besideFrames === 0 || sendsFramesAlone(model, { startUrl, guideUrl, framesShowCast: payload.framesShowCast });
       const room = Math.min(payload.quality === "final" ? Infinity : videoReferenceRoom(model, Boolean(guideUrl)), besideFrames ?? Infinity);
-      const preparedRefs = await prepareReferences({ repository: deps.repository, storage: deps.storage, uses: framesOnly ? [] : uses, cap: Number.isFinite(room) ? room : Number.MAX_SAFE_INTEGER, snapshot: payload.rejectedFaceModels?.length || besideFrames !== null ? undefined : candidateSnapshot, ...(framesOnly ? { allowEmpty: true } : {}), crowded: crowdedPictures({ repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, tmp }) });
+      const preparedRefs = await prepareReferences({ repository: deps.repository, storage: deps.storage, uses: framesOnly ? [] : uses, cap: Number.isFinite(room) ? room : Number.MAX_SAFE_INTEGER, snapshot: payload.rejectedFaceModels?.length || besideFrames !== null || framesOnly ? undefined : candidateSnapshot, ...(framesOnly ? { allowEmpty: true } : {}), crowded: crowdedPictures({ repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, tmp }) });
       let savedSnapshot = preparedRefs.snapshot;
       const slots = preparedRefs.slots;
       const need = {
@@ -251,12 +252,13 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       const styleText = await resolveStylePhrase({ id: payload.stylePresetId, repository: deps.repository });
       const sent = (payload.quality === "final" ? savedSnapshot?.prompt : (job.checkpoint as { referenceSnapshot?: import("@riff/core").ReferenceSnapshot } | null)?.referenceSnapshot?.prompt) ?? applyLook(prefixLooks(looks, withoutReferenceLegend(payload.prompt, candidateSnapshot?.legend)), payload.cameraPresetId, styleText, cap, payload.lookPresetId ?? null);
       preparedRefs.slots = need.identity;
-      const hidden = await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: payload.shotId, model, slots: need.identity, prompt: withoutReferenceLegend(withoutReferenceLegend(sent, candidateSnapshot?.legend), savedSnapshot?.legend) });
+      const before = picturesBeforeReferences(model.schema, { start: Boolean(startUrl), end: Boolean(lastUrl) });
+      const hidden = await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: payload.shotId, model, slots: need.identity, before, prompt: withoutReferenceLegend(withoutReferenceLegend(framesOnly && lastUrl ? lookFromLastFrame(sent) : sent, candidateSnapshot?.legend), savedSnapshot?.legend) });
       // The lines Riff added, with names swapped for picture labels exactly as in the prompt, so the last step can find and
       // drop them if the swap and the legend made the prompt too long.
       const SPLIT = "\n\u241e\n";
       const addedLines = payload.compile?.droppable ?? payload.compile?.added ?? [];
-      const droppable = addedLines.length ? (await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: payload.shotId, model, slots: need.identity, prompt: addedLines.join(SPLIT) })).split(SPLIT) : [];
+      const droppable = addedLines.length ? (await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: payload.shotId, model, slots: need.identity, before, prompt: addedLines.join(SPLIT) })).split(SPLIT) : [];
       const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true,
         build: (slots, snapshot) => buildVideoInput(model.schema, { ...payload, referenceSnapshot: undefined, prompt: withoutReferenceLegend(hidden, savedSnapshot?.legend) }, { start: startUrl, last: lastUrl, guide: guideUrl, slots, legend: snapshot.legend, splitStyle: snapshot.splitStyle, promptCap: cap, droppable }),
       });

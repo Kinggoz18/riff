@@ -9,6 +9,7 @@ import { shouldSampleVideoFrames } from "../frames.js";
 import type { CatalogModel, Prediction, ProviderKind } from "../models.js";
 import { capabilitiesFromSchema, requiredInputFields, type OpenApiSchema } from "../schema.js";
 import type { ProviderClient } from "../types.js";
+import { END_FRAME_KEYS, START_FRAME_KEYS } from "../face.js";
 import { fakeCatalog, fakeFind, fakeSearch } from "./catalog.js";
 import { fakeClipBytes, fakeHdClipBytes } from "./clip.js";
 import { FAKE_STILL_URL, fakeStillBytes } from "./still.js";
@@ -158,6 +159,8 @@ export function createFakeProvider(opts: { kind?: ProviderKind; store?: FakeJobS
       if (model) {
         const missing = missingRequired(model.schema, body.input ?? {});
         if (missing) throw invalidInput(`This model needs ${missing}.`, "Add it and try again.");
+        // An endpoint that only animates a picture is refused with none, as the real one is.
+        if (/\/image-to-video$/.test(model.id) && !START_FRAME_KEYS.some((key) => body.input?.[key]) && !END_FRAME_KEYS.some((key) => body.input?.[key])) throw invalidInput("This model needs a start or an end picture.", "Add it and try again.");
       }
       if (listed && shouldSampleVideoFrames(listed.caps)) {
         const images = body.input?.images ?? body.input?.image ?? body.input?.image_urls;

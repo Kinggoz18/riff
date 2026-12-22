@@ -1,7 +1,7 @@
 import { capabilitiesFromSchema, inputProps, normalizeOpenApi, type JsonSchema, type OpenApiSchema } from "../schema.js";
 import { FAL_SCHEMA_SNAPSHOT } from "../fal/snapshot.js";
 import { REPLICATE_SCHEMA_SNAPSHOT } from "../replicate/snapshot.js";
-import type { CatalogModel, ProviderKind } from "../models.js";
+import { taskTwin, type CatalogModel, type ProviderKind } from "../models.js";
 import { cutoutModelFor } from "../../jobs/cutout.js";
 import { providerPresets, type PresetRow } from "../presets.js";
 import { veoSchema, klingO3Schema, mediaVisionSchema, routerPinSchema, schemaForRole } from "./schemas.js";
@@ -13,6 +13,11 @@ import seedanceFastLimits from "../fixtures/video-pins/bytedance__seedance-2.0__
 export function schemaForPin(pin: PresetRow): OpenApiSchema {
   if ((pin.role === "qaVision" || pin.role === "describe") && pin.tier === "low" && pin.provider !== "fal") {
     return mediaVisionSchema();
+  }
+  // Kling 4.5's own recorded schema, so tests fit, route and send to exactly the fields it lists.
+  if (/kling[/-]v4\.5/i.test(pin.id)) {
+    const recorded = pin.provider === "fal" ? FAL_SCHEMA_SNAPSHOT[pin.id] : REPLICATE_SCHEMA_SNAPSHOT[pin.id];
+    if (recorded) return normalizeOpenApi(recorded);
   }
   if (pin.id === "google/veo-3.1") return veoSchema();
   if (/kling-video\/o3/i.test(pin.id)) return klingO3Schema();
@@ -95,6 +100,9 @@ const FAKE_RATES: Record<string, Record<string, string>> = {
   "bytedance/seedance-2.0": { usd_per_second_480p: "0.08", usd_per_second_720p: "0.18" },
   "kwaivgi/kling-v3-omni-video": { usd_per_second: "0.168" },
   "kwaivgi/kling-v4.0": { usd_per_second_720p: "0.157", usd_per_second_1080p: "0.235" },
+  "kwaivgi/kling-v4.5-preview": { usd_per_second_480p: "0.049", usd_per_second_1080p: "0.197" },
+  "kling/v4.5-preview/image-to-video": { usd_per_second_480p: "0.066", usd_per_second_1080p: "0.246" },
+  "kling/v4.5-preview/text-to-video": { usd_per_second_480p: "0.066", usd_per_second_1080p: "0.246" },
   "google/veo-3.1": { usd_per_second: "0.20" },
   "fal-ai/kling-video/o3/standard/reference-to-video": { usd_per_second: "0.084" },
   "fal-ai/kling-video/o3/pro/reference-to-video": { usd_per_second: "0.112" },
@@ -273,7 +281,17 @@ export function fakeFind(kind: ProviderKind, id: string): CatalogModel | null {
   if (id === cutoutModelFor(kind, "video").id) return fakeMatteModel(kind);
   if (kind === "fal" && (FAKE_ROSTER_REMOVAL.image as readonly string[]).includes(id)) return fakeCutoutModel(kind, id);
   if (kind === "fal" && (FAKE_ROSTER_REMOVAL.video as readonly string[]).includes(id)) return fakeMatteModel(kind, id);
-  return fakeCatalog(kind).find((m) => m.id === id) ?? null;
+  return fakeCatalog(kind).find((m) => m.id === id) ?? fakeTaskTwin(kind, id);
+}
+
+/** A pinned model's endpoint for the other task (`taskTwin`), with its own recorded schema: findable by id, never listed. */
+function fakeTaskTwin(kind: ProviderKind, id: string): CatalogModel | null {
+  const twin = taskTwin(id);
+  const pin = twin ? providerPresets().find((p) => p.provider === kind && p.id === twin) : undefined;
+  const recorded = kind === "fal" ? FAL_SCHEMA_SNAPSHOT[id] : REPLICATE_SCHEMA_SNAPSHOT[id];
+  if (!pin || !recorded) return null;
+  const schema = normalizeOpenApi(recorded);
+  return { id, name: pin.name, description: pin.role, versionId: null, schema, caps: capabilitiesFromSchema(schema, id), rates: FAKE_RATES[id] ?? {}, provider: kind };
 }
 
 export function fakeSearch(kind: ProviderKind, query: string): CatalogModel[] {

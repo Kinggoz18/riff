@@ -43,6 +43,8 @@ export type VisualNeed = {
   requested?: boolean;
   /** The cast pictures are drawn in the film's style (not a live-action film): they are not real faces. */
   drawnCast?: boolean;
+  /** A planned shot whose first or last frame shows everyone in it: its cast pictures add to a model that takes them, and are not needed by one that does not. */
+  framesShowCast?: boolean;
 };
 
 export function emptyVisualNeed(): VisualNeed {
@@ -489,9 +491,9 @@ export function legacyLegend(legend: string): string {
 
 export function imageReferenceLabel(schema: OpenApiSchema | null | undefined, n: number, description = "", modelId?: string): string {
   if (modelId === "kwaivgi/kling-v3-omni-video") return `<<<image_${n}>>>`;
-  // Kling 4.0 numbers images start, middle, end, then references, and the prompt names them @image_N.
   if (modelId === "kwaivgi/kling-v4.0") return `@image_${n}`;
   const text = `${JSON.stringify(schema ?? {})} ${description}`;
+  if (/@image_(?:\d|\{)/i.test(text)) return `@image_${n}`;
   return /<<<image_(?:1|\d|\{)/i.test(text) ? `<<<image_${n}>>>` : /@image(?:1|\d|\{)/i.test(text) ? `@image${n}` : /<image_(?:1|\d|\{)/i.test(text) ? `<image_${n}>` : /\bimage_1\b/i.test(text) ? `image_${n}` : `Image ${n}`;
 }
 
@@ -503,19 +505,20 @@ export function imageReferenceLabel(schema: OpenApiSchema | null | undefined, n:
 export const STILL_IDENTITY_USE = (who: string) => `only who ${who} is: the face, hair, skin tone, build and clothes. Draw them once, in this shot's own pose and place`;
 export const STILL_OBJECT_USE = "only this object: copy its shape, colour, material and parts as they are, and draw it once, as a separate object; never merge it with another object";
 
-export function referenceLegend(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, hideNames = false, strict = false): string {
-  return legendParts(schema, slots, description, splitStyle, modelId, hideNames, strict).legend;
+/** `before`: pictures this request sends that the model counts ahead of these (`picturesBeforeReferences`), such as a start frame. */
+export function referenceLegend(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, hideNames = false, strict = false, before = 0): string {
+  return legendParts(schema, slots, description, splitStyle, modelId, hideNames, strict, before).legend;
 }
 
 /**
  * The label each character goes by in the model's own prompt syntax (`<<<image_1>>>`, `@image_1`, `@Element1`, `Image 1`),
  * keyed by the name the person gave them. A name with no picture in this request has no handle.
  */
-export function referenceHandles(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string): Map<string, string> {
-  return legendParts(schema, slots, description, splitStyle, modelId, true).named;
+export function referenceHandles(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, before = 0): Map<string, string> {
+  return legendParts(schema, slots, description, splitStyle, modelId, true, false, before).named;
 }
 
-function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description: string, splitStyle: boolean | undefined, modelId: string | undefined, hideNames: boolean, strict = false): { legend: string; named: Map<string, string> } {
+function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description: string, splitStyle: boolean | undefined, modelId: string | undefined, hideNames: boolean, strict = false, before = 0): { legend: string; named: Map<string, string> } {
   slots = orderReferenceSlots(slots);
   const handles = new Map<string, string>();
   const things = new Map<string, string>();
@@ -552,7 +555,7 @@ function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[
   const text = `${JSON.stringify(schema ?? {})} ${description}`;
   const useElements = "elements" in props && slots.some((row) => row.role === "identity");
   const motionAppearance = "character_orientation" in props && ("image" in props || "image_url" in props);
-  const imageLabel = (n: number) => imageReferenceLabel(schema, n, description, modelId);
+  const imageLabel = (n: number) => imageReferenceLabel(schema, n + before, description, modelId);
   const elementLabel = (n: number) => /@element(?:1|\d|\{)/i.test(text) ? `@Element${n}` : `Element ${n}`;
   const split = splitStyle !== false && STYLE_MANY in props && slots.some(isStyleSlot);
   if (useElements) {
@@ -592,7 +595,7 @@ function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[
       let end = i + 1;
       while (end < group.length && group[end]!.role === slot.role && (slot.role !== "object" || (group[end]!.character ?? "") === (slot.character ?? "")) && (slot.role !== "identity" || (group[end]!.characterSource ?? group[end]!.url) === (slot.characterSource ?? slot.url))) end++;
       const first = imageLabel(i + 1);
-      const range = end === i + 1 ? first : first.startsWith("Image ") ? `${first}–${end}` : `${first}–${imageLabel(end)}`;
+      const range = end === i + 1 ? first : first.startsWith("Image ") ? `${first}–${end + before}` : `${first}–${imageLabel(end)}`;
       const prefix = split && isStyleSlot(slot) ? (first.startsWith("Image ") ? "Style " : "Style ref ") : "";
       if (slot.role === "identity" && !handles.has(slot.characterSource ?? slot.url)) handles.set(slot.characterSource ?? slot.url, first);
       thing(slot, first);

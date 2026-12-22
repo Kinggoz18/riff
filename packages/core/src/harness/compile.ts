@@ -3,6 +3,7 @@ import type { StyleProfile } from "../styles/profile.js";
 import { safeDelivery } from "./delivery.js";
 import { namesOwnOutfit, outfitNeed, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
+import { noRoomLine } from "../provider/reference-room.js";
 import { voiceWordsFor } from "./voice-words.js";
 import { lookWithoutDevice } from "../planner/filmed-by.js";
 import { placeOnly } from "../planner/picture-rules.js";
@@ -302,7 +303,7 @@ export function compileShot(input: CompileInput): CompileResult {
     for (const c of withPicture) {
       if (kept.has(c.id)) continue;
       base.excludedCast.push(c.name);
-      if (byName(c)) base.blocked = `${c.name} is named in the shot but this model takes only ${input.refCap} ${input.refCap === 1 ? "picture" : "pictures"}.`;
+      if (byName(c)) base.blocked = noRoomLine(c.name, input.refCap ?? 0);
     }
     if (base.excludedCast.length) base.notes.push(`Left out to fit the model's picture limit: ${base.excludedCast.join(", ")}.`);
     for (const c of used) {

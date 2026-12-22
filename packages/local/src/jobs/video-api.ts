@@ -1,5 +1,5 @@
 import { saveSceneMoves } from "../blocking/moves-store.js";
-import { productCheck, projectInputs, attachProjectCast } from "./project-inputs.js";
+import { productCheck, projectInputs, attachProjectCast, pictureStandsForCast } from "./project-inputs.js";
 import { enqueuePieceRedo } from "./piece-redo.js";
 import { plannedPiecesFrom, pieceTimeoutMultiplier, queuedIdentityPayload } from "../person-track/freeze.js";
 import { reviewVideoInputs } from "./input-review.js";
@@ -15,6 +15,8 @@ import { styleCamera,
   assertReferenceCombination,
   assertRosterAllows,
   videoReferenceRoom,
+  sendsFramesAlone,
+  framesShowCast,
   fitReferenceSlots,
   orderReferenceSlots,
   referenceLegend,
@@ -497,9 +499,15 @@ export async function enqueueVideoJob(opts: {
     // Route first, then compose: a Planner shot's model is settled by what it sends (a start frame, pictures, real faces) before
     // its words, length and pictures are fitted, so they are fitted to the model the clip is really made on. The review after
     // composing still has the last word.
+    // Whether the clip's first or last frame shows everyone in it, so a model that takes no pictures of people can make it. A
+    // planned shot knows who is in its opening; any other take is shown by the picture the person started it from.
+    const plannedShot = typeof opts.body.shotId === "string" ? await opts.repository.getShot(opts.body.shotId) : null;
+    const castInFrames = !opts.body.layout && (plannedShot
+      ? framesShowCast(plannedShot.spec?.subjects, typeof opts.body.lastImageAssetId === "string" || Boolean(await lastImageForShot({ repository: opts.repository, shotId: plannedShot.id })))
+      : pictureStandsForCast({ startImageAssetId: opts.body.startImageAssetId, references: parseReferenceUses(opts.body.references ?? []), selectedIds: parseShotSpec(opts.body.spec ?? {}).subjects.flatMap((subject) => subject.castId ? [subject.castId] : []) }));
     if (opts.body.shotId && !opts.body.layout && !inheritedPayload && !faceNote && opts.storage) {
       try {
-        const early = await reviewVideoInputs({ fitLength: true, inspectMedia: false, input: { quality: "draft", stylePresetId: routeStyle, references: parseReferenceUses(opts.body.references ?? []), startImageAssetId: typeof opts.body.startImageAssetId === "string" ? opts.body.startImageAssetId : null, lastImageAssetId: typeof opts.body.lastImageAssetId === "string" ? opts.body.lastImageAssetId : null, rejectedFaceModels },
+        const early = await reviewVideoInputs({ fitLength: true, inspectMedia: false, input: { quality: "draft", stylePresetId: routeStyle, ...(castInFrames ? { framesShowCast: true } : {}), references: parseReferenceUses(opts.body.references ?? []), startImageAssetId: typeof opts.body.startImageAssetId === "string" ? opts.body.startImageAssetId : null, lastImageAssetId: typeof opts.body.lastImageAssetId === "string" ? opts.body.lastImageAssetId : null, rejectedFaceModels },
           roles, repository: opts.repository, storage: opts.storage, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, getKey: kind => opts.secrets.getText(kind) });
         if (early.model !== pick.id) {
           pick = { provider: early.provider, id: early.model, version: early.version ?? null };
@@ -575,7 +583,8 @@ export async function enqueueVideoJob(opts: {
     const lookId = !style.lensLooks ? null : "lookPresetId" in opts.body ? (isLookPresetId(opts.body.lookPresetId) ? opts.body.lookPresetId! : null) : (inheritedPayload?.lookPresetId ?? projectData.memory?.look.lookPresetId ?? null);
     const cap = promptCap;
     const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });
-    const castInputs = attachProjectCast(projectData.memory, typed, oneOff, videoReferenceRoom(model, Boolean(layout)), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
+    const framesAlone = sendsFramesAlone(model, { ...(startImageAssetId ? { startUrl: startImageAssetId } : {}), ...(castInFrames ? { framesShowCast: true } : {}), ...(motionGuide?.clipAssetId ? { guideUrl: motionGuide.clipAssetId } : {}) });
+    const castInputs = attachProjectCast(projectData.memory, typed, oneOff, framesAlone ? Number.MAX_SAFE_INTEGER : videoReferenceRoom(model, Boolean(layout)), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
     if (castInputs.blocked) throw invalidInput(castInputs.blocked, "Choose a model that takes more pictures, or change the cast.");
     // A clip that starts from a frame leaves its avatars out (the frame carries their look), so over a run of continue shots the
     // faces drift a little each time. When the model takes reference pictures beside its start frame, each avatar's own face
@@ -610,10 +619,11 @@ export async function enqueueVideoJob(opts: {
       const result = compileShot({
         userText: prompt,
         prefix: lookPrefix,
-        refCap: model.caps.referenceImageMax,
+        // Frames alone carry the cast, so no one is left out for want of a picture field.
+        refCap: framesAlone ? null : model.caps.referenceImageMax,
         spec,
         modelId: pick.id,
-        features: { negativeField: model.caps.negativeField, audioField: model.caps.nativeAudio },
+        features: { negativeField: model.caps.negativeField, audioField: model.caps.nativeAudio || model.caps.alwaysAudio },
         memory: projectData.memory,
         scope,
         // A clip made in Create with pictures attached holds to the same rules about things as a still: several pictures are
@@ -630,7 +640,7 @@ export async function enqueueVideoJob(opts: {
         styleWords: stylePhraseText ?? undefined,
         style,
         sendAsWritten: opts.body.sendAsWritten === true,
-        audioOn: opts.body.generateAudio === true,
+        audioOn: opts.body.generateAudio === true || model.caps.alwaysAudio,
         room: Math.max(0, cap - withoutAdditions.length - legendReserve(model, pick.id, await freezeReferenceUses({ repository: opts.repository, uses: rawUses, cap: Number.MAX_SAFE_INTEGER }), Boolean(layout), withoutAdditions)),
       });
       if (result.blocked) throw invalidInput(result.blocked, "Remove a pinned person, or choose a model that takes more pictures.");
@@ -676,7 +686,9 @@ export async function enqueueVideoJob(opts: {
       quality,
       reshoot: opts.body.retry ? newId("job", clock) : opts.body.reshoot === undefined ? null : opts.body.reshoot,
       motionGuide,
-      generateAudio: opts.body.generateAudio === true,
+      // A model that always makes sound made this clip with sound, whatever was asked: the cut then uses it and lays no second voice.
+      generateAudio: opts.body.generateAudio === true || model.caps.alwaysAudio,
+      ...(castInFrames ? { framesShowCast: true } : {}),
       draftSha256: null,
       references,
       projectId: typeof opts.body.projectId === "string" ? opts.body.projectId : null,
@@ -708,6 +720,8 @@ export async function enqueueVideoJob(opts: {
     payload = assertVideoPayload({ ...payload, durationSec: review.durationSec, resolution: review.resolution, aspectRatio: review.aspectRatio,
       model: review.model, faceModel: { provider: review.provider, id: review.model, version: review.version }, routingError: undefined, faceNote: review.faceNote ?? payload.faceNote, ...(review.routeReason ?? preRouteReason ? { routeReason: review.routeReason ?? preRouteReason } : {}) });
     if (model.id !== review.model) model = await loadRoleModel(client, payload.faceModel!);
+    // Sound follows the model the clip is really made on: asked for, or always made by it.
+    if (quality === "draft") payload = assertVideoPayload({ ...payload, generateAudio: opts.body.generateAudio === true || model.caps.alwaysAudio });
     payload = assertVideoPayload({ ...payload, ...videoSettingsForModel(payload.model, payload, hasVeoReferenceImages(payload), model.schema), durationSec: review.durationSec });
     // The clip sets the length and the picture shape; the review may only check them.
     if (payload.layout) payload = assertVideoPayload({ ...payload, durationSec: payload.layout.sceneSpec.durationSec, aspectRatio: payload.layout.sceneSpec.aspect });

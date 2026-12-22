@@ -69,6 +69,14 @@ export function withSpotsApart(opening: string, cast: readonly string[]): string
   return `${opening.trim().replace(/[.\s]+$/, "")}, ${told}`;
 }
 
+/**
+ * Whether the pictures a clip starts and ends on show everyone the shot lists: nobody comes in after the first frame, or an
+ * end picture shows them once they have. A model that takes no pictures of people can then be sent the frames alone.
+ */
+export function framesShowCast(subjects: ReadonlyArray<{ enters?: boolean }> | undefined, endPicture: boolean): boolean {
+  return endPicture || !(subjects ?? []).some((row) => row.enters);
+}
+
 const COUNT = ["no one", "one person", "two people", "three people", "four people"];
 
 /** Said in a start picture of a shot whose people all come into frame after it. */

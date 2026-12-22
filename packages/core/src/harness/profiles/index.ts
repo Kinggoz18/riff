@@ -147,6 +147,16 @@ const kling: ModelProfile = {
   // frame, with "style only" in the legend.
   playbook: { referencePictures: "content" },
 };
+/**
+ * Kling 4.5 reads one long prompt as a small storyboard: its page asks for a scene and not a caption, says long and complex
+ * prompts are followed closely, and reports a five-shot, 45-second prompt followed in order.
+ */
+const kling45: ModelProfile = {
+  ...kling, id: "kling-4.5", version: 1, label: "Kling 4.5", negativeField: false,
+  rules: ["Takes a first and a last frame, and no reference pictures.", "Makes speech, effects and music with every clip; there is no switch for them.", "Several shots go in one prompt with their times: [0-8s] wide shot of ..., [8-17s] close-up as ..."],
+  planningHint: "The video model is strongest at cinematic motion and character acting, and follows long, detailed prompts: write each shot as a scene, with what happens in order and what is heard, and give people clear, physical actions.",
+  playbook: { ...kling.playbook, clipShotsMax: 5, clipSecondsMax: 45 },
+};
 const seedance: ModelProfile = {
   id: "seedance", version: 2, label: "Seedance", nativeAudio: true, negativeField: false,
   layout: { reference: "at", acceptsSeed: true },
@@ -184,6 +194,7 @@ const ltx: ModelProfile = {
 };
 
 const FAMILIES: Array<{ match: RegExp; profile: ModelProfile }> = [
+  { match: /kling[/-]v4\.5/i, profile: kling45 },
   { match: /kling/i, profile: kling },
   { match: /seedance/i, profile: seedance },
   { match: /veo/i, profile: veo },

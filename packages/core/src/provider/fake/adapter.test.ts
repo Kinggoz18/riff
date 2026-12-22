@@ -211,6 +211,8 @@ async function inputForPin(kind: string, pin: { id: string; version: string }): 
   const client = createFakeProvider({ kind });
   const model = await client.getModel(pin.id);
   const input: Record<string, unknown> = { prompt: "A person in a room" };
+  // An endpoint that animates a picture lists none as required, and is refused with none.
+  if (/\/image-to-video$/.test(pin.id)) input.start_image_url = "https://files.example/fake/start.png";
   for (const key of requiredInputFields(model.schema)) {
     if (input[key] !== undefined) continue;
     if (key.includes("audio")) input[key] = "https://files.example/fake/audio.m4a";

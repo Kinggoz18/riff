@@ -23,6 +23,8 @@ export type OutputCapabilities = { status: "unavailable"; model: RolePick; messa
   defaultResolution: string;
   duration: DurationOptions | null;
   referenceSettings: VideoOutputLimits["referenceSettings"] | null;
+  /** A clip that starts from a picture takes its shape, so the listed shapes bind only a clip made from words. */
+  aspectFromPicture?: boolean;
 };
 export type StudioOutputCapabilities = Record<"video" | "image" | "imageEdit", OutputCapabilities>;
 export type NativeOutput = { aspectRatio: string; resolution: string; durationSec?: number };
@@ -54,11 +56,12 @@ export function outputCapabilities(schema: OpenApiSchema | null | undefined, mod
   return { status: "ready", model, promptMax, promptFrom: declaredPrompt === null ? "riff" : "model", aspect: aspects.length ? { kind: "choices", values: aspects } : { kind: "model" }, resolutions,
     defaultResolution: kind === "video" ? [...resolutions].sort((a, b) => resolutionPixels(a) - resolutionPixels(b))[0] ?? "model default" : defaultSizeTier(resolutions) ?? resolutions[0] ?? "model default",
     duration, referenceSettings: kind === "video" ? limits.referenceSettings ?? null : null,
+    ...(kind === "video" && limits.aspectFromPicture ? { aspectFromPicture: true } : {}),
     ...(custom && tiers.length ? { sizeLabels: Object.fromEntries(tiers.map(value => [value, sizeLabel(value, true)])) } : {}) };
 }
 
-/** An explicit unsupported value is retained as an error, never silently converted. */
-export function outputIssue(caps: OutputCapabilities, requested: NativeOutput, hasReferences = false): OutputIssue | null {
+/** An explicit unsupported value is retained as an error, never silently converted. `fromPicture`: the clip starts or ends on a picture. */
+export function outputIssue(caps: OutputCapabilities, requested: NativeOutput, hasReferences = false, fromPicture = false): OutputIssue | null {
   if (caps.status === "unavailable") return { field: "model", message: caps.message };
   const rule = hasReferences ? caps.referenceSettings : null;
   if (caps.duration && requested.durationSec !== undefined) {
@@ -70,14 +73,14 @@ export function outputIssue(caps: OutputCapabilities, requested: NativeOutput, h
     if (caps.duration.kind === "range" && (seconds < caps.duration.min || seconds > caps.duration.max || Math.abs((seconds - caps.duration.min) / caps.duration.step - Math.round((seconds - caps.duration.min) / caps.duration.step)) > 0.00001)) return { field: "durationSec", message: `Choose ${caps.duration.min}–${caps.duration.max} seconds in steps of ${caps.duration.step}.` };
   }
   if (rule?.aspectRatio && requested.aspectRatio !== rule.aspectRatio) return { field: "aspectRatio", message: `Attached references require ${rule.aspectRatio} with this model.` };
-  if (caps.aspect.kind === "choices" ? !caps.aspect.values.some(value => value === requested.aspectRatio) : requested.aspectRatio !== "16:9") return { field: "aspectRatio", message: caps.aspect.kind === "model" ? "This model sets its own aspect ratio. Use Editor to crop or pad the result." : "Choose a native aspect ratio listed for this model. Use Editor for another delivery format." };
+  if (!(fromPicture && caps.aspectFromPicture) && (caps.aspect.kind === "choices" ? !caps.aspect.values.some(value => value === requested.aspectRatio) : requested.aspectRatio !== "16:9")) return { field: "aspectRatio", message: caps.aspect.kind === "model" ? "This model sets its own aspect ratio. Use Editor to crop or pad the result." : "Choose a native aspect ratio listed for this model. Use Editor for another delivery format." };
   if (caps.resolutions.length ? !caps.resolutions.includes(requested.resolution) : requested.resolution !== "model default") return { field: "resolution", message: caps.resolutions.length ? "Choose a listed native resolution." : "This model sets its own native resolution." };
   if (rule?.excludedResolutions?.includes(requested.resolution)) return { field: "resolution", message: "This native resolution is unavailable with the attached references." };
   return null;
 }
 
-export function requireNativeOutput(caps: OutputCapabilities, requested: NativeOutput, hasReferences = false): void {
-  const issue = outputIssue(caps, requested, hasReferences);
+export function requireNativeOutput(caps: OutputCapabilities, requested: NativeOutput, hasReferences = false, fromPicture = false): void {
+  const issue = outputIssue(caps, requested, hasReferences, fromPicture);
   if (issue) throw invalidInput(issue.message, "Review Output before submitting.");
 }
 

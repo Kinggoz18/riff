@@ -8,6 +8,7 @@ import {
   isStartFrameType,
   REFERENCE_KIND_LABELS,
   REFERENCE_ROLE_LABELS,
+  referenceRoomLine,
   START_FRAME_MAX_BYTES,
   type ReferenceKind,
   type ReferenceRole,
@@ -556,7 +557,7 @@ export function Picker({
           {frontOnly ? <p className="mt-4 text-sm text-muted">Only the front view fits this model.</p> : null}
           {capMsg || modelCap === 0 ? (
             <p className="mt-4 text-sm" role="alert">
-              <span className="text-[color:var(--blood-text)]">This model accepts {modelCap} references.</span>
+              <span className="text-[color:var(--blood-text)]">{referenceRoomLine(modelCap)}</span>
               <span className="text-muted">{modelCap === 0 ? " Choose a model that accepts images in Settings." : " Remove a selected reference to make room."}</span>
             </p>
           ) : null}

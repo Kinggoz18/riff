@@ -7,8 +7,10 @@ import { SizeSelect } from "./size-select";
 import { useModelLock } from "./model-access";
 import { PICTURE_SHAPE } from "./picture-shape";
 const aspectLabel = (value: string) => ({ [PICTURE_SHAPE]: "Same shape as the picture", "16:9": "Landscape · 16:9", "9:16": "Portrait · 9:16", "1:1": "Square · 1:1", "4:5": "Portrait · 4:5", "4:3": "Landscape · 4:3", "3:4": "Portrait · 3:4", "21:9": "Wide · 21:9" })[value] ?? value;
-export function OutputControls({ caps, value, onChange, hasReferences = false, disabled = false, compact = false, delivery = "ready", free = null, pictureShape = false }: {
+export function OutputControls({ caps, value, onChange, hasReferences = false, startsFromPicture = false, disabled = false, compact = false, delivery = "ready", free = null, pictureShape = false }: {
  caps: OutputCapabilities; value: NativeOutput; onChange: (value: NativeOutput) => void; hasReferences?: boolean; disabled?: boolean; compact?: boolean;
+ /** The clip starts from a picture: a model that takes the picture's shape has no shape to refuse. */
+ startsFromPicture?: boolean;
  /** An edit of a picture: the picture's own shape is offered first (`PICTURE_SHAPE`), and is the shape until another is picked. */
  pictureShape?: boolean;
  /** A picture that would use a free generation: the sizes past the free one are marked as needing credit. */
@@ -23,7 +25,7 @@ export function OutputControls({ caps, value, onChange, hasReferences = false, d
  const listed = caps.aspect.kind === "choices" ? caps.aspect.values.filter(aspect => !rule?.aspectRatio || rule.aspectRatio === aspect) : [];
  const aspects = pictureShape ? [PICTURE_SHAPE, ...listed] : listed;
  // The picture's own shape is always one the model can be sent (the nearest it lists, or its own match), so it is never an issue.
- const issue = outputIssue(caps, value.aspectRatio === PICTURE_SHAPE ? { ...value, aspectRatio: listed[0] ?? "16:9" } : value, hasReferences);
+ const issue = outputIssue(caps, value.aspectRatio === PICTURE_SHAPE ? { ...value, aspectRatio: listed[0] ?? "16:9" } : value, hasReferences, startsFromPicture);
  const sizes = caps.resolutions.filter(size => !rule?.excludedResolutions?.includes(size));
  const durations = caps.duration?.kind === "choices" ? caps.duration.values.filter(seconds => !rule?.durationSec || seconds === rule.durationSec) : rule?.durationSec ? [rule.durationSec] : null;
  const choices = (values: string[], selected: string, label: (value: string) => string = value => value) => [...(!values.includes(selected) ? [{ value: selected, label: `Saved ${selected} · unavailable` }] : []), ...values.map(value => ({ value, label: label(value) }))];

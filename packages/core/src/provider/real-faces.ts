@@ -1,5 +1,5 @@
 import { invalidInput } from "../errors.js";
-import { splitModelRef, type ProviderKind } from "./models.js";
+import { splitModelRef, taskTwin, type ProviderKind } from "./models.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
 import { runningProviderNames } from "./model-label.js";
 import { providerPresets, type PresetRow, type QualityTier } from "./presets.js";
@@ -32,6 +32,8 @@ const NANO_BANANA_SOURCE =
   "Its Replicate page says nothing about real faces, and no live run on Replicate has checked one yet. The same model on Fal is the online picture and cast-sheet model.";
 const KLING_O1_SOURCE =
   "Its Replicate readme says it can replace or keep a character in a clip, but says nothing about real faces, and no live run has checked one yet.";
+const KLING_45_SOURCE =
+  "Its Replicate page says nothing about real faces, and no live run has checked one yet. The same maker's Kling 3 Omni takes them.";
 const GEMINI_OMNI_SOURCE =
   "Its Replicate readme says Google's safety filters check the input media and that it holds onto faces; no live run has checked a real face yet.";
 const GEMINI_PRO_SOURCE = "It looks at pictures and clips and makes none, so a real face does not change what it may do.";
@@ -51,6 +53,8 @@ const EXPLICIT: ReadonlyArray<RealFacesRow> = [
   // Counted as taking real faces by the owner's decision, so it can serve drafts with people in them; one live run with a real
   // face is still to confirm it.
   { provider: "replicate", id: "kwaivgi/kling-v4-flash", value: "yes", source: `${KLING_4_SOURCE} Taken as yes by the owner's decision; a live check is still to confirm it.` },
+  { provider: "replicate", id: "kwaivgi/kling-v4.5-preview", value: "unknown", source: KLING_45_SOURCE },
+  { provider: "fal", id: "kling/v4.5-preview/image-to-video", value: "unknown", source: KLING_45_SOURCE },
   { provider: "replicate", id: "kwaivgi/kling-o1", value: "unknown", source: KLING_O1_SOURCE },
   { provider: "replicate", id: "google/gemini-omni-1.2-flash", value: "unknown", source: GEMINI_OMNI_SOURCE },
   { provider: "replicate", id: "google/nano-banana-2.1", value: "unknown", source: NANO_BANANA_SOURCE },
@@ -81,6 +85,16 @@ export function modelIdKey(id: string): string {
   return splitModelRef(id).id || id;
 }
 
+/** The pin for an endpoint, or for its twin where a provider splits one model by task. */
+function pinnedPreset(key: string): PresetRow | undefined {
+  const pins = providerPresets();
+  const twin = taskTwin(key);
+  return pins.find((pin) => pin.id === key) ?? (twin ? pins.find((pin) => pin.id === twin) : undefined);
+}
+
+/** A Kling model no pin names, by the version in its id: "Kling 3" for `kling-v3-video`. */
+const klingByNumber = (key: string) => { const version = /kling[/-](?:video\/)?v?(\d+(?:\.\d+)?)/i.exec(key)?.[1]; return version ? `Kling ${version}` : "Kling"; };
+
 /**
  * A model's short name for errors and notes raised deep in jobs. Where the running deployment names Recast plainly, a
  * model only Recast runs reads "Recast", as `modelName` says it, so no error names the model underneath.
@@ -91,7 +105,8 @@ export function shortModelName(id: string, fallback = ""): string {
   if (isSeedanceId(key)) return "Seedance";
   if (isKlingO3Id(key)) return "Kling O3";
   if (isKlingMotionControlId(key)) return "Kling Motion";
-  if (/kling/i.test(key)) return "Kling Omni";
+  if (/kling-v3-omni/i.test(key)) return "Kling Omni";
+  if (/kling/i.test(key)) return pinnedPreset(key)?.name ?? klingByNumber(key);
   if (/wan-3/i.test(key)) return "Wan 3.0";
   if (/veo-3\.1/i.test(key)) return "Veo 3.1";
   if (fallback) return fallback;

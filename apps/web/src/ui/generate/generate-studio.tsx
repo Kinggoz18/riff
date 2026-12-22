@@ -14,6 +14,7 @@ import {
   parseMemory,
   defaultNativeOutput,
   outputIssue,
+  referenceRoomLine,
   type NativeOutput,
   applyLook,
   applyStyle,
@@ -874,7 +875,7 @@ export function GenerateStudio({
   else if (output === "still" && editing && !hasReferences && !projectData.cast.some(item => item.references.length > 0)) inputIssue = "Add a reference in Cast & references.";
 
   else if (refs.length > 0 && output === "still" && stillPromptOnly) inputIssue = "Choose a model that accepts references in Settings.";
-  else if (userImageCount > refCap) inputIssue = `This model accepts ${refCap} references. Remove one in Cast & references.`;
+  else if (userImageCount > refCap) inputIssue = `${referenceRoomLine(refCap)} ${refCap ? "Remove one" : "Remove them"} in Cast & references.`;
   const previewParsed = parseRolePick(picks.videoPreview ? overrideRoleValue(picks.videoPreview) : previewPick ?? "") ?? { provider: defaultProviderFor("videoPreview"), id: "" };
   // The model a new take goes to, for "See what's sent": a clip's preview model; a still's own pick, else Settings' pick for
   // its role (a picture, or an edit of one).
@@ -903,7 +904,9 @@ export function GenerateStudio({
   const outputCaps = outputs?.[output === "video" ? "video" : editing ? "imageEdit" : "image"];
   // The picture's own shape is sent as the nearest shape the model takes, or its own match: never a shape issue.
   const keptAspect = outputCaps?.status === "ready" && outputCaps.aspect.kind === "choices" ? outputCaps.aspect.values[0] ?? "16:9" : "16:9";
-  const formatIssue = outputCaps ? outputIssue(outputCaps, keepPictureShape ? { ...format, aspectRatio: keptAspect } : format, hasReferences) : null;
+  // A clip that starts from a picture takes that picture's shape on some models, so the shape picked here is no issue there.
+  const startsFromPicture = output === "video" && mode === "image" && Boolean(startFile || savedStart);
+  const formatIssue = outputCaps ? outputIssue(outputCaps, keepPictureShape ? { ...format, aspectRatio: keptAspect } : format, hasReferences, startsFromPicture) : null;
   if (!inputIssue && formatIssue) inputIssue = formatIssue.message;
   // Blocking with no layout yet is always drafted by the model when Let it rip runs; nothing fills in stand-ins on its own.
   useEffect(() => {
@@ -1369,7 +1372,7 @@ export function GenerateStudio({
       {outputCaps ? <sheets.OutputControls compact caps={outputCaps} value={keepPictureShape ? { ...format, aspectRatio: PICTURE_SHAPE } : format} pictureShape={editing} onChange={value => {
         if (editing) { setEditShape(value.aspectRatio === PICTURE_SHAPE ? null : value.aspectRatio); setFormats(current => ({ ...current, still: { ...value, aspectRatio: current.still.aspectRatio } })); return; }
         setFormats(current => ({ ...current, [output]: value }));
-      }} hasReferences={hasReferences} disabled={locked} free={output === "still" && freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
+      }} hasReferences={hasReferences} startsFromPicture={startsFromPicture} disabled={locked} free={output === "still" && freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} delivery={output !== "video" ? "none" : jobs.some(job => job.kind === "video" && job.status === "succeeded") ? "ready" : "locked"} /> : null}
     </Sheet> : null}
     {sheets ? <sheets.CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} models={<ModelControls role={overrideRole} settingsPick={settingsPicks?.[overrideRole] ?? ""} value={ownPick} disabled={locked} onChange={setOwnPick} />} estimate={reviewEstimate} freeLeft={freeLeft} canRun={enabled} busy={locked} hint={inputIssue} onRun={() => { setCompareOpen(false); void submit(); }} /> : null}
     {improveTarget && sheets ? <sheets.ImproveTake target={improveTarget} groupId={groupRef.current ?? "group_improve"} onClose={() => setImproveTarget(null)} onStarted={id => { setNotice("Improving. The new take appears here when it is ready."); setSelectedId(id); void refresh(); }} /> : null}

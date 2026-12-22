@@ -19,6 +19,8 @@ export type VideoInputReview = {
   references?: ReferenceUse[];
   startImageAssetId?: string | null;
   lastImageAssetId?: string | null;
+  /** A planned shot whose frames show everyone in it: its cast pictures do not rule out a model that takes none. */
+  framesShowCast?: boolean;
   sourceAssetId?: string | null;
   durationSec?: number;
   resolution?: string;
@@ -74,7 +76,7 @@ export async function reviewVideoInputs(opts: {
     sources.push({ durationSec: asset.durationSec ?? input.durationSec ?? 4, bytes: asset.bytes, width: input.recast ? null : asset.width, height: input.recast ? null : asset.height });
   }
   const need = { allowSplit: opts.allowSplit, requireSeed: input.recast !== true, quality: input.quality === "final" ? "final" as const : "draft" as const, resolution: input.resolution, durationSec: input.durationSec, sources,
-    visual: { identity, hasPhotorealFace: faces, ...(drawnCast ? { drawnCast } : {}), ...(input.startImageAssetId ? { startUrl: "https://input.invalid/start" } : {}), ...(input.lastImageAssetId ? { lastUrl: "https://input.invalid/end" } : {}), ...(input.sourceAssetId && input.recast !== true ? { sourceUrl: "https://input.invalid/source" } : {}), ...(input.recast === true ? { guideUrl: "https://input.invalid/guide" } : {}), ...(guideId && input.recast !== true ? { guideUrl: "https://input.invalid/guide" } : {}) } };
+    visual: { identity, hasPhotorealFace: faces, ...(drawnCast ? { drawnCast } : {}), ...(input.framesShowCast ? { framesShowCast: true } : {}), ...(input.startImageAssetId ? { startUrl: "https://input.invalid/start" } : {}), ...(input.lastImageAssetId ? { lastUrl: "https://input.invalid/end" } : {}), ...(input.sourceAssetId && input.recast !== true ? { sourceUrl: "https://input.invalid/source" } : {}), ...(input.recast === true ? { guideUrl: "https://input.invalid/guide" } : {}), ...(guideId && input.recast !== true ? { guideUrl: "https://input.invalid/guide" } : {}) } };
   const route = input.recast
     ? (assertVideoModel(current, initial, need, `${recastUsesLine(runningProviderNames(), initial)}Change the source clip or cast inputs before trying again.`), { pick: initial, model: current, note: recastUsesLine(runningProviderNames(), initial).trim() })
     : await resolveVideoModel({ client, pick: initial, model: current, need, rejectedIds: input.rejectedFaceModels, fitLength: opts.fitLength === true });
@@ -85,7 +87,7 @@ export async function reviewVideoInputs(opts: {
   const desiredDuration = input.recast && sources.length ? Math.max(...sources.map(source => source.durationSec)) : fittedSec ?? input.durationSec ?? model.caps.output.min ?? model.caps.output.durations[0] ?? 4;
   const output = outputCapabilities(model.schema, route.pick, "video");
   // A format the person chose is about the picture's shape. A model that sets its own size has no size to refuse, so only one that lists sizes is held to them.
-  if (opts.strictOutput && !input.recast) requireNativeOutput(output, { durationSec: desiredDuration, resolution: model.caps.resolutions.length ? input.resolution ?? resolution : "model default", aspectRatio: input.aspectRatio ?? recastAspectFromSize(sources[0]?.width, sources[0]?.height) }, hasVeoReferenceImages(input));
+  if (opts.strictOutput && !input.recast) requireNativeOutput(output, { durationSec: desiredDuration, resolution: model.caps.resolutions.length ? input.resolution ?? resolution : "model default", aspectRatio: input.aspectRatio ?? recastAspectFromSize(sources[0]?.width, sources[0]?.height) }, hasVeoReferenceImages(input), Boolean(input.startImageAssetId || input.lastImageAssetId));
   const long = opts.allowSplit && ((model.caps.output.max !== null && desiredDuration > model.caps.output.max) || sources.some(source => source.durationSec > Math.min(model.caps.sourceClip.max ?? Infinity, model.caps.sourceClip.totalMax ?? Infinity, model.caps.output.max ?? Infinity)));
   const settings = videoSettingsForModel(route.pick.id, { durationSec: long ? Math.min(desiredDuration, model.caps.output.max ?? Infinity) : desiredDuration, resolution, aspectRatio: input.aspectRatio ?? recastAspectFromSize(sources[0]?.width, sources[0]?.height) }, hasVeoReferenceImages(input), model.schema);
   return { output, rates: model.rates, needsUpscale: picks.needsUpscale, billsInput: videoInputSecondsBilled(model.schema), ...settings, ...((long || input.recast) ? { durationSec: Math.max(desiredDuration, ...sources.map(source => source.durationSec)) } : {}), limits: model.caps, model: route.pick.id, provider: route.pick.provider, version: route.pick.version, hasFaces: faces, faceNote: route.note, routeReason: "reason" in route ? route.reason : null, requested: initial.id, settingsNote: settings.note };
