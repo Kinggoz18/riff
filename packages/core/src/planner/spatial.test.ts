@@ -212,6 +212,22 @@ describe("edge cases", () => {
         "The Sky Whale's huge amber eye fills the edge, looking camera-left at her.",
       ]) { expect(whale(right)).toBe(right); expect(whale(right.replace("camera-left", "camera-right"))).toBe(right); }
     });
+    it("a way two people share is not a look at each other, and neither is the way someone travels", () => {
+      const race = (prompt: string) => looksIn(["Mina", "Sable"], [["Mina", "left"], ["Sable", "right"]], { prompt }).prompt;
+      // A race to the right, as planned: each of these was turned to run left, while the shots between them still ran right.
+      for (const way of [
+        "Mina and Sable race level toward camera-right, each framed between separate pillars.",
+        "Mina sits poised on the bicycle while Sable balances on the wall, both facing camera-right.",
+        "Mina and Sable are stopped level before the entrance, each balanced on a bicycle and facing camera-right.",
+        "Mina and Sable coast to a stop, facing camera-right.",
+        "Sable rides camera-right along the wall.",
+        "Sable pulls ahead and races toward camera-right.",
+      ]) { expect(race(way)).toBe(way); expect(race(way.replace("camera-right", "camera-left"))).toBe(way.replace("camera-right", "camera-left")); }
+      // One of them looking is still a look, and someone who goes to a person goes toward that person.
+      expect(race("Mina and Sable brake. Sable looks camera-right.")).toBe("Mina and Sable brake. Sable looks camera-left.");
+      expect(race("Sable rides hard, looking camera-right.")).toBe("Sable rides hard, looking camera-left.");
+      expect(race("Sable rides camera-right toward Mina.")).toBe("Sable rides camera-left toward Mina.");
+    });
     it("where someone kneels is not who looks, and a thing the plan does not know turns as it is written", () => {
       const kneels = "Elena kneels frame-left on the whale's crowned head, looking camera-right as she opens the lantern.";
       expect(whale(kneels)).toBe(kneels);

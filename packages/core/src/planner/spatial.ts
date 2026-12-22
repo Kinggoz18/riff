@@ -237,6 +237,8 @@ export function spatialLine(plan: SpatialPlan): string {
 // ---------------------------------------------------------------- facing
 
 const TOWARD = /\b(?:fac(?:e|es|ing)|looks?|looking|gaz\w+|star\w+|glanc\w+|watch(?:es|ing)?|turn(?:s|ing|ed)?|eyes?|points?|pointing|aim\w*|leans?|leaning|steps?|stepping|walks?|walking|strides?|striding|advanc\w+|extends?|extending|reach\w*|gestur\w+|toward|towards)\b/i;
+/** The part of it that is a look, a turn or a reach, not a way to go. */
+const LOOKS = /\b(?:fac(?:e|es|ing)|looks?|looking|gaz\w+|star(?:es?|ing)|glanc\w+|watch(?:es|ing)?|turn(?:s|ing|ed)?|points?|pointing|aim\w*|leans?|leaning|steps?|stepping|extends?|extending|reach\w*|gestur\w+)\b/gi;
 const AWAY = /\b(?:away|backs? to|back to (?:the )?camera|from behind|turns? (?:his|her|their) backs?|back(?:ward|wards)?|retreats?|recoils?|staggers?|stumbles?)\b/i;
 const TARGET = /\b(?:at|toward|towards|to|facing|faces|face)\s+(?:the\s+|his\s+|her\s+|their\s+)?$/i;
 const DIRECTION = /\b(camera|screen)[- ](left|right)\b|\b(?:fac(?:es|ing|e)|looks?|looking|gaz(?:es|ing)|star(?:es|ing)|turns?|turning)\s+(?:toward\s+|towards\s+)?(frame)[- ](left|right)\b/gi;
@@ -273,12 +275,18 @@ function mentions(text: string, names: readonly string[]): Mention[] {
  */
 const SUBJECT = new RegExp(`${OPENS}(?:the|a|an)\\s+(?:[\\p{L}'’-]+\\s+){1,4}$`, "iu");
 
+/** Someone on their way somewhere: which way they go is the film's, not a look at whoever else is in the frame. */
+const TRAVELS = /\b(?:walk(?:s|ing)?|strid(?:es?|ing)|march(?:es|ing)?|runs?|running|sprint(?:s|ing)?|rac(?:es?|ing)|rid(?:es?|ing)|pedal(?:s|ling|ing)?|cycl(?:es?|ing)|driv(?:es?|ing)|charg(?:es?|ing)|gallop(?:s|ing)?|fl(?:y|ies|ying)|glid(?:es?|ing)|sail(?:s|ing)?|skat(?:es?|ing)|speed(?:s|ing)?|cruis(?:es?|ing)|coast(?:s|ing)?|head(?:s|ing)|hurr(?:y|ies|ying)|swims?|swimming|div(?:es?|ing)|launch(?:es|ing)?|leap(?:s|ing)?|starts?|sets? off)\b/gi;
+/** Said of everyone at once: two people who both face one way do not face each other. */
+const ALIKE = /\b(?:both|they|each|all (?:three|four|of them)|the (?:two|three|four|pair)|side by side|together)\b/i;
+
 type Look = { field: SpatialField; at: number; length: number; said: Side; want: Side; who: string; toward: string };
 
 /**
  * Every direction a shot's words give a person a look, a turn or a step in, with the way it should go: toward whoever or
- * whatever the words aim it at, else toward the one other person of the place. A turn away, a step back or a view from
- * behind is the shot's own choice and is left alone.
+ * whatever the words aim it at, else toward the one other person of the place. A turn away, a step back, a view from behind,
+ * a direction two people share or the way someone travels is the shot's own choice and is left alone: read as Sable's look
+ * at Mina, "Mina and Sable race toward camera-right" was turned round, and a race ran backwards in every other shot.
  */
 function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<string, Side>, props: readonly { name: string; side: Side }[]): Look[] {
   const out: Look[] = [];
@@ -291,6 +299,8 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
     let subject: string | null = cast.length === 1 ? placed.find((name) => same(name, cast[0]!)) ?? null : null;
     // Whoever was named last, in any part: "toward the Heron, which looks down" is the Heron's look.
     let lastNamed: string | null = null;
+    // Whether the last subject was two people at once ("Mina and Sable"), which holds until one of them is named alone.
+    let joint = false;
     let from = 0;
     for (const sentence of text.split(/(?<=[.;])/)) {
       const base = from;
@@ -316,7 +326,10 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
           const rest = placed.filter((name) => aimedAt && !same(name, aimedAt));
           const verb = [...lead.matchAll(new RegExp(TOWARD.source, "gi"))].filter((row) => !/^eyes?$/i.test(row[0])).pop();
           const thing = verb ? SUBJECT.exec(clause.slice(0, verb.index!)) : null;
-          const actor = thing ? mentions(thing[0], placed).at(-1)?.name ?? null : before && !(aimedAt && same(before, aimedAt)) ? before : rest.length === 1 ? rest[0]! : null;
+          const mine = acting.filter((row) => row.at < m.index!);
+          const pair = mine.length > 1 && /^\s*(?:,\s*)?and\s+(?:the\s+)?$/i.test(clause.slice(mine.at(-2)!.end, mine.at(-1)!.at));
+          const shared = !thing && (ALIKE.test(lead.slice(mine.at(-1)?.end ?? 0)) || (mine.length ? pair : joint && !/\b(?:she|he)\b/i.test(lead)));
+          const actor = shared ? null : thing ? mentions(thing[0], placed).at(-1)?.name ?? null : before && !(aimedAt && same(before, aimedAt)) ? before : rest.length === 1 ? rest[0]! : null;
           if (!actor || !sides.has(actor)) continue;
           // A direction counts when a look, a turn or a step governs it, or when it is aimed: "camera-right toward Ben".
           if (!m[3] && !TOWARD.test(lead.slice(acting.filter((row) => row.at < m.index! && same(row.name, actor)).pop()?.at ?? 0)) && !/^\s*(?:toward|towards|at)\b/i.test(tail)) continue;
@@ -325,13 +338,15 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
           const aimedPerson = named.find((row) => row.aimed && !same(row.name, actor));
           const aimedProp = props.find((prop) => { const found = propPattern(prop.name).exec(tail) ?? propPattern(prop.name).exec(lead); return found !== null && TARGET.test((propPattern(prop.name).exec(tail) ? tail : lead).slice(0, found.index)); });
           const others = placed.filter((name) => !same(name, actor) && sides.get(name) !== sides.get(actor));
+          const goes = [...lead.matchAll(TRAVELS)].at(-1)?.index ?? -1;
+          if (!aimedPerson && !aimedProp && goes > ([...lead.matchAll(LOOKS)].at(-1)?.index ?? -1)) continue;
           const want = aimedPerson ? sides.get(aimedPerson.name)! : aimedProp ? aimedProp.side : placed.length === 2 && others.length === 1 ? sides.get(others[0]!)! : null;
           // Two on one side of the frame may look either way at each other, and so may someone at a thing beside them.
           if (!want || (aimedPerson && sides.get(aimedPerson.name) === sides.get(actor)) || (!aimedPerson && aimedProp && aimedProp.side === sides.get(actor))) continue;
           out.push({ field, at: start + at, length: `${m[1] ?? m[3]}-${said}`.length, said, want, who: actor, toward: aimedPerson?.name ?? aimedProp?.name ?? others[0] ?? "" });
         }
         const last = acting.at(-1);
-        if (last) subject = last.name;
+        if (last) { subject = last.name; joint = acting.length > 1 && /^\s*(?:,\s*)?and\s+(?:the\s+)?$/i.test(clause.slice(acting.at(-2)!.end, last.at)); }
         lastNamed = named.at(-1)?.name ?? lastNamed;
       }
     }
