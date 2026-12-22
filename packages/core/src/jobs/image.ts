@@ -16,7 +16,11 @@ export { IMAGE_PROMPT_MAX } from "./limits.js";
 export const IMAGE_MAX_BYTES = 30 * 1024 * 1024;
 export const IMAGE_POSTER_FALLBACK_BYTES = 2 * 1024 * 1024;
 export const IMAGE_PAID_TIMEOUT_MS = 120_000;
-export const IMAGE_JOB_TIMEOUT_MS = 180_000;
+/**
+ * The model answers within `IMAGE_PAID_TIMEOUT_MS`; the rest is bringing the picture down and saving it, which takes minutes on
+ * a slow connection. At three minutes for everything, a picture already paid for ran out of time and was started over.
+ */
+export const IMAGE_JOB_TIMEOUT_MS = 10 * 60_000;
 
 export type ImageUseAs = "keyframe" | "sheet" | "first" | "last" | "edit";
 

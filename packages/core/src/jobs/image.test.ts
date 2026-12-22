@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildImageInput, imageCountMax, imageIdempotencyKey, imageReferenceCap, imageResolution, IMAGE_REFERENCE_FALLBACK_CAP, sheetCount } from "./image.js";
+import { buildImageInput, imageCountMax, imageIdempotencyKey, imageReferenceCap, imageResolution, IMAGE_JOB_TIMEOUT_MS, IMAGE_PAID_TIMEOUT_MS, IMAGE_REFERENCE_FALLBACK_CAP, sheetCount } from "./image.js";
 import nano from "../provider/fixtures/fal/public/google__nano-banana-2.1__edit.json";
 import type { ImagePayload } from "./image.js";
 import type { IncrementalHash } from "../hash.js";
@@ -37,6 +37,13 @@ const payload: ImagePayload = {
 function schema(properties: Record<string, JsonSchema>): OpenApiSchema {
   return { components: { schemas: { Input: { properties } } } };
 }
+
+describe("a picture job's time", () => {
+  it("leaves room to bring a large picture down and save it twice on a slow connection", () => {
+    const picture = 8 * 1024 * 1024, slowBytesPerSec = 64 * 1024;
+    expect(IMAGE_JOB_TIMEOUT_MS - IMAGE_PAID_TIMEOUT_MS).toBeGreaterThanOrEqual(((picture * 3) / slowBytesPerSec) * 1000);
+  });
+});
 
 describe("image input", () => {
   it("image input maps references onto the live schema field", () => {
