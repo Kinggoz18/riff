@@ -185,8 +185,11 @@ export function cameraPresetForWords(words: string, ids: readonly string[] = CAM
   return pick && ids.includes(pick) ? pick : null;
 }
 
-/** A shot's own words saying the camera does not move. */
-const SAYS_STILL = /,?\s*\b(?:(?:the )?camera (?:is |stays |holds |remains |held |kept )?(?:completely |perfectly )?(?:still|static|locked[- ]off|fixed|motionless|stationary)|(?:static|locked[- ]off|fixed|still) (?:camera|frame)|(?:the )?frame holds(?: completely| perfectly)? still|no camera (?:move|movement|motion))\b/i;
+/**
+ * A shot's own words saying the camera does not move. "Holds still frame-left" and "looks at the camera, still holding the jar"
+ * say where someone is and what they do: read as a still camera they lost their middle ("holds-left") and stopped a camera that moves.
+ */
+const SAYS_STILL = /,?\s*\b(?:(?<!\b(?:to|toward|towards|at|facing|into|past|from|behind|near) (?:the )?)(?:the )?camera (?:is |stays |holds |remains |held |kept )?(?:completely |perfectly )?(?:still|static|locked[- ]off|fixed|motionless|stationary)|(?:static|locked[- ]off|fixed|still) (?:camera|frame)(?![- ](?:left|right|cent(?:re|er)|middle|edge|side)\b)|(?:the )?frame holds(?: completely| perfectly)? still|no camera (?:move|movement|motion))\b/i;
 /** A shot's own words saying the camera moves, with the move. */
 const SAYS_MOVE = /\b(?:the )?camera (?:slowly |gently |smoothly |steadily )?(?:push(?:es|ing)?|pull(?:s|ing)?|pans?|panning|tilts?|tilting|cranes?|craning|orbits?|orbiting|tracks?|tracking|follows?|following|doll(?:y|ies)|rises|descends|circles|glides|zooms?|drifts|sweeps|whips|moves)\b[^,.;]*|\b(?:tracking shot|whip[- ]pan|crane shot|dolly shot|hand-?held (?:camera|shot)|(?:slow|gentle) push[- ]in)\b[^,.;]*/i;
 

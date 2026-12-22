@@ -168,6 +168,15 @@ describe("edge cases", () => {
     expect(out.cameraPreset).toBe("pull-out");
   });
 
+  it("where someone holds still is not a still camera, and keeps every word", () => {
+    const stays = { prompt: "Juno stands beside the covered bowl as the camera pushes in.", cast: ["Juno"], cameraPreset: "push-in", cameraMotion: "push in", motion: "Juno looks toward the camera still resting both hands on the table.", endState: "Juno holds still frame-left beside the risen bowl frame-right." };
+    const kept = one(stays);
+    expect(kept).toMatchObject({ cameraPreset: "push-in", motion: stays.motion, endState: stays.endState });
+    expect(one({ ...stays, endState: "The view narrows frame-right, still frame-left on her." }).endState).toBe("The view narrows frame-right, still frame-left on her.");
+    for (const said of ["Juno waits, camera still.", "Juno waits in a still frame.", "The camera holds still on Juno."]) expect(oneCamera(shot({ prompt: said, cast: ["Juno"], cameraPreset: "push-in" })), said).toMatchObject({ still: true });
+    expect(oneCamera(shot({ prompt: "Juno holds still camera-left.", cast: ["Juno"], cameraPreset: "push-in" }))).toMatchObject({ still: false });
+  });
+
   it("a move pick beside words that say still is still", () => {
     expect(one({ prompt: "Ada waits by the lift, camera still.", cast: ["Ada"], cameraPreset: "push-in", cameraMotion: "static" }).cameraPreset).toBe("static");
     // A pick with no camera words at all is kept, and its words are written.
