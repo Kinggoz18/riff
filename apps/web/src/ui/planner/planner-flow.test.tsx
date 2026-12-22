@@ -178,3 +178,45 @@ it("says when a still end was cut from a shot, and Undo puts the whole clip back
   await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
   expect(posts.some(post => post.body.action === "patch-shot" && JSON.stringify(post.body.patch) === JSON.stringify({ trimInMs: 0, trimOutMs: null }))).toBe(true);
 });
+
+/** Four planned shots with nothing made yet, in two scenes of two shots each. */
+function unmade() {
+  const base = fixture().shots[0]!;
+  data.shots = [1, 2, 3, 4].map(n => ({ ...base, id: `shot-${n}`, index: n - 1, title: `Shot ${n}`, prompt: `A boat ${n}`, startImageAssetId: null, latestGenerationId: null })) as never;
+  data.jobs = [];
+  const text = "Scene 1\nA boat leaves the harbour. The gulls follow it.\nScene 2\nThe storm comes in. The boat turns back for home.";
+  data.project.world = { ...data.project.world, logline: text, script: { text, scriptSec: null, notes: {}, madeFrom: { "shot-1": 0, "shot-2": 0, "shot-3": 1, "shot-4": 1 } } } as never;
+}
+const boardShot = (n: number) => view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith(`Shot ${n}:`))!;
+const dock = () => text(view.root.find(node => String(node.props.className).includes("plan-dock-primary")));
+
+it("Let it rip makes pictures, or clips, for the picked shots only", async () => {
+  unmade(); await mount(); await click("Board");
+  await press(boardShot(2)); await act(async () => { boardShot(3).props.onClick({ shiftKey: true }); });
+  expect(text(view.root.find(node => String(node.props.className).includes("plan-dock-summary")))).toBe("2 of 4 shots · 0:08 · 2 without a picture");
+  await primary(); expect(posts).toEqual([]);
+  expect(text(view.root)).toContain("Scope: 2 of 4 shots selected"); expect(text(view.root)).toContain("Makes shots 2 and 3 only.");
+  await click("Let it rip");
+  expect(posts[0]!.body).toMatchObject({ action: "missing-pictures", scope: { kind: "shots", shotIds: ["shot-2", "shot-3"] } });
+  // Clips straight away, for the same two shots: the dialog says what they start from. Cancel leaves the dock as it was.
+  await primary(); await select("run-makes", "clips"); expect(text(view.root)).toContain("2 of these shots have no picture yet.");
+  await click("Cancel"); expect(dock()).toContain("Make pictures"); expect(posts).toHaveLength(1);
+  await primary(); await select("run-makes", "clips"); await click("Let it rip");
+  expect(posts[1]!.body).toMatchObject({ action: "render", scope: { kind: "shots", shotIds: ["shot-2", "shot-3"] } });
+});
+
+it("a scene picks every shot made from it, and one shot pressed after it is on its own again", async () => {
+  unmade(); await mount();
+  const scene = (n: number) => view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith(`Scene ${n}`))!;
+  await press(scene(2)); await primary();
+  expect(text(view.root)).toContain("Makes shots 3 and 4 only."); await click("Cancel");
+  await press(boardShot(1)); await primary();
+  expect(text(view.root)).toContain("Scope: whole sequence · 4 shots"); await select("render-scope", "selected");
+  expect(text(view.root)).toContain("Makes shot 1 only.");
+  await click("Let it rip"); expect(posts[0]!.body).toMatchObject({ action: "missing-pictures", scope: { kind: "shots", shotIds: ["shot-1"] } });
+});
+
+it("with nothing picked, pictures are for the whole short, as before", async () => {
+  unmade(); await mount(); await primary(); await click("Let it rip");
+  expect(posts[0]!.body).toMatchObject({ action: "missing-pictures" }); expect(posts[0]!.body).not.toHaveProperty("scope");
+});

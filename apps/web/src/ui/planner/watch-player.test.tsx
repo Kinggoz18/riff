@@ -39,7 +39,7 @@ it("plays the film free before anything is made: a card for a shot with no pictu
   expect(text(card)).toContain("A paper boat on the gutter stream.");
   expect(text(card)).not.toContain("Ends with");
   expect(text(view.root.find(node => node.props["data-watch-caption"] === ""))).toBe("Mia: Go on.");
-  await act(async () => { view.root.findAll(node => node.type === "button" && node.props["aria-label"] === "Play shot 2")[0]!.props.onClick(); });
+  await act(async () => { view.root.findAll(node => node.type === "button" && node.props["aria-label"] === "Play shot 2")[0]!.props.onClick({}); });
   expect(view.root.findAll(node => node.props["data-scene-canvas"] === "Shot 2 layout")).toHaveLength(1);
   await act(async () => { view.root.findAll(node => node.type === "button" && text(node) === "Approve the film")[0]!.props.onClick(); });
   expect(approve).toHaveBeenCalledTimes(1);
@@ -53,4 +53,35 @@ it("shows no caption in the preview when the film has captions off, and shows it
   await act(async () => view.unmount());
   await act(async () => { view = create(<WatchPlayer captions shots={shots} draftFor={() => undefined} jumps={new Set()} busy={false} onOpenShot={() => {}} onSnap={() => {}} />); });
   expect(captions(true)).toBe(true);
+});
+
+it("draws a long film on one time axis: each shot, cut and the playhead sit at their share of its length", async () => {
+  const seconds = [4, 5, 4, 3, 3, 3, 5, 4, 4, 3, 4, 4, 3, 3, 3, 4, 4, 3, 4, 4, 4, 4, 3, 3, 3, 3, 4, 4, 4, 3, 3, 5];
+  const shots = seconds.map((durationSec, i) => shot(`s${i}`, i, { durationSec }));
+  const total = seconds.reduce((sum, value) => sum + value, 0);
+  await act(async () => { view = create(<WatchPlayer shots={shots} draftFor={() => undefined} jumps={new Set()} busy={false} onOpenShot={() => {}} onSnap={() => {}} />); });
+  const list = (label: string) => view.root.find(node => node.type === "ol" && node.props["aria-label"] === label);
+  const widths = list("Shot strip").findAll(node => node.type === "li").map(node => parseFloat(node.props.style.width));
+  expect(widths.reduce((sum, value) => sum + value, 0)).toBeCloseTo(100, 5);
+  // Every cut's dot is where the shots before it end: with gaps between shots the two drifted apart along the strip.
+  const cuts = list("Shot boundaries").findAll(node => node.type === "li").map(node => parseFloat(node.props.style.left));
+  let sum = 0;
+  expect(cuts).toHaveLength(31);
+  cuts.forEach((left, i) => { sum += widths[i]!; expect(left).toBeCloseTo(sum, 5); });
+  // The shortest shot is still wide enough to press: the strip is longer than the screen before a shot gets narrower.
+  const track = view.root.find(node => typeof node.props.className === "string" && node.props.className === "plan-watch-track");
+  expect(Math.min(...seconds) / total * track.props.style.minWidth).toBeGreaterThanOrEqual(24);
+});
+
+it("a shot pressed in the strip is played from and selected, and Shift adds it to the ones picked", async () => {
+  const shots = [shot("a", 0), shot("b", 1), shot("c", 2)];
+  const picks: unknown[] = [];
+  await act(async () => { view = create(<WatchPlayer shots={shots} draftFor={() => undefined} jumps={new Set()} busy={false} picked={new Set(["c"])} onPick={(id, more) => picks.push([id, more])} onOpenShot={() => {}} onSnap={() => {}} />); });
+  const button = (n: number) => view.root.find(node => node.type === "button" && node.props["aria-label"] === `Play shot ${n}`);
+  // The mark is the selection, the same as in Script and on the Board; where the film is playing is the playhead's to say.
+  expect([1, 2, 3].map(n => button(n).props["aria-pressed"])).toEqual([false, false, true]);
+  await act(async () => { button(2).props.onClick({ shiftKey: false, metaKey: false, ctrlKey: false }); });
+  await act(async () => { button(3).props.onClick({ shiftKey: true, metaKey: false, ctrlKey: false }); });
+  expect(picks).toEqual([["b", false], ["c", true]]);
+  expect(text(view.root.find(node => node.props["data-watch-time"] === ""))).toContain("Shot 03 · 0:08 / 0:12");
 });

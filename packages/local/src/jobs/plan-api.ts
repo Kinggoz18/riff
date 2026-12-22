@@ -991,7 +991,7 @@ export function parseRenderScope(raw: unknown): RenderScope | null {
   if (row.kind === "all") return { kind: "all" };
   if (row.kind === "shots") {
     const ids = Array.isArray(row.shotIds) ? [...new Set(row.shotIds.filter((id): id is string => typeof id === "string" && id.length > 0))] : [];
-    return ids.length > 0 && ids.length <= 100 ? { kind: "shots", shotIds: ids } : null;
+    return ids.length > 0 ? { kind: "shots", shotIds: ids } : null;
   }
   if ((row.kind === "shot" || row.kind === "from" || row.kind === "chain") && typeof row.shotId === "string" && row.shotId) return { kind: row.kind, shotId: row.shotId };
   return null;

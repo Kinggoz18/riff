@@ -1465,7 +1465,9 @@ async function runPlannerStep(body: {
   if (action === "make-angle") return rt.enqueueShotAngle({ ...pictureOpts, shotId, angle: (body as { angle?: unknown }).angle });
   if (action === "make-picture-models") return { items: await rt.enqueueShotPictureModels({ ...pictureOpts, shotId }) };
   if (action === "make-preview") return rt.enqueueShotPreview({ ...pictureOpts, shotId });
-  if (action === "missing-pictures") return { items: await rt.enqueueMissingPictures({ ...pictureOpts, projectId, endsTakeLastFrame: await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: projectId ? (await allShots(s.repository, projectId)).find(shot => shot.spec?.route?.model)?.spec?.route?.model : null }) }) };
+  const pictureScope = action === "missing-pictures" && body.scope !== undefined ? rt.parseRenderScope(body.scope) : null;
+  if (action === "missing-pictures" && body.scope !== undefined && pictureScope?.kind !== "all" && pictureScope?.kind !== "shots") throw invalidInput("Choose the shots to make pictures for.", "Pick them on the Board, or make them for the whole short.");
+  if (action === "missing-pictures") return { items: await rt.enqueueMissingPictures({ ...pictureOpts, projectId, ...(pictureScope?.kind === "shots" ? { shotIds: pictureScope.shotIds } : {}), endsTakeLastFrame: await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: projectId ? (await allShots(s.repository, projectId)).find(shot => shot.spec?.route?.model)?.spec?.route?.model : null }) }) };
   if (action === "end-picture") return rt.enqueueEndPicture({ ...pictureOpts, shotId });
   if (action === "set-end-pictures") return rt.setEndPictures({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
   if (action === "cast-pictures") return { items: await rt.enqueueCastSheets({ ...pictureOpts, projectId, castIds: Array.isArray((body as { castIds?: unknown }).castIds) ? ((body as { castIds: unknown[] }).castIds).filter((id): id is string => typeof id === "string") : undefined }) };

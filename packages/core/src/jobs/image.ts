@@ -46,9 +46,9 @@ export type ImagePayload = {
   /** "set": the empty place for a blocked shot, which fills its picture and is remembered as its set picture. */
   shotPicture?: "first" | "preview" | "end" | "set";
   /** A Planner cast picture: when it succeeds it becomes that cast item's identity picture. */
-  castSheet?: { projectId: string; castId: string; /** Make the missing shot pictures once every cast picture of this set is done. */ then?: "pictures" };
+  castSheet?: { projectId: string; castId: string; /** Make the missing shot pictures once every cast picture of this set is done. */ then?: "pictures"; /** The shots the set was asked for, when not every shot: only those are pictured after it. */ shotIds?: string[] };
   /** The first picture of a place in a Make pictures set. The other shots in that place follow once the set's first pictures are done. */
-  placeLead?: { projectId: string };
+  placeLead?: { projectId: string; /** The shots the set was asked for, when not every shot: only those follow. */ shotIds?: string[] };
   /** A shot picture made again because the one before came back as split panels: it takes that picture's place on the shot. */
   replaces?: string;
   /** Planner stills: look at the finished picture once with the vision model. `people` is how many it should hold, when countable. */
@@ -220,7 +220,7 @@ export function assertImagePayload(raw: unknown): ImagePayload {
     ...(asCheck(row.check) ? { check: asCheck(row.check)! } : {}),
     ...(Array.isArray(row.priorFaults) ? { priorFaults: asFaults(row.priorFaults) } : {}),
     ...(Array.isArray(row.ruleLines) ? { ruleLines: row.ruleLines.filter((line): line is string => typeof line === "string" && line.trim().length > 0).map((line) => line.slice(0, 2000)).slice(0, 40) } : {}),
-    ...(row.placeLead && typeof row.placeLead === "object" && typeof (row.placeLead as { projectId?: unknown }).projectId === "string" ? { placeLead: { projectId: (row.placeLead as { projectId: string }).projectId } } : {}),
+    ...(row.placeLead && typeof row.placeLead === "object" && typeof (row.placeLead as { projectId?: unknown }).projectId === "string" ? { placeLead: { projectId: (row.placeLead as { projectId: string }).projectId, ...asShotIds((row.placeLead as { shotIds?: unknown }).shotIds) } } : {}),
     ...(row.compile && typeof row.compile === "object" ? { compile: row.compile as import("../harness/compile.js").FrozenCompile } : {}),
     ...(typeof row.specHash === "string" ? { specHash: row.specHash } : {}),
     ...(typeof row.userText === "string" && row.userText ? { userText: row.userText.slice(0, PROMPT_CEILING) } : {}),
@@ -320,8 +320,14 @@ function asFaults(raw: unknown[]): import("../planner/picture-check.js").Picture
   }).slice(0, 8);
 }
 
-function asCastSheet(raw: unknown): { projectId: string; castId: string; then?: "pictures" } | null {
+/** The shots a set was asked for; nothing when it was for every shot. */
+function asShotIds(raw: unknown): { shotIds?: string[] } {
+  const ids = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string" && Boolean(id)) : [];
+  return ids.length ? { shotIds: ids } : {};
+}
+
+function asCastSheet(raw: unknown): { projectId: string; castId: string; then?: "pictures"; shotIds?: string[] } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
-  return typeof rec.projectId === "string" && rec.projectId && typeof rec.castId === "string" && rec.castId ? { projectId: rec.projectId.slice(0, 80), castId: rec.castId.slice(0, 120), ...(rec.then === "pictures" ? { then: "pictures" as const } : {}) } : null;
+  return typeof rec.projectId === "string" && rec.projectId && typeof rec.castId === "string" && rec.castId ? { projectId: rec.projectId.slice(0, 80), castId: rec.castId.slice(0, 120), ...(rec.then === "pictures" ? { then: "pictures" as const, ...asShotIds(rec.shotIds) } : {}) } : null;
 }

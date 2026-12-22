@@ -33,6 +33,8 @@ export async function enqueueCastSheets(opts: {
   castIds?: string[];
   /** Make the missing shot pictures after these cast pictures. */
   thenPictures?: boolean;
+  /** The shots those pictures are for, when not every shot. */
+  shotIds?: readonly string[];
   groupId: string;
   queue: JobQueue;
   settings: SettingsStore;
@@ -47,13 +49,13 @@ export async function enqueueCastSheets(opts: {
   const wanted = castWithoutPictures(memory.cast).filter((item) => !opts.castIds?.length || opts.castIds.includes(item.id));
   if (!wanted.length) throw invalidInput("Every person in the cast has a picture.", "");
   const jobs: Job<ImagePayload>[] = [];
-  for (const item of wanted) jobs.push(await sheetJob(opts, project.id, memory, item, opts.thenPictures === true));
+  for (const item of wanted) jobs.push(await sheetJob(opts, project.id, memory, item, opts.thenPictures === true ? { shotIds: opts.shotIds } : null));
   return jobs;
 }
 
 type SheetOpts = Pick<Parameters<typeof enqueueCastSheets>[0], "ownerId" | "groupId" | "queue" | "settings" | "secrets" | "repository" | "hash" | "clock">;
 
-function sheetJob(opts: SheetOpts, projectId: string, memory: NonNullable<ReturnType<typeof parseWorld>["memory"]>, item: CastItem, thenPictures: boolean, again?: { replaces: string; priorFaults: PictureFault[] }) {
+function sheetJob(opts: SheetOpts, projectId: string, memory: NonNullable<ReturnType<typeof parseWorld>["memory"]>, item: CastItem, thenPictures: { shotIds?: readonly string[] } | null, again?: { replaces: string; priorFaults: PictureFault[] }) {
   return enqueueImageJob({
     ownerId: opts.ownerId,
     body: {
@@ -69,7 +71,7 @@ function sheetJob(opts: SheetOpts, projectId: string, memory: NonNullable<Return
       stylePresetId: memory.look.stylePackId,
       lookPresetId: memory.look.lookPresetId,
       photoreal: memory.look.photoreal,
-      castSheet: { projectId, castId: item.id, ...(thenPictures ? { then: "pictures" as const } : {}) },
+      castSheet: { projectId, castId: item.id, ...(thenPictures ? { then: "pictures" as const, ...(thenPictures.shotIds?.length ? { shotIds: [...thenPictures.shotIds] } : {}) } : {}) },
     },
     queue: opts.queue, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, hash: opts.hash, clock: opts.clock,
   });
@@ -89,7 +91,7 @@ export async function remakeFaultySheet(opts: SheetOpts & { job: Job }): Promise
   const memory = project.world.memory ?? parseWorld(project.world).memory!;
   const item = memory.cast.find((row) => row.id === payload.castSheet!.castId);
   if (!item || item.references.length) return false;
-  try { await sheetJob({ ...opts, groupId: opts.job.groupId || opts.groupId }, project.id, memory, item, payload.castSheet.then === "pictures", { replaces: made, priorFaults: result.check.faults }); return true; } catch { return false; }
+  try { await sheetJob({ ...opts, groupId: opts.job.groupId || opts.groupId }, project.id, memory, item, payload.castSheet.then === "pictures" ? { shotIds: payload.castSheet.shotIds } : null, { replaces: made, priorFaults: result.check.faults }); return true; } catch { return false; }
 }
 
 /**

@@ -248,6 +248,33 @@ describe("shot pictures", () => {
     s.db.close();
   }, 30_000);
 
+  it("pictures asked for some shots are made for those only, through the cast pictures and the place's first picture too", async () => {
+    const { s, opts, threeShots } = setup();
+    const { first, third } = await threeShots();
+    const only = [third.id];
+    const jobs = await enqueueMissingPictures({ ...opts, projectId: first.projectId, shotIds: only });
+    expect(jobs.map((job) => (job.payload as ImagePayload).shotId)).toEqual([third.id]);
+    // Both shots: the first leads its place, and the picture says which shots follow it.
+    s.db.close();
+    const again = setup();
+    const both = await again.threeShots();
+    const pair = [both.first.id, both.third.id];
+    const [lead] = await enqueueMissingPictures({ ...again.opts, projectId: both.first.projectId, shotIds: pair });
+    expect((lead!.payload as ImagePayload).placeLead).toEqual({ projectId: both.first.projectId, shotIds: pair });
+    again.s.db.close();
+    await expect((async () => { const t = setup(); const rows = await t.threeShots(); try { return await enqueueMissingPictures({ ...t.opts, projectId: rows.first.projectId, shotIds: ["shot_elsewhere"] }); } finally { t.s.db.close(); } })()).rejects.toThrow("A chosen shot was not found.");
+  }, 30_000);
+
+  it("a chosen shot's cast pictures are followed by that shot's picture, never by the whole plan's", async () => {
+    const { s, opts, threeShots } = setup();
+    const { first, third } = await threeShots();
+    const sheet = { id: "sheet", kind: "image", status: "succeeded", groupId: "pictures", payload: { castSheet: { projectId: first.projectId, castId: "cast_a", then: "pictures", shotIds: [third.id] } } } as never;
+    expect(await continueAfterCastSheets({ ...opts, job: sheet })).toBe(true);
+    const made = (await s.jobQueue.list({ ownerId: "local", kind: ["image"] })).items.map((row) => (row.payload as ImagePayload).shotId);
+    expect(made).toEqual([third.id]);
+    s.db.close();
+  }, 30_000);
+
   it("make the missing pictures covers every hard cut without one", async () => {
     const { s, opts, threeShots } = setup();
     const { first, third } = await threeShots();

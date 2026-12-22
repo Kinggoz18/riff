@@ -220,7 +220,7 @@ export function needsShotPicture(shot: Shot): boolean {
  * of the shot's composed picture with everyone taken out: written from the shot's words, a picture model drew the people
  * anyway. Without a composed picture yet, that is made first, and the set picture follows it (`continueToSetPicture`).
  */
-async function setPictureJob(opts: PictureOpts & { modelOverride?: { provider: string; id: string }; placeLead?: boolean }, shot: Shot, project: OwnedProject, shots: readonly Shot[]) {
+async function setPictureJob(opts: PictureOpts & { modelOverride?: { provider: string; id: string }; placeLead?: boolean; /** The shots a picture run was asked for, when not every shot. */ setShots?: readonly string[] }, shot: Shot, project: OwnedProject, shots: readonly Shot[]) {
   const composed = shot.startImageAssetId && !hasSetPicture(shot) ? shot.startImageAssetId : null;
   if (!composed) {
     const anchor = await pictureAnchor(opts.repository, opts.ownerId, shot, shots, project.id);
@@ -301,7 +301,7 @@ async function castForLayouts(opts: PictureOpts, project: OwnedProject, shots: r
   return { ids: next.cast.filter((item) => names.has(item.name.trim().toLowerCase())).map((item) => item.id), project: saved };
 }
 
-export async function enqueueShotPicture(opts: PictureOpts & { shotId: string; modelOverride?: { provider: string; id: string }; placeLead?: boolean; /** The faulty picture this one is made in place of: it is never used as a guide. */ replaces?: string; /** What was wrong with it, said in the new picture's words. */ priorFaults?: PictureFault[] }) {
+export async function enqueueShotPicture(opts: PictureOpts & { shotId: string; modelOverride?: { provider: string; id: string }; placeLead?: boolean; /** The shots a picture run was asked for, when not every shot. */ setShots?: readonly string[]; /** The faulty picture this one is made in place of: it is never used as a guide. */ replaces?: string; /** What was wrong with it, said in the new picture's words. */ priorFaults?: PictureFault[] }) {
   const owned = await ownedShot(opts.repository, opts.ownerId, opts.shotId);
   const { project, shots } = owned;
   const shot = opts.replaces && owned.shot.startImageAssetId === opts.replaces ? { ...owned.shot, startImageAssetId: null } : owned.shot;
@@ -362,7 +362,7 @@ async function productHeroJob(opts: PictureOpts & { shotId: string; replaces?: s
   });
 }
 
-async function shotPictureJob(opts: PictureOpts & { shotId: string; modelOverride?: { provider: string; id: string }; placeLead?: boolean; replaces?: string; priorFaults?: PictureFault[] }, shot: Shot, project: OwnedProject, anchor: string | null, place: string | null = null) {
+async function shotPictureJob(opts: PictureOpts & { shotId: string; modelOverride?: { provider: string; id: string }; placeLead?: boolean; /** The shots a picture run was asked for, when not every shot. */ setShots?: readonly string[]; replaces?: string; priorFaults?: PictureFault[] }, shot: Shot, project: OwnedProject, anchor: string | null, place: string | null = null) {
   // A shot with avatars is pictured from the avatars alone, so the picture, and the clip that starts from it, look like them.
   const where = place && place !== anchor ? place : null;
   const brief = pictureBrief(shot, project);
@@ -388,7 +388,7 @@ async function shotPictureJob(opts: PictureOpts & { shotId: string; modelOverrid
       stylePresetId: inputs.stylePresetId,
       retry: true,
       ...(opts.modelOverride ? { modelOverride: opts.modelOverride } : {}),
-      ...(opts.placeLead ? { placeLead: { projectId: project.id } } : {}),
+      ...(opts.placeLead ? { placeLead: { projectId: project.id, ...(opts.setShots?.length ? { shotIds: [...opts.setShots] } : {}) } } : {}),
       ...(opts.replaces ? { replaces: opts.replaces } : {}),
       groupId: opts.groupId,
     },
@@ -504,28 +504,32 @@ export async function useShotClip(opts: { ownerId: string; shotId: string; jobId
 }
 
 /**
- * One picture for every hard cut that has none yet. When a person in those shots has no picture, their cast picture is made
- * first and the shot pictures follow when it is done, so every shot shows the same face and clothes.
+ * One picture for every hard cut that has none yet, or for the chosen shots only (`shotIds`), which holds for the pictures
+ * that follow too. When a person in those shots has no picture, their cast picture is made first and the shot pictures
+ * follow when it is done, so every shot shows the same face and clothes.
  */
-export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: string; castFirst?: boolean; placesFirst?: boolean; /** The draft video model takes a last frame. */ endsTakeLastFrame?: boolean }) {
+export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: string; shotIds?: readonly string[]; castFirst?: boolean; placesFirst?: boolean; /** The draft video model takes a last frame. */ endsTakeLastFrame?: boolean }) {
   const project = await ensurePlannerProject({ ownerId: opts.ownerId, projectId: opts.projectId, repository: opts.repository, clock: opts.clock });
   const shots = await projectShots(opts.repository, project.id);
   assertFilmApproved(project, shots);
   // A shot whose picture is already being made is not asked for again.
   const going = new Set((await opts.queue.list({ ownerId: opts.ownerId, kind: ["image"], status: ["queued", "running"] }, { limit: 200 })).items.map((row) => (row.payload as import("@riff/core").ImagePayload).shotId).filter(Boolean));
-  const missing = shots.filter((shot) => needsShotPicture(shot) && !going.has(shot.id));
+  const only = opts.shotIds?.length ? new Set(opts.shotIds) : null;
+  if (only && [...only].some((id) => !shots.some((shot) => shot.id === id))) throw invalidInput("A chosen shot was not found.", "Reload the page.");
+  const chosen = (shot: Shot) => !only || only.has(shot.id);
+  const missing = shots.filter((shot) => chosen(shot) && needsShotPicture(shot) && !going.has(shot.id));
   // With end pictures on, once every start picture is made, the shots that land on a pose get theirs.
   if (!missing.length && project.world.endPictures !== false && opts.endsTakeLastFrame) {
-    const ends = endPicturesDue(shots);
+    const ends = endPicturesDue(shots).filter(chosen);
     if (ends.length) { const jobs = []; for (const shot of ends) jobs.push(await enqueueEndPicture({ ...opts, shotId: shot.id })); return jobs; }
   }
-  if (!missing.length) throw invalidInput("Every hard cut has a picture.", "");
+  if (!missing.length) throw invalidInput(only ? "Every chosen shot has its picture." : "Every hard cut has a picture.", "");
   if (opts.castFirst !== false) {
     // Blocked shots picture no people, so everyone their layouts put on screen gets a cast picture first.
     const layouts = await castForLayouts(opts, project, missing);
     const wanted = new Set([...missing.flatMap((shot) => (shot.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : []))), ...layouts.ids]);
     const people = castWithoutPictures(layouts.project.world.memory?.cast ?? []).filter((item) => wanted.has(item.id));
-    if (people.length) return enqueueCastSheets({ ...opts, projectId: project.id, castIds: people.map((item) => item.id), thenPictures: true });
+    if (people.length) return enqueueCastSheets({ ...opts, projectId: project.id, castIds: people.map((item) => item.id), thenPictures: true, shotIds: opts.shotIds });
   }
   // The first shot of each place that has no picture goes first; the rest of that place follow once those are done
   // (continueAfterPlaceLeads), so they are made from the same picture of the place and the scene holds together.
@@ -547,7 +551,7 @@ export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: s
   }
   const waiting = first.length < missing.length;
   const jobs = [];
-  for (const shot of first) jobs.push(await enqueueShotPicture({ ...opts, shotId: shot.id, ...(waiting ? { placeLead: true } : {}) }));
+  for (const shot of first) jobs.push(await enqueueShotPicture({ ...opts, shotId: shot.id, ...(waiting ? { placeLead: true, setShots: opts.shotIds } : {}) }));
   return jobs;
 }
 
@@ -558,7 +562,7 @@ export async function continueAfterPlaceLeads(opts: PictureOpts & { job: import(
   const active = await opts.queue.list({ ownerId: opts.ownerId, kind: ["image"], status: ["queued", "running"] }, { limit: 200 });
   if (active.items.some((row) => (row.payload as import("@riff/core").ImagePayload).placeLead?.projectId === tag.projectId)) return false;
   try {
-    await enqueueMissingPictures({ ...opts, groupId: opts.job.groupId || opts.groupId, projectId: tag.projectId, castFirst: false, placesFirst: false });
+    await enqueueMissingPictures({ ...opts, groupId: opts.job.groupId || opts.groupId, projectId: tag.projectId, shotIds: tag.shotIds, castFirst: false, placesFirst: false });
     return true;
   } catch { return false; }
 }
@@ -577,7 +581,7 @@ export async function continueAfterCastSheets(opts: PictureOpts & { job: import(
   try {
     const active = await opts.queue.list({ ownerId: opts.ownerId, kind: ["image"], status: ["queued", "running"] }, { limit: 200 });
     if (active.items.some((row) => (row.payload as import("@riff/core").ImagePayload).castSheet?.projectId === tag.projectId)) return false;
-    await enqueueMissingPictures({ ...opts, groupId: opts.job.groupId || opts.groupId, projectId: tag.projectId, castFirst: false });
+    await enqueueMissingPictures({ ...opts, groupId: opts.job.groupId || opts.groupId, projectId: tag.projectId, shotIds: tag.shotIds, castFirst: false });
     return true;
   } catch { return false; } finally { continuing.delete(tag.projectId); }
 }

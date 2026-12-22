@@ -777,6 +777,8 @@ main .heading:not(h1) { font-size: var(--fs-small); letter-spacing: 0; }
 
 .batch-panel { display: grid; gap: 1rem; padding: 1rem; background: var(--surface); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--edge); }
 .batch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1rem; }
+.plan-pick-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); column-gap: 8px; }
+.plan-pick-shots label { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; }
 
 .watch { display: grid; gap: .75rem; }
 .timeline-block-on::after { content: "✦"; position: absolute; top: 2px; right: 4px; font-size: var(--fs-label); color: var(--hot); pointer-events: none; }
@@ -1153,21 +1155,38 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-watch-card { max-width: 40rem; padding: 24px; background: var(--surface-2); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--edge); display: grid; gap: 8px; }
 .plan-watch-caption { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 90%; padding: 4px 12px; background: rgb(0 0 0 / 0.72); color: #fff; text-align: center; border-radius: var(--r-md); }
 .plan-watch-play { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: var(--fs-mono); }
-.plan-watch-strip { position: relative; flex-shrink: 0; }
-.plan-watch-strip > ol:first-child { display: flex; gap: 8px; height: 80px; }
-.plan-watch-strip > ol:first-child > li { flex-basis: 0; min-width: 0; }
-.plan-watch-strip > ol:first-child button { position: relative; width: 100%; height: 100%; background: var(--surface-2); overflow: hidden; border-radius: var(--r-md); }
-.plan-watch-strip > ol:first-child button[aria-pressed=true] { outline: 2px solid var(--hot); outline-offset: -2px; }
-.plan-watch-strip > ol:first-child img { height: 100%; width: 100%; object-fit: cover; }
-.plan-watch-strip > ol:first-child span { position: absolute; top: 6px; left: 6px; padding: 0 6px; font-size: var(--fs-mono); background: color-mix(in srgb, var(--bg) 78%, transparent); border-radius: var(--r-pill); }
-.plan-watch-strip input[type=range] { display: block; width: 100%; min-height: 44px; margin: 0; accent-color: var(--volt); }
-.plan-watch-playhead { position: absolute; top: -8px; bottom: 36px; width: 2px; background: var(--volt); z-index: 2; pointer-events: none; }
+/* The film's timeline: shots, cuts, playhead and sound on one time axis. Shots touch, with the space between them drawn inside
+   each, so nothing drifts from the playhead; a film with more shots than fit scrolls inside its own margins. */
+.plan-watch-strip { flex-shrink: 0; margin-inline: -8px; padding: 8px 8px 0; overflow-x: auto; overflow-y: hidden; }
+.plan-watch-track { position: relative; }
+.plan-watch-shots { display: flex; height: 80px; }
+.plan-watch-shots > li { flex: none; min-width: 0; container-type: inline-size; }
+.plan-watch-shots button { position: relative; display: block; width: calc(100% - 2px); height: 100%; margin-inline: 1px; background: var(--surface-2); overflow: hidden; border-radius: var(--r-sm); }
+.plan-watch-shots button:hover { background: var(--surface-3); }
+.plan-watch-shots button[aria-pressed=true] { outline: 2px solid var(--hot); outline-offset: -2px; }
+.plan-watch-shots button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.plan-watch-shots img { height: 100%; width: 100%; object-fit: cover; }
+.plan-watch-shots span { position: absolute; top: 6px; left: 50%; padding: 0 3px; transform: translateX(-50%); white-space: nowrap; font-size: var(--fs-label); line-height: 1.5; border-radius: var(--r-pill); }
+.plan-watch-shots img + span { background: color-mix(in srgb, var(--bg) 78%, transparent); }
+@container (min-width: 48px) {
+  .plan-watch-shots button { width: calc(100% - 4px); margin-inline: 2px; border-radius: var(--r-md); }
+  .plan-watch-shots span { left: 6px; padding: 0 6px; transform: none; font-size: var(--fs-mono); }
+}
+/* The range reaches half its thumb past each end, so the thumb's middle is on the playhead from the first frame to the last. */
+.plan-watch-track input[type=range] { --thumb: 16px; display: block; width: calc(100% + var(--thumb)); max-width: none; min-height: 0; height: 28px; margin: 0 calc(var(--thumb) / -2); padding: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.plan-watch-track input[type=range]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(to right, transparent calc(var(--thumb) / 2), var(--volt) 0 calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--played)), var(--surface-3) 0 calc(100% - var(--thumb) / 2), transparent 0); }
+.plan-watch-track input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -6px; background: var(--volt); border-radius: 50%; }
+.plan-watch-track input[type=range]::-moz-range-track { height: 4px; background: linear-gradient(to right, transparent calc(var(--thumb) / 2), var(--volt) 0 calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--played)), var(--surface-3) 0 calc(100% - var(--thumb) / 2), transparent 0); }
+.plan-watch-track input[type=range]::-moz-range-thumb { width: var(--thumb); height: var(--thumb); background: var(--volt); border: 0; border-radius: 50%; }
+.plan-watch-playhead { position: absolute; top: -8px; width: 2px; height: 102px; margin-left: -1px; background: var(--volt); z-index: 2; pointer-events: none; }
 .plan-watch-playhead::before { content: ''; position: absolute; left: -5px; top: 0; border-top: 8px solid var(--volt); border-left: 6px solid transparent; border-right: 6px solid transparent; }
-.plan-watch-joins { position: absolute; inset: auto 0 -8px; height: 44px; pointer-events: none; }
-.plan-watch-joins li { position: absolute; transform: translateX(-50%); pointer-events: auto; }
-.plan-watch-joins button span { color: var(--steel-text); font-size: var(--fs-label); }
-.plan-watch-joins button[data-jump=true] span { color: var(--blood-text); }
-.plan-watch-wave { height: 32px; position: relative; flex-shrink: 0; color: var(--muted); }
+/* A dot under every cut, below the range, so it never takes a press meant for the playhead. */
+.plan-watch-joins { position: relative; height: 24px; margin-top: -4px; }
+.plan-watch-joins li { position: absolute; transform: translateX(-50%); }
+.plan-watch-joins button { width: 24px; height: 24px; padding: 0; }
+.plan-watch-joins button span { color: var(--steel-text); font-size: 8px; line-height: 1; }
+.plan-watch-joins button[data-jump=true] span { color: var(--blood-text); font-size: var(--fs-label); }
+.plan-watch-wave { height: 32px; position: relative; margin-top: 8px; color: var(--muted); }
 .plan-watch-wave svg { width: 100%; height: 100%; }
 .plan-watch-wave i { position: absolute; height: 100%; top: 0; width: 1px; background: var(--hot); }
 .planner-kit .kit-section-fields > .mt-4 { margin-top: 0; }

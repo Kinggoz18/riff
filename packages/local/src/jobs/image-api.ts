@@ -89,8 +89,8 @@ export type EnqueueImageBody = {
   panelShotIds?: string[];
   viewAngleId?: string | null;
   shotPicture?: "first" | "preview" | "end" | "set";
-  castSheet?: { projectId: string; castId: string; then?: "pictures" };
-  placeLead?: { projectId: string };
+  castSheet?: { projectId: string; castId: string; then?: "pictures"; shotIds?: string[] };
+  placeLead?: { projectId: string; shotIds?: string[] };
   replaces?: string;
   /** Planner stills: rule lines said after the shot's words, most important first. Added while the model's prompt has room. */
   rules?: string[];
