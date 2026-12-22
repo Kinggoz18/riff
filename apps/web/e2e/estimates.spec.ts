@@ -1,6 +1,7 @@
 import { seedCreateDraft } from "./create-fixture";
 import { expect, test, type Page } from "./test";
-import { createReview, expectSpent, shotDir, snap } from "./shot";
+import { readFileSync } from "node:fs";
+import { createReview, createSection, expectSpent, shotDir, snap } from "./shot";
 import { wipeUsageEntries } from "./wipe-usage";
 
 const dir = shotDir("estimates");
@@ -108,6 +109,39 @@ test("est. clears when a reported cost settles", async ({ page }, info) => {
   // Create's own line follows the same settled cost, with no reload and no change to its takes.
   await expect(page.locator("[data-create-spent]")).toHaveText("Spent so far in Create: $0.20", { timeout: 15_000 });
   await snap(page, dir, info, "spent-reported");
+});
+
+test("a take from an uploaded picture is priced, and naming the cast never holds it up", async ({ page }) => {
+  test.setTimeout(90_000);
+  // The model takes no pictures of people and every draft's own check is off, so only a take that names the cast is checked.
+  await seed(page, { modelRoles: { ...MEDIUM_ROLES, videoPreview: "replicate:kwaivgi/kling-v4.5-preview" }, qa: { autoReshoot: false, floor: 70, maxReshoots: 2, checkEveryDraft: false } });
+  const picture = { name: "mara.webp", mimeType: "image/webp", buffer: readFileSync("apps/web/public/styles/realistic.webp") };
+  const { project } = await (await page.request.get("/api/planner")).json() as { project: { id: string } };
+  const memoryUrl = `/api/projects/${project.id}/memory`;
+  const { memory } = await (await page.request.get(memoryUrl)).json() as { memory: { revision: number } };
+  const { assetId } = await (await page.request.post("/api/uploads", { multipart: { file: picture } })).json() as { assetId: string };
+  const cast = [{ id: "cast_mara", name: "Mara", kind: "person", pin: "named", references: [{ source: { type: "asset", id: assetId }, role: "identity", strength: 1 }] }];
+  expect((await page.request.put(memoryUrl, { data: { revision: memory.revision, rules: [], cast } })).ok()).toBe(true);
+  try {
+    await page.addInitScript(id => sessionStorage.setItem("riff.project", id), project.id);
+    await page.goto("/generate?mode=image");
+    await createSection(page, "Frames");
+    await page.getByLabel("Start frame file", { exact: true }).setInputFiles(picture);
+    await page.getByLabel("Prompt", { exact: true }).fill("Mara waits at the window.");
+    // A start picture is a picture, not a clip that may be billed by the second.
+    await expect(page.locator(".create-compose-action [data-price-line]")).toContainText("$0.20", { timeout: 20_000 });
+    const rip = page.getByRole("button", { name: "Let it rip", exact: true });
+    await expect(rip).toBeEnabled();
+    // Her pictures are what the draft is checked against, so the price is said again once. Then it starts.
+    await rip.click();
+    await expect(page.getByText("The inputs or cost changed. Review the updated estimate, then Let it rip.")).toBeVisible();
+    const sent = page.waitForResponse(got => new URL(got.url()).pathname === "/api/jobs" && got.request().method() === "POST");
+    await rip.click();
+    expect((await (await sent).json() as { id?: string }).id).toMatch(/^job_/);
+  } finally {
+    const now = await (await page.request.get(memoryUrl)).json() as { memory: { revision: number } };
+    await page.request.put(memoryUrl, { data: { revision: now.memory.revision, rules: [], cast: [] } });
+  }
 });
 
 test("No price listed when a rate is missing", async ({ page }, info) => {

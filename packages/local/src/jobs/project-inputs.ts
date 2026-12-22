@@ -70,6 +70,17 @@ export function pictureStandsForCast(take: { startImageAssetId?: unknown; refere
   return Boolean(take.startImageAssetId) && !take.references?.length && !take.selectedIds?.length;
 }
 
+/**
+ * Whether a take whose start picture stands for its cast still keeps pictures of the people its words name. The model is not
+ * sent them, but the draft is checked against them, so its price has to count that check: left out, the price shown and the
+ * price at the start of the job never agreed, and Let it rip only ever asked for another look at the price.
+ */
+export async function castBehindPicture(opts: Parameters<typeof projectReviewInputs>[0]): Promise<boolean> {
+  if (opts.cap !== 0 || !pictureStandsForCast(opts)) return false;
+  const { memory, references } = await projectInputs(opts);
+  return attachProjectCast(memory, opts.text, references, Number.MAX_SAFE_INTEGER, opts.selectedIds, opts.scope !== "own").references.length > 0;
+}
+
 /** Cost review uses the same resolved pictures and priority as the eventual compile. It never spends. */
 export async function projectReviewInputs(opts: Parameters<typeof projectInputs>[0] & { cap: number; selectedIds?: string[]; /** The clip's start picture, when it has one. */ startImageAssetId?: string | null }) {
   if (opts.cap === 0 && pictureStandsForCast(opts)) return [];

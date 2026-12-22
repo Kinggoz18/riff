@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { parseMemory } from "@riff/core";
-import { attachProjectCast, pictureStandsForCast, projectReviewInputs } from "./project-inputs.js";
+import { attachProjectCast, castBehindPicture, pictureStandsForCast, projectReviewInputs } from "./project-inputs.js";
 
 const picture = (id: string) => ({ source: { type: "asset" as const, id }, role: "identity" as const, strength: 1 });
 it("needs room for one face per cast member, prioritises named cast, and never silently drops a named person", () => {
@@ -28,6 +28,10 @@ it("a start picture stands for people only named, never for someone attached or 
   const repository = { getProject: async () => ({ id: "prj_1", ownerId: "local", world }), getAsset: async (id: string) => ({ id, ownerId: "local", kind: "image" }) } as never;
   const ask = { repository, ownerId: "local", projectId: "prj_1", text: "Maya waits.", references: [], cap: 0 };
   expect(await projectReviewInputs({ ...ask, startImageAssetId: "ast_start" })).toEqual([]);
+  // Her pictures stay with the take, to check the draft against, and the price counts that check.
+  expect(await castBehindPicture({ ...ask, startImageAssetId: "ast_start" })).toBe(true);
+  expect(await castBehindPicture({ ...ask, startImageAssetId: "ast_start", text: "An empty road." })).toBe(false);
+  expect(await castBehindPicture({ ...ask, startImageAssetId: "ast_start", cap: 4 })).toBe(false);
   await expect(projectReviewInputs(ask)).rejects.toThrow("Maya is named in the shot but this model takes no pictures of people.");
   await expect(projectReviewInputs({ ...ask, startImageAssetId: "ast_start", selectedIds: ["maya"] })).rejects.toThrow(/takes no pictures of people/);
 });
