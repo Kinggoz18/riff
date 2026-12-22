@@ -61,8 +61,10 @@ export function BlockingSection({ state, onChange, build, disabled, note, reques
     try {
       const scene = await draftScene(request, { groupId, ...(shotId ? { shotId, onJob: (id: string) => writePendingDraft(`shot:${shotId}`, { id, reviewFirst: true }) } : {}) });
       if (scope) writePendingDraft(scope, null);
-      // The server already saved it onto the shot; this keeps the open view in step. After leaving, the shot's own copy is used.
-      if (live.current) { const { state: now, onChange: change } = latest.current; change({ ...now, scene }); }
+      // The server already saved it onto the shot; this keeps the open view in step. Where the shot's own copy came first, it may
+      // hold changes made since, and stays. After leaving, the shot's own copy is used.
+      const { state: now, onChange: change } = latest.current;
+      if (live.current && !now.scene) change({ ...now, scene });
     }
     catch (err) { if (scope) writePendingDraft(scope, null); if (live.current) setFailed(err instanceof Error ? err.message : "The layout could not be drafted."); }
     finally { if (live.current) setDrafting(false); }
