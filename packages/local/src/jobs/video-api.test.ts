@@ -295,8 +295,8 @@ describe("enqueueVideoJob compile", () => {
     for (const [i, model] of ["google/veo-3.1", "kwaivgi/kling-v4.0", "kwaivgi/kling-v4.5-preview"].entries()) {
       s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: `replicate:${model}` });
       const talks = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: `c-dlg-b${i}`, shotId: `sht_dlg2${i}`, projectId: "prj_dlg" } });
-      // The line is already in the person's own words, so the prompt is not doubled.
-      expect((talks.payload as VideoPayload).prompt, model).toBe(line);
+      // The line is sent once, word for word and in its own place, with whose voice it is; the rest is the person's own words.
+      expect((talks.payload as VideoPayload).prompt, model).toMatch(/^MARA \([^)]+\) says: "We leave at dawn\." She looks out\.$/);
       expect((talks.payload as VideoPayload).compile?.voice, model).toBeUndefined();
       // The take says it was made with sound whenever its model always makes some, though nobody asked for it.
       expect((talks.payload as VideoPayload).generateAudio, model).toBe(model !== "google/veo-3.1");
