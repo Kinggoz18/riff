@@ -27,6 +27,22 @@ it("plays a draft only up to its out point, so a cut still end makes the short s
   expect(time()).toContain("/ 0:06");
 });
 
+it("shows a film cut to its track at the length it plays, so its cuts sit on the beats and it ends with the music", async () => {
+  // Clips made at 4, 6 and 5 seconds and planned to stop on the beat: 14 seconds of film from 15 of clips.
+  const shots = [shot("a", 0, { trimOutMs: 3990 }), shot("b", 1, { durationSec: 6, trimOutMs: 5010 }), shot("c", 2, { durationSec: 5 })];
+  const show = async (cutToTrack: boolean) => { await act(async () => { view = create(<WatchPlayer shots={shots} cutToTrack={cutToTrack} draftFor={() => undefined} jumps={new Set()} busy={false} onOpenShot={() => {}} onSnap={() => {}} />); }); };
+  const total = () => text(view.root.find(node => node.props["data-watch-time"] === "")).split("/ ")[1]!.trim();
+  await show(true);
+  expect(total()).toBe("0:14");
+  const cuts = view.root.find(node => node.type === "ol" && node.props["aria-label"] === "Shot boundaries").findAll(node => node.type === "li").map(node => parseFloat(node.props.style.left));
+  expect(cuts[0]).toBeCloseTo(3.99 / 14 * 100, 5);
+  expect(cuts[1]).toBeCloseTo(9 / 14 * 100, 5);
+  await act(async () => view.unmount());
+  // Any other film is planned in whole shots: a trim belongs to the clip it was made for.
+  await show(false);
+  expect(total()).toBe("0:15");
+});
+
 it("plays the film free before anything is made: a card for a shot with no picture, its lines as captions, a blocked shot's layout", async () => {
   const scene = { version: 2, aspect: "16:9", fps: 24, durationSec: 4, subjects: [], camera: { lens: 35, ease: "smooth", keys: [] }, cuts: [], notes: "" };
   const shots = [

@@ -4,7 +4,7 @@ import type { Shot } from "@riff/core";
 import { useState, type DragEvent } from "react";
 import { Card, StatusDot, type StatusWord } from "../kit";
 
-const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+const mmss = (sec: number) => { const whole = Math.round(sec); return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`; };
 export type CardStatus = { word: string; kind: "idle" | "queued" | "working" | "ready" | "needs_you" | "failed" };
 const statusWord = (word: string): StatusWord | null => word === "Ready" || word === "Queued" || word === "Working" || word === "Needs you" || word === "Failed" ? word : null;
 

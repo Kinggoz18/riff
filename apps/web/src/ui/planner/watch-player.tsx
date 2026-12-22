@@ -6,6 +6,7 @@ import { getJson } from "@/settings/api";
 import { Select } from "@/ui/select";
 import { HeaderActions, SummaryChip } from "../kit";
 import { isPlainKey } from "../hotkeys";
+import { keptSec } from "./film-time";
 import { shotWords } from "./shot-words";
 import dynamic from "next/dynamic";
 
@@ -18,24 +19,18 @@ function cardWords(shot: Shot): string {
   return first.length > 220 ? `${first.slice(0, 217).trimEnd()}...` : first;
 }
 
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+/** A time as the player shows it. A film cut on the beat ends a hair before the second: 41.99 is 0:42. */
+const clock = (seconds: number) => { const whole = Math.floor(seconds + 0.05); return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`; };
 type AudioRow = { id: string; name: string };
 /** The least width a shot is drawn at, in pixels: enough to press and to read its number. A film with more shots than fit scrolls. */
 const SHOT_PX = 24;
 /** Points of the waveform kept for each second of a sound. */
 const WAVE_PER_SEC = 10;
 
-/** How much of a shot's clip the cut keeps, in seconds. */
-function keptSec(shot: Shot): number {
-  const out = shot.trimOutMs ?? shot.durationSec * 1000;
-  const kept = (out - shot.trimInMs) / 1000;
-  return kept > 0 ? kept : shot.durationSec;
-}
-
-export function WatchPlayer({ shots, draftFor, cutAsset, jumps, busy, picked, onPick, onOpenShot, onSnap, onMode, trackAssetId = null, voices = {}, film, captions = true }: { /** False when the film has captions off: the preview shows no caption either. */ captions?: boolean; /** The approval gate: watch the film, then approve it before pictures and drafts. */ film?: { gate: boolean; approved: boolean; onApprove: () => void }; onMode?: (mode: "pictures" | "drafts" | "cut") => void; /** The short's own music: chosen for Watch at once. */ trackAssetId?: string | null; /** Each shot's spoken line, played with its picture or draft. */ voices?: Record<string, string>; shots: Shot[]; draftFor: (shot: Shot) => string | undefined; cutAsset?: string; jumps: ReadonlySet<string>; busy: boolean; /** The selected shot, or the shots picked together: marked in the strip as they are in Script and on the Board. */ picked?: ReadonlySet<string>; /** A shot pressed in the strip is selected as well as played from; `more` adds it to the ones picked. */ onPick?: (shotId: string, more: boolean) => void; onOpenShot: (shotId: string) => void; onSnap: (durations: number[]) => void }) {
+export function WatchPlayer({ shots, draftFor, cutAsset, jumps, busy, picked, onPick, onOpenShot, onSnap, onMode, trackAssetId = null, cutToTrack = false, voices = {}, film, captions = true }: { /** The film is cut to its own track, so its planned lengths already stop on the beat (`playedLengths`). */ cutToTrack?: boolean; /** False when the film has captions off: the preview shows no caption either. */ captions?: boolean; /** The approval gate: watch the film, then approve it before pictures and drafts. */ film?: { gate: boolean; approved: boolean; onApprove: () => void }; onMode?: (mode: "pictures" | "drafts" | "cut") => void; /** The short's own music: chosen for Watch at once. */ trackAssetId?: string | null; /** Each shot's spoken line, played with its picture or draft. */ voices?: Record<string, string>; shots: Shot[]; draftFor: (shot: Shot) => string | undefined; cutAsset?: string; jumps: ReadonlySet<string>; busy: boolean; /** The selected shot, or the shots picked together: marked in the strip as they are in Script and on the Board. */ picked?: ReadonlySet<string>; /** A shot pressed in the strip is selected as well as played from; `more` adds it to the ones picked. */ onPick?: (shotId: string, more: boolean) => void; onOpenShot: (shotId: string) => void; onSnap: (durations: number[]) => void }) {
   const [mode, setMode] = useState<"pictures" | "drafts" | "cut">("pictures");
   // Drafts play as they will be cut: only the part between the shot's in and out points.
-  const timed = useMemo(() => shots.map(shot => mode === "drafts" && draftFor(shot) ? { ...shot, durationSec: keptSec(shot) } : shot), [shots, draftFor, mode]);
+  const timed = useMemo(() => shots.map(shot => cutToTrack || (mode === "drafts" && draftFor(shot)) ? { ...shot, durationSec: keptSec(shot) } : shot), [shots, draftFor, mode, cutToTrack]);
   const segments = useMemo(() => animaticSegments(timed.map(shot => ({ id: shot.id, durationSec: shot.durationSec, hasDraft: mode === "drafts" && Boolean(draftFor(shot)), hasLayout: Boolean(shot.spec?.blocking && shot.spec.scene), hasPicture: Boolean(shot.startImageAssetId ?? shot.previewAssetId) }))), [timed, draftFor, mode]);
   const total = animaticTotal(timed);
   const [time, setTime] = useState(0);
