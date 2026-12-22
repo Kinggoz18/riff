@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileShot } from "../harness/compile.js";
 import { emptyMemory, parseMemory } from "../harness/memory.js";
-import { namesOwnOutfit, outfitNeed, withOwnOutfit } from "./outfit.js";
+import { namesOwnOutfit, outfitNeed, outfitOf, withOwnOutfit } from "./outfit.js";
 import { briefSubject, showsSubject, subjectProblem, subjectShots, withSubjectSeen } from "./subject.js";
 
 const memory = parseMemory({ ...emptyMemory(), cast: [{ id: "c1", name: "Oksana", kind: "person", description: "woman, 50s, short grey-streaked hair", pin: "named", references: [], wardrobe: "sage-green utility jacket over simple top, dark jeans" }] });
@@ -20,11 +20,11 @@ describe("the cast outfit is the default, not an override", () => {
     expect(outfitNeed("Oksana walks through a thrift shop.")).toBeNull();
   });
   it("the swim shot names its own outfit when the plan is made, and one that already does is left alone", () => {
-    expect(withOwnOutfit("Oksana swims front crawl across the pool.", ["Oksana"])).toBe("Oksana swims front crawl across the pool. Oksana wears swimwear in this shot, not the usual clothes.");
+    expect(withOwnOutfit("Oksana swims front crawl across the pool.", [{ name: "Oksana" }])).toBe("Oksana swims front crawl across the pool. Oksana wears swimwear in this shot, not the usual clothes.");
     const own = "Oksana swims front crawl across the pool in a navy swimsuit and cap.";
     expect(namesOwnOutfit(own, outfitNeed(own)!)).toBe(true);
-    expect(withOwnOutfit(own, ["Oksana"])).toBe(own);
-    expect(withOwnOutfit("Oksana walks through a thrift shop.", ["Oksana"])).toBe("Oksana walks through a thrift shop.");
+    expect(withOwnOutfit(own, [{ name: "Oksana" }])).toBe(own);
+    expect(withOwnOutfit("Oksana walks through a thrift shop.", [{ name: "Oksana" }])).toBe("Oksana walks through a thrift shop.");
   });
   it("what is sent: the saved outfit goes with an ordinary shot and never with a swim, old plan or new", () => {
     expect(sent("Oksana walks through a thrift shop.")).toContain("Oksana wears sage-green utility jacket over simple top, dark jeans.");
@@ -36,6 +36,69 @@ describe("the cast outfit is the default, not an override", () => {
     const own = sent("Oksana swims front crawl across the pool in a navy swimsuit.");
     expect(own).not.toContain("utility jacket");
     expect(own).not.toContain("wears swimwear");
+  });
+});
+
+describe("only the person who does it changes clothes", () => {
+  const emeka = { name: "Emeka", wears: "man, mid 30s, neat side parting, faded navy T-shirt and grey sleep trousers" };
+  const maya = { name: "Maya", wears: "girl, 7, dark hair in two puff buns, yellow cotton pyjamas" };
+  const BEDSIDE = "Emeka stands frame-left with a tall stack of bedtime books while Maya sits upright under the blanket frame-right, watching him.";
+  const changes = (words: string, people: Array<{ name: string; wears?: string }>) => people.filter((person) => outfitOf(words, person, people)).map((person) => person.name);
+  it("someone standing by the bed keeps their clothes, and so does someone already dressed for it", () => {
+    expect(changes(BEDSIDE, [emeka, maya])).toEqual([]);
+    expect(withOwnOutfit(BEDSIDE, [emeka, maya])).toBe(BEDSIDE);
+    const daytime = [{ name: "Emeka", wears: "man, 30s, white shirt" }, { name: "Maya", wears: "girl, 7, red raincoat" }];
+    expect(changes(BEDSIDE, daytime)).toEqual(["Maya"]);
+    expect(withOwnOutfit(BEDSIDE, daytime)).toBe(`${BEDSIDE} Maya wears sleepwear in this shot, not the usual clothes.`);
+  });
+  it("reads who does it: joined names, a pronoun, the one it opens on; and everyone when nobody is named", () => {
+    const ada = { name: "Ada", wears: "woman, 30s, yellow coat" }, tom = { name: "Tom", wears: "man, 40s, tweed jacket" };
+    expect(changes("Ada and Tom swim to the ladder.", [ada, tom])).toEqual(["Ada", "Tom"]);
+    expect(changes("Tom watches from the deck while Ada swims to the ladder.", [ada, tom])).toEqual(["Ada"]);
+    expect(changes("Ada looks at Tom. She climbs into bed.", [ada, tom])).toEqual(["Ada"]);
+    expect(changes("Ada looks at Tom as he takes a shower.", [ada, tom])).toEqual(["Tom"]);
+    expect(changes("Asleep in the chair, Tom snores as Ada reads.", [ada, tom])).toEqual(["Tom"]);
+    // One of two is named: the other is not in the water with her. With nobody named, it may be anyone.
+    expect(changes("Ada swims front crawl across the pool.", [ada, tom])).toEqual(["Ada"]);
+    expect(changes("Two people swim front crawl across the pool.", [ada, tom])).toEqual(["Ada", "Tom"]);
+    expect(changes("Tom counts, Ada nods, and they both lift weights.", [ada, tom])).toEqual(["Ada", "Tom"]);
+    // An occasion is everyone's.
+    expect(changes("Ada takes Tom's arm at the wedding.", [ada, tom])).toEqual(["Ada", "Tom"]);
+    expect(changes("Ada takes Tom's arm at the wedding.", [ada, { name: "Tom", wears: "man, 40s, navy suit" }])).toEqual(["Ada"]);
+  });
+  it("the same words said of a thing, or of someone in a hurry, change nobody's clothes", () => {
+    for (const words of [
+      "Grim swings the blade down through the laser grid, sparks showering from the cut beams.",
+      "Marco and Lisa stand between the trucks, golden hour light bathing the entire scene.",
+      "The blast showers the deck with glass as Ada ducks.",
+      "Ada sprints across the rooftop as the tower falls.",
+      "The three sprint toward the hull edge as debris flies past them.",
+      "Tom jogs over to the counter.",
+      "Tom carries two boxes into the hall.",
+      "Volt hangs above the deck with fists tucked in.",
+      "Tom stares at the ball on the pitch.",
+      "The city sleeps as Ada walks home.",
+      "A boat rocks in the water behind Ada.",
+      "Ada works out the sum on the board.",
+      "Tom hides the jar under the blanket.",
+      "Ada walks down the aisle with a full trolley.",
+      "Sleeping bags line the wall. Ada and Tom wait.",
+    ]) expect(outfitNeed(words), words).toBeNull();
+    // A person who really does it still changes.
+    for (const [words, kind] of [["Ada showers, then dries her hair.", "wash"], ["Ada jogs along the river at dawn.", "sport"], ["She slowly wakes up.", "sleep"], ["Ada drops her bag and swims to the ladder.", "swim"], ["Tom stands waist-deep in the lake.", "swim"], ["The children play in the sea.", "swim"], ["Ada dances at the charity ball.", "formal"]] as const) expect(outfitNeed(words)?.kind, words).toBe(kind);
+  });
+  it("what is sent keeps each person's own clothes, and a plan saved with the old line still wears what it says", () => {
+    const night = parseMemory({ ...emptyMemory(), cast: [
+      { id: "c1", name: "Emeka", kind: "person", description: "man, mid 30s", pin: "named", references: [], wardrobe: "faded navy T-shirt and grey sleep trousers" },
+      { id: "c2", name: "Maya", kind: "person", description: "girl, 7", pin: "named", references: [], wardrobe: "yellow cotton pyjamas" },
+    ] });
+    const prompt = (userText: string) => compileShot({ userText, memory: night, room: 2000 }).prompt;
+    expect(prompt(BEDSIDE)).toContain("Emeka wears faded navy T-shirt and grey sleep trousers.");
+    expect(prompt(BEDSIDE)).toContain("Maya wears yellow cotton pyjamas.");
+    expect(prompt(BEDSIDE)).not.toContain("sleepwear");
+    const saved = prompt(`${BEDSIDE} Emeka and Maya wear sleepwear in this shot, not their usual clothes.`);
+    expect(saved).not.toContain("faded navy T-shirt");
+    expect(saved).not.toContain("yellow cotton pyjamas");
   });
 });
 

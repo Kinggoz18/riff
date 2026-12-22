@@ -1010,16 +1010,17 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "planner", action: "people_settled", detail: { stated: peopleSettled.stated, agreed: peopleSettled.agreed } });
       peopleSettled.shots.forEach((shot, i) => { plannedShots[i] = shot; });
     }
-    // A shot that has someone swimming, washing, in bed, training or at a formal occasion names its own outfit; and a
-    // film about a thing shows it in more than half its shots, not only in what is said.
+    // A shot that has someone swimming, washing, in bed, training or at a formal occasion names that person's outfit for it; and
+    // a film about a thing shows it in more than half its shots, not only in what is said.
     const subject = isIdea ? briefSubject(payload.short) : null;
     if (isIdea) {
       const names = (peopleSettled?.people ?? []).map((row) => row.name);
       const inWords = (prompt: string) => names.filter((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(prompt));
       // Swimwear and sleepwear are for people: a robot or a creature keeps its own look.
       const beings = new Set((peopleSettled?.people ?? []).filter((row) => notAPerson({ kind: "person", name: row.name, description: row.look })).map((row) => row.name));
+      const wears = new Map((peopleSettled?.people ?? []).map((row) => [row.name, [row.look, baseMemory.cast.find((item) => samePerson(item.name, row.name))?.wardrobe].filter(Boolean).join(", ")]));
       const dressed: number[] = [];
-      plannedShots.forEach((shot, i) => { const next = withOwnOutfit(shot.prompt, inWords(shot.prompt).filter((name) => !beings.has(name))); if (next !== shot.prompt) { plannedShots[i] = { ...shot, prompt: next }; dressed.push(i + 1); } });
+      plannedShots.forEach((shot, i) => { const next = withOwnOutfit(shot.prompt, inWords(shot.prompt).filter((name) => !beings.has(name)).map((name) => ({ name, wears: wears.get(name) }))); if (next !== shot.prompt) { plannedShots[i] = { ...shot, prompt: next }; dressed.push(i + 1); } });
       const seen = withSubjectSeen(plannedShots, subject, (shot) => inWords(shot.prompt)[0] ?? null);
       seen.shots.forEach((shot, i) => { plannedShots[i] = shot; });
       if (dressed.length || seen.added.length) deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "planner", action: "shots_settled", detail: { ownOutfit: dressed, subject, subjectAdded: seen.added } });

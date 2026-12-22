@@ -2,7 +2,7 @@ import { namesOwnPlace } from "./place.js";
 import type { StyleProfile } from "../styles/profile.js";
 import { safeDelivery } from "./delivery.js";
 import { scriptedLine } from "./dialogue.js";
-import { namesOwnOutfit, outfitNeed, ownOutfitLine } from "../planner/outfit.js";
+import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
 import { voiceWordsFor } from "./voice-words.js";
@@ -243,20 +243,20 @@ export function compileShot(input: CompileInput): CompileResult {
   if (!layoutGuide && spec.camera?.viewpoint && !has(text, spec.camera.viewpoint)) {
     candidates.push({ id: "viewpoint", text: `${spec.camera.viewpoint[0]!.toUpperCase()}${spec.camera.viewpoint.slice(1)} view.`, reason: "Viewpoint from your shot settings" });
   }
-  // Quoted speech is often drawn as captions by a model that makes sound; the negative field keeps them out of the picture.
   // How much longer the words are once a script's lines say who speaks and how: that much less is left for the rest.
   let longer = 0;
+  // Quoted speech is often drawn as captions by a model that makes sound; the negative field keeps them out of the picture.
   const speechAvoid: string[] = [];
   if (spec.sound?.dialogue?.length) {
     if (profile.nativeAudio) {
       // Whose voice it is rides with each speaker's first line in the shot, in the same words in every shot.
       const voiced = new Set<string>();
-      for (const d of spec.sound.dialogue) {
       const written = text.length;
-        const key = d.who.trim().toLowerCase();
+      for (const d of spec.sound.dialogue) {
         // A script sets a line its own way ("JUNO: Leave it alone."). It is sent as every other line is, in its own place, with
         // whose voice it is and how it is said: left as the script has it, the model was told neither.
         const set = scriptedLine(text, d.line);
+        const key = d.who.trim().toLowerCase();
         const words = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who);
         voiced.add(key);
         const voice = words ? ` (${words})` : "";
@@ -272,12 +272,12 @@ export function compileShot(input: CompileInput): CompileResult {
           text = `${text.slice(0, set.at)}${fits ? line : say("", "")}${text.slice(set.at + set.length)}`;
         } else if (!text.includes(d.line)) candidates.push({ id: `dialogue-${candidates.length}`, text: line, reason: "Dialogue kept exactly as written" });
       }
-      speechAvoid.push("subtitles", "captions");
       longer = text.length - written;
+      speechAvoid.push("subtitles", "captions");
     } else {
-      // The voice is added later and lip synced, so the picture still needs the speaker talking, not standing silent.
       // A script's own lines leave the words: a model that does not speak would draw them.
       for (const d of spec.sound.dialogue) { const set = scriptedLine(text, d.line); if (set) text = `${text.slice(0, set.at)}${text.slice(set.at + set.length)}`.replace(/[ \t]{2,}/g, " ").replace(/\n{2,}/g, "\n").trim(); }
+      // The voice is added later and lip synced, so the picture still needs the speaker talking, not standing silent.
       const speakers = [...new Set(spec.sound.dialogue.map((d) => d.who.trim()).filter((who) => who && !/^(?:narrator|speaker|voice ?over|vo)$/i.test(who)))];
       // A still has no voice to sync, so it gets no talking cue.
       if (!input.still && speakers.length && !/\b(?:says?|said|speaks?|talks?|tells?|asks?|answers?|replies|whispers?|shouts?)\b/i.test(text)) {
@@ -320,15 +320,17 @@ export function compileShot(input: CompileInput): CompileResult {
       if (byName(c)) base.blocked = noRoomLine(c.name, input.refCap ?? 0);
     }
     if (base.excludedCast.length) base.notes.push(`Left out to fit the model's picture limit: ${base.excludedCast.join(", ")}.`);
+    const changes = (c: (typeof used)[number]) => c.kind !== "product" && c.kind !== "object" && !notAPerson({ kind: c.kind, name: c.name, description: c.description });
+    const dressed = (c: (typeof used)[number]) => ({ name: c.name, wears: [c.description, c.wardrobe].filter(Boolean).join(", ") });
     for (const c of used) {
       if (c.missing || (withPicture.includes(c) && !kept.has(c.id))) continue;
       if (!withPicture.includes(c)) base.notes.push(`No picture for ${c.name}, so the model only reads the description.`);
       const line = c.description.trim().replace(/\.$/, "");
       if (line && !has(text, line)) candidates.push({ id: `cast-${c.id}`, text: `${c.name}: ${line}.`, reason: chosen.has(c.name.toLowerCase()) || c.pin !== "always" ? "This project's cast: named or picked in this take" : "This project's cast: pinned to every shot" });
-      // The saved outfit is the default, not an override: a shot that has them swimming, washing, in bed, training or
-      // at a formal occasion wears what it calls for, named by the shot or, failing that, here.
+      // The saved outfit is the default, not an override: someone who swims, washes, sleeps, trains or is at a formal occasion
+      // wears what that calls for, named by the shot or, failing that, here. Whoever stands by keeps their own clothes.
       // Swimwear, sleepwear and the like are a person's: a robot, a creature or an animal keeps its own look in the pool.
-      const need = c.kind === "product" || c.kind === "object" || notAPerson({ kind: c.kind, name: c.name, description: c.description }) ? null : outfitNeed(text);
+      const need = changes(c) ? outfitOf(text, dressed(c), used.filter(changes).map(dressed)) : null;
       if (need && !namesOwnOutfit(text, need)) candidates.push({ id: `cast-wear-${c.id}`, text: ownOutfitLine([c.name], need), reason: "What this shot calls for, in place of their usual clothes" });
       else if (!need && c.wardrobe && !has(text, c.wardrobe)) candidates.push({ id: `cast-wear-${c.id}`, text: `${c.name} wears ${c.wardrobe.replace(/[.\s]+$/, "")}.`, reason: "What they wear" });
       if (c.kind === "product" && withPicture.includes(c)) candidates.push({ id: `cast-keep-${c.id}`, text: `Keep ${c.name.replace(/^The\b/, "the")} exactly as in its picture, at its real size, used as what it is.`, reason: "Product kept as pictured" });

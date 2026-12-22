@@ -661,7 +661,7 @@ export { voiceTakeOf, voiceMakerOf, madeVoiceId, applyVoices, describedSeconds, 
 export { elementSources } from "./provider/face.js";
 export { filmLength, trackLength, formatLength, statedLength, lengthLine, lengthProblem, fitToLength, fitSeconds, lineBudget, shorterLinesPrompt, withShorterLines, filmLengthLine, DEFAULT_FILM_LENGTH, FORMAT_SHOT_ROOM, type FilmLength } from "./planner/film-length.js";
 export { statedSex, sexInShots, withStatedSex, agreePronouns, agreeBeatPronouns, pronounsDisagree, settlePeople, SEX_RULE, type Sex } from "./planner/person-sex.js";
-export { outfitNeed, namesOwnOutfit, ownOutfitLine, withOwnOutfit, castOutfitApplies, OUTFIT_RULE, type OutfitNeed } from "./planner/outfit.js";
+export { outfitNeed, outfitOf, namesOwnOutfit, ownOutfitLine, withOwnOutfit, castOutfitApplies, OUTFIT_RULE, type OutfitNeed, type Dressed } from "./planner/outfit.js";
 export { briefSubject, showsSubject, subjectShots, subjectProblem, withSubjectSeen, SUBJECT_RULE, SUBJECT_SHARE } from "./planner/subject.js";
 export { safeDelivery, singlesOutWord, DELIVERY_RULE } from "./harness/delivery.js";
 
