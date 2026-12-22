@@ -111,8 +111,7 @@ function film(ask: StoryboardAsk): string {
   const genre = genreOf(ask.genre) || (idea && format?.story !== false) ? genreLine(ask.genre) : "";
   return [
     "THIS FILM",
-    // A kind of film with a narrator says nobody on screen speaks; a writer who gave someone a line has decided otherwise.
-    ...(format ? [`- ${formatRulesFor(format, style.medium === "live")}${ask.source !== "idea" && format.talking !== "lines" ? " The script's own lines stand, whoever it gives them to." : ""}`] : []),
+    ...(format ? [`- ${formatRulesFor(format, style.medium === "live", !idea)}`] : []),
     ...(style.staging ? [`- ${style.staging}${idea ? " Where a genre's habits and this style disagree, the style wins." : ""}`] : []),
     ...modelLines(ask).map((line) => `- ${line}`),
     ...(idea ? [`- ${shapeRule(ask)}`] : []),
@@ -125,7 +124,7 @@ function film(ask: StoryboardAsk): string {
 export function filmRules(style: PlanStyle, lines: boolean): string[] {
   const format = planTemplate(style.format);
   const { staging, medium } = styleProfile(style.stylePackId);
-  return [format ? formatRulesFor(format, medium === "live") : "", staging, ...directionLines({ format: style.format, stylePackId: style.stylePackId }), lines ? speechRules(style.format, style.tone ?? null).trim() : ""].filter(Boolean);
+  return [format ? formatRulesFor(format, medium === "live", !lines) : "", staging, ...directionLines({ format: style.format, stylePackId: style.stylePackId }), lines ? speechRules(style.format, style.tone ?? null).trim() : ""].filter(Boolean);
 }
 
 /** A size is only worth saying when it could bind: with room for pages, or for a paragraph on one action, a figure reads as a target. */

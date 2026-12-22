@@ -45,6 +45,12 @@ export type PlanTemplate = {
    * distance and pace, without footage, hand-held kit or a camera that films. Each first string is found in `rules` exactly.
    */
   styledWords?: ReadonlyArray<readonly [string, string]>;
+  /**
+   * What `rules` says about who talks, and what it says in its place for a pasted script or story. The writer has already
+   * decided who says each line; told that nobody on screen speaks, a planner keeps the line and shuts the speaker's mouth.
+   * Each first string is found in `rules` exactly.
+   */
+  scriptWords?: ReadonlyArray<readonly [string, string]>;
   /** Spoken lines appear on screen by default. Social formats are watched with the sound off. */
   captions: boolean;
   /** The format ends on a written line, such as a call to action. */
@@ -55,6 +61,9 @@ export type PlanTemplate = {
    */
   media: FormatMedia;
 };
+
+/** Who talks in a pasted script or story: whoever its writer says. */
+const SCRIPT_SPEAKERS = "A line the script gives to a narrator is heard and not seen; one it gives to someone in the scene is said by them, on screen.";
 
 export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
   {
@@ -76,18 +85,21 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     media: { suits: { none: 3, pictures: 3 }, pictures: "cast", clips: null },
     idea: "A calm explainer: state the problem, show the idea step by step with simple visuals, and finish on the result.",
     styledWords: [["simple visuals a camera can show", "simple visuals the style can show"]],
+    scriptWords: [["A narrator is heard and not seen: put the narration for each shot in dialogue with who set to Narrator. Nobody on screen speaks.", SCRIPT_SPEAKERS]],
     rules: "Format: Explainer. Calm and clear, one idea per shot, simple visuals a camera can show. A narrator is heard and not seen: put the narration for each shot in dialogue with who set to Narrator. Nobody on screen speaks.",
   },
   {
     id: "music-video", label: "Music video", aspect: "16:9", shots: 8, music: true, needs: ["track", "presenter"], moves: true, story: true, talking: "none", sound: "track", captions: false, endCard: false,
     media: { suits: { none: 4, picture: 6 }, pictures: "cast", clips: null },
     idea: "A music video: a performer in a few striking places, cutting on the beat, ending on a held final image.",
+    scriptWords: [["No spoken lines: the track is the only sound.", `The track is the sound. ${SCRIPT_SPEAKERS}`]],
     rules: "Format: Music video. A performer in a few striking places, performance shots between story moments. No spoken lines: the track is the only sound. Plan shots that fill the track's length, cutting on the beat, and end on a held final image.",
   },
   {
     id: "product-demo", label: "Product demo", aspect: "16:9", shots: 5, seconds: [20, 45], needs: ["product"], moves: false, story: false, talking: "narration", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 5, picture: 2, pictures: 4 }, pictures: "product", clips: null },
     idea: "A product demo: show the item, then each feature in use, then the item again with its name.",
+    scriptWords: [["A narrator is heard and not seen: put each shot's narration in dialogue with who set to Narrator.", SCRIPT_SPEAKERS]],
     rules: "Format: Product demo. Open on the product as the hero, then one shot per feature in use, then the product again. Keep the product exactly as pictured in every shot, never redesign it. A narrator is heard and not seen: put each shot's narration in dialogue with who set to Narrator.",
   },
   {
@@ -267,8 +279,9 @@ export function briefTitle(brief: string, max = 60): string {
 /**
  * The format's planner instructions for a film in this style: live action gets `rules` exactly; a drawn, painted, rendered or
  * clay style gets the same rules with its live-action words in their styled form (a drawn UGC ad is not "handheld footage").
+ * A pasted script gets the same rules with who talks left to its writer.
  */
-export function formatRulesFor(template: Pick<PlanTemplate, "rules" | "styledWords">, live: boolean): string {
-  if (live || !template.styledWords?.length) return template.rules;
-  return template.styledWords.reduce((rules, [from, to]) => rules.replace(from, to), template.rules);
+export function formatRulesFor(template: Pick<PlanTemplate, "rules" | "styledWords" | "scriptWords">, live: boolean, script = false): string {
+  const swaps = [...(live ? [] : template.styledWords ?? []), ...(script ? template.scriptWords ?? [] : [])];
+  return swaps.reduce((rules, [from, to]) => rules.replace(from, to), template.rules);
 }

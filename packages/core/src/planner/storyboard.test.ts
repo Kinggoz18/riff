@@ -92,12 +92,21 @@ describe("each style is told its own craft and offered only what it can make", (
     expect(storyboardSystem(ask({ source: "script" }))).not.toContain(pick);
   });
   it("a narrated kind of film lets a script's own speakers speak, and an idea keeps to its narrator", () => {
-    const stands = "The script's own lines stand, whoever it gives them to.";
+    const theirs = "one it gives to someone in the scene is said by them, on screen";
+    const nobody = /Nobody on screen speaks|No spoken lines/;
     for (const format of ["explainer", "product-demo", "music-video"]) {
-      expect(storyboardSystem(ask({ format, source: "script" }))).toContain(stands);
-      expect(storyboardSystem(ask({ format, source: "idea" }))).not.toContain(stands);
+      for (const source of ["script", "text"] as const) {
+        expect(storyboardSystem(ask({ format, source })), format).toContain(theirs);
+        expect(storyboardSystem(ask({ format, source })), format).not.toMatch(nobody);
+      }
+      expect(storyboardSystem(ask({ format, source: "idea" })), format).not.toContain(theirs);
+      // The read-over of a script is told the same thing, or it would hold a speaker's line against the shot.
+      expect(filmRules({ format, stylePackId: "clay" }, false).join(" "), format).toContain(theirs);
+      expect(filmRules({ format, stylePackId: "clay" }, true).join(" "), format).not.toContain(theirs);
     }
-    expect(storyboardSystem(ask({ format: "short-story", source: "script" }))).not.toContain(stands);
+    expect(storyboardSystem(ask({ format: "explainer", source: "idea" }))).toMatch(nobody);
+    expect(storyboardSystem(ask({ format: "short-story", source: "script" }))).not.toContain(theirs);
+    for (const template of PLAN_TEMPLATES) for (const [from] of template.scriptWords ?? []) expect(template.rules, `${template.id}: ${from}`).toContain(from);
   });
   it("states a clip's length in whole seconds, whatever fraction the model's page gives", () => {
     expect(storyboardSystem(ask({ limits: { min: 0.92, max: 15.4 } }))).toContain("makes each shot 1-15 seconds long: never plan a shot shorter than 1 second or longer than 15");
