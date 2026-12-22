@@ -197,6 +197,15 @@ export class SettingsStore {
     return parseRoles(this.get<Partial<ModelRoles>>("modelRoles"));
   }
 
+  /**
+   * The role picks a film's own planning runs with: the level's, with the one planner this deployment plans every film on
+   * where it names one (`deployment.filmPlanner`).
+   */
+  getFilmRoles(): ModelRoles {
+    const film = this.deployment.filmPlanner;
+    return film === "by-level" ? this.getModelRoles() : { ...this.getModelRoles(), planner: encodeRolePick(film.provider, film.id) };
+  }
+
   getBudget(): BudgetCaps {
     if (this.deployment.budget !== "settings") return { ...this.deployment.budget };
     return parseBudget(this.get<Partial<BudgetCaps>>("budget"));

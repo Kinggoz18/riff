@@ -22,9 +22,12 @@ describe("saved take destinations", () => {
   });
 
   it("never links to the Planner where the deployment leaves it out", () => {
-    const take = takeDestination({ id: "job_take", kind: "video", payload: { projectId: "project_set", shotId: "shot_sun" } }, ONLINE);
+    const withoutPlanner = { ...ONLINE, tools: { ...ONLINE.tools, planner: "hidden" as const } };
+    const take = takeDestination({ id: "job_take", kind: "video", payload: { projectId: "project_set", shotId: "shot_sun" } }, withoutPlanner);
     expect(take).toEqual({ label: "Open in Create", href: "/generate?project=project_set&job=job_take&output=video&section=review" });
-    expect(takeDestination({ id: "job_plan", kind: "plan", payload: { projectId: "project_set" } }, ONLINE)).toBeNull();
+    expect(takeDestination({ id: "job_plan", kind: "plan", payload: { projectId: "project_set" } }, withoutPlanner)).toBeNull();
+    // Online it is there, so a film's take opens where it was made.
+    expect(takeDestination({ id: "job_take", kind: "video", payload: { projectId: "project_set", shotId: "shot_sun" } }, ONLINE)?.label).toBe("Open in Planner");
   });
 
   it("follows the exact Editor clip and retains existing range links", () => {

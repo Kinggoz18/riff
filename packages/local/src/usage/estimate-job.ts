@@ -58,6 +58,8 @@ export type EstimateQuery = {
   reviseScene?: boolean;
   /** A Planner plan, which is reviewed after planning unless the review is switched off. */
   planReview?: boolean;
+  /** A plan for a film, or Improve on its shot: priced on the film's own planner (`SettingsStore.getFilmRoles`). */
+  film?: boolean;
   /** Planner pictures, each looked at once after it is made unless the check is switched off. */
   pictureCheck?: boolean;
   /** Avatar sheet: one cheap check compares the sheet with the source photo. */
@@ -209,7 +211,7 @@ export async function estimateFromQuery(opts: {
     for (const key of Object.keys(rates)) delete rates[key];
   }
   if (opts.query.modelRates && !opts.query.missing) rates[opts.query.modelRates.id] = { ...listedRateFromRaw(opts.query.modelRates.id, opts.query.modelRates.rates), tariffs: opts.query.modelRates.rates };
-  const selected = opts.roles ?? opts.settings.getModelRoles();
+  const selected = opts.roles ?? (opts.query.kind === "plan" && opts.query.film ? opts.settings.getFilmRoles() : opts.settings.getModelRoles());
   // Recast prices the model the take runs on (or the one Settings name), its draft and its HD.
   const recastAt = (quality: "draft" | "final") => { const pick = recastPick({ setting: opts.settings.getRecast().videoModel, started: opts.recastStarted as never, quality }); return encodeRolePick(pick.provider, pick.id); };
   const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") } : selected;

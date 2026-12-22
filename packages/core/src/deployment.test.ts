@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES, accountRouteHidden, pagePublic, guestPage, guestApiRead, GUEST_API_READS, BILLING_ROUTES, billingRouteHidden, PAYMENT_EVENT_ROUTE, signInRequired, ONLINE, DEPLOYMENT_TOOLS, LOCAL, PROJECT_ACTIONS, deploymentFor, deploymentRefusal, planJobTool, hiddenRouteTool, linkState, plannerActionRefusal, routeTool, recastModelIn, recastModelsFor, toolShown, MCP_HTTP_ROUTES, mcpRouteHidden, PROVIDER_EVENT_ROUTE, providerEventRouteHidden, TRASH_ROUTES, trashRouteHidden, BUDGET_ROUTES, budgetRouteHidden, OWN_SETTINGS_ROUTES, ownSettingsRouteHidden, SUPPORT_ROUTES, CONTACT_ROUTES, supportRouteHidden } from "./deployment.js";
+import type { Deployment } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
 import { assertPlanPayload } from "./jobs/plan.js";
@@ -20,9 +21,19 @@ describe("deploymentFor", () => {
   });
 });
 
+/** A service that leaves the Planner out, for the rules that keep a tool out wherever it is hidden. */
+const WITHOUT_PLANNER: Deployment = { ...ONLINE, tools: { ...ONLINE.tools, planner: "hidden" } };
+
+describe("the planner films are made with", () => {
+  it("follows the level in the free app, and is one model at every level online", () => {
+    expect(LOCAL.filmPlanner).toBe("by-level");
+    expect(ONLINE.filmPlanner).toEqual({ provider: "replicate", id: "openai/gpt-5.6-sol" });
+  });
+});
+
 describe("tools left out on purpose", () => {
-  it("are all in the free app, as they were, and all hidden online", () => {
-    for (const tool of DEPLOYMENT_TOOLS) expect(ONLINE.tools[tool]).toBe("hidden");
+  it("are all in the free app, as they were, and online only the Planner is", () => {
+    expect(ONLINE.tools).toEqual({ planner: "on", "recast-guided": "hidden", blocking: "hidden", extensions: "hidden" });
     expect(LOCAL.tools).toEqual({ planner: "on", "recast-guided": "on", blocking: "on", extensions: "on" });
     for (const tool of DEPLOYMENT_TOOLS) expect(toolShown(LOCAL, tool)).toBe(true);
   });
@@ -49,7 +60,8 @@ describe("media", () => {
 
 describe("hiddenRouteTool", () => {
   it("answers for a hidden tool's pages and API routes, and their sub-routes", () => {
-    expect(hiddenRouteTool(ONLINE, "/planner")).toBe("planner");
+    expect(hiddenRouteTool(WITHOUT_PLANNER, "/planner")).toBe("planner");
+    expect(hiddenRouteTool(ONLINE, "/planner")).toBeNull();
     // Projects and voices are shared, so the Planner's API is gated action by action instead.
     expect(hiddenRouteTool(ONLINE, "/api/planner")).toBeNull();
     expect(hiddenRouteTool(ONLINE, "/api/planner/voices")).toBeNull();
@@ -72,13 +84,13 @@ describe("hiddenRouteTool", () => {
 });
 
 describe("deploymentRefusal", () => {
-  it("refuses Planner and extension jobs online with a plain message", () => {
-    const plan = deploymentRefusal(ONLINE, "plan", {});
+  it("refuses the jobs of a tool it leaves out, with a plain message", () => {
+    const plan = deploymentRefusal(WITHOUT_PLANNER, "plan", {});
     expect(isRiffError(plan, "unsupported")).toBe(true);
     expect(plan?.message).toBe("Planner is not part of this version of Riff.");
     expect(isRiffError(deploymentRefusal(ONLINE, "extension", {}), "unsupported")).toBe(true);
   });
-  it("refuses a plan job by what it is for: the Planner's own work online, never Create's Improve", () => {
+  it("refuses a plan job by what it is for: the Planner's own work where it is left out, never Create's Improve", () => {
     // Payloads as the queue receives them, from assertPlanPayload.
     const base = { projectId: "prj_1", short: "A fox runs.", storyHelp: false, format: null, replace: false, variant: null, references: [] };
     const createImprove = assertPlanPayload({ ...base, mode: "improve", improve: { modelId: "kwaivgi/kling-v4.0", imageToVideo: false, castNames: [], maxChars: 2200 } });
@@ -95,17 +107,16 @@ describe("deploymentRefusal", () => {
     expect(planJobTool(revise)).toBe("planner");
     expect(planJobTool(scene)).toBe("blocking");
     expect(planJobTool(tailor)).toBe("recast-guided");
-    // Online (Planner, blocking and guided Recast hidden): only Create's Improve runs.
-    expect(deploymentRefusal(ONLINE, "plan", createImprove)).toBeNull();
-    expect(deploymentRefusal(ONLINE, "plan", pictureImprove)).toBeNull();
-    expect(deploymentRefusal(ONLINE, "plan", plan)?.message).toBe("Planner is not part of this version of Riff.");
-    expect(deploymentRefusal(ONLINE, "plan", revise)?.message).toBe("Planner is not part of this version of Riff.");
-    expect(deploymentRefusal(ONLINE, "plan", shotImprove)?.message).toBe("Planner is not part of this version of Riff.");
+    // Without the Planner, blocking and guided Recast, only Create's Improve runs.
+    for (const payload of [createImprove, pictureImprove]) expect(deploymentRefusal(WITHOUT_PLANNER, "plan", payload)).toBeNull();
+    for (const payload of [plan, revise, shotImprove]) expect(deploymentRefusal(WITHOUT_PLANNER, "plan", payload)?.message).toBe("Planner is not part of this version of Riff.");
+    // Online the Planner is here, with blocking and guided Recast still left out.
+    for (const payload of [createImprove, pictureImprove, plan, revise, shotImprove]) expect(deploymentRefusal(ONLINE, "plan", payload)).toBeNull();
     expect(deploymentRefusal(ONLINE, "plan", scene)?.message).toBe("Scene blocking is not part of this version of Riff.");
     expect(deploymentRefusal(ONLINE, "plan", tailor)?.message).toBe("This Recast route is not part of this version of Riff.");
     // A mode the worker does not know is a plan to it, so it is a plan here too.
-    expect(deploymentRefusal(ONLINE, "plan", { ...base, mode: "Improve" })?.code).toBe("unsupported");
-    expect(deploymentRefusal(ONLINE, "plan", null)?.code).toBe("unsupported");
+    expect(deploymentRefusal(WITHOUT_PLANNER, "plan", { ...base, mode: "Improve" })?.code).toBe("unsupported");
+    expect(deploymentRefusal(WITHOUT_PLANNER, "plan", null)?.code).toBe("unsupported");
     // The free app, with every tool shown, runs them all.
     for (const payload of [createImprove, pictureImprove, shotImprove, plan, revise, scene, tailor]) expect(deploymentRefusal(LOCAL, "plan", payload)).toBeNull();
   });
@@ -174,7 +185,8 @@ describe("links", () => {
     expect(routeTool("/editor")).toBeNull();
   });
   it("reads a link's state from its path, ignoring the query", () => {
-    expect(linkState(ONLINE, "/planner?view=board&shot=1")).toBe("hidden");
+    expect(linkState(WITHOUT_PLANNER, "/planner?view=board&shot=1")).toBe("hidden");
+    expect(linkState(ONLINE, "/planner?view=board&shot=1")).toBe("on");
     expect(linkState(LOCAL, "/planner?view=board")).toBe("on");
     expect(linkState(LOCAL, "/settings/extensions#tools")).toBe("on");
     expect(linkState(ONLINE, "/generate?step=look")).toBe("on");
@@ -185,9 +197,9 @@ describe("plannerActionRefusal", () => {
   it("keeps the shared project actions online", () => {
     for (const action of PROJECT_ACTIONS) expect(plannerActionRefusal(ONLINE, action)).toBeNull();
   });
-  it("refuses the Planner's own actions online, and a missing action", () => {
+  it("refuses the Planner's own actions where it is left out, and a missing action", () => {
     for (const action of ["plan", "render", "reshoot", "add-shot", "music", "stitch", undefined, 3]) {
-      expect(plannerActionRefusal(ONLINE, action)?.code).toBe("unsupported");
+      expect(plannerActionRefusal(WITHOUT_PLANNER, action)?.code).toBe("unsupported");
     }
   });
   it("refuses nothing in the free app", () => {

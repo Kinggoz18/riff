@@ -68,8 +68,9 @@ import type { AgentLog } from "../ledger/agent-log.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
 
-function filledRoles(settings: SettingsStore): ModelRoles {
-  const roles = settings.getModelRoles();
+/** The picks a text call runs with: a film's own (its plans, and Improve on its shots) or everything else's. */
+function filledRoles(settings: SettingsStore, work: "film" | "other" = "other"): ModelRoles {
+  const roles = work === "film" ? settings.getFilmRoles() : settings.getModelRoles();
   if (roles.planner) return roles;
   const extras = Object.fromEntries(Object.entries(roles).filter(([, v]) => v)) as Partial<ModelRoles>;
   return { ...picksForTier("medium"), ...extras };
@@ -230,7 +231,7 @@ export async function enqueuePlanJob(opts: {
   if (!short) throw invalidInput("Describe the short and plan the shots.", "");
   const groupId = typeof opts.body.groupId === "string" ? opts.body.groupId.trim() : "";
   if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
-  const roles = filledRoles(opts.settings);
+  const roles = filledRoles(opts.settings, "film");
   clientForRole({ roles, role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
   // A format that sells something or cuts to a track cannot be planned without it. Checked before any new project is made,
   // so a refused plan never leaves a stray project behind; a new project carries the same cast and sound, so the answer holds.
@@ -314,7 +315,7 @@ export async function enqueueImproveJob(opts: {
   if (!prompt) throw invalidInput("Write your prompt first.", "");
   const project = await opts.repository.getProject(opts.projectId);
   if (!project || project.ownerId !== opts.ownerId) throw invalidInput("That project was not found.", "Pick another project.");
-  clientForRole({ roles: filledRoles(opts.settings), role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
+  clientForRole({ roles: filledRoles(opts.settings, opts.planner ? "film" : "other"), role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
   const payload = assertPlanPayload({
     ...emptyPlanPayload(), projectId: project.id, short: prompt, mode: "improve",
     improve: { modelId: opts.modelId, imageToVideo: opts.imageToVideo === true, castNames: opts.castNames ?? [], ...(opts.media === "image" ? { media: "image" } : {}), ...(opts.context ? { context: opts.context } : {}), ...(opts.maxChars ? { maxChars: opts.maxChars } : {}), ...(opts.planner ? { planner: true } : {}), ...(opts.shot ? { shot: opts.shot } : {}) },

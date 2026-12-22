@@ -295,7 +295,8 @@ describe("The online service's fixed settings", () => {
       applySettingsPatch(s.settings, s.secrets, { qa: { mode: "careful" } });
       expect(s.settings.getQa().autoReshoot).toBe(false);
       expect(qaModeOf(s.settings.getQa(), s.settings.getRecast(), s.deployment)).toBe("careful");
-      await expect(s.jobQueue.enqueue({ ownerId: "local", kind: "plan", payload: {} })).rejects.toMatchObject({ code: "unsupported" });
+      // Scene blocking's layout draft, and an extension's run.
+      await expect(s.jobQueue.enqueue({ ownerId: "local", kind: "plan", payload: { mode: "scene" } })).rejects.toMatchObject({ code: "unsupported" });
       await expect(s.jobQueue.enqueue({ ownerId: "local", kind: "extension", payload: {} })).rejects.toMatchObject({ code: "unsupported" });
     } finally { s.db.close(); rmSync(dataDir, { recursive: true, force: true }); }
   });

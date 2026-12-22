@@ -49,6 +49,7 @@ async function estimate(searchParams: URLSearchParams) {
         likeness: searchParams.get("likeness") === "1",
         pickBest: searchParams.get("pickBest") === "1",
         reviseScene: searchParams.get("reviseScene") === "1",
+        film: searchParams.get("film") === "1",
         planReview: searchParams.get("planReview") === "1",
         pictureCheck: searchParams.get("pictureCheck") === "1",
         hdMode: hdMode(searchParams.get("hdMode")),

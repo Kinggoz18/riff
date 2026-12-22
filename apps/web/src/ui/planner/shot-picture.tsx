@@ -1,4 +1,5 @@
 "use client";
+import { keyLine } from "@/ui/key-line";
 import type { Shot } from "@riff/core";
 import { MediaPreviewButton } from "@/ui/media-preview";
 import { StartPicture } from "./start-picture";
@@ -71,7 +72,7 @@ export function ShotPicture({ shot, prev, prevLastAssetId, versions, working, ca
       <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={disabled || working || !canImage || !shot.prompt.trim()} onClick={onMake}>{shot.startImageAssetId || versions.length ? "Make another picture" : "Make picture"}</button>
     </div>
     {working ? <p className="text-sm" role="status">Making your picture…</p> : null}
-    {!canImage ? <p className="text-sm text-muted">Add an image key in Settings to make pictures.</p> : null}
+    {!canImage ? <p className="text-sm text-muted">{keyLine("Add an image key in Settings to make pictures.")}</p> : null}
     {hasAvatar(shot) ? <p className="text-sm text-muted" data-avatar-picture="">Made from the avatars and the shot’s scene picture, with no style, so it keeps their look. The clip then starts from this picture.</p> : null}
     <StartPicture assetId={shot.startImageAssetId} disabled={disabled} onChange={onUse} />
   </div>;

@@ -129,7 +129,7 @@ describe("the works Explore shows", () => {
 describe("the online Guide", () => {
   const online = guideTopicsFor(ONLINE);
   it("has no topic, section or link for a tool the online service leaves out", () => {
-    expect(online.map((topic) => topic.id)).not.toContain("planner");
+    expect(online.map((topic) => topic.id)).toContain("planner");
     expect(online.map((topic) => topic.id)).not.toContain("blocked-shot");
     expect(online.map((topic) => topic.id)).not.toContain("connect");
     for (const topic of online) {
@@ -143,6 +143,19 @@ describe("the online Guide", () => {
       }
     }
   });
+  it("never sends a person to a key, a bucket or a computer that is not theirs, nor to Scene blocking", () => {
+    // AI apps have keys of their own, made in Settings, Connect apps.
+    const lines = online.filter((topic) => topic.id !== "ai-apps").flatMap((topic) => topic.sections.flatMap((section) => [section.title, section.summary, ...section.body].map((line) => `${topic.id}#${section.id}: ${line}`)));
+    expect(lines.filter((line) => /this computer|your computer|\bbucket\b|\bBlocking\b|3D layout|\b(?:saved|provider|image|Fal|Replicate) keys?\b|key was rejected|key is (?:saved|connected|on file)/.test(line))).toEqual([]);
+  });
+  it("says a failed take is remade only where that happens, and names no setting the service keeps to itself", () => {
+    const linesOf = (ed: typeof LOCAL) => guideTopicsFor(ed).flatMap((topic) => topic.sections.flatMap((section) => [section.summary, ...section.body]));
+    expect(ONLINE.autoReshoots).toBe(false);
+    const wrong = /remakes one that fails|Reshooting · take|most retakes|extra takes when Careful|Raise the cap|(?:Music model|another) in Settings|come from Settings, Models/;
+    expect(linesOf(ONLINE).filter((line) => wrong.test(line))).toEqual([]);
+    // The free app does each of these, and says so.
+    expect(linesOf(LOCAL).filter((line) => wrong.test(line)).length).toBeGreaterThan(6);
+  });
   it("never names a model provider, and leaves out running Riff yourself (keys, the data folder)", () => {
     const text = JSON.stringify(online);
     expect(text).not.toMatch(/\b(fal|replicate)\b|fal\.ai|fal-ai/i);
@@ -155,12 +168,14 @@ describe("the online Guide", () => {
     expect(sections.some((id) => id.endsWith("#refunds"))).toBe(true);
     expect(local.some((id) => id.endsWith("#refunds"))).toBe(false);
   });
-  it("leaves out choosing where files go and setting up R2, and the formats Planner opens, with every link to them", () => {
+  it("leaves out choosing where files go and setting up R2, with every link to them", () => {
     const sections = online.flatMap((topic) => topic.sections.map((section) => `${topic.id}#${section.id}`));
     expect(online.map((topic) => topic.id)).not.toContain("r2");
-    for (const gone of ["start#files", "explore#formats", "recast#video-model"]) expect(sections).not.toContain(gone);
+    for (const gone of ["start#files", "recast#video-model"]) expect(sections).not.toContain(gone);
+    // The formats open in the Planner, which is here.
+    expect(sections).toContain("explore#formats");
     const links = online.flatMap((topic) => topic.sections.flatMap((section) => (section.related ?? []).map((link) => link.href)));
-    expect(links.filter((href) => /^\/guide\/(r2|planner)\b/.test(href))).toEqual([]);
+    expect(links.filter((href) => /^\/guide\/r2\b/.test(href))).toEqual([]);
     // Every Guide link online opens a topic that is there.
     const ids = new Set(online.map((topic) => topic.id));
     for (const href of links) {

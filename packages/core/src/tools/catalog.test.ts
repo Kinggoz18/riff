@@ -101,7 +101,7 @@ describe("entries per deployment", () => {
   });
   it("hides online only what the online service leaves out, and every tool stays", () => {
     const hidden = CATALOG.filter((row) => !catalogShown(row, ONLINE)).map((row) => row.id).sort();
-    expect(hidden).toEqual(["blocked-shot", "chaining", "extensions", "formats", "motion-guide", "planner", "restyle", "stitch", "swap", "voice-track"]);
+    expect(hidden).toEqual(["blocked-shot", "extensions", "motion-guide", "restyle", "swap"]);
     expect(TOOLS.every((row) => catalogShown(row, ONLINE))).toBe(true);
   });
   it("shows every entry in the free app, with no mark on any", () => {

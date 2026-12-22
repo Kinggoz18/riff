@@ -317,7 +317,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     kind: "feature",
     id: "projects",
     name: "Projects",
-    what: "Keep the stills, clips, and characters on this computer so later shots can reuse them.",
+    what: "Keep the stills, clips, and characters together so later shots can reuse them.",
     goodFor: "Saved references, locked avatars, and clips you want to open again.",
     owner: "projects",
     href: "/library",

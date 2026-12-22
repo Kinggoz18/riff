@@ -28,7 +28,8 @@ describe("browser usage records", () => {
     expect(BROWSER_EVENT_KINDS).toEqual(["tool_opened", "downloaded"]);
     expect(parseBrowserEvent({ kind: "tool_opened", tool: "editor", at: 5.4, prompt: "a secret" })).toEqual({ kind: "tool_opened", tool: "editor", at: 5 });
     expect(parseBrowserEvent({ kind: "job_succeeded", tool: "editor", at: 1 })).toBeNull();
-    expect(parseBrowserEvent({ kind: "downloaded", tool: "planner", at: 1 })).toBeNull();
+    expect(parseBrowserEvent({ kind: "tool_opened", tool: "planner", at: 1 })).toEqual({ kind: "tool_opened", tool: "planner", at: 1 });
+    expect(parseBrowserEvent({ kind: "downloaded", tool: "blocking", at: 1 })).toBeNull();
     expect(parseBrowserEvent({ kind: "downloaded", tool: "library", at: "now" })).toBeNull();
     expect(parseBrowserEvent(null)).toBeNull();
     expect(MAX_EVENT_BATCH).toBeLessThanOrEqual(50);

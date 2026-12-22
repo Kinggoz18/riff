@@ -82,6 +82,7 @@ For live calls from a checkout, run `npm run setup`, then `npm start`. Setup dow
 
 - **Home:** one prompt box, starting formats and your recent projects.
 - **Create:** video and images, with cast, references, camera moves and style packs.
+- **Planner:** a brief or a script becomes shots, pictures, draft clips and one joined cut, with formats, a voice track, sound effects and music.
 - **Editor:** a timeline of clips and photos with trim, text you drag into place (three fonts, four styles), photo and clip overlays you move and resize on the picture, sound, generative edits, Remove background, Compare and export; a photo exports as a video or as a picture (PNG, JPEG or WebP, at its own size or a feed or story size).
 - **Recast:** keeps a clip's motion and swaps who or what is in it. The one-step H3 Recast is a normal mode.
 - **Assets:** everything you upload and make, and the cast members you reuse.
@@ -94,11 +95,10 @@ Open `/guide` in the app for each tool, and for how a model is picked and which 
 
 These tools ship in the free app and work, but they are still being built. Results and settings may change between versions. The app itself shows no mark for this.
 
-- **Planner:** a brief or a script becomes shots, pictures, draft clips and one joined cut. This includes its formats, the voice track, chaining and the Planner side of stitch.
 - **Riff's own guided Recast:** Transfer, Swap, Restyle and Motion guide, the route that builds a motion guide, masks and a scene description piece by piece.
 - **Scene blocking:** the 3D layout in Editor, Fix.
 
-Bug reports for these tools are welcome. Feature pull requests for Planner are closed while it is under development.
+Bug reports for these tools are welcome.
 
 ## Connect Riff to your AI app (MCP)
 

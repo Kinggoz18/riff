@@ -7,9 +7,10 @@ import { openInspector, shotDir, snap } from "./shot";
 // with RIFF_DEPLOYMENT unset (the free app) and once with RIFF_DEPLOYMENT=online.
 const dir = shotDir(`deployment-${DEPLOYMENT_NAME}`);
 const ONLINE = DEPLOYMENT_NAME === "online";
-// What `deployment.ts` says, from the outside: The online service leaves out every tool a deployment may leave out, and the free app shows
-// them all, unmarked. Unit tests hold the record itself.
-const stateOf = (tool: string | undefined) => (tool && ONLINE ? "hidden" : "on");
+// What `deployment.ts` says, from the outside: the online service leaves out these tools, and the free app shows them all,
+// unmarked. Unit tests hold the record itself.
+const LEFT_OUT_ONLINE = new Set(["recast-guided", "blocking", "extensions"]);
+const stateOf = (tool: string | undefined) => (tool && ONLINE && LEFT_OUT_ONLINE.has(tool) ? "hidden" : "on");
 
 async function onboard(page: Page) {
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, retentionDays: 14 } });
@@ -27,11 +28,7 @@ test("the rail, the command search and Settings show only this deployment's tool
   if (phone) await menu.click();
   const rail = (phone ? page.getByRole("dialog", { name: "Menu" }) : page).getByRole("navigation", { name: "App" }).first();
   await expect(rail.getByRole("link", { name: /^Create/ })).toBeVisible();
-  if (ONLINE) {
-    await expect(rail.getByRole("link", { name: /Planner/ })).toHaveCount(0);
-  } else {
-    await expect(rail.getByRole("link", { name: /Planner/ })).toBeVisible();
-  }
+  await expect(rail.getByRole("link", { name: /Planner/ })).toBeVisible();
   await snap(page, dir, info, "home");
   if (phone) {
     await page.getByRole("button", { name: "Close menu", exact: true }).click();
@@ -41,7 +38,7 @@ test("the rail, the command search and Settings show only this deployment's tool
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog");
   await expect(palette).toBeVisible();
-  await expect(palette.getByText("Planner", { exact: true })).toHaveCount(ONLINE ? 0 : 1);
+  await expect(palette.getByText("Planner", { exact: true })).toHaveCount(1);
   await expect(palette.getByText("Extensions and MCP", { exact: true })).toHaveCount(ONLINE ? 0 : 1);
   await page.keyboard.press("Escape");
 
@@ -53,7 +50,7 @@ test("the rail, the command search and Settings show only this deployment's tool
 test("a hidden tool's pages and API answer 404, and the shared project actions still work", async ({ page }) => {
   for (const path of ["/planner", "/planner?view=board", "/settings/extensions"]) {
     const response = await page.goto(path);
-    if (ONLINE) {
+    if (ONLINE && !path.startsWith("/planner")) {
       expect(response?.status(), path).toBe(404);
       await expect(page.getByRole("heading", { name: "That page is not here", exact: true })).toBeVisible();
     } else {
@@ -69,14 +66,13 @@ test("a hidden tool's pages and API answer 404, and the shared project actions s
     expect(blocking.status()).not.toBe(404);
     expect(extensions.status()).toBe(200);
   }
-  // Projects are shared by every tool and live on the Planner's route, so they work in every deployment.
+  // Projects are shared by every tool and live on the Planner's route, which every deployment serves.
   const made = await page.request.post("/api/planner", { data: { action: "create-project" } });
   expect(made.ok()).toBe(true);
+  // The Planner's own actions run too; this one names no film, so it is refused for that.
   const plan = await page.request.post("/api/planner", { data: { action: "render" } });
-  if (ONLINE) {
-    expect(plan.status()).toBe(400);
-    expect((await plan.json()).message).toBe("Planner is not part of this version of Riff.");
-  }
+  expect(plan.ok()).toBe(false);
+  expect((await plan.json()).message).not.toContain("not part of this version");
 });
 
 test("Explore lists only this deployment's tools and works, with no mark on any", async ({ page }, info) => {
@@ -88,7 +84,9 @@ test("Explore lists only this deployment's tools and works, with no mark on any"
   await expect(page.locator("main").getByText("Under development")).toHaveCount(0);
   await snap(page, dir, info, "explore");
   const planner = await page.goto("/features/planner");
-  expect(planner?.status()).toBe(ONLINE ? 404 : 200);
+  expect(planner?.status()).toBe(200);
+  const guided = await page.goto("/features/swap");
+  expect(guided?.status()).toBe(ONLINE ? 404 : 200);
 });
 
 test("Explore opens before setup or sign-in only where the deployment makes it public", async ({ page, browser }) => {

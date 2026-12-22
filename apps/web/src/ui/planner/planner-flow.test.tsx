@@ -17,6 +17,8 @@ vi.mock("next/link", () => ({ default: ({ children, href }: { children: ReactNod
 vi.mock("@/ui/select", () => ({ Select: (props: object) => createElement("div", { "data-testid": "select", ...props }) }));
 const price = vi.hoisted(() => ({ now: null as object | null }));
 vi.mock("@/ui/use-estimate", () => ({ useEstimate: () => price.now }));
+const undo = vi.hoisted(() => ({ offers: [] as Array<{ label: string; run: () => unknown }> }));
+vi.mock("../undo", async (original) => ({ ...(await original<object>()), offerUndo: (label: string, run: () => unknown) => { undo.offers.push({ label, run }); } }));
 import { AppFrame } from "../kit";
 import { PlannerStudio } from "./planner-studio";
 
@@ -44,7 +46,7 @@ async function mount() { await act(async () => { view = create(<AppFrame tool="p
 async function key(key: string, ctrlKey = false) { await act(async () => { for (const listener of events.get("keydown") ?? []) listener({ key, ctrlKey, preventDefault() {}, target: { tagName: "BODY", closest: () => null } }); await vi.advanceTimersByTimeAsync(0); }); }
 function emptyPlan() { data.shots = []; data.jobs = []; }
 beforeEach(() => {
-  vi.useFakeTimers(); events.clear(); posts = []; conflict = false; data = fixture();
+  vi.useFakeTimers(); events.clear(); posts = []; conflict = false; data = fixture(); undo.offers = [];
   price.now = { oneTake: 90_000, upTo: 90_000, lines: [] };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => key === "riff.planner.idea" ? null : "group-review", setItem() {}, removeItem() {} });
@@ -231,4 +233,29 @@ it("a scene picks every shot made from it, and one shot pressed after it is on i
 it("with nothing picked, pictures are for the whole short, as before", async () => {
   unmade(); await mount(); await primary(); await click("Let it rip");
   expect(posts[0]!.body).toMatchObject({ action: "missing-pictures" }); expect(posts[0]!.body).not.toHaveProperty("scope");
+});
+
+const fixShot = async () => press(view.root.findAllByType("button").find(button => text(button).startsWith("Fix this shot"))!);
+
+it("puts the whole film on one shot's model in one press, and Undo gives each shot its own again", async () => {
+  const own = { provider: "replicate", id: "google/veo-3.1" }, film = { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" };
+  Object.assign(data.shots[0]!, { spec: { model: film, lens: "35mm" } }); Object.assign(data.shots[1]!, { spec: { model: own } });
+  await mount(); await selectedShot(); await fixShot();
+  const models = () => new Map(posts.filter(post => post.body.action === "patch-shot").map(post => [post.body.shotId, (post.body.patch as { spec?: { model?: unknown; lens?: string } }).spec]));
+  await click("Use it for every shot");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(models().get("shot-2")).toEqual({ model: film });
+  // The rest of a shot's settings are left as they were.
+  expect(models().get("shot-1")).toEqual({ model: film, lens: "35mm" });
+  expect(posts.every(post => post.body.action === "patch-shot")).toBe(true);
+  expect(undo.offers.at(-1)!.label).toMatch(/^Every shot is on Kling 4\.5/);
+  await act(async () => { undo.offers.at(-1)!.run(); await vi.advanceTimersByTimeAsync(2000); });
+  expect(models().get("shot-2")).toEqual({ model: own });
+  expect(models().get("shot-1")).toEqual({ model: film, lens: "35mm" });
+});
+
+it("offers one model for the whole film only where the shots are not on it already", async () => {
+  await mount(); await selectedShot(); await fixShot();
+  expect(text(view.root)).toContain("Length & join");
+  expect(buttons("Use it for every shot")).toEqual([]);
 });

@@ -1811,6 +1811,7 @@ a.history-row-cells:hover { background: var(--hover); }
 .improve-box-quiet { border-style: dashed; background: none; box-shadow: none; }
 /* The online service's job loader (deployment jobLoader "playful"): a small toy beside a running job's words. */
 .job-toy { width: min(100%, 280px); }
+.job-wait { display: grid; justify-items: center; gap: 8px; padding-block: 24px; color: var(--muted); }
 .job-toy-canvas { display: block; width: 100%; height: 120px; touch-action: none; cursor: grab; }
 .job-toy-calm { width: 100%; height: 4px; margin-block: 8px; border-radius: var(--r-pill); background: var(--hover); overflow: hidden; }
 .job-toy-calm > i { display: block; height: 100%; background: var(--hot); transition: width 600ms var(--ease); }

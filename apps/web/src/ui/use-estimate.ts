@@ -52,6 +52,8 @@ export type EstimateQuery = {
   likeness?: boolean;
   /** Blocked-shot draft with the look-and-revise pass. */
   reviseScene?: boolean;
+  /** A plan for a film, or Improve on its shot: priced on the planner films are made with. */
+  film?: boolean;
   planReview?: boolean;
   pictureCheck?: boolean;
   /** HD only. */
@@ -104,6 +106,7 @@ export function estimateParams(query: EstimateQuery): string {
   if (query.pickBest) params.set("pickBest", "1");
   if (query.likeness) params.set("likeness", "1");
   if (query.reviseScene) params.set("reviseScene", "1");
+  if (query.film) params.set("film", "1");
   if (query.planReview) params.set("planReview", "1");
   if (query.pictureCheck) params.set("pictureCheck", "1");
   if (query.op) params.set("op", query.op);

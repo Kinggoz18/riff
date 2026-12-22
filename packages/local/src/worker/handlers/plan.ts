@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen } from "@riff/core";
+import { styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -447,7 +447,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
 
     const resolveClient = deps.clientFor ?? defaultClientForRole;
     const { client, pick } = resolveClient({
-      roles: deps.settings.getModelRoles(),
+      roles: planJobTool(payload) === "planner" ? deps.settings.getFilmRoles() : deps.settings.getModelRoles(),
       role: "planner",
       getKey: (kind) => deps.secrets.getText(kind),
     });

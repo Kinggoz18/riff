@@ -75,3 +75,12 @@ function Elapsed({ startedAt }: { startedAt: number }) {
 export function JobElapsed({ status, startedAt }: { status: string; startedAt: number }) {
   return playful(status) ? <Elapsed startedAt={startedAt} /> : null;
 }
+
+/**
+ * The toy with its line of words, for a screen that has nothing else to show while a job runs (a film's first plan). It
+ * shows only where the deployment asks for the playful loader; elsewhere the screen stays as it was.
+ */
+export function JobWait({ job }: { job: (LoaderJob & { words: string }) | null }) {
+  if (!job || !playful(job.status)) return null;
+  return <div className="job-wait" data-job-wait=""><Toy job={job} /><p role="status">{job.words}<Elapsed startedAt={job.startedAt} /></p></div>;
+}

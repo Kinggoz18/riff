@@ -33,6 +33,7 @@ function eventTool(current: RailId | undefined, search: string): EventTool | nul
     case "generate": return new URLSearchParams(search).get("output") === "image" ? "create-image" : "create-video";
     case "recast": return "recast";
     case "editor": return "editor";
+    case "planner": return "planner";
     case "library": return "library";
     case "usage": return "history";
     case "settings": return "settings";

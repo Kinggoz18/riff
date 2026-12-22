@@ -34,7 +34,7 @@ export const BROWSER_EVENT_KINDS = ["tool_opened", "downloaded"] as const;
 export type BrowserEventKind = (typeof BROWSER_EVENT_KINDS)[number];
 
 /** The tools a usage record names. */
-export const EVENT_TOOLS = ["home", "create-image", "create-video", "edit", "recast", "editor", "export", "library", "history", "explore", "settings"] as const;
+export const EVENT_TOOLS = ["home", "create-image", "create-video", "edit", "recast", "editor", "planner", "export", "library", "history", "explore", "settings"] as const;
 export type EventTool = (typeof EVENT_TOOLS)[number];
 
 /** One record the browser sends. `at` is the browser's clock; the service keeps it only when it is close to its own. */

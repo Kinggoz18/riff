@@ -84,7 +84,7 @@ Characters, seconds, pictures and shots come from the model's schema first, then
 
 ### Under development
 
-Planner (with its formats, voice track, chaining and the Planner side of stitch), Riff's own guided Recast (Transfer, Swap, Restyle, Motion guide) and scene blocking ship in the free app and are still being built. They are the tools the online service hides (`DEPLOYMENT_TOOLS`), apart from Extensions, which is a normal local feature. Only the README's Under development list and the website say so: the app shows no badge, mark or notice for it, so don't add one. Fix bugs in them; don't grow them without an accepted issue.
+Riff's own guided Recast (Transfer, Swap, Restyle, Motion guide) and scene blocking ship in the free app and are still being built. They are the tools the online service leaves out (`ONLINE.tools` in `packages/core/src/deployment.ts`), apart from Extensions, which is a normal local feature. Only the README's Under development list and the website say so: the app shows no badge, mark or notice for it, so don't add one. Fix bugs in them; don't grow them without an accepted issue.
 
 ## Security rules
 

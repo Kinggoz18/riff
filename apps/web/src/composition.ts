@@ -504,6 +504,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   hdMode?: "rerender" | "upscale-draft";
   pickBest?: boolean;
   reviseScene?: boolean;
+  film?: boolean;
   planReview?: boolean;
   pictureCheck?: boolean;
   likeness?: boolean;
@@ -612,7 +613,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     const frozenVideo = frozen as { modelOverride?: unknown; routed?: { final?: unknown } } | undefined;
     const frozenPick = parseModelOverride(query.kind === "hd" && frozenVideo?.routed?.final ? frozenVideo.routed.final : frozenVideo?.modelOverride);
     const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
-    const review = verified ?? await rt.reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, getKey: kind => s.secrets.getText(kind) });
+    const review = verified ?? await rt.reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, getKey: kind => s.secrets.getText(kind), roster: s.settings.getModelRoster() });
     const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings,
       roles: { ...roles, [role]: encodeRolePick(review.provider, review.version ? `${review.model}:${review.version}` : review.model) },
       query: { ...query, durationSec: query.layout?.durationSec ?? review.durationSec, resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
@@ -1131,9 +1132,11 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
     ownerId: user.id,
     kind: ["plan", "image", "video", "stitch", "qa", "edit"],
   };
-  const all = []; let cursor: string | undefined;
-  do { const page = await s.jobQueue.list(filter, { limit: 200, cursor }); all.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
   const root = project.world.variantOf ?? project.id;
+  // Newest first, and nothing of a film is older than the film it was made in: an account's earlier work is never read.
+  const since = projects.find(row => row.id === root)?.createdAt ?? project.createdAt;
+  const all = []; let cursor: string | undefined;
+  do { const page = await s.jobQueue.list(filter, { limit: 200, cursor }); all.push(...page.items); cursor = (page.items.at(-1)?.createdAt ?? "") >= since ? page.nextCursor ?? undefined : undefined; } while (cursor);
   const family = new Set(projects.filter(row => row.id === root || row.world.variantOf === root).map(row => row.id));
   const ids = new Set(all.filter(job => { const id = plannerProjectOf(job.payload); return id === project.id || (job.kind === "plan" && id && family.has(id)); }).map(job => job.id));
   // Voice lines and lip syncs are edits the Planner tracks as they are; only clip improvements are shown as takes.
@@ -1158,7 +1161,8 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
     queue: s.jobQueue,
     extraVideoProvider: capabilities.extraVideoProvider,
   });
-  const canPlan = Boolean(snap.secrets.replicate.last4);
+  const planner = parseRolePick(s.settings.getFilmRoles().planner)?.provider ?? defaultProviderFor("planner");
+  const canPlan = Boolean((snap.secrets as Record<string, { last4: string | null } | undefined>)[planner]?.last4);
   const roleConnected = (role: "image" | "videoPreview" | "videoFinal" | "qaVision" | "speech" | "lipSync" | "sfx" | "music") => {
     const provider = parseRolePick(snap.modelRoles[role])?.provider ?? defaultProviderFor(role);
     return Boolean((snap.secrets as Record<string, { last4: string | null } | undefined>)[provider]?.last4);
@@ -1811,7 +1815,7 @@ export async function readFaceRecovery(job: import("@riff/core").Job) {
   const rt = await runtime();
   const s = await ownServices();
   const checkpoint = job.checkpoint as { faceModel?: string; faceProvider?: string; faceNote?: string } | null;
-  const recovery = await rt.faceRecoveryForJob({ job, roles: s.settings.getModelRoles(), getKey: kind => s.secrets.getText(kind), repository: s.repository, storage: s.getStorage() });
+  const recovery = await rt.faceRecoveryForJob({ job, roles: s.settings.getModelRoles(), roster: s.settings.getModelRoster(), getKey: kind => s.secrets.getText(kind), repository: s.repository, storage: s.getStorage() });
   return { recovery, routedModel: checkpoint?.faceModel, faceNote: checkpoint?.faceNote };
 }
 

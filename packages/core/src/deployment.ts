@@ -1,6 +1,7 @@
 import { RiffError } from "./errors.js";
 import { DEFAULT_BUDGET, type BudgetCaps } from "./paid/budget.js";
 import { RECAST_MODELS, recastModelOf, type RecastModelKey } from "./jobs/recast-models.js";
+import type { ProviderKind } from "./provider/models.js";
 import type { JobKind, MicroUsd } from "./types.js";
 
 /**
@@ -133,7 +134,7 @@ export type Deployment = {
   publicPages: readonly string[];
   /**
    * What someone who is not signed in may do. `none`: nothing beyond the public pages (the free app has no sign-in at all).
-   * `browse`: they also see Home, Create, the Editor and Recast as they are, with empty states where a person's work would
+   * `browse`: they also see Home, Create, the Planner, the Editor and Recast as they are, with empty states where a person's work would
    * be, and any action asks them to sign in, in place. Every write and every personal read still needs a session.
    */
   guests: GuestMode;
@@ -195,7 +196,16 @@ export type Deployment = {
    * jobs already queued or running finish on the provider they started on. Unset, the saved picks stand as they are.
    */
   providerChoice: ProviderChoice;
+  /**
+   * Which model a film is planned on: every plan and story, and Improve on a storyboard's shot (`planJobTool` "planner").
+   * `by-level`: the Models level's own planner (the free app, where it follows the person's keys). A model: that one, at
+   * every level and whichever provider the service runs on, because every picture and clip of a film is made from its plan.
+   * Improve in Create keeps the level's own.
+   */
+  filmPlanner: FilmPlanner;
 };
+
+export type FilmPlanner = "by-level" | { provider: ProviderKind; id: string };
 
 export type ProviderChoice = "keys" | "service";
 
@@ -279,12 +289,14 @@ export const LOCAL: Deployment = {
   prices: "dollars",
   workMedia: "bundled",
   providerChoice: "keys",
+  filmPlanner: "by-level",
 };
 
 export const ONLINE: Deployment = {
   name: "online",
-  tools: { planner: "hidden", "recast-guided": "hidden", blocking: "hidden", extensions: "hidden" },
-  budget: { ...DEFAULT_BUDGET, perJobRetries: 1 },
+  tools: { planner: "on", "recast-guided": "hidden", blocking: "hidden", extensions: "hidden" },
+  // A project may hold a whole film, made and remade; the balance and the daily caps are what limit its spending.
+  budget: { ...DEFAULT_BUDGET, perJobRetries: 1, perProjectCalls: 2_000, perProjectRetries: 200 },
   autoReshoots: false,
   jobLoader: "playful",
   identity: "accounts",
@@ -313,6 +325,7 @@ export const ONLINE: Deployment = {
   prices: "credits",
   workMedia: "host",
   providerChoice: "service",
+  filmPlanner: { provider: "replicate", id: "openai/gpt-5.6-sol" },
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };
@@ -372,7 +385,7 @@ export function linkState(deployment: Deployment, href: string): ToolState {
 
 /** Whether a page may be opened without signing in or setting Riff up in this deployment (`publicPages`). Never an API route. */
 /** The tools a guest may look around (`deployment.guests` is "browse"): Home exactly, and each tool with its own pages. */
-export const GUEST_TOOL_PAGES = ["/generate", "/editor", "/recast"] as const;
+export const GUEST_TOOL_PAGES = ["/generate", "/editor", "/recast", "/planner"] as const;
 
 /** True for a page a guest may open without signing in. */
 export function guestPage(deployment: Deployment, pathname: string): boolean {

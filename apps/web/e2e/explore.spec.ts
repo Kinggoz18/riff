@@ -4,8 +4,9 @@ import { WORKS } from "../../../packages/core/src/tools/works.js";
 import { shotDir, snap } from "./shot";
 
 const dir = shotDir("explore");
-// The online service leaves out every entry that names a tool it may leave out (`deployment.ts`); the free app shows them all.
-const shown = (row: CatalogEntry | null) => Boolean(row) && !(DEPLOYMENT_NAME === "online" && row!.deploymentTool);
+// The online service leaves out the entries of the tools it leaves out (`deployment.ts`); the free app shows them all.
+const LEFT_OUT_ONLINE = new Set(["recast-guided", "blocking", "extensions"]);
+const shown = (row: CatalogEntry | null) => Boolean(row) && !(DEPLOYMENT_NAME === "online" && LEFT_OUT_ONLINE.has(row!.deploymentTool ?? ""));
 const worksShown = WORKS.filter((work) => shown(catalogById(work.entry)));
 
 async function onboard(page: Page) {

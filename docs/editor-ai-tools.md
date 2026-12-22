@@ -5,7 +5,6 @@ Each makes a new asset; nothing already on the timeline changes.
 
 Lip sync, Voiceover and Sound effects are in the Editor's AI tools.
 The Planner's Sound step uses the same tools for a whole cut, and Music is made there only.
-The Planner is in the free app only.
 Each section says where a detail holds: the Editor, the Planner, or both.
 
 On this page:
@@ -36,7 +35,7 @@ Riff Online uses fal's models.
 You can choose another model for any tool in Settings, Models.
 Riff lists a model for a tool when its schema shows it does that job.
 
-Music is made from the Planner, so it is in the free app only.
+Music is made from the Planner, never on its own in the Editor.
 See [Music](#music).
 
 ## How a request is built
@@ -257,9 +256,7 @@ Price:
 Makes an instrumental bed for a cut, from the format, the genre and the mood of the shots.
 
 It is made from the Planner's Sound step, then sits under the voices on the cut's sound track in the Editor.
-The Planner is in the free app only and is still being built, so Riff Online's own screens do not offer Music.
 A connected AI app can ask for it, online or on your computer: `edit_clip` with `op: music`.
-See the README's Under development list.
 
 What is sent:
 
