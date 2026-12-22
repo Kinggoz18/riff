@@ -29,6 +29,22 @@ export const GPU_SECOND_RATE = GPU_SECOND_KEY;
 export const TEXT_TOKEN_ESTIMATE = { charsPerToken: 3, perPicture: 1_300, perClip: 8_000 } as const;
 
 /**
+ * A model that thinks before it answers bills its thinking as output, and a provider that reports no token count does not
+ * say how much there was. The estimate counts it as a share of the answer, by how hard the call asked it to think, so a plan
+ * is not recorded at the price of its words alone.
+ */
+const THINKING_SHARE: Readonly<Record<string, number>> = { minimal: 0.25, low: 0.5, medium: 1, high: 2, xhigh: 3 };
+
+/** The thinking of a call, in tokens, from the effort its request names. Never more than the room the request gave it. */
+function thinkingTokens(inputs: unknown, answer: number): number {
+  const row = rec(inputs) ?? {};
+  const effort = [row.reasoning_effort, row.thinking_level].find((value): value is string => typeof value === "string");
+  const share = effort ? THINKING_SHARE[effort.toLowerCase()] ?? 0 : 0;
+  const room = ["max_completion_tokens", "max_output_tokens", "max_tokens"].map((key) => row[key]).find((value): value is number => typeof value === "number" && value > 0);
+  return Math.min(Math.ceil(answer * share), room === undefined ? Infinity : Math.max(0, room - answer));
+}
+
+/**
  * What a run made, measured by Riff: seconds of video or sound over every output it returned, how many outputs came back,
  * and the frame of the stored video (its short side, in pixels, and its frames a second).
  */
@@ -252,8 +268,9 @@ export function computedCharge(opts: {
     const sent = requestText(opts.inputs);
     const inTok = metrics?.inputTokens ?? Math.ceil(sent.chars / TEXT_TOKEN_ESTIMATE.charsPerToken) + sent.pictures * TEXT_TOKEN_ESTIMATE.perPicture + sent.clips * TEXT_TOKEN_ESTIMATE.perClip;
     const outTok = metrics?.outputTokens ?? Math.ceil(predictionText(opts.output).length / TEXT_TOKEN_ESTIMATE.charsPerToken);
+    const thought = metrics?.outputTokens === null || metrics?.outputTokens === undefined ? thinkingTokens(opts.inputs, outTok) : 0;
     const exact = metrics?.inputTokens !== null && metrics?.inputTokens !== undefined && metrics.outputTokens !== null;
-    return charge(exact ? "actual" : "estimate", inTok + outTok, "token", [line("input token", inTok, perIn), line("output token", outTok, perOut)]);
+    return charge(exact ? "actual" : "estimate", inTok + outTok + thought, "token", [line("input token", inTok, perIn), line("output token", outTok, perOut), ...(thought ? [line("thinking token", thought, perOut)] : [])]);
   }
   const resolution = resolutionUsed(metrics, opts.inputs, opts.resolution);
   const audio = audioUsed(opts.inputs, opts.generateAudio);

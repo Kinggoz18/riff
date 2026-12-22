@@ -156,10 +156,10 @@ export function presetByPick(role: ModelRole, provider: ProviderKind, id: string
 }
 
 /**
- * The pin a role takes on each quality tier. The planner is one tier up on Medium: a plan costs cents and every clip is made
- * from it, so Medium plans with the High planner. Every other role takes its own tier.
+ * The pin a role takes on each quality tier. A plan costs cents and every picture and clip is made from it, so every tier
+ * plans with the High planner; the other planner pins are there to choose by hand. Every other role takes its own tier.
  */
-export const PLANNER_TIER: Readonly<Record<QualityTier, QualityTier>> = { low: "low", medium: "high", high: "high" };
+export const PLANNER_TIER: Readonly<Record<QualityTier, QualityTier>> = { low: "high", medium: "high", high: "high" };
 
 export function pinTier(role: ModelRole, tier: QualityTier): QualityTier {
   return role === "planner" ? PLANNER_TIER[tier] : tier;

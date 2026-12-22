@@ -83,7 +83,9 @@ describe("presets", () => {
     expect(medium.videoPreview).toBe("fal:alibaba/wan-3.0/reference-to-video");
     expect(medium.qaVision).toBe("replicate:google/gemini-3-pro");
     expect(medium.image).toBe("replicate:bytedance/seedream-4.5");
-    expect(picksForTier("low").planner).toBe("replicate:openai/gpt-oss-120b");
+    // Low too: a plan costs cents and every clip is made from it. Settings saved with the old Low planner still read as Low.
+    expect(picksForTier("low").planner).toBe("replicate:openai/gpt-5.6-sol");
+    expect(qualityFromRoles({ ...picksForTier("low"), planner: "replicate:openai/gpt-oss-120b" })).toBe("low");
     expect(picksForTier("low").qaVision).toBe("replicate:lucataco/qwen3-vl-8b-instruct");
     expect(picksForTier("low").image).toBe("replicate:alibaba/qwen-image-3");
     expect(picksForTier("high").planner).toBe("replicate:openai/gpt-5.6-sol");

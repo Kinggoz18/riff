@@ -96,6 +96,30 @@ describe("Replicate's recorded predictions", () => {
     for (const charge of [picture, video, gpu, tokens, estimate, voice, song]) expectBalanced(charge);
   });
 
+  it("count a thinking model's thinking where the run reports no tokens, by the effort asked for and never past its room", () => {
+    const rates = { usd_per_million_input_tokens: "1", usd_per_million_output_tokens: "10" };
+    const silent = { predictTimeSec: 9, totalTimeSec: 9, inputTokens: null, outputTokens: null, counts: {}, labels: {} };
+    const output = "x".repeat(300);
+    const at = (inputs: Record<string, string | number>, metrics: typeof silent | (Omit<typeof silent, "inputTokens" | "outputTokens"> & { inputTokens: number; outputTokens: number }) = silent) =>
+      computedCharge({ model: "openai/gpt-5.6-sol", rates, basis: "output", metrics, inputs: { prompt: "y".repeat(30), ...inputs }, output })!;
+    const thinking = (charge: ReturnType<typeof at>) => (charge.evidence as { lines: Array<{ unit: string; quantity: number }> }).lines.find((row) => row.unit === "thinking token")?.quantity ?? 0;
+    const words = at({});
+    expect(thinking(words)).toBe(0);
+    // 300 characters of answer is about 100 tokens.
+    expect(thinking(at({ reasoning_effort: "medium" }))).toBe(100);
+    expect(thinking(at({ reasoning_effort: "high" }))).toBe(200);
+    expect(thinking(at({ thinking_level: "LOW" }))).toBe(50);
+    // An effort this does not know adds nothing rather than a guess.
+    expect(thinking(at({ reasoning_effort: "none" }))).toBe(0);
+    // Thinking and answer share the room the call was given.
+    expect(thinking(at({ reasoning_effort: "high", max_completion_tokens: 150 }))).toBe(50);
+    // Its thinking costs what its words cost, a million at $10: 100 tokens more is 1,000 millionths of a dollar.
+    expect(at({ reasoning_effort: "medium" }).costMicroUsd).toBe(at({ reasoning_effort: "absent" }).costMicroUsd + 1_000);
+    // A run that reports its tokens already counts its thinking in them.
+    expect(thinking(at({ reasoning_effort: "high" }, { ...silent, inputTokens: 10, outputTokens: 400 }))).toBe(0);
+    for (const charge of [words, at({ reasoning_effort: "high" })]) expectBalanced(charge);
+  });
+
   it("cost the price of the page tier the run fell in, as the page reader lists the tiers", () => {
     // Seedance 2.0 Fast's page: a price per second for each resolution, with a video sent in or not.
     const tiers = [
