@@ -1,5 +1,5 @@
 import { samePerson } from "./people.js";
-import { actionWords } from "./words.js";
+import { actionWords, inPlainMarks } from "./words.js";
 import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
 import { LOOK_DEVICE_RULE, lookWithoutDevice, plannedLook } from "./filmed-by.js";
 import { FRAMING_TO_TYPE, SHOT_TYPES } from "../harness/spec.js";
@@ -48,7 +48,7 @@ function firstObject(text: string): Record<string, unknown> | null {
     else if (ch === "}") {
       depth -= 1;
       if (depth === 0) {
-        try { const v = JSON.parse(text.slice(start, i + 1)) as unknown; return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null; } catch { return null; }
+        try { const v = JSON.parse(text.slice(start, i + 1)) as unknown; return v && typeof v === "object" && !Array.isArray(v) ? inPlainMarks(v as Record<string, unknown>) : null; } catch { return null; }
       }
     }
   }

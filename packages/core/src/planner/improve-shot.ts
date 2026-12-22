@@ -11,6 +11,7 @@ import { ownOutfitSaid } from "./outfit.js";
 import { samePerson } from "./people.js";
 import { sidesAgainst } from "./spatial.js";
 import { describedLine, describedOrder, SHOT_MAKING } from "./storyboard.js";
+import { plainHyphens } from "./words.js";
 
 /**
  * Improve for a shot of a storyboard. Its words are one part of several: the first frame, the actions, the camera, the last
@@ -87,7 +88,7 @@ function asPlanned(shot: ImprovableShot, words: string, people: readonly string[
   };
 }
 
-const plain = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").toLowerCase();
+const plain = (text: string) => plainHyphens(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").toLowerCase();
 
 /**
  * An improved shot's words, corrected the way a plan's are, and what is still wrong with them, said so the model can act on
@@ -100,7 +101,7 @@ export function heldToShot(shot: ImprovableShot, before: string, after: string, 
   // A line the shot says by a voice of its own, written into its words as well, would be said twice, or once without its voice.
   const has = (text: string, line: string) => plain(text).includes(plain(line).replace(/[.,!?…\s]+$/, ""));
   const voiced = (shot.spec?.sound?.dialogue ?? []).filter((row) => row.line.trim() && !has(before, row.line));
-  const told = /["“]/.test(before) || !voiced.some((row) => has(after, row.line)) ? after : withoutSpokenLines(after, voiced);
+  const told = /["“]/.test(before) || !voiced.some((row) => has(after, row.line)) ? plainHyphens(after) : withoutSpokenLines(plainHyphens(after), voiced);
   const words = directShots([asPlanned(shot, told, people)], own).shots[0]?.prompt ?? told;
   const names = (ctx.people ?? []).map((row) => row.name);
   const says = (text: string, name: string) => new RegExp(`(?<![\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(text);

@@ -45,3 +45,18 @@ export function actionWords(shot: Pick<Worded, "beats" | "motion">): string {
   const beats = (shot.beats ?? []).map((beat) => beat.trim().replace(/[.;\s]+$/, "")).filter(Boolean);
   return beats.length > 1 ? `${beats.join(". ")}.` : shot.motion?.trim() || (beats.length ? `${beats[0]}.` : "");
 }
+
+/** A hyphen and a space that never break, as the plain ones. Everything that reads a shot's words knows only those. */
+export const plainHyphens = (text: string) => text.replace(/[\u2010\u2011]/g, "-").replace(/[\u00a0\u202f]/g, " ");
+
+/**
+ * A planner's reply in plain marks, whatever it is made of: some models write "frame‑left" and "close‑up" with a hyphen that
+ * never breaks, and no check knew the size or the side it named. A spoken line keeps its own, since a script's lines are
+ * matched to the writer's words.
+ */
+export function inPlainMarks<T>(value: T): T {
+  if (typeof value === "string") return plainHyphens(value) as T;
+  if (Array.isArray(value)) return value.map((row) => inPlainMarks(row)) as T;
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, own]) => [key, key === "line" ? own : inPlainMarks(own)])) as T;
+}

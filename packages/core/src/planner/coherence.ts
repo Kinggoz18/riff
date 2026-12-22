@@ -236,7 +236,7 @@ const SIZE_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/\bmedium[- ]close(?:[- ]?up)?\b/i, "medium-close"],
   [/\b(?:wide|long|establishing|full)[- ](?:two[- ]?)?shot\b|\bwide of\b/i, "wide"],
   [/\bmedium[- ](?:two[- ]?)?shot\b|\bmedium of\b/i, "medium"],
-  [/\b(?:close[- ]?up|close shot|tight shot)\b/i, "close"],
+  [/\b(?:close[- ]?up|close shot|tight shot)\b|^\W*close on\b/i, "close"],
 ];
 const TYPE_TO_FRAMING: Record<string, string | null> = { "extreme-wide": "wide", wide: "wide", medium: "medium", "medium-close": null, close: "close-up", "extreme-close": "extreme-close-up" };
 

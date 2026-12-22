@@ -37,6 +37,9 @@ describe("the size a shot's words say by distance", () => {
     // An object near the lens says nothing about the size of the shot.
     expect(sizeInWords("She holds the bottle close to the lens.")).toBeNull();
     expect(sizeInWords("A man walks a dog.")).toBeNull();
+    // The planner's own example opens a detail this way; following close on someone is not a size.
+    expect(sizeInWords("Close on a green knitted glove lying on the wet slats.")).toBe("close");
+    expect(sizeInWords("Two riders follow close on her heels through the market.")).toBeNull();
   });
 });
 

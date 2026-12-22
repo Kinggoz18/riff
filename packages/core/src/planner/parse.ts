@@ -9,6 +9,7 @@ import { PLACE_LIGHT_MAX, PLACE_SETTING_MAX, planFieldRoom, shotPromptRoom, type
 import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
 import { parseProps, type PropItem } from "../harness/memory.js";
 import { PLANNER_LENSES, storyboardSystem } from "./storyboard.js";
+import { inPlainMarks } from "./words.js";
 
 export { PLANNER_LENSES } from "./storyboard.js";
 
@@ -102,7 +103,7 @@ export function parsePlan(
   const body = stripOneFence(text);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(body) as unknown;
+    parsed = inPlainMarks(JSON.parse(body) as unknown);
   } catch {
     return { error: "unreadable" };
   }

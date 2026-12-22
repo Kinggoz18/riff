@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { directionLints, directShots } from "./direct.js";
 import type { PlannedShot } from "./parse.js";
-import { actionWords, pieceText, setPiece, settleBeats, wordPieces } from "./words.js";
+import { actionWords, inPlainMarks, pieceText, setPiece, settleBeats, wordPieces } from "./words.js";
+import { coherentShots } from "./coherence.js";
+import { parsePlan } from "./parse.js";
+import { parseReview } from "./passes.js";
 
 const shot = (over: Partial<PlannedShot> = {}): PlannedShot => ({ prompt: "Ada waits at the bench.", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Ada"], purpose: "x", ...over });
 
@@ -72,5 +75,26 @@ describe("what a medium draws well is not taken out of it", () => {
     const [fixed] = directShots([shot({ prompt: "Ada slowly turns. The camera slowly pushes in.", cameraMotion: "slow push in" })], { brief: "x" }).shots;
     expect(fixed!.prompt).toBe("Ada turns. The camera slowly pushes in.");
     expect(fixed!.cameraMotion).toBe("slow push in");
+  });
+});
+
+describe("a planner's reply in plain marks", () => {
+  const H = "\u2011", SP = "\u202f";
+  it("reads hyphens and spaces that never break as the plain ones, in every field but a spoken line", () => {
+    const reply = JSON.stringify({ shots: [{ prompt: `Medium${H}close on Jean${H}Luc, frame${H}left,${SP}at the bar.`, durationSec: 4, shotType: "medium", cast: [`Jean${H}Luc`], beats: [`Jean${H}Luc looks camera${H}right`], openState: `Jean${H}Luc stands frame${H}left`, dialogue: [{ who: `Jean${H}Luc`, line: `An over${H}the${H}top line.`, delivery: `half${H}amused` }] }] });
+    const plan = parsePlan(reply);
+    if ("error" in plan) throw new Error("unreadable");
+    const shot = plan.shots[0]!;
+    expect([shot.prompt, shot.cast, shot.beats, shot.openState]).toEqual(["Medium-close on Jean-Luc, frame-left, at the bar.", ["Jean-Luc"], ["Jean-Luc looks camera-right"], "Jean-Luc stands frame-left"]);
+    // A script's line is matched to the writer's own, so its marks stay.
+    expect(shot.dialogue).toEqual([{ who: "Jean-Luc", line: `An over${H}the${H}top line.`, delivery: "half-amused" }]);
+    // The size its words open with is now read, so the size field follows it.
+    expect(coherentShots(plan.shots).shots[0]!.shotType).toBe("medium-close");
+  });
+  it("reads a review's edits the same way", () => {
+    expect(parseReview(JSON.stringify({ edits: [{ shot: 1, prompt: `Close${H}up of the card, frame${H}right.` }] }), 1)).toEqual([{ shot: 1, prompt: "Close-up of the card, frame-right." }]);
+  });
+  it("leaves numbers, nulls and plain text as they are", () => {
+    expect(inPlainMarks({ a: 1, b: null, c: ["x-y"], line: `a${H}b` })).toEqual({ a: 1, b: null, c: ["x-y"], line: `a${H}b` });
   });
 });
