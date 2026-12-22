@@ -28,6 +28,13 @@ describe("what an improvement keeps", () => {
     const split = improvableWords(script);
     expect(split.words).toBe("Exterior, field, day.\nWheat bends in the wind.\nJUNO: Leave it alone.");
     expect(split.rejoin(split.words)).toBe(script);
+    // The writer's line, set as a script sets it, is held back too: it is how the line's voice is found.
+    const held = improvableWords(script, [{ line: "Leave it alone." }]);
+    expect(held.words).toBe("Exterior, field, day.\nWheat bends in the wind.");
+    expect(held.rejoin(held.words)).toBe(script);
+    expect(improvableWords('She drops it. MARELLA: "Don\'t be late." Motion: She runs.', [{ line: "Don't be late." }]).words).toBe("She drops it.");
+    // A shot of nothing but its line has no description beside it.
+    expect(improvableWords("JUNO: Leave it alone. Motion: She turns.", [{ line: "Leave it alone." }]).words).toBe("JUNO: Leave it alone.");
     // With no labelled part, the cast line is where Riff's own words start.
     const plain = "Maya waves.\nShe smiles.\nPeople in frame are limited to Maya (at most one person).";
     expect(improvableWords(plain).words).toBe("Maya waves.\nShe smiles.");

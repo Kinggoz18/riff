@@ -72,6 +72,12 @@ describe("what comes back is held to the shot", () => {
     const quoted = 'Tom says "Is this yours?" and waits.';
     expect(heldToShot(shot({ prompt: quoted, spec: {} }), quoted, 'Tom says "Yours?" and waits.', ["Tom"], film).faults).toHaveLength(1);
   });
+  it("a line the shot says by its own voice is not written into its words as well", () => {
+    const better = "In a pool of lamplight Tom stands frame-left at the bench, a green glove in his hand, and turns to Rosa frame-right under her black umbrella";
+    // Said in passing, it goes and the picture stays; said some other way, it is asked for again.
+    expect(held(`${better} and says, "Is this yours," as the rain falls.`)).toEqual({ words: `${better} and speaks as the rain falls.`, faults: [] });
+    expect(held(`${better}, "Is this yours?" on his lips.`).faults).toContain('"Is this yours?" is said by a voice of its own: leave it out of the words.');
+  });
   it("the new words are corrected like a planned shot's, by the film's own style", () => {
     const acted = `${WORDS} Tears well in her eyes.`;
     expect(held(acted).words).not.toMatch(/tears/i);

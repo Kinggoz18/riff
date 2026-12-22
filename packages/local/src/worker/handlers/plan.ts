@@ -748,15 +748,15 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // One text call on the profile's rules, plus the same single repair the planner gets. Nothing is applied here: the person accepts the result.
       const opts = payload.improve ?? { modelId: null, imageToVideo: false, castNames: [] };
       // A Planner shot keeps its labelled lines (how it ends, its setting, its cast line) exactly as written: only its description is rewritten.
-      const split = opts.planner ? improvableWords(payload.short) : { words: payload.short, rejoin: (text: string) => text };
+      const saved = opts.shot ? await deps.repository.getShot(opts.shot.id) : null;
+      const shot = saved?.projectId === project.id ? { ...saved, prompt: payload.short } : null;
+      const split = opts.planner ? improvableWords(payload.short, shot?.spec?.sound?.dialogue) : { words: payload.short, rejoin: (text: string) => text };
       const kept = payload.short.length - split.words.length;
       const room = typeof opts.maxChars === "number" ? Math.max(120, opts.maxChars - kept - 1) : null;
       const system = opts.shot
         ? improveShotSystem({ ...opts.shot, context: opts.context, modelId: opts.modelId, maxChars: room })
         : improveSystem(resolveProfile(opts.modelId), { ...opts, maxChars: room });
       // A shot's new words go through the checks every planned shot goes through, beside the parts of the shot they are sent with.
-      const saved = opts.shot ? await deps.repository.getShot(opts.shot.id) : null;
-      const shot = saved?.projectId === project.id ? { ...saved, prompt: payload.short } : null;
       const filmCast = (project.world.memory?.cast ?? []).filter((item) => item.kind !== "product");
       const inShot = (shot?.spec?.subjects ?? []).filter((row) => filmCast.some((item) => item.id === row.castId)).map((row) => row.label);
       const readAnswer = (text: string): { answer: ReturnType<typeof parseImprove>; again: string } => {

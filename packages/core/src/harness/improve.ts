@@ -3,6 +3,7 @@ import type { CastItem } from "./memory.js";
 import { fitPromptLength } from "../planner/lint.js";
 import { CAST_LINE } from "../planner/names.js";
 import { ownOutfitSaid } from "../planner/outfit.js";
+import { scriptedLine } from "./dialogue.js";
 
 export const IMPROVE_FAILED_LINE = "Improve didn't finish. Your prompt is unchanged.";
 
@@ -36,11 +37,21 @@ export function improveSystem(profile: ModelProfile, opts: ImproveOpts): string 
  * A Planner shot's words split for Improve: the description it may rewrite, and everything Riff wrote after it that it must
  * not touch (lens, first frame, motion, blocking, how the shot ends, the setting, the cast line, clothes for this shot alone),
  * which continuity, scene matching and the pictures read back. A pasted script's description runs over several rows: a scene
- * heading, what happens, who says what. Read by its first row, only the heading was improved.
+ * heading, what happens, who says what. Read by its first row, only the heading was improved. `lines` are the shot's own: one
+ * set as a script sets it at the end of the words ("JUNO: Leave it alone.") is the writer's, and how its voice is found.
  */
-export function improvableWords(prompt: string): { words: string; rejoin: (improved: string) => string } {
+export function improvableWords(prompt: string, lines: ReadonlyArray<{ line: string }> = []): { words: string; rejoin: (improved: string) => string } {
   const starts = [prompt.search(/\s(?:Lens|Opens with|Motion|Blocking|Ends with|Setting):\s/), prompt.search(CAST_LINE), ownOutfitSaid(prompt)?.at ?? -1].filter((at) => at >= 0);
-  const at = Math.min(prompt.length, ...starts);
+  let at = Math.min(prompt.length, ...starts);
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const row of lines) {
+      const set = scriptedLine(prompt.slice(0, at), row.line);
+      // A shot of nothing but its line keeps it in the words: there is no description beside it to improve.
+      if (!set || prompt.slice(set.at + set.length, at).trim() || !prompt.slice(0, set.at).trim()) continue;
+      at = set.at; moved = true;
+    }
+  }
   const kept = prompt.slice(at).trim();
   const join = /^\s*\n/.test(prompt.slice(at)) || /\n\s*$/.test(prompt.slice(0, at)) ? "\n" : " ";
   return { words: prompt.slice(0, at).trim(), rejoin: (improved) => `${improved.trim()}${kept ? `${join}${kept}` : ""}` };

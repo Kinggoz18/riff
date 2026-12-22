@@ -1,5 +1,5 @@
 import { CAMERA_PRESETS } from "../cameras/presets.js";
-import { extractDialogue } from "../harness/dialogue.js";
+import { extractDialogue, withoutSpokenLines } from "../harness/dialogue.js";
 import { FRAMING_TO_TYPE } from "../harness/spec.js";
 import { directionLine } from "../jobs/clip-fit.js";
 import { styleProfile } from "../styles/profile.js";
@@ -62,13 +62,14 @@ export function improveShotSystem(opts: { /** What the film's pictures are held 
     IMPROVE_SHOT_OPENING,
     SHOT_MAKING,
     ...(opts.film.length ? [`THIS FILM\n${opts.film.map((rule) => `- ${rule}`).join("\n")}`] : []),
-    `THIS SHOT, as the storyboard has it. All of it stays as it is and is sent beside your words, so agree with it and do not repeat it.\n${[...opts.facts, ...(opts.context?.trim() ? [opts.context.trim()] : [])].map((fact) => `- ${fact}`).join("\n")}`,
+    `THIS SHOT, as the storyboard has it. All of it stays as it is and is sent beside your words, so agree with it and do not repeat it.\n${opts.facts.map((fact) => `- ${fact}`).join("\n")}`,
+    ...(opts.context?.trim() ? [`WHO AND WHAT IS IN IT. The app adds this after your words too: use the names, and do not write these looks out again.\n${opts.context.trim()}`] : []),
     [
       "WHAT TO RETURN",
       'JSON only, with nothing before or after it: {"prompt":""}.',
       `- prompt: ${describedLine(describedOrder(opts.modelId))}${limit}`,
       "- Make it clearer and easier to picture: the thing worth looking at first, plain and exact words, and what sets this place, this light and this moment apart. Say the same thing happening to the same people in the same places. Add no person, action, camera move or cut, and no brand, artist or words to be read.",
-      "- Every line someone says stays word for word and where it is, and so does anything in quotation marks.",
+      "- Anything already in quotation marks stays word for word and where it is. What is said has a voice of its own: never write a spoken line into the words, only what is seen while it is said.",
       "- If the words already do all of this, return them unchanged.",
     ].join("\n"),
   ].join("\n\n");
@@ -96,7 +97,11 @@ const plain = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]
 export function heldToShot(shot: ImprovableShot, before: string, after: string, people: readonly string[], ctx: DirectionContext): { words: string; faults: string[] } {
   // The person asked for these words to be written again, a script's included, so they are corrected like any planned shot's.
   const own = { ...ctx, keepWords: false, keepLengths: true };
-  const words = directShots([asPlanned(shot, after, people)], own).shots[0]?.prompt ?? after;
+  // A line the shot says by a voice of its own, written into its words as well, would be said twice, or once without its voice.
+  const has = (text: string, line: string) => plain(text).includes(plain(line).replace(/[.,!?…\s]+$/, ""));
+  const voiced = (shot.spec?.sound?.dialogue ?? []).filter((row) => row.line.trim() && !has(before, row.line));
+  const told = /["“]/.test(before) || !voiced.some((row) => has(after, row.line)) ? after : withoutSpokenLines(after, voiced);
+  const words = directShots([asPlanned(shot, told, people)], own).shots[0]?.prompt ?? told;
   const names = (ctx.people ?? []).map((row) => row.name);
   const says = (text: string, name: string) => new RegExp(`(?<![\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(text);
   // The lines the old words carry, set in quotation marks or, as a script sets them, after a name.
@@ -104,6 +109,7 @@ export function heldToShot(shot: ImprovableShot, before: string, after: string, 
   const had = new Set(shotIncoherence([asPlanned(shot, before, people)], own).map((row) => row.invariant));
   const faults = [
     ...lines.filter((line) => !plain(words).includes(plain(line))).map((line) => `The words lost or changed a line that stays word for word: "${line}"`),
+    ...voiced.filter((row) => has(words, row.line)).map((row) => `"${row.line}" is said by a voice of its own: leave it out of the words.`),
     ...names.filter((name) => says(words, name) && !says(before, name) && !people.some((row) => samePerson(row, name))).map((name) => `${name} is not in this shot.`),
     ...names.filter((name) => says(before, name) && !says(words, name)).map((name) => `The words no longer name ${name}.`),
     ...sidesAgainst(asPlanned(shot, before, people), words, names),
