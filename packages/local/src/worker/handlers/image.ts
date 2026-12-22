@@ -71,6 +71,7 @@ import { assetLink, resolveAvatarLooks } from "./input-urls.js";
 
 /** Said with an improved picture: which picture is the one being changed. */
 export const EDIT_SOURCE_LEGEND = "Image 1: the picture to change. Keep everything in it that the words do not ask to change: the same people, faces, clothes, objects, place, light and framing.";
+import { savedAs } from "../saved-as.js";
 import type { JobHandler, WorkerCtx } from "../registry.js";
 
 export type ImageHandlerDeps = {
@@ -347,11 +348,16 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
         throw new RiffError("provider_rejected", "The model could not make this still.", "Try again.");
       }
 
+      const outputIds = await savedAs(job, deps.queue, beat, () => ({
+        assetIds: saved.map(() => newId("asset", deps.clock)),
+        panelIds: payload.panelShotIds.map(() => newId("asset", deps.clock)),
+        generationId: newId("generation", deps.clock),
+      }));
       const assetIds: string[] = [];
       let firstOriginalPath: string | null = null;
       const originalPaths: string[] = [];
       for (const [index, artifact] of saved.entries()) {
-        const assetId = newId("asset", deps.clock);
+        const assetId = outputIds.assetIds[index] ?? newId("asset", deps.clock);
         const ext = extFor(artifact.contentType);
         const originalPath = join(tmp, `still-${index}.${ext}`);
         await writeObjectFile(deps.storage, artifact.storageKey, originalPath);
@@ -420,7 +426,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
         } else picked = { index: null, reason: "The choice could not be read, so both are kept in the order made." };
       }
 
-      const generationId = newId("generation", deps.clock);
+      const { generationId } = outputIds;
       const firstAsset = assetIds[0] ?? null;
       const lastAsset = assetIds[assetIds.length - 1] ?? firstAsset;
       try {
@@ -458,7 +464,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
             const existing = await deps.repository.getAsset(shot.startImageAssetId);
             if (existing && existing.source !== "frame") continue;
           }
-          const panelId = newId("asset", deps.clock);
+          const panelId = outputIds.panelIds[i] ?? newId("asset", deps.clock);
           const panelKey = `assets/${job.ownerId.toLowerCase()}/${panelId.toLowerCase()}/original.png`;
           const storedPanel = await putObjectFile(deps.storage, panelKey, file, "image/png");
           let panelProbe: { width: number | null; height: number | null } = { width: null, height: null };

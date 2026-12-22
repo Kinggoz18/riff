@@ -199,6 +199,12 @@ describe("video handler", () => {
       const asset = await s.repository.getAsset(assetId);
       expect(asset?.storageKey).toBe(`assets/local/${assetId.toLowerCase()}/original.mp4`);
       expect(asset?.storageKey).not.toContain("artifacts/");
+      // Run once more after the clip was saved, as after a lost connection: the same clip and last frame, not a second set.
+      const files = () => (s.db.prepare("SELECT count(*) AS n FROM assets").get() as { n: number }).n;
+      const made = files();
+      const again = await handler({ ...claimed!, ...(await s.jobQueue.get(job.id))! }, ctx, new AbortController().signal);
+      expect(again).toMatchObject({ assetId, generationId: (result as { generationId: string }).generationId });
+      expect(files()).toBe(made);
       await s.jobQueue.complete(job.id, claimed!.claimToken, result);
     }
     expect(ids[0]).not.toBe(ids[1]);

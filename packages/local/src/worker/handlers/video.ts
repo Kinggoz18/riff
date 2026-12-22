@@ -72,6 +72,7 @@ import { enqueueQaJob } from "../../jobs/qa-api.js";
 import { enqueueTagJob } from "../../jobs/tag-api.js";
 import { mergeStylePackUse, resolveStylePhrase, stylePackReferenceUse } from "../../jobs/style-api.js";
 import { assetLink, resolveAvatarLooks } from "./input-urls.js";
+import { savedAs } from "../saved-as.js";
 import type { JobHandler, WorkerCtx } from "../registry.js";
 
 export type VideoHandlerDeps = {
@@ -636,10 +637,8 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         clipPath = join(tmp, "held.mp4");
         deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", stage: "clip", detail: { message: `Held each drawing: ${perSecond} a second, as this style is animated.` } });
       }
-      const outputCheckpoint = (await deps.queue.get(job.id))?.checkpoint as { outputIds?: { assetId: string; generationId: string; lastAssetId: string } } | null;
-      const outputIds = payload.piecePlan || payload.sequenceClip ? outputCheckpoint?.outputIds ?? { assetId: newId("asset", deps.clock), generationId: newId("generation", deps.clock), lastAssetId: newId("asset", deps.clock) } : undefined;
-      if (outputIds) await beat({ checkpoint: { ...outputCheckpoint, outputIds } });
-      const assetId = outputIds?.assetId ?? newId("asset", deps.clock);
+      const outputIds = await savedAs(job, deps.queue, beat, () => ({ assetId: newId("asset", deps.clock), generationId: newId("generation", deps.clock), lastAssetId: newId("asset", deps.clock) }));
+      const { assetId } = outputIds;
       const assetKey = `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/original.mp4`;
       const stored = await putObjectFile(deps.storage, assetKey, clipPath, artifact.contentType || "video/mp4");
       const posterPath = join(tmp, "poster.png");
@@ -676,7 +675,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         const chain = await extractChainFrame(clipPath, lastPath, join(tmp, "tail"), probe.fps ?? null);
         lastFrameOffsetMs = chain.ok ? chain.offsetMs : 0;
         if (chain.ok || await extractLastFrame(clipPath, lastPath)) {
-          const lastId = outputIds?.lastAssetId ?? newId("asset", deps.clock);
+          const lastId = outputIds.lastAssetId;
           const lastKey = `assets/${job.ownerId.toLowerCase()}/${lastId.toLowerCase()}/original.png`;
           const storedLast = await putObjectFile(deps.storage, lastKey, lastPath, "image/png");
           await deps.repository.saveAsset({
@@ -711,7 +710,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       } catch {
         lastAssetId = null;
       }
-      const generationId = outputIds?.generationId ?? newId("generation", deps.clock);
+      const { generationId } = outputIds;
       try {
         await deps.repository.saveGeneration({
           id: generationId,

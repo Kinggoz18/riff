@@ -40,6 +40,7 @@ import { renderAlphaWebm } from "../../ffmpeg/matte.js";
 import { assertImageOutput } from "../../ffmpeg/validate.js";
 import { jobTmpDir, putObjectFile, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
 import { assetLink } from "./input-urls.js";
+import { savedAs } from "../saved-as.js";
 import type { JobHandler, WorkerCtx } from "../registry.js";
 
 export type CutoutHandlerDeps = {
@@ -131,7 +132,7 @@ export function createCutoutHandler(getDeps: () => CutoutHandlerDeps): JobHandle
       await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role: video ? "videoPreview" : "image", pick, result, modelRates: model.rates, units: video ? Math.max(1, source.durationSec ?? 1) : 1, unit: video ? "second" : "image" }));
       const art = saved[0];
       if (!art) throw new RiffError("provider_rejected", "The model could not remove the background.", "Try again, or use a picture with a clearer subject.");
-      const assetId = newId("asset", deps.clock);
+      const { assetId } = await savedAs(job, deps.queue, beat, () => ({ assetId: newId("asset", deps.clock) }));
       if (video) {
         const name = `${payload.name || source.name || "Clip"} cutout`.slice(0, 80);
         const sourcePath = join(tmp, "source.mp4"), resultPath = join(tmp, matteResultName(art.contentType, art.storageKey)), webm = join(tmp, "cutout.webm");

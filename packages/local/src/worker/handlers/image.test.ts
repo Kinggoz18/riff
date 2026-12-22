@@ -317,6 +317,13 @@ describe("image handler", () => {
     expect((result as { assetIds: string[] }).assetIds).toHaveLength(1);
     const usage = await s.usage.list("local", { jobId: job.id });
     expect(usage.items.length).toBe(1);
+    // Run once more after the picture was saved, as after a lost connection: the same picture, not a second one.
+    const pictures = () => (s.db.prepare("SELECT count(*) AS n FROM assets").get() as { n: number }).n;
+    const made = pictures();
+    const again = await handler({ ...claimed!, ...(await s.jobQueue.get(job.id))! }, ctx, new AbortController().signal);
+    expect(again).toMatchObject({ assetIds: (result as { assetIds: string[] }).assetIds, generationId: (result as { generationId: string }).generationId });
+    expect(pictures()).toBe(made);
+    expect(submits).toBe(0);
     s.db.close();
   }, 45_000);
 

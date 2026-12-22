@@ -19,6 +19,7 @@ import { speechSpans } from "../../ffmpeg/sound.js";
 import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
 import { jobTmpDir, putObjectFile, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
 import { assetLink } from "./input-urls.js";
+import { savedAs } from "../saved-as.js";
 import type { JobHandler, WorkerCtx } from "../registry.js";
 
 export type EditHandlerDeps = {
@@ -220,7 +221,8 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       if (result) await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role, pick, result, modelRates: model.rates, units: editUnits(payload), ...billedBy }));
       const art = saved[0];
       if (!art && !local) throw new RiffError("provider_rejected", "The model returned nothing.", "Try again, or change the words.");
-      const assetId = newId("asset", deps.clock);
+      const outputIds = await savedAs(job, deps.queue, beat, () => ({ assetId: newId("asset", deps.clock), lastAssetId: newId("asset", deps.clock), generationId: newId("generation", deps.clock) }));
+      const { assetId } = outputIds;
       // The file name follows what the model returned, so a WAV is stored and probed as a WAV.
       let ext = resultKind === "audio" ? (/wav/i.test(art?.contentType ?? "") ? "wav" : /mp4|m4a|aac/i.test(art?.contentType ?? "") ? "m4a" : /ogg/i.test(art?.contentType ?? "") ? "ogg" : "mp3") : "mp4";
       let outPath = join(tmp, `result.${ext}`);
@@ -297,11 +299,11 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         const lastPath = join(tmp, "last.png");
         const chain = await extractChainFrame(outPath, lastPath, join(tmp, "tail"), probe.fps ?? null);
         if (chain.ok) {
-          lastAssetId = newId("asset", deps.clock);
+          lastAssetId = outputIds.lastAssetId;
           const storedLast = await putObjectFile(deps.storage, `assets/${job.ownerId.toLowerCase()}/${lastAssetId.toLowerCase()}/original.png`, lastPath, "image/png");
           await deps.repository.saveAsset({ id: lastAssetId, ownerId: job.ownerId, kind: "image", source: "frame", storageKey: storedLast.key, contentType: storedLast.contentType, bytes: storedLast.bytes, width: probe.width, height: probe.height, durationSec: null, posterKey: storedLast.key, createdAt: iso(deps.clock.now()) });
         }
-        generationId = newId("generation", deps.clock);
+        generationId = outputIds.generationId;
         await deps.repository.saveGeneration({
           id: generationId, ownerId: job.ownerId, kind: "video", prompt: editPrompt(payload, model.caps.promptMax ?? null), model: payload.modelId,
           params: { ...((sourceGen?.params ?? {}) as Record<string, import("@riff/core").Json>), durationSec: probe.durationSec ?? payload.durationSec, lastAssetId, ...(chain.ok && chain.offsetMs > 0 ? { lastFrameOffsetMs: chain.offsetMs } : {}), improvedFrom: payload.take.sourceJobId, projectId: payload.take.projectId },
