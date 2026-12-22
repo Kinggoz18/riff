@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileShot } from "./compile.js";
 import { safeDelivery, singlesOutWord } from "./delivery.js";
+import { parseShotSpec } from "./spec.js";
 
 /** The delivery notes of a saved plan, as the planner wrote them. */
 const NOTES: Array<[string, string, string]> = [
@@ -11,6 +12,13 @@ const NOTES: Array<[string, string, string]> = [
   ["I'm eating at exactly eight PM which aligns with my plant feeding schedule, I fertilize my snake plants every two weeks at this same hour because nutrient consistency prevents root shock", "methodical and serious, emphasizing 'exactly' and 'same hour' as critical details", "methodical and serious"],
   ["so that's how I structure my entire day around optimal plant care principles, consistency is everything and I'll see you tomorrow for propagation techniques", "satisfied and professional, 'see you tomorrow' said in passing as routine signoff", "satisfied and professional"],
 ];
+
+describe("how a line is said is saved whole", () => {
+  it("a shot read back keeps every word of it", () => {
+    const delivery = "He sets the jar on the table before he speaks, holds one beat after the first sentence, then turns to the camera and adds the second thought with a small tired smile.";
+    expect(parseShotSpec({ sound: { dialogue: [{ who: "Emeka", line: "It works.", delivery }] }, userText: "x" }).sound!.dialogue![0]!.delivery).toBe(delivery);
+  });
+});
 
 describe("a delivery note never singles out a word", () => {
   it("the six saved notes keep the manner of the line and lose what was said about one word", () => {

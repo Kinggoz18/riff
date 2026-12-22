@@ -144,7 +144,7 @@ export function assertEditPayload(raw: unknown): EditPayload {
     aspectRatio: ASPECT_RATIOS.find((a) => a === row.aspectRatio) ?? null, consent: row.consent === true,
     provider: str(row.provider, 20), modelId: str(row.modelId, 160), durationSec: Math.max(0, num(row.durationSec) ?? 4),
     ...(asPlannerTag(row.planner) ? { planner: asPlannerTag(row.planner)! } : {}),
-    ...(str(row.delivery, 160) ? { delivery: str(row.delivery, 160) } : {}),
+    ...(str(row.delivery) ? { delivery: str(row.delivery) } : {}),
     ...(str(row.voiceNote, 160) ? { voiceNote: str(row.voiceNote, 160) } : {}),
     ...(str(row.voiceSampleAssetId, 80) ? { voiceSampleAssetId: str(row.voiceSampleAssetId, 80) } : {}),
     ...(str(row.before, 600) ? { before: str(row.before, 600) } : {}),

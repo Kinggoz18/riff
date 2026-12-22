@@ -79,6 +79,13 @@ describe("review edits", () => {
     const script = applyPlanEdits([shot(), shot()], edits, { words: 10, motion: 20, fit, keepWords: true });
     expect(script[1]).toMatchObject({ shotType: "wide", prompt: "Mia walks to the pier", motion: "She walks left to right" });
   });
+  it("a line's new delivery has the room the model gives it, and otherwise ends on a whole phrase", () => {
+    const delivery = "She watches the boat go before she speaks, holds one beat after the first words, then turns back to him and says the rest with a small tired smile";
+    const edits = parseReview(JSON.stringify({ edits: [{ shot: 1, lines: [{ who: "Mia", line: "Go on, then.", delivery }] }] }), 1)!;
+    const said = (room?: number) => applyPlanEdits([shot({ dialogue: [{ who: "Mia", line: "Go on then." }] })], edits, { words: null, motion: 240, fit: (t) => t, ...(room ? { delivery: room } : {}) })[0]!.dialogue![0]!.delivery;
+    expect(said(400)).toBe(delivery);
+    expect(said()).toBe("She watches the boat go before she speaks, holds one beat after the first words");
+  });
 });
 
 describe("a film speaks one way: its video model's own sound, else a voice track", () => {

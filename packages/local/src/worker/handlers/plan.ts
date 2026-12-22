@@ -912,7 +912,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
           const placed = parseReviewLayout(reviewed.text);
           direction = { ...direction, ...(placed.length ? { layout: placed } : {}), ...(written ? { scene: written } : {}) };
           // The review may write any name the planner could: it is named once again.
-          parsed = { ...parsed, ...(written ? { scene: written } : {}), shots: namedOnce(applyPlanEdits(parsed.shots, edits, { words: fields.words, motion: fields.motion, blocking: fields.blocking, beat: fields.beat, keepWords: !isIdea, fit: fitPromptLength, fitLength: (seconds) => (limits ? fitDurationToModel(seconds, limits) : seconds), brief: payload.short }), everyone, { keepWords: !isIdea }) };
+          parsed = { ...parsed, ...(written ? { scene: written } : {}), shots: namedOnce(applyPlanEdits(parsed.shots, edits, { words: fields.words, motion: fields.motion, blocking: fields.blocking, beat: fields.beat, delivery: fields.delivery, keepWords: !isIdea, fit: fitPromptLength, fitLength: (seconds) => (limits ? fitDurationToModel(seconds, limits) : seconds), brief: payload.short }), everyone, { keepWords: !isIdea }) };
           review = { lints: lints.length, edits: edits.length };
         } catch (error) {
           if (signal.aborted || (error instanceof RiffError && error.code === "cancelled")) throw CANCELLED();

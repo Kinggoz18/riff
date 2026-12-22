@@ -517,7 +517,7 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
         if (worn && !look.includes(worn)) look = [look, worn].filter(Boolean).join(", ");
         if (look && (twin || worn)) break;
       }
-      characters.push({ name, look: look.slice(0, 200) });
+      characters.push({ name, look: clipText(look, 200) });
     }
   }
   // From here every shot says one thing: its cast is who its words show, its camera is one camera, its size is the size its

@@ -7,6 +7,10 @@ describe("dialogue from a script", () => {
       { who: "MARA", line: "We leave at dawn." }, { who: "Ines", line: "Je suis prête." }, { who: "", line: "OPEN" },
     ]);
   });
+  it("keeps every line of a long exchange", () => {
+    const lines = ["One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven.", "Eight.", "Nine."];
+    expect(extractDialogue(lines.map((line, i) => `${i % 2 ? "Jonah" : "Marta"} says "${line}"`).join(" ")).map((row) => row.line)).toEqual(lines);
+  });
   it("counts a line once, and finds none in plain action", () => {
     expect(extractDialogue('Mara says "Hi" and waves. "Hi"')).toEqual([{ who: "Mara", line: "Hi" }]);
     expect(extractDialogue("A boat crosses a rainy city.")).toEqual([]);

@@ -177,6 +177,11 @@ describe("edge cases", () => {
     expect(oneCamera(shot({ prompt: "Juno holds still camera-left.", cast: ["Juno"], cameraPreset: "push-in" }))).toMatchObject({ still: false });
   });
 
+  it("camera words are kept whole up to a phrase, never cut inside a word", () => {
+    const cameraMotion = "walks backward at eye level at the pace of the two of them, keeping the cart and the door behind them in the frame";
+    expect(oneCamera(shot({ prompt: "Juno pushes the cart.", cast: ["Juno"], cameraPreset: null, cameraMotion: `tracks and ${cameraMotion}` })).cameraMotion).toBe(`tracks and ${cameraMotion}`);
+  });
+
   it("a move pick beside words that say still is still", () => {
     expect(one({ prompt: "Ada waits by the lift, camera still.", cast: ["Ada"], cameraPreset: "push-in", cameraMotion: "static" }).cameraPreset).toBe("static");
     // A pick with no camera words at all is kept, and its words are written.

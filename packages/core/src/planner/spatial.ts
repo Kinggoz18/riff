@@ -1,3 +1,4 @@
+import { clipText, NAME_MAX } from "./clip.js";
 import type { PlannedShot } from "./parse.js";
 import { actionWords, pieceText, setPiece, wordPieces, type WordPiece } from "./words.js";
 
@@ -50,15 +51,15 @@ const isWide = (shot: PlannedShot) => (shot.shotType ? WIDE_TYPES.has(shot.shotT
 /** A layout as the planner or the review may write it; anything unreadable is dropped. */
 export function parseLayout(raw: unknown): PlannedLayout[] {
   const rows = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
-  const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const text = (v: unknown, max: number) => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), max) : "");
   const side = (v: unknown): Side | null => { const s = text(v, 20).toLowerCase(); return /\bleft\b/.test(s) ? "left" : /\bright\b/.test(s) ? "right" : null; };
   const out: PlannedLayout[] = [];
   for (const row of rows) {
     const rec = row && typeof row === "object" && !Array.isArray(row) ? (row as Record<string, unknown>) : null;
     if (!rec) continue;
-    const people = (Array.isArray(rec.people) ? rec.people : []).flatMap((p) => { const r = p as Record<string, unknown> | null; const name = text(r?.name, 60); const by = text(r?.by, 80); return name ? [{ name, side: side(r?.side), ...(by ? { by } : {}) }] : []; }).slice(0, 12);
-    const props = (Array.isArray(rec.props) ? rec.props : []).flatMap((p) => { const r = p as Record<string, unknown> | null; const name = text(r?.name, 80); const at = side(r?.side); return name && at ? [{ name, side: at }] : []; }).slice(0, 12);
-    if (people.length || props.length) out.push({ place: text(rec.place, 40), people, props });
+    const people = (Array.isArray(rec.people) ? rec.people : []).flatMap((p) => { const r = p as Record<string, unknown> | null; const name = text(r?.name, NAME_MAX); const by = text(r?.by, NAME_MAX); return name ? [{ name, side: side(r?.side), ...(by ? { by } : {}) }] : []; });
+    const props = (Array.isArray(rec.props) ? rec.props : []).flatMap((p) => { const r = p as Record<string, unknown> | null; const name = text(r?.name, NAME_MAX); const at = side(r?.side); return name && at ? [{ name, side: at }] : []; });
+    if (people.length || props.length) out.push({ place: text(rec.place, NAME_MAX), people, props });
   }
   return out;
 }

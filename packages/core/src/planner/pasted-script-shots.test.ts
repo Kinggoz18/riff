@@ -88,6 +88,11 @@ describe("a line the planner wrote is never cut inside a word", () => {
       expect(text.slice(cut.length, cut.length + 1)).toMatch(/^$|[\s,;.!?]/);
       if (cut.length < text.length) expect(cut).not.toMatch(/\b(?:the|a|an|and|with|of|to|in|on|at|her|his)$/i);
     }
+    // A phrase cut part-way goes whole. These two notes on how a line is said reached the video model without their ends.
+    expect(clipText("He tugs the cloth away, then faces the camera with a restrained half-smile and brisk confidence before he starts to speak.", 88)).toBe("He tugs the cloth away, then faces the camera with a restrained half-smile");
+    expect(clipText("She sets the jar down and turns to face the camera with a small tired smile", 66)).toBe("She sets the jar down and turns to face the camera");
+    // One that ends right where the next opens is whole, and is kept.
+    expect(clipText("She sets the jar down and turns to face the camera with a small tired smile", 51)).toBe("She sets the jar down and turns to face the camera");
     expect(clipText("short", 120)).toBe("short");
     expect(clipText(`He turns left. ${"x".repeat(400)}`, 240)).toBe("He turns left.");
   });

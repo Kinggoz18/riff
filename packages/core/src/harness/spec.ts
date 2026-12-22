@@ -67,7 +67,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
   const dialogue = sound && Array.isArray(sound.dialogue)
     ? (sound.dialogue as unknown[]).flatMap((d) => {
         const row = d as Record<string, unknown> | null;
-        return row && typeof row.who === "string" && typeof row.line === "string" && row.line.trim() ? [{ who: row.who, line: row.line, ...(typeof row.delivery === "string" && row.delivery.trim() ? { delivery: row.delivery.trim().slice(0, 120) } : {}) }] : [];
+        return row && typeof row.who === "string" && typeof row.line === "string" && row.line.trim() ? [{ who: row.who, line: row.line, ...(typeof row.delivery === "string" && row.delivery.trim() ? { delivery: row.delivery.trim() } : {}) }] : [];
       })
     : [];
   const sfx = sound ? strList(sound.sfx) : [];

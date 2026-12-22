@@ -14,6 +14,18 @@ const world = (over: Partial<ProjectMemory> = {}): ProjectMemory => parseMemory(
 });
 
 describe("look and world, written once", () => {
+  it("keeps every place and thing of a long film, each name whole and each look cut at a whole phrase", () => {
+    const many = Array.from({ length: 30 }, (_, i) => i + 1);
+    const long = world({ places: many.map((n) => ({ name: `Deck ${n}`, dressing: "wet iron", time: "night", weather: "" })), props: many.map((n) => ({ name: `Crate ${n}`, look: "red pine" })) });
+    expect(long.places).toHaveLength(30);
+    expect(long.props).toHaveLength(30);
+    const name = "The flooded lower deck of the old sky-fortress, lit by torches";
+    const dressing = "Rows of iron columns stand in knee-deep black water under a low vaulted ceiling, with broken stained-glass panels along one wall and a toppled brass statue lying across the far stairway";
+    const deck = world({ places: [{ name, dressing, time: "night", weather: "" }] }).places![0]!;
+    expect(deck.name).toBe(name);
+    expect(dressing.startsWith(deck.dressing)).toBe(true);
+    expect(deck.dressing).toBe("Rows of iron columns stand in knee-deep black water under a low vaulted ceiling, with broken stained-glass panels along one wall");
+  });
   it("keeps what was written, bounded, and leaves an old memory exactly as it was", () => {
     const m = world();
     expect(m.look.bible).toEqual({ palette: "wet greys, one red accent", lens: "24mm low", light: "street lamps in rain", texture: "", grade: "cool" });

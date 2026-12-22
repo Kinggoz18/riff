@@ -1,10 +1,11 @@
 import { samePerson } from "./people.js";
 import { actionWords } from "./words.js";
-import { clipText } from "./clip.js";
+import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
 import { lookWithoutDevice, LOOK_DEVICE_RULE } from "./filmed-by.js";
 import { FRAMING_TO_TYPE, SHOT_TYPES } from "../harness/spec.js";
-import { CAMERA_WORDS_MAX, type PlannedShot } from "./parse.js";
+import type { PlannedShot } from "./parse.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
+import { PLAN_FIELD_FLOORS } from "./room.js";
 import { SHOT_MAKING } from "./storyboard.js";
 import { parseLookBible, parsePlaces, parseProps, type LookBible, type PlaceBible, type ProjectMemory, type PropItem } from "../harness/memory.js";
 
@@ -69,10 +70,10 @@ ${brief}`;
 export function parseTreatment(text: string): Treatment | null {
   const o = firstObject(text);
   if (!o) return null;
-  const scenes = Array.isArray(o.scenes) ? o.scenes.flatMap((s) => { const r = s as Record<string, unknown>; const name = str(r?.name, 60); return name ? [{ name, purpose: str(r.purpose, 200) }] : []; }) : [];
+  const scenes = Array.isArray(o.scenes) ? o.scenes.flatMap((s) => { const r = s as Record<string, unknown>; const name = str(r?.name, NAME_MAX); return name ? [{ name, purpose: str(r.purpose, 200) }] : []; }) : [];
   const treatment = str(o.treatment, 2000);
   const look = parseLookBible(o.look);
-  const wardrobe = Array.isArray(o.wardrobe) ? o.wardrobe.flatMap((w) => { const r = w as Record<string, unknown>; const name = str(r?.name, 60); const clothes = str(r?.clothes, 160); return name && clothes ? [{ name, clothes }] : []; }) : [];
+  const wardrobe = Array.isArray(o.wardrobe) ? o.wardrobe.flatMap((w) => { const r = w as Record<string, unknown>; const name = str(r?.name, NAME_MAX); const clothes = str(r?.clothes, 160); return name && clothes ? [{ name, clothes }] : []; }) : [];
   const world: TreatmentWorld = { ...(look ? { look } : {}), places: parsePlaces(o.places), wardrobe, props: parseProps(o.props) };
   return treatment ? { logline: str(o.logline, 300), treatment, tone: str(o.tone, 200), scenes, world } : null;
 }
@@ -93,7 +94,7 @@ Scenes: ${t.scenes.map((s) => `${s.name} (${s.purpose})`).join("; ")}`;
 export function parseBeats(text: string): Beat[] | null {
   const o = firstObject(text);
   if (!o || !Array.isArray(o.beats)) return null;
-  const beats = o.beats.flatMap((b) => { const r = b as Record<string, unknown>; const beat = str(r?.beat, 200); return beat ? [{ scene: str(r.scene, 60), beat, feeling: str(r.feeling, 60) }] : []; });
+  const beats = o.beats.flatMap((b) => { const r = b as Record<string, unknown>; const beat = str(r?.beat, 200); return beat ? [{ scene: str(r.scene, NAME_MAX), beat, feeling: str(r.feeling, 60) }] : []; });
   return beats.length ? beats : null;
 }
 
@@ -229,7 +230,7 @@ export function parseReview(text: string, count: number): PlanEdit[] | null {
     if (typeof r.purpose === "string" && r.purpose.trim()) edit.purpose = clipText(r.purpose.replace(/\s+/g, " "), 120);
     if (typeof r.durationSec === "number" && Number.isFinite(r.durationSec) && Math.round(r.durationSec) >= 1) edit.durationSec = Math.round(r.durationSec);
     if (Array.isArray(r.lines)) {
-      const lines = r.lines.flatMap((row) => { const d = row as Record<string, unknown> | null; const who = str(d?.who, 60), line = str(d?.line, 1000), delivery = str(d?.delivery, 120); return who && line ? [{ who, line, ...(delivery ? { delivery } : {}) }] : []; });
+      const lines = r.lines.flatMap((row) => { const d = row as Record<string, unknown> | null; const who = str(d?.who, NAME_MAX), line = str(d?.line, 1000), delivery = typeof d?.delivery === "string" ? d.delivery.replace(/\s+/g, " ").trim() : ""; return who && line ? [{ who, line, ...(delivery ? { delivery } : {}) }] : []; });
       if (lines.length) edit.lines = lines;
     }
     if (Object.keys(edit).length > 1) out.push(edit);
@@ -241,7 +242,7 @@ export function parseReview(text: string, count: number): PlanEdit[] | null {
 export function parseReviewCharacters(text: string): Array<{ name: string; look: string }> {
   const raw = firstObject(text)?.characters;
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((row) => { const r = row as Record<string, unknown> | null; const name = str(r?.name, 40); const look = str(r?.look, 200); return name && look ? [{ name, look }] : []; });
+  return raw.flatMap((row) => { const r = row as Record<string, unknown> | null; const name = str(r?.name, NAME_MAX); const look = str(r?.look, 200); return name && look ? [{ name, look }] : []; });
 }
 
 /** A layout the review wrote: where everyone stands. */
@@ -266,7 +267,7 @@ const BEAT_FLOOR = 160, OPENING_FLOOR = 200;
  * words and timing are never rewritten (`keepWords`), only its size, angle, camera and purpose. A new shot size clears a
  * framing of a different size, so the two never disagree.
  */
-export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits: readonly PlanEdit[], opts: { words: number | null; motion: number; blocking?: number; beat?: number; keepWords?: boolean; fit: (text: string, max: number) => string; /** Makes a length one the video model takes. */ fitLength?: (seconds: number) => number; /** The person's brief: a line quoted in it is theirs and stays. */ brief?: string }): T[] {
+export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits: readonly PlanEdit[], opts: { words: number | null; motion: number; blocking?: number; beat?: number; /** Room for how a line is said. */ delivery?: number; keepWords?: boolean; fit: (text: string, max: number) => string; /** Makes a length one the video model takes. */ fitLength?: (seconds: number) => number; /** The person's brief: a line quoted in it is theirs and stays. */ brief?: string }): T[] {
   const next = shots.map((s) => ({ ...s }));
   for (const e of edits) {
     const s = next[e.shot - 1];
@@ -289,7 +290,8 @@ export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits
     if (e.lines && !opts.keepWords && s.dialogue?.length === e.lines.length) {
       const said = (opts.brief ?? "").toLowerCase();
       s.dialogue = s.dialogue.map((old, i) => {
-        const fresh = e.lines![i]!;
+        const wrote = e.lines![i]!;
+        const fresh = wrote.delivery ? { ...wrote, delivery: clipText(wrote.delivery, opts.delivery ?? PLAN_FIELD_FLOORS.delivery) } : wrote;
         const kept = old.who.trim().toLowerCase() !== fresh.who.trim().toLowerCase() || said.includes(old.line.trim().toLowerCase()) || fresh.line.length > old.line.length * 1.3 + 8 || fresh.line.length < old.line.length * 0.6;
         return kept ? { ...old, ...(old.delivery || !fresh.delivery ? {} : { delivery: fresh.delivery }) } : { ...old, line: fresh.line, ...(fresh.delivery ? { delivery: fresh.delivery } : {}) };
       });

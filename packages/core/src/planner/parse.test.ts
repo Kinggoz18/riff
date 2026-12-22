@@ -103,6 +103,12 @@ describe("planner extras", () => {
     expect(out.shots[0]).toMatchObject({ framing: "close-up", lens: "35mm", endState: "The boat rests." });
     expect(out.shots[0]!.blocking).toHaveLength(PLAN_FIELD_FLOORS.blocking);
   });
+  it("how a line is said is kept whole when the model has room for it, and ends on a whole phrase when it has not", () => {
+    const delivery = "He sets the jar on the table before he speaks, holds one beat after the first sentence, then turns to the camera and adds the second thought with a small tired smile.";
+    const said = (room?: number) => { const out = parsePlan(shot({ dialogue: [{ who: "Emeka", line: "It works.", delivery }] }), undefined, room); if ("error" in out) throw new Error("unreadable"); return out.shots[0]!.dialogue![0]!.delivery!; };
+    expect(said(2500)).toBe(delivery);
+    expect(said()).toBe("He sets the jar on the table before he speaks, holds one beat after the first sentence");
+  });
   it("drops unknown ids and parses an old plan unchanged", () => {
     const out = parsePlan(shot({ framing: "dutch-tilt", lens: "14mm" }));
     if ("error" in out) throw new Error("unreadable");

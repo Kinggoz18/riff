@@ -6,7 +6,7 @@ import type { ProjectScene, ShotCut } from "./world.js";
 import { recipeById } from "../blocking/recipes/index.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
 import { PLACE_LIGHT_MAX, PLACE_SETTING_MAX, planFieldRoom, shotPromptRoom, type PlanFieldRoom } from "./room.js";
-import { clipText } from "./clip.js";
+import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
 import { parseProps, type PropItem } from "../harness/memory.js";
 import { PLANNER_LENSES, storyboardSystem } from "./storyboard.js";
 
@@ -209,10 +209,6 @@ function asShot(row: unknown, cameras: Set<string>, fields: PlanFieldRoom): Plan
 }
 
 /** Optional keys. An id the app does not know is dropped; a plan without them parses as before. */
-/** The longest name of a person, a place or a scene, read the same way wherever it is written, so one name never becomes two. */
-const NAME_MAX = 80;
-/** The longest line on how the camera moves or where it looks from. */
-export const CAMERA_WORDS_MAX = 160;
 /** A short line as it is written, cut at a word when it runs on. */
 const asLabel = (value: unknown, max: number): string => (typeof value === "string" ? clipText(value.replace(/\s+/g, " "), max) : "");
 /** Every name in a list, however many people the shot has. */
@@ -246,7 +242,7 @@ function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<Pla
   const beats = Array.isArray(rec.beats) ? rec.beats.filter((b): b is string => typeof b === "string" && !!b.trim()).map((b) => clipText(b, fields.beat)) : [];
   if (beats.length) out.beats = beats;
   const dialogue = Array.isArray(rec.dialogue)
-    ? rec.dialogue.flatMap((d) => { const r = d as { who?: unknown; line?: unknown; delivery?: unknown } | null; const delivery = typeof r?.delivery === "string" ? clipText(r.delivery.replace(/\s+/g, " "), 120) : ""; return r && typeof r.who === "string" && typeof r.line === "string" && r.line.trim() ? [{ who: asLabel(r.who, NAME_MAX), line: r.line.trim(), ...(delivery ? { delivery } : {}) }] : []; })
+    ? rec.dialogue.flatMap((d) => { const r = d as { who?: unknown; line?: unknown; delivery?: unknown } | null; const delivery = typeof r?.delivery === "string" ? clipText(r.delivery.replace(/\s+/g, " "), fields.delivery) : ""; return r && typeof r.who === "string" && typeof r.line === "string" && r.line.trim() ? [{ who: asLabel(r.who, NAME_MAX), line: r.line.trim(), ...(delivery ? { delivery } : {}) }] : []; })
     : [];
   if (dialogue.length) out.dialogue = dialogue;
   const location = asLabel(rec.location, NAME_MAX);

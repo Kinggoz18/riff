@@ -60,11 +60,11 @@ const DIRECTION_SHARE = { motion: 0.25, blocking: 0.1 } as const;
 const DIRECTION_LABELS = " Lens: 85mm.".length + " Opens with: .".length + " Motion: .".length + " Blocking: .".length + " Ends with: .".length;
 
 /**
- * Fields that never go into the shot's own text (beats go to the checks, sound to the compiler, which fits it), at today's
- * sizes. They grow with the room by their share and never shrink below these.
+ * Fields that never go into the shot's own text (beats go to the checks, sound and how a line is said to the compiler, which
+ * fits them), at today's sizes. They grow with the room by their share and never shrink below these.
  */
-export const PLAN_FIELD_FLOORS = { motion: 240, blocking: 120, beat: 120, sound: 120, visual: 300 } as const;
-const SIDE_SHARE = { beat: 0.2, sound: 0.2, visual: 0.5 } as const;
+export const PLAN_FIELD_FLOORS = { motion: 240, blocking: 120, beat: 120, sound: 120, visual: 300, delivery: 120 } as const;
+const SIDE_SHARE = { beat: 0.2, sound: 0.2, visual: 0.5, delivery: 0.2 } as const;
 
 /** How long the shot's words and each planner field may be in a shot with this room. `endState` and `openState` use `blocking`. */
 export type PlanFieldRoom = { words: number | null } & Record<keyof typeof PLAN_FIELD_FLOORS, number>;
@@ -78,7 +78,7 @@ export function planFieldRoom(room?: number | null): PlanFieldRoom {
   const motion = Math.floor(room * DIRECTION_SHARE.motion);
   const blocking = Math.floor(room * DIRECTION_SHARE.blocking);
   const side = (key: keyof typeof SIDE_SHARE) => Math.max(PLAN_FIELD_FLOORS[key], Math.floor(room * SIDE_SHARE[key]));
-  return { words: Math.max(1, room - motion - 3 * blocking - DIRECTION_LABELS), motion, blocking, beat: side("beat"), sound: side("sound"), visual: side("visual") };
+  return { words: Math.max(1, room - motion - 3 * blocking - DIRECTION_LABELS), motion, blocking, beat: side("beat"), sound: side("sound"), visual: side("visual"), delivery: side("delivery") };
 }
 
 /**
@@ -93,5 +93,5 @@ export function scriptFieldRoom(room: number | null | undefined, longestScene: n
   const left = Math.max(0, room - Math.max(0, longestScene) - DIRECTION_LABELS);
   const shares = DIRECTION_SHARE.motion + 3 * DIRECTION_SHARE.blocking;
   const share = (key: keyof typeof DIRECTION_SHARE) => Math.max(PLAN_FIELD_FLOORS[key], Math.min(sized[key], Math.floor((left * DIRECTION_SHARE[key]) / shares)));
-  return { words: null, motion: share("motion"), blocking: share("blocking"), beat: sized.beat, sound: sized.sound, visual: sized.visual };
+  return { words: null, motion: share("motion"), blocking: share("blocking"), beat: sized.beat, sound: sized.sound, visual: sized.visual, delivery: sized.delivery };
 }

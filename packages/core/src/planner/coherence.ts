@@ -1,3 +1,4 @@
+import { CAMERA_WORDS_MAX, clipText } from "./clip.js";
 import type { PlannedShot } from "./parse.js";
 import { CAMERA_PRESETS } from "../cameras/presets.js";
 import { FRAMING_TO_TYPE } from "../harness/spec.js";
@@ -224,7 +225,7 @@ export function oneCamera(shot: PlannedShot): { cameraPreset: string | null; cam
   const pick = moving(shot.cameraPreset) ? shot.cameraPreset! : null;
   const against = pick ? OPPOSITE.some(([mine, theirs]) => mine.test(pick) && theirs.test(moveWords) && !new RegExp(`\\b${pick.split("-").pop()}\\b`, "i").test(moveWords)) : false;
   const kept = named && named !== "static" ? named : pick && !against ? pick : null;
-  return { cameraPreset: kept, cameraMotion: (field || said).slice(0, 80), still: false };
+  return { cameraPreset: kept, cameraMotion: clipText(field || said, CAMERA_WORDS_MAX), still: false };
 }
 
 // ---------------------------------------------------------------- size, recipe, timing

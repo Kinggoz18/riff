@@ -52,10 +52,11 @@ describe("the room a planned shot may use follows the model", () => {
     }
     const small = planFieldRoom(shotPromptRoom(1000, PLAIN_MODEL));
     const large = planFieldRoom(shotPromptRoom(4000, PLAIN_MODEL));
-    for (const key of ["words", "motion", "blocking", "beat", "sound", "visual"] as const) expect(large[key]!).toBeGreaterThan(small[key]!);
+    for (const key of ["words", "motion", "blocking", "beat", "sound", "visual", "delivery"] as const) expect(large[key]!).toBeGreaterThan(small[key]!);
     // Fields kept outside the shot's text never shrink below today's sizes.
     expect(small.beat).toBe(PLAN_FIELD_FLOORS.beat);
     expect(small.sound).toBe(PLAN_FIELD_FLOORS.sound);
+    expect(small.delivery).toBe(PLAN_FIELD_FLOORS.delivery);
   });
 
   it("keeps today's field sizes when no room is given", () => {

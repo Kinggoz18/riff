@@ -39,5 +39,5 @@ export function extractDialogue(text: string): DialogueLine[] {
   for (const m of text.matchAll(INLINE_SPEAKER)) add(m[2]!, m[3]!);
   for (const m of text.matchAll(SAYS)) add(m[1]!, m[2]!);
   for (const m of text.matchAll(BARE)) add("", m[1]!);
-  return out.slice(0, 6);
+  return out;
 }

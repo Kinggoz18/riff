@@ -1,4 +1,5 @@
 import { RiffError } from "../errors.js";
+import { clipText, NAME_MAX } from "../planner/clip.js";
 import type { ProjectScene } from "../planner/world.js";
 import type { ReferenceUse } from "../types.js";
 import { parseReferenceUse } from "../validate.js";
@@ -53,7 +54,6 @@ export interface PropItem { name: string; look: string; /** Written by a plan, n
 
 /** Longest phrase for one look, place or prop field. */
 export const WORLD_FIELD_MAX = 160;
-const WORLD_LIST_MAX = 12;
 
 export interface LookMemory {
   photoreal: boolean;
@@ -96,7 +96,8 @@ const s = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
 const pin = (v: unknown): Pin => (v === "named" ? "named" : "always");
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const phrase = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, WORLD_FIELD_MAX) : "");
+const phrase = (v: unknown): string => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), WORLD_FIELD_MAX) : "");
+const nameOf = (v: unknown): string => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), NAME_MAX) : "");
 
 export function parseLookBible(raw: unknown): LookBible | undefined {
   const r = rec(raw);
@@ -108,10 +109,9 @@ export function parsePlaces(raw: unknown): PlaceBible[] {
   const out: PlaceBible[] = [];
   for (const row of Array.isArray(raw) ? raw : []) {
     const r = rec(row);
-    const place = { name: phrase(r.name).slice(0, 60), dressing: phrase(r.dressing), time: phrase(r.time), weather: phrase(r.weather), ...(phrase(r.sound) ? { sound: phrase(r.sound) } : {}), ...(r.by === "plan" ? { by: "plan" as const } : {}) };
+    const place = { name: nameOf(r.name), dressing: phrase(r.dressing), time: phrase(r.time), weather: phrase(r.weather), ...(phrase(r.sound) ? { sound: phrase(r.sound) } : {}), ...(r.by === "plan" ? { by: "plan" as const } : {}) };
     if (!place.name || out.some((p) => p.name.toLowerCase() === place.name.toLowerCase()) || !(place.dressing || place.time || place.weather)) continue;
     out.push(place);
-    if (out.length === WORLD_LIST_MAX) break;
   }
   return out;
 }
@@ -120,10 +120,9 @@ export function parseProps(raw: unknown): PropItem[] {
   const out: PropItem[] = [];
   for (const row of Array.isArray(raw) ? raw : []) {
     const r = rec(row);
-    const prop = { name: phrase(r.name).slice(0, 60), look: phrase(r.look), ...(r.by === "plan" ? { by: "plan" as const } : {}) };
+    const prop = { name: nameOf(r.name), look: phrase(r.look), ...(r.by === "plan" ? { by: "plan" as const } : {}) };
     if (!prop.name || !prop.look || out.some((p) => p.name.toLowerCase() === prop.name.toLowerCase())) continue;
     out.push(prop);
-    if (out.length === WORLD_LIST_MAX) break;
   }
   return out;
 }
@@ -153,7 +152,7 @@ export function parseMemory(raw: unknown): ProjectMemory {
         }),
         ...(c.missing === true ? { missing: true } : {}),
         ...(typeof c.voiceId === "string" && c.voiceId.trim() ? { voiceId: c.voiceId.trim().slice(0, 80), ...(c.voiceBy === "plan" ? { voiceBy: "plan" as const } : {}) } : {}),
-        ...(phrase(c.voice) ? { voice: phrase(c.voice).slice(0, 160) } : {}),
+        ...(phrase(c.voice) ? { voice: phrase(c.voice) } : {}),
         ...(phrase(c.wardrobe) ? { wardrobe: phrase(c.wardrobe), ...(c.wardrobeBy === "plan" ? { wardrobeBy: "plan" as const } : {}) } : {}),
         ...(c.by === "plan" ? { by: "plan" as const } : {}),
       };
