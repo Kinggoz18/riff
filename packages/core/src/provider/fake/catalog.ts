@@ -4,6 +4,7 @@ import { REPLICATE_SCHEMA_SNAPSHOT } from "../replicate/snapshot.js";
 import { taskTwin, type CatalogModel, type ProviderKind } from "../models.js";
 import { cutoutModelFor } from "../../jobs/cutout.js";
 import { falListedRates, replicateListedRates } from "../listed-prices.js";
+import { deploymentFor } from "../../deployment.js";
 import { providerPresets, type PresetRow } from "../presets.js";
 import { veoSchema, klingO3Schema, mediaVisionSchema, routerPinSchema, schemaForRole } from "./schemas.js";
 
@@ -96,7 +97,8 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
 
 /**
  * Scripted listed rates for the fake catalog. Empty means no listed rate, except for a model that plans: that one is priced at
- * what its provider's page recorded, so a plan has a price here too.
+ * what its provider's page recorded, so a plan has a price here too. Where people pay from a balance a call with no price is
+ * refused, so there every model without a scripted rate is priced that way.
  */
 const FAKE_RATES: Record<string, Record<string, string>> = {
   "alibaba/wan-3.0/reference-to-video": { usd_per_second_480p: "0.05", usd_per_second_720p: "0.10", usd_per_second_1080p: "0.20" },
@@ -144,6 +146,9 @@ const FAKE_RATES: Record<string, Record<string, string>> = {
   "lucataco/depth-anything-video": { usd_per_run: "0.037" },
 };
 
+const recordedRates = (pin: PresetRow): Record<string, string> => (pin.provider === "replicate" ? replicateListedRates(pin.id) : pin.provider === "fal" ? falListedRates(pin.id) : {});
+const prepaid = (): boolean => deploymentFor((globalThis as { process?: { env?: { RIFF_DEPLOYMENT?: string } } }).process?.env?.RIFF_DEPLOYMENT).credits === "prepaid";
+
 function modelFromPin(pin: PresetRow): CatalogModel {
   const schema: OpenApiSchema = schemaForPin(pin);
   return {
@@ -153,7 +158,7 @@ function modelFromPin(pin: PresetRow): CatalogModel {
     versionId: pin.version,
     schema,
     caps: capabilitiesFromSchema(schema, pin.id),
-    rates: FAKE_RATES[pin.id] ?? (pin.role !== "planner" ? {} : pin.provider === "replicate" ? replicateListedRates(pin.id) : pin.provider === "fal" ? falListedRates(pin.id) : {}),
+    rates: FAKE_RATES[pin.id] ?? (pin.role === "planner" || prepaid() ? recordedRates(pin) : {}),
     provider: pin.provider,
   };
 }
