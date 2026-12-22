@@ -15,7 +15,8 @@ vi.mock("../kit/menu", () => ({
 }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock("@/ui/select", () => ({ Select: (props: object) => createElement("div", { "data-testid": "select", ...props }) }));
-vi.mock("@/ui/use-estimate", () => ({ useEstimate: () => null }));
+const price = vi.hoisted(() => ({ now: null as object | null }));
+vi.mock("@/ui/use-estimate", () => ({ useEstimate: () => price.now }));
 import { AppFrame } from "../kit";
 import { PlannerStudio } from "./planner-studio";
 
@@ -44,6 +45,7 @@ async function key(key: string, ctrlKey = false) { await act(async () => { for (
 function emptyPlan() { data.shots = []; data.jobs = []; }
 beforeEach(() => {
   vi.useFakeTimers(); events.clear(); posts = []; conflict = false; data = fixture();
+  price.now = { oneTake: 90_000, upTo: 90_000, lines: [] };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => key === "riff.planner.idea" ? null : "group-review", setItem() {}, removeItem() {} });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem() {} });
@@ -55,6 +57,16 @@ beforeEach(() => {
   }));
 });
 afterEach(async () => { if (view) await act(async () => view.unmount()); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it("Let it rip waits until its price is there", async () => {
+  price.now = null;
+  await mount(); await generationOption("HD clips"); await primary();
+  expect(text(view.root)).toContain("Working out the price");
+  expect(buttons("Let it rip").at(-1)!.props.disabled).toBe(true);
+  price.now = { oneTake: 90_000, upTo: 90_000, lines: [] };
+  await click("Cancel"); await rip();
+  expect(posts[0]!.body).toMatchObject({ action: "hd", projectId: "project-a" });
+});
 
 it("keeps planning choices free and starts only the reviewed planning output", async () => {
   emptyPlan(); await mount(); await planOptions(); await select("planning-output", "story"); await click("Short story"); await click("Done");
