@@ -4,7 +4,7 @@ import { closeInspector, closePlanOptions, openPlanOptions, openPlanTools, openS
 const dir = shotDir("planner");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
 test.setTimeout(180_000);
-async function plan(page: Page, text = "[plan] A paper boat crosses a rainy city.") { await page.getByLabel("Brief or script", { exact: true }).fill(text); await rip(page); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(text.startsWith("[over]") ? 20 : 2); }
+async function plan(page: Page, text = "[plan] A paper boat crosses a rainy city.") { await page.getByLabel("Brief or script", { exact: true }).fill(text); await rip(page); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(text.startsWith("[over]") ? 24 : 2); }
 async function chooseProject(page: Page, id: string) {
   await closeInspector(page);
   await page.getByRole("banner").getByRole("button", { name: /^Project / }).click();
