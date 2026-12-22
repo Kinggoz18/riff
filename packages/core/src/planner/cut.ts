@@ -130,7 +130,7 @@ const said = (ids: readonly string[], shots: readonly CutShot[]) => {
  */
 export function planHd(shots: readonly CutShot[], jobs: readonly CutJob[]): HdPlan {
   const drafts = wholeCuts(shots, jobs).filter((job) => payloadOf(job).quality !== "final"), clips = reader(jobs);
-  if (!drafts.length) return { problem: { message: "Join the cut first.", hint: "Join the shots, then make it HD." } };
+  if (!drafts.length) return { problem: { message: "Join the cut first.", hint: "Then make it HD." } };
   const read = drafts.map((cut) => ({ cut, rows: rowsOf(cut, shots, clips) }));
   const found = read.find((item) => item.rows.every(holds)) ?? read.find((item) => item.rows.every(holdsTake));
   if (!found) {

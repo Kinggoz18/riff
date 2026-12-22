@@ -84,7 +84,7 @@ describe("what Make it HD makes", () => {
   });
 
   it("nothing from a cut a shot has moved on from, saying which and what to do", () => {
-    expect(planHd(asDrafted, drafts)).toEqual({ problem: { message: "Join the cut first.", hint: "Join the shots, then make it HD." } });
+    expect(planHd(asDrafted, drafts)).toEqual({ problem: { message: "Join the cut first.", hint: "Then make it HD." } });
     expect(planHd(film({ a: "a2", b: "b1", c: "c2" }), [...drafts, first, draft("a2", "a"), draft("c2", "c")])).toEqual({ problem: { message: "Shots 1 and 3 changed since the cut was joined.", hint: "Join the cut again, then make it HD." } });
   });
 

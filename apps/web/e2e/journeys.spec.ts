@@ -28,7 +28,7 @@ async function freshProject(page: Page) {
   await page.request.put("/api/settings", { data: {
     onboarded: true, storage: { kind: "local", localDir: "files" }, replicateKey: "fake-token", falKey: "fake-token",
     modelRoles: PLANNER_ROLES, autoTagNewItems: false, routingMode: "settings",
-    qa: { autoReshoot: false, floor: 70 }, recast: { autoRetry: false },
+    qa: { autoReshoot: false, floor: 70, checkEveryDraft: true }, recast: { autoRetry: false },
     budget: { perJobCalls: 8, perProjectCalls: 80, perJobRetries: 3, perProjectRetries: 24 },
   } });
   const created = await page.request.post("/api/planner", { data: { action: "create-project" } });
