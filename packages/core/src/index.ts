@@ -432,7 +432,7 @@ export { namesOwnPlace } from "./harness/place.js";
 export { inPicture, renamed, backOnlyLine, headCount, headCountLine, pictureRuleLines, takeRuleLines, ONE_FRAME, FRAME_LINE, placeOnly, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, LOOK_LOCK_LINE, PEOPLE_APART_LINE, type InPicture, type PictureFacts } from "./planner/picture-rules.js";
 export { CLIP_PICTURE_RULES, pictureQuestions, pictureCheckPrompt, parsePictureCheck, remakeLine, pictureFaultNote, keepRemake, PICTURE_FAULT_LABEL, PICTURE_CHECK_SKIPPED, JSON_ONLY_LINE, refusedForNow, type PictureFault, type PictureFaultId, type PictureCheckKind, type PictureCheckAsk } from "./planner/picture-check.js";
 export { varietyLine, seededRandom, drawPerson } from "./planner/variety.js";
-export { SHOT_INVARIANTS, shotIncoherence, coherentShots, cameraPresetForWords, castByWords, presence, fillsFrame, planPeople, type Incoherence, type InvariantId, type CoherenceContext } from "./planner/coherence.js";
+export { SHOT_INVARIANTS, shotIncoherence, coherentShots, cameraPresetForWords, cameraStays, castByWords, presence, fillsFrame, planPeople, type Incoherence, type InvariantId, type CoherenceContext } from "./planner/coherence.js";
 export { spatialPlans, spatialLine, spatialFaults, parseLayout, type PlannedLayout, type SpatialPlan, type Side } from "./planner/spatial.js";
 export { briefGenre, directionLints, directShots, directionLines, sceneFromShots, withoutShownWords, type DirectionLint, type DirectionKind, type DirectionContext } from "./planner/direct.js";
 export { GENRES, genreLine, genreOf, isGenreId, type Genre } from "./planner/genres.js";

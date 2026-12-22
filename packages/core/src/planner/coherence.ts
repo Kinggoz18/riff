@@ -169,6 +169,13 @@ const CAMERA_WORDS: ReadonlyArray<[RegExp, string]> = [
 
 const STILL_MOVE = /^\s*(?:static|still|locked(?:[- ]off)?|fixed|none|no (?:camera )?(?:move|movement|motion)|holds?(?: still)?|tripod)?\s*$/i;
 
+/** Picks that end on the view they began with: locked off, straight down, or only breathing in someone's hand. */
+const STAYING = new Set(["static", "handheld-subtle", "phone-vertical", "top-down"]);
+/** Whether a shot's camera ends where it began, from its pick and, without one, its own camera words. */
+export function cameraStays(presetId: string | null | undefined, motion: string | null | undefined): boolean {
+  return presetId ? STAYING.has(presetId) : STILL_MOVE.test(motion ?? "");
+}
+
 /**
  * The camera pick a shot's own camera words name: a still camera for still words or none, the move they describe when a pick
  * has it, and null when they describe a move no pick has (the words then carry it). Only picks the app offers are returned.

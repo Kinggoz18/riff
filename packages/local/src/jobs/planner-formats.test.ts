@@ -529,6 +529,24 @@ describe("speech follows the model's own schema", () => {
 });
 
 describe("end pictures", () => {
+  it("are not made by themselves where the camera travels, and one asked for there is drawn from where it ends", async () => {
+    const { s, opts, media } = setup();
+    const start = await media("ast_GALLERY", "image");
+    const leap = "Elena leaps from the gallery. Ends with: Elena glides camera-right, the lighthouse receding behind her.";
+    const make = async (cameraPresetId: string | null, motion: string) => {
+      const shot = await addPlannerShot({ ownerId: "local", repository: s.repository, prompt: leap });
+      await s.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: start, cameraPresetId, spec: { ...(shot.spec ?? {}), camera: { motion } } as never });
+      return (await s.repository.getShot(shot.id))!;
+    };
+    const travels = [await make("pan-right", "pan right over 4 seconds, following Elena"), await make("push-in", "gentle push in"), await make(null, "tilt down over 4 seconds")];
+    const stays = [await make("static", "static"), await make("handheld-subtle", "subtle handheld hold"), await make(null, "")];
+    expect(endPicturesDue([...travels, ...stays]).map((row) => row.id)).toEqual(stays.map((row) => row.id));
+    const prompt = async (id: string) => ((await enqueueEndPicture({ ...opts, shotId: id })).payload as { prompt: string }).prompt;
+    expect(await prompt(travels[0]!.id)).toMatch(/seen from where the camera has come to by then \(pan right over 4 seconds, following Elena\)/);
+    expect(await prompt(travels[0]!.id)).not.toContain("the camera exactly as in the picture");
+    expect(await prompt(stays[0]!.id)).toContain("the camera exactly as in the picture");
+    s.db.close();
+  }, 60_000);
   it("are made from the start picture for a shot that lands on a pose, and become the picture it ends on", async () => {
     const { s, opts, media, runImage } = setup();
     const shot = await addPlannerShot({ ownerId: "local", repository: s.repository, prompt: "Maya turns to the window. Ends with: Maya facing the window, hand on the glass." });

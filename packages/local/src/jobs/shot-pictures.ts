@@ -1,5 +1,5 @@
 import { framedLines } from "./framed-lines.js";
-import { CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type Repository, type Shot } from "@riff/core";
+import { cameraStays, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type Repository, type Shot } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -592,12 +592,18 @@ export function endStateOf(shot: Shot): string {
   return (line || (shot.spec?.beats?.at(-1) ?? "")).replace(/[.\s]+$/, "");
 }
 
-/** Shots that land on a pose and can be given an end picture: they have a start picture, no end picture and no layout. */
+/**
+ * Shots that land on a pose and can be given an end picture: they have a start picture, no end picture and no layout, and
+ * their camera ends where it began. The end picture is the start picture changed, so it shows the same view; a clip that was
+ * told to pan after someone and to end on that view kept them where they stood.
+ */
 export function endPicturesDue(shots: readonly Shot[]): Shot[] {
-  return shots.filter((shot) => shot.startImageAssetId && !shot.endImageAssetId && !shot.spec?.blocking && endStateOf(shot));
+  return shots.filter((shot) => shot.startImageAssetId && !shot.endImageAssetId && !shot.spec?.blocking && endStateOf(shot) && cameraStays(shot.cameraPresetId, shot.spec?.camera?.motion));
 }
 
 export const END_PICTURE_LINE = "Keep every person, the place, the light and the camera exactly as in the picture; change only their pose and positions to how the shot ends.";
+/** The same for an end picture someone asks for on a shot whose camera moves. */
+const endAfterMove = (motion: string) => `Keep every person, the place and the light exactly as in the picture; change their pose and positions to how the shot ends, seen from where the camera has come to by then${motion ? ` (${motion})` : ""}.`;
 
 /** An end picture made from the shot's start picture: the same moment, at its end. It is only ever used as a last frame. */
 export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) {
@@ -624,7 +630,7 @@ export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) 
   return enqueueImageJob({
     ownerId: opts.ownerId,
     body: {
-      prompt: `The same shot at its end: ${end}. ${END_PICTURE_LINE}${arrivedLine} ${NO_TEXT_LINE}`,
+      prompt: `The same shot at its end: ${end}. ${cameraStays(shot.cameraPresetId, shot.spec?.camera?.motion) ? END_PICTURE_LINE : endAfterMove(shot.spec?.camera?.motion ?? "")}${arrivedLine} ${NO_TEXT_LINE}`,
       // How many people there are can change by the end of a shot, so only the rules about things are said; people who
       // arrive are each drawn once, apart, as their pictures show them.
       rules: [...(late.length ? [headCountLine(people), ...(there > 1 ? [PEOPLE_APART_LINE] : []), LOOK_LOCK_LINE] : []), ...pictureBrief(shot, project).rules.filter((line) => THING_RULES.has(line))], check: { kind: "shot", people },
