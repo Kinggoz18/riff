@@ -75,10 +75,12 @@ describe("what Make it HD makes", () => {
     expect("run" in plan && plan.run![1]).not.toHaveProperty("kept");
   });
 
-  it("the whole film again, from its drafts, for someone who asks for that once it is in HD", () => {
-    const finals = [hd("ha", "a", "a1"), hd("hb", "b", "b1"), hd("hc", "c", "c1")];
-    const jobs = [...drafts, first, ...finals, cut("final", [["a", "ha"], ["b", "hb"], ["c", "hc"]], "final")];
-    expect(planHd(film({ a: "ha", b: "hb", c: "hc" }), jobs)).toMatchObject({ cut: { id: "cut1" }, make: ["a", "b", "c"] });
+  it("only what a run that stopped had left, from the same cut", () => {
+    // The first shot's HD was made; the second one's failed, so the third was never asked for.
+    const jobs = [...drafts, first, hd("ha", "a", "a1"), { ...hd("hb", "b", "b1"), status: "failed", result: null }];
+    const now = film({ a: "ha", b: "b1", c: "c1" });
+    expect(filmCut(now, jobs)).toMatchObject({ current: { id: "cut1" }, changed: [], finished: false });
+    expect(planHd(now, jobs)).toMatchObject({ cut: { id: "cut1" }, make: ["b", "c"], run: [{ shotId: "a", draftJobId: "a1", kept: "file-ha" }, { shotId: "b", draftJobId: "b1" }, { shotId: "c", draftJobId: "c1" }] });
   });
 
   it("nothing from a cut a shot has moved on from, saying which and what to do", () => {
@@ -91,9 +93,12 @@ describe("what Make it HD makes", () => {
     expect(planHd(film({ a: "a1", b: "i", c: "c1" }), jobs)).toEqual({ problem: { message: "Shot 2 uses a clip with no draft to make HD from.", hint: "Choose its earlier version in Clip versions, make the film HD, then improve that clip." } });
   });
 
-  it("nothing more of a film whose joined clips are all in HD", () => {
+  it("nothing more of a film whose clips are all in HD, joined or not", () => {
     const finals = [hd("ha", "a", "a1"), hd("hb", "b", "b1"), hd("hc", "c", "c1")];
-    const jobs = [...drafts, ...finals, improved("i", "b", "hb"), cut("rejoined", [["a", "ha"], ["b", "i"], ["c", "hc"]])];
-    expect(planHd(film({ a: "ha", b: "i", c: "hc" }), jobs)).toEqual({ problem: { message: "Every clip in this film is in HD already.", hint: "Download the film." } });
+    const inHd = film({ a: "ha", b: "hb", c: "hc" }), said = "Every clip in this film is in HD already.";
+    expect(planHd(inHd, [...drafts, first, ...finals])).toEqual({ problem: { message: said, hint: "Join the cut to finish it." } });
+    expect(planHd(inHd, [...drafts, first, ...finals, cut("final", [["a", "ha"], ["b", "hb"], ["c", "hc"]], "final")])).toEqual({ problem: { message: said, hint: "Download the film." } });
+    const improvedSince = [...drafts, ...finals, improved("i", "b", "hb"), cut("rejoined", [["a", "ha"], ["b", "i"], ["c", "hc"]])];
+    expect(planHd(film({ a: "ha", b: "i", c: "hc" }), improvedSince)).toEqual({ problem: { message: said, hint: "Download the film." } });
   });
 });

@@ -177,14 +177,24 @@ export async function enqueuePlannerHd(opts: {
     const sha = (cut.result as { artifactSha256?: string } | null)?.artifactSha256;
     if (!sha || !await opts.gates.valid(cut.id, "use-take", sha)) throw invalidInput("The cut is not approved yet.", "Choose Use this take in Review, then make it HD.");
   }
-  const hdRun: HdRun = { cutId: cut.id, shots: run };
+  // One HD run of a cut at a time: asked twice, the one going on is the answer. Asked again once it ended, stopped or failed, it
+  // is a run of its own, which makes what that one left.
+  const runs = jobs.filter(job => job.kind === "video" && (job.payload as VideoPayload).hdRun?.cutId === cut.id);
+  const going = runs.find(job => job.status === "queued" || job.status === "running");
+  if (going) return going;
+  const earlier = new Set(runs.map(job => (job.payload as VideoPayload).hdRun!.id ?? "")).size;
+  const again = earlier ? `r${earlier}` : undefined;
+  const hdRun: HdRun = { cutId: cut.id, ...(again ? { id: again } : {}), shots: run };
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir,
     ownerId: opts.ownerId,
-    body: { quality: "final", draftJobId: frozen[0]!.draftJobId, groupId: opts.groupId, thenShotId: frozen[1]?.shotId ?? null, chainKey: `hd:${cut.id}:${frozen[0]!.shotId}` },
+    body: { quality: "final", draftJobId: frozen[0]!.draftJobId, groupId: opts.groupId, thenShotId: frozen[1]?.shotId ?? null, chainKey: ["hd", cut.id, frozen[0]!.shotId, again].filter(Boolean).join(":") },
     hdRun,
     queue: opts.queue, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, gates: opts.gates, hash: opts.hash,
   });
 }
+
+/** Names one HD run: its cut, and which run of that cut it is after the first. */
+const runKey = (run: HdRun | undefined) => (run ? `${run.cutId}${run.id ? `:${run.id}` : ""}` : "");
 
 export async function enqueueFinalStitch(opts: {
   ownerId: string; groupId: string; projectId: string; hdRun?: HdRun;
@@ -203,7 +213,7 @@ export async function enqueueFinalStitch(opts: {
     if (shot.kept) { clips.push({ shotId: shot.shotId, assetId: shot.kept, inMs: shot.inMs, outMs: shot.outMs }); continue; }
     const hd = jobs.find(job => {
       const p = job.payload as VideoPayload;
-      return p.projectId === project.id && p.shotId === shot.shotId && p.quality === "final" && (!run || p.hdRun?.cutId === run.cutId) && job.status === "succeeded";
+      return p.projectId === project.id && p.shotId === shot.shotId && p.quality === "final" && (!run || runKey(p.hdRun) === runKey(run)) && job.status === "succeeded";
     });
     const assetId = (hd?.result as { assetId?: string } | null)?.assetId;
     if (!assetId) return null;
@@ -223,7 +233,7 @@ export async function enqueueFinalStitch(opts: {
   // The key is as before for a cut with no sound of the Planner's own; the room tone and loudness then ride on it.
   const sound = lipSynced.length || music.length ? `:${soundKey(music, opts.hash)}${lipSynced.length ? `:${lipSynced.join(",")}` : ""}${mix.roomTone ? "" : ":dry"}` : mix.roomTone ? "" : ":dry";
   return opts.queue.enqueue({ ownerId: opts.ownerId, kind: "stitch", payload, groupId: opts.groupId,
-    idempotencyKey: run ? `hd-stitch:${project.id}:${run.cutId}${sound}` : stitchIdempotencyKey(payload, joined.map(clip => clip.assetId), opts.hash(), joined),
+    idempotencyKey: run ? `hd-stitch:${project.id}:${runKey(run)}${sound}` : stitchIdempotencyKey(payload, joined.map(clip => clip.assetId), opts.hash(), joined),
     timeoutMs: 30 * 60 * 1000, maxAttempts: 1 });
 }
 
@@ -268,9 +278,9 @@ export async function reconcilePlannerFinals(opts: { ownerId: string; queue: Job
   const seen = new Set<string>(); let queued = 0;
   for (const job of jobs) {
     const p = job.payload as VideoPayload;
-    if (job.kind !== "video" || p.quality !== "final" || !p.projectId || !p.hdRun || !job.groupId || seen.has(p.hdRun.cutId)) continue;
-    seen.add(p.hdRun.cutId);
-    const key = `hd-stitch:${p.projectId}:${p.hdRun.cutId}`;
+    if (job.kind !== "video" || p.quality !== "final" || !p.projectId || !p.hdRun || !job.groupId || seen.has(runKey(p.hdRun))) continue;
+    seen.add(runKey(p.hdRun));
+    const key = `hd-stitch:${p.projectId}:${runKey(p.hdRun)}`;
     if (jobs.some(row => row.idempotencyKey === key)) continue;
     if (await enqueueFinalStitch({ ...opts, projectId: p.projectId, groupId: job.groupId, hdRun: p.hdRun })) queued++;
   }

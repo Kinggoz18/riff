@@ -91,7 +91,10 @@ const holds = (row: Row) => !row.clip || !row.now || row.clip.job === row.now.jo
 const holdsTake = (row: Row) => holds(row) || (row.clip!.hd !== row.now!.hd && row.clip!.draft !== null && row.clip!.draft === row.now!.draft);
 
 export interface FilmCut<J extends CutJob = CutJob> {
-  /** The newest cut of the whole film that holds the clips its shots use. Null once a shot is added, moved, or has another clip. */
+  /**
+   * The newest cut of the whole film that holds the clips its shots use. Null once a shot is added, moved, or has another clip.
+   * While its HD is being made, or was stopped partway, it is still the film's cut.
+   */
   current: J | null;
   /** Shots whose clip changed since the newest cut, when no cut holds them all. */
   changed: string[];
@@ -101,16 +104,17 @@ export interface FilmCut<J extends CutJob = CutJob> {
 
 export function filmCut<J extends CutJob>(shots: readonly CutShot[], jobs: readonly J[]): FilmCut<J> {
   const cuts = wholeCuts(shots, jobs), clips = reader(jobs);
-  for (const cut of cuts) {
-    const rows = rowsOf(cut, shots, clips);
-    if (!rows.every(holds)) continue;
-    return { current: cut as J, changed: [], finished: rows.every((row) => row.clip?.hd ?? payloadOf(cut).quality === "final") };
-  }
+  const read = cuts.map((cut) => ({ cut, rows: rowsOf(cut, shots, clips) }));
+  const held = read.find((item) => item.rows.every(holds));
+  if (held) return { current: held.cut as J, changed: [], finished: held.rows.every((row) => row.clip?.hd ?? payloadOf(held.cut).quality === "final") };
+  // Some shots are in HD and the rest are still the drafts of this cut: its HD goes on from here. Once all are, they need joining.
+  const partway = read.find((item) => item.rows.every(holdsTake) && !item.rows.every((row) => row.now?.hd));
+  if (partway) return { current: partway.cut as J, changed: [], finished: false };
   return { current: null, changed: cuts[0] ? rowsOf(cuts[0], shots, clips).filter((row) => !holds(row)).map((row) => row.shotId) : [], finished: false };
 }
 
 export type HdPlan =
-  /** The cut the run is made for, its shots in order (`kept` holds the file of one already in HD), and the ones to make. */
+  /** The cut the run is made for, its shots in order (`kept` holds the file of one in HD already), and the ones to make. */
   | { cut: CutJob; run: HdRun["shots"]; make: string[]; problem?: undefined }
   | { problem: { message: string; hint: string } };
 
@@ -121,7 +125,8 @@ const said = (ids: readonly string[], shots: readonly CutShot[]) => {
 
 /**
  * What Make it HD makes: every clip of the joined cut that is still a draft, each from that draft. A clip in HD already is
- * joined as it is, so changing one shot of a finished film never pays for the others again.
+ * joined as it is, so changing one shot of a finished film, or carrying on after a run that stopped, never pays for the others
+ * again.
  */
 export function planHd(shots: readonly CutShot[], jobs: readonly CutJob[]): HdPlan {
   const drafts = wholeCuts(shots, jobs).filter((job) => payloadOf(job).quality !== "final"), clips = reader(jobs);
@@ -132,14 +137,16 @@ export function planHd(shots: readonly CutShot[], jobs: readonly CutJob[]): HdPl
     const changed = read[0]!.rows.filter((row) => !holdsTake(row)).map((row) => row.shotId);
     return { problem: { message: `${said(changed, shots)} changed since the cut was joined.`, hint: "Join the cut again, then make it HD." } };
   }
-  const make = found.rows.filter((row) => !row.clip?.hd), stuck = make.filter((row) => !row.clip?.draft).map((row) => row.shotId);
-  if (!make.length) return { problem: { message: "Every clip in this film is in HD already.", hint: "Download the film." } };
+  /** The HD clip a shot has: the one in the cut, or the one made since from the draft in it. */
+  const inHd = (row: Row) => (row.clip?.hd ? row.clip : row.now?.hd ? row.now : null);
+  const make = found.rows.filter((row) => !inHd(row)), stuck = make.filter((row) => !row.clip?.draft).map((row) => row.shotId);
+  if (!make.length) return { problem: { message: "Every clip in this film is in HD already.", hint: filmCut(shots, jobs).finished ? "Download the film." : "Join the cut to finish it." } };
   if (stuck.length) {
     const one = stuck.length === 1;
     return { problem: { message: `${said(stuck, shots)} ${one ? "uses a clip" : "use clips"} with no draft to make HD from.`, hint: `Choose ${one ? "its" : "their"} earlier version in Clip versions, make the film HD, then improve ${one ? "that clip" : "those clips"}.` } };
   }
   return {
     cut: found.cut, make: make.map((row) => row.shotId),
-    run: found.rows.map((row) => ({ shotId: row.shotId, draftJobId: row.clip!.draft ?? row.clip!.job, inMs: row.inMs, outMs: row.outMs, ...(row.clip!.hd ? { kept: row.clip!.asset } : {}) })),
+    run: found.rows.map((row) => ({ shotId: row.shotId, draftJobId: row.clip!.draft ?? row.clip!.job, inMs: row.inMs, outMs: row.outMs, ...(inHd(row) ? { kept: inHd(row)!.asset } : {}) })),
   };
 }

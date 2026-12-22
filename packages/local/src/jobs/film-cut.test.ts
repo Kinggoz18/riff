@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { filmCut, picksForTier, type Job, type ProviderClient, type StitchPayload, type VideoPayload } from "@riff/core";
+import { filmCut, picksForTier, type Job, type StitchPayload, type VideoPayload } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -27,9 +27,7 @@ async function setup() {
   s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v4.5-preview", videoFinal: "replicate:kwaivgi/kling-v4.5-preview" });
   s.settings.set("autoTagNewItems", false);
   s.settings.set("qa", { ...s.settings.getQa(), checkEveryDraft: false });
-  const sent: Array<Record<string, unknown>> = [];
-  const fake = createFakeProvider({ kind: "replicate" });
-  const client: ProviderClient = { ...fake, submit: async (body, signal) => { sent.push(body.input as Record<string, unknown>); return fake.submit(body, signal); } };
+  const client = createFakeProvider({ kind: "replicate" });
   const handler = createVideoHandler((() => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, gates: s.gates, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, sleep: async () => {},
     clientFor: () => ({ pick: { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" }, client }) })) as never);
   const common = { ownerId: "local", groupId: "film-cut", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256, storage: s.getStorage(), dataDir, gates: s.gates };
@@ -46,16 +44,18 @@ async function setup() {
 
   const jobs = async () => (await s.jobQueue.list({ ownerId: "local" }, { limit: 200 })).items;
   const shots = async () => (await s.repository.listShots(projectId, { limit: 50 })).items;
-  /** Runs every clip that is waiting, each of which may start the next one. */
+  /** Runs the clip that is waiting, which may start the next one. */
+  async function clip(): Promise<Job<VideoPayload>> {
+    const claimed = (await s.jobQueue.claim({ kinds: ["video"] }))!;
+    const result = await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal);
+    await s.jobQueue.complete(claimed.id, claimed.claimToken, result as never);
+    return (await s.jobQueue.get(claimed.id)) as Job<VideoPayload>;
+  }
+  /** Runs clips until none is waiting. */
   async function clips(): Promise<Array<Job<VideoPayload>>> {
     const out: Array<Job<VideoPayload>> = [];
-    for (;;) {
-      const claimed = await s.jobQueue.claim({ kinds: ["video"] });
-      if (!claimed) return out;
-      const result = await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal);
-      await s.jobQueue.complete(claimed.id, claimed.claimToken, result as never);
-      out.push((await s.jobQueue.get(claimed.id)) as Job<VideoPayload>);
-    }
+    while ((await s.jobQueue.list({ ownerId: "local", kind: ["video"], status: ["queued"] }, { limit: 1 })).items.length) out.push(await clip());
+    return out;
   }
   /** Finishes the join that is waiting, and uses it as someone does in Review. */
   async function joined(): Promise<Job<StitchPayload>> {
@@ -65,18 +65,18 @@ async function setup() {
     await s.gates.approve(claimed.id, "use-take", sha);
     return (await s.jobQueue.get(claimed.id)) as Job<StitchPayload>;
   }
-  const made4 = (list: Array<Job<VideoPayload>>) => list.map((job) => [job.payload.shotId, job.payload.quality]);
+  const told = (list: Array<Job<VideoPayload>>) => list.map((job) => [job.payload.shotId, job.payload.quality]);
   const fileOf = (job: Job | undefined) => (job?.result as { assetId?: string } | undefined)?.assetId;
-  return { s, common, projectId, ferry, passes, night, sent, jobs, shots, clips, joined, made4, fileOf };
+  return { s, common, projectId, ferry, passes, night, jobs, shots, clip, clips, joined, told, fileOf };
 }
 
 describe("a film from its drafts to HD, and one shot changed after it", () => {
   it("makes every shot in HD, one that starts from its words alone included, then only the shot that changed", async () => {
     const t = await setup();
-    const { common, projectId, ferry, passes, night, made4 } = t;
+    const { common, projectId, ferry, passes, night, told } = t;
     await enqueueRenderScope({ ...common, projectId, scope: { kind: "all" }, joinAfter: false });
     const drafts = await t.clips();
-    expect(made4(drafts).sort()).toEqual([[ferry, "draft"], [passes, "draft"], [night, "draft"]].sort());
+    expect(told(drafts).sort()).toEqual([[ferry, "draft"], [passes, "draft"], [night, "draft"]].sort());
     await enqueueStitchJob({ ...common, projectId });
     const cut = await t.joined();
     expect(filmCut(await t.shots(), await t.jobs())).toMatchObject({ current: { id: cut.id }, finished: false });
@@ -84,7 +84,7 @@ describe("a film from its drafts to HD, and one shot changed after it", () => {
     // HD goes from shot to shot, and does not stop at the one with no picture to start from.
     await enqueuePlannerHd({ ...common, projectId });
     const finals = await t.clips();
-    expect(made4(finals)).toEqual([[ferry, "final"], [passes, "final"], [night, "final"]]);
+    expect(told(finals)).toEqual([[ferry, "final"], [passes, "final"], [night, "final"]]);
     expect(finals[2]!.payload.startImageAssetId).toBeNull();
     expect(await reconcilePlannerFinals({ ...common })).toBe(1);
     const film = await t.joined();
@@ -104,7 +104,7 @@ describe("a film from its drafts to HD, and one shot changed after it", () => {
     // Only that shot is made in HD, and it is joined with the two that were.
     await enqueuePlannerHd({ ...common, projectId });
     const last = await t.clips();
-    expect(made4(last)).toEqual([[passes, "final"]]);
+    expect(told(last)).toEqual([[passes, "final"]]);
     expect(await reconcilePlannerFinals({ ...common })).toBe(1);
     const done = await t.joined();
     expect(done.payload).toMatchObject({ quality: "final", shotIds: [ferry, passes, night] });
@@ -127,10 +127,40 @@ describe("a film from its drafts to HD, and one shot changed after it", () => {
     await enqueueStitchJob({ ...common, projectId }); await t.joined();
     await enqueuePlannerHd({ ...common, projectId });
     const last = await t.clips();
-    expect(t.made4(last)).toEqual([[ferry, "final"], [night, "final"]]);
+    expect(t.told(last)).toEqual([[ferry, "final"], [night, "final"]]);
     const middle = await t.s.repository.getGeneration((await t.shots()).find((shot) => shot.id === passes)!.latestGenerationId!);
     expect(middle!.jobId).toBe(finals[1]!.id);
     expect(last[1]!.payload.startImageAssetId).toBe((middle!.params as { lastAssetId: string }).lastAssetId);
+    t.s.db.close();
+  }, 120_000);
+
+  it("carries on after a clip of the HD run failed, and never starts a second run beside one that is going", async () => {
+    const t = await setup();
+    const { common, projectId, ferry, passes, night } = t;
+    await enqueueRenderScope({ ...common, projectId, scope: { kind: "all" }, joinAfter: false });
+    await t.clips(); await enqueueStitchJob({ ...common, projectId }); await t.joined();
+    const fail = async () => { const claimed = (await t.s.jobQueue.claim({ kinds: ["video"] }))!; await t.s.jobQueue.fail(claimed.id, claimed.claimToken, { code: "provider_error", message: "It could not be made.", hint: "" } as never, { retry: false }); return claimed as Job<VideoPayload>; };
+
+    // The very first clip fails: asking again makes it, rather than answering with the one that failed.
+    await enqueuePlannerHd({ ...common, projectId });
+    const lost = await fail();
+    const second = await enqueuePlannerHd({ ...common, projectId });
+    expect(second.id).not.toBe(lost.id);
+    expect((await enqueuePlannerHd({ ...common, projectId })).id).toBe(second.id);
+
+    // Then the second shot's fails, after the first was made: the next run makes the two that are left, and joins all three.
+    const first = await t.clip();
+    expect([first.id, first.payload.shotId]).toEqual([second.id, ferry]);
+    expect((await fail()).payload.shotId).toBe(passes);
+    expect(filmCut(await t.shots(), await t.jobs()).current).not.toBeNull();
+    await enqueuePlannerHd({ ...common, projectId });
+    const rest = await t.clips();
+    expect(t.told(rest)).toEqual([[passes, "final"], [night, "final"]]);
+    expect(await reconcilePlannerFinals({ ...common })).toBe(1);
+    const film = await t.joined();
+    expect(film.payload.clips!.map((clip) => clip.assetId)).toEqual([first, ...rest].map(t.fileOf));
+    expect(filmCut(await t.shots(), await t.jobs())).toMatchObject({ current: { id: film.id }, finished: true });
+    await expect(enqueuePlannerHd({ ...common, projectId })).rejects.toThrow("Every clip in this film is in HD already.");
     t.s.db.close();
   }, 120_000);
 });

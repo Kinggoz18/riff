@@ -285,14 +285,30 @@ function finishedFilm() {
   return { clip, cut, add, use };
 }
 const film = () => view.root.findAll(node => node.type === "a" && node.props["data-film-made"] !== undefined);
+/** What the dock says its button waits for. */
+const waits = () => { const line = view.root.findAll(node => node.type === "span" && node.props["data-waits-for"] !== undefined)[0]; return line ? text(line) : null; };
 
 it("hands over a finished film, with nothing more to pay", async () => {
   finishedFilm(); await mount(); await click("Board");
   expect(film()[0]!.props.href).toBe("/api/media/film-hd?download=1");
   expect(text(view.root)).not.toContain("Make it HD"); expect(text(view.root)).not.toContain("Then HD");
-  // HD again, or drafts again, are still there for someone who asks for them, with their price.
-  await generationOption("HD clips"); expect(film()).toEqual([]); expect(dock()).toContain("HD clips");
-  await generationOption("Draft clips"); expect(film()).toEqual([]); expect(dock()).toContain("Draft clips");
+  // Asking for HD again pays for nothing: it says the film has it. New drafts are still there for someone who asks for them.
+  await generationOption("HD clips"); expect(film()).toEqual([]); expect(waits()).toBe("Every clip in this film is in HD already. Download the film.");
+  await generationOption("Draft clips"); expect(film()).toEqual([]); expect(waits()).toBeNull(); expect(dock()).toContain("Draft clips");
+});
+
+it("carries HD on from where a run stopped, and says which clip failed", async () => {
+  const { clip, add } = finishedFilm();
+  // As it was partway: the first shot in HD, the second being made, the third not asked for yet.
+  data.jobs = data.jobs.filter(job => !["hd", "h2", "h3"].includes(job.id)) as never;
+  Object.assign(data.shots[1]!, { latestGenerationId: "gen-d2" }); Object.assign(data.shots[2]!, { latestGenerationId: "gen-d3" });
+  add({ ...clip("h2", "shot-2", "final", { draftSha256: "sha-d2" }), status: "running", result: null });
+  await mount(); await click("Board");
+  Object.assign(data.jobs.find(job => job.id === "h2")!, { status: "failed", error: { code: "provider", message: "The model could not make this clip.", hint: "Try again." } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(text(view.root)).toContain("Shot 2: The model could not make this clip.");
+  expect(dock()).toContain("Make it HD"); await primary();
+  expect(text(view.root)).toContain("Generate 2 HD videos"); expect(text(view.root)).toContain("Makes only what is not in HD yet, then joins it with the clip that is.");
 });
 
 it("after a shot of a joined film is made again, joins it again before HD, then makes only that shot in HD", async () => {
@@ -334,6 +350,6 @@ it("holds HD back while a shot uses a clip improved as a draft, and says how to 
   const { add, clip, cut, use } = finishedFilm();
   add(clip("i2", "shot-2", "draft", { improvedFrom: { jobId: "d2", change: "a calmer sea" } })); use(2, "i2"); add(cut("again", ["h1", "i2", "h3"], "draft"));
   await mount(); await click("Board"); expect(dock()).toContain("Make it HD");
-  expect(text(view.root)).toContain("Shot 2 uses a clip with no draft to make HD from.");
+  expect(waits()).toBe("Shot 2 uses a clip with no draft to make HD from. Choose its earlier version in Clip versions, make the film HD, then improve that clip.");
   expect(view.root.findAllByType("button").find(button => String(button.props.className).includes("plan-dock-primary"))!.props.disabled).toBe(true);
 });

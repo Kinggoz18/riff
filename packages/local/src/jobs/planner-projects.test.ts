@@ -83,7 +83,7 @@ describe("Planner alternatives and projects", () => {
     const claim = (await s.jobQueue.claim({ kinds: ["stitch"] }))!;
     const sha = "c".repeat(64);
     await s.jobQueue.complete(joined.id, claim.claimToken, { assetId: "cut", artifactSha256: sha });
-    await expect(enqueuePlannerHd({ ...options(s), projectId })).rejects.toThrow(/Use the cut/);
+    await expect(enqueuePlannerHd({ ...options(s), projectId })).rejects.toThrow(/not approved/);
     await s.qa.approveTake(joined.id, sha);
     expect((await enqueuePlannerHd({ ...options(s), projectId })).kind).toBe("video");
   }, 30_000);
