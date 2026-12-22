@@ -1114,7 +1114,9 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-script-document li[data-selected=true] > button, .plan-linked-shots li[data-selected=true] > button { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--hot); }
 .plan-script-document li > button { display: block; width: 100%; height: 100%; padding: 20px 24px; text-align: left; }
 .plan-scene-body { display: block; }
-/* A scene beside several shots: its words start at the top of the box and stay in view while its shots scroll past. */
+/* A scene beside several shots: its words start at the top of the box and stay in view while its shots scroll past. It is
+   outlined when all of its shots are picked, and only lit when some are, so the outline is always what the next run makes. */
+.plan-script-document li[data-part]:not([data-selected=true]) > button { background: var(--surface); }
 .plan-script-document li[data-many] > button { display: flex; flex-direction: column; justify-content: flex-start; }
 .plan-script-document li[data-many] .plan-scene-body { position: sticky; top: 20px; }
 .plan-scene-line { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; color: var(--muted); font-size: var(--fs-small); }
@@ -1123,7 +1125,12 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-linked-shots li > button { display: flex; align-items: center; gap: 16px; width: 100%; height: 100%; min-height: 112px; padding: 16px; text-align: left; }
 .plan-linked-picture { display: block; width: 80px; height: 80px; flex-shrink: 0; background: var(--surface-2); border-radius: var(--r-md); overflow: hidden; }
 .plan-linked-picture img { height: 100%; width: 100%; object-fit: cover; }
+/* A script whose scenes became several shots: shorter rows, so a scene and the shots made from it are seen together. */
+.plan-script-columns[data-split] .plan-linked-shots li { padding: 2px 0; }
+.plan-script-columns[data-split] .plan-linked-shots li > button { min-height: 72px; padding: 8px 16px; }
+.plan-script-columns[data-split] .plan-linked-picture { height: 56px; }
 .plan-linked-text { display: grid; gap: 8px; min-width: 0; flex: 1; }
+.plan-script-columns[data-split] .plan-linked-text { gap: 2px; }
 .plan-linked-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-scene-change { min-height: 44px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); }
 .plan-picture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 24px; max-width: 1000px; margin-inline: auto; }
@@ -1160,18 +1167,14 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-watch-strip { flex-shrink: 0; margin-inline: -8px; padding: 8px 8px 0; overflow-x: auto; overflow-y: hidden; }
 .plan-watch-track { position: relative; }
 .plan-watch-shots { display: flex; height: 80px; }
-.plan-watch-shots > li { flex: none; min-width: 0; container-type: inline-size; }
+.plan-watch-shots > li { flex: none; min-width: 0; }
 .plan-watch-shots button { position: relative; display: block; width: calc(100% - 2px); height: 100%; margin-inline: 1px; background: var(--surface-2); overflow: hidden; border-radius: var(--r-sm); }
 .plan-watch-shots button:hover { background: var(--surface-3); }
 .plan-watch-shots button[aria-pressed=true] { outline: 2px solid var(--hot); outline-offset: -2px; }
 .plan-watch-shots button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .plan-watch-shots img { height: 100%; width: 100%; object-fit: cover; }
-.plan-watch-shots span { position: absolute; top: 6px; left: 50%; padding: 0 3px; transform: translateX(-50%); white-space: nowrap; font-size: var(--fs-label); line-height: 1.5; border-radius: var(--r-pill); }
+.plan-watch-shots span { position: absolute; top: 4px; left: 2px; padding: 0 3px; white-space: nowrap; font-size: var(--fs-label); line-height: 1.5; border-radius: var(--r-pill); }
 .plan-watch-shots img + span { background: color-mix(in srgb, var(--bg) 78%, transparent); }
-@container (min-width: 48px) {
-  .plan-watch-shots button { width: calc(100% - 4px); margin-inline: 2px; border-radius: var(--r-md); }
-  .plan-watch-shots span { left: 6px; padding: 0 6px; transform: none; font-size: var(--fs-mono); }
-}
 /* The range reaches half its thumb past each end, so the thumb's middle is on the playhead from the first frame to the last. */
 .plan-watch-track input[type=range] { --thumb: 16px; display: block; width: calc(100% + var(--thumb)); max-width: none; min-height: 0; height: 28px; margin: 0 calc(var(--thumb) / -2); padding: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
 .plan-watch-track input[type=range]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(to right, transparent calc(var(--thumb) / 2), var(--volt) 0 calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--played)), var(--surface-3) 0 calc(100% - var(--thumb) / 2), transparent 0); }

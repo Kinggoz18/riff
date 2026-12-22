@@ -49,6 +49,17 @@ describe("two people an opening puts on one spot", () => {
     expect(OPENINGS.map((row) => sharedSpots(row.opening, row.cast))).toEqual([[], [], [], [], [["Grim", "Marella"]], [["Volt", "Grim"]]]);
   });
 
+  it("two people one clause puts in two places are apart already, so nothing is added", () => {
+    for (const opening of [
+      "Volt stands left, Grim center and Marella right at the hull edge; the damaged fortress rises intact behind them",
+      "Volt crouches frame-left and Grim kneels center; Marella descends toward frame-right with feet together",
+      "Marella stands center with her open hand beneath the Pearl; Volt waits left by the fallen door and Grim stands right",
+      "On the left Grim and on the right Marella brace against the wind",
+    ]) expect(withSpotsApart(opening, CAST), opening).toBe(opening);
+    // One place for both, written after them or before them, is still one place.
+    expect(sharedSpots("Grim and Marella wait frame-left", CAST)).toEqual([["Grim", "Marella"]]);
+    expect(sharedSpots("At frame-left Marella and Grim wait", CAST)).toEqual([["Marella", "Grim"]]);
+  });
   it("they are told to stand side by side; the planner's own words stay, and an opening with no such pair is unchanged", () => {
     expect(withSpotsApart(OPENINGS[4]!.opening, CAST)).toBe(`${OPENINGS[4]!.opening}, Grim and Marella side by side with clear space between them`);
     for (const row of OPENINGS.slice(0, 4)) expect(withSpotsApart(row.opening, row.cast)).toBe(row.opening);

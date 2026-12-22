@@ -111,7 +111,8 @@ function film(ask: StoryboardAsk): string {
   const genre = genreOf(ask.genre) || (idea && format?.story !== false) ? genreLine(ask.genre) : "";
   return [
     "THIS FILM",
-    ...(format ? [`- ${formatRulesFor(format, style.medium === "live")}`] : []),
+    // A kind of film with a narrator says nobody on screen speaks; a writer who gave someone a line has decided otherwise.
+    ...(format ? [`- ${formatRulesFor(format, style.medium === "live")}${ask.source !== "idea" && format.talking !== "lines" ? " The script's own lines stand, whoever it gives them to." : ""}`] : []),
     ...(style.staging ? [`- ${style.staging}${idea ? " Where a genre's habits and this style disagree, the style wins." : ""}`] : []),
     ...modelLines(ask).map((line) => `- ${line}`),
     ...(idea ? [`- ${shapeRule(ask)}`] : []),

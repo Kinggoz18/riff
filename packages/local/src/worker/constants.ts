@@ -27,4 +27,9 @@ export function retryInMs(attempts: number, retryAfterSec: number | null): numbe
   return Math.min(60_000, Math.max(fromHeader, backoff));
 }
 
+/** The first and the longest wait between tries while nothing can be reached, and what is left of a job's time to report it. */
+export const OUTAGE_WAIT_MS = 2_000;
+export const OUTAGE_WAIT_MAX_MS = 30_000;
+export const OUTAGE_MARGIN_MS = 5_000;
+
 export const WORKER_SYMBOL = Symbol.for("riff.worker");

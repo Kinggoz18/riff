@@ -1,5 +1,6 @@
 import {
   jobChoicesOf,
+  isRiffError,
   toRiffError,
   type ClaimedJob,
   type HeartbeatUpdate,
@@ -16,6 +17,9 @@ import {
   JOB_CONCURRENCY,
   VISION_CONCURRENCY,
   LEASE_MS,
+  OUTAGE_MARGIN_MS,
+  OUTAGE_WAIT_MAX_MS,
+  OUTAGE_WAIT_MS,
   RECOVER_MS,
   SHUTDOWN_MS,
   WORKER_SYMBOL,
@@ -23,7 +27,8 @@ import {
 } from "./constants.js";
 import { logEvent } from "./log.js";
 import { runWithChoices } from "../settings/choice-scope.js";
-import { exclusiveKinds, handlerFor, modelKinds, visionKinds, type WorkerCtx } from "./registry.js";
+import { storageCause } from "../storage/errors.js";
+import { exclusiveKinds, handlerFor, modelKinds, visionKinds, type JobHandler, type WorkerCtx } from "./registry.js";
 
 export type WorkerHandle = { stop: () => Promise<void> };
 
@@ -49,12 +54,26 @@ export type StartWorkerOpts = {
   /** Test hooks: how often Stop is checked, and the grace before a job that does not stop is finished as cancelled. */
   cancelPollMs?: number;
   cancelGraceMs?: number;
+  /** Test hook: the first wait while nothing can be reached. */
+  outageWaitMs?: number;
 };
 
 type GlobalWorker = typeof globalThis & { [WORKER_SYMBOL]?: WorkerHandle };
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Names that will not resolve, a network that is down, a connection that dropped or never opened. A host that answers and refuses is not one. */
+const OUTAGE = /^(?:ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|ECONNRESET|ECONNABORTED|ETIMEDOUT|EPIPE|UND_ERR_\w+|NETWORK_ERROR|TimeoutError|NetworkingError)$/;
+
+/** Whether a job stopped only because the provider or the storage could not be reached. */
+export function isOutage(e: unknown): boolean {
+  if (!isRiffError(e)) return false;
+  if (e.networkCode) return e.retryable && OUTAGE.test(e.networkCode);
+  if (e.code !== "storage_unavailable" || !e.cause) return false;
+  const { kind, code } = storageCause(e.cause);
+  return kind === "network" && OUTAGE.test(code);
 }
 
 type Slot = "model" | "vision" | "exclusive";
@@ -88,6 +107,34 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
         .finally(() => periodicBusy.delete(task.name));
       running.add(p);
       void p.finally(() => running.delete(p));
+    }
+  }
+
+  /**
+   * A job's handler, run again from its checkpoint for as long as nothing can be reached. An outage is not one of the job's
+   * tries: a plan has two, seconds apart, so a connection that dropped for half a minute failed plans whose answers were
+   * already paid for. It gives up with the job's own time, and Stop ends the wait at once.
+   */
+  async function throughOutages(job: ClaimedJob, ctx: WorkerCtx, signal: AbortSignal, handler: JobHandler): Promise<unknown> {
+    const started = Date.now();
+    let current = job;
+    for (let wait = opts.outageWaitMs ?? OUTAGE_WAIT_MS; ; wait = Math.min(OUTAGE_WAIT_MAX_MS, wait * 2)) {
+      try {
+        return await runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal));
+      } catch (e) {
+        if (signal.aborted || !isOutage(e) || Date.now() - started + wait > job.timeoutMs - OUTAGE_MARGIN_MS) throw e;
+        log({ event: "job_waiting", jobId: job.id, kind: job.kind, code: "outage" });
+        const before = await opts.queue.get(job.id);
+        await ctx.heartbeat({ progress: { fraction: before?.progress?.fraction ?? 0, label: "Waiting for the connection", etaSec: null } });
+        await new Promise<void>((done) => {
+          const stop = () => { clearTimeout(timer); done(); };
+          const timer = setTimeout(() => { signal.removeEventListener("abort", stop); done(); }, wait);
+          signal.addEventListener("abort", stop, { once: true });
+        });
+        if (signal.aborted) throw e;
+        const now = await opts.queue.get(job.id);
+        current = { ...job, checkpoint: now?.checkpoint ?? job.checkpoint };
+      }
     }
   }
 
@@ -134,7 +181,7 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
         return;
       }
       // A job runs with the Models level and Quality it was priced with, saved on it when it was queued (`person-choices.ts`).
-      const result = await runWithChoices(jobChoicesOf(job.payload), () => handler(job, ctx, ac.signal));
+      const result = await throughOutages(job, ctx, ac.signal, handler);
       await opts.queue.complete(job.id, job.claimToken, result ?? null);
     } catch (e) {
       const current = await opts.queue.get(job.id);

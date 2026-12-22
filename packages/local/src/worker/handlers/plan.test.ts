@@ -5,8 +5,8 @@ import { resolveFfmpeg } from "../../ffmpeg/bin.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
-import { loadRoleModel, picksForTier, planFieldRoom, PLANNER_OPENING, resolveRole, REVIEW_OPENING, shotPromptRoom, type ReferenceUse } from "@riff/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadRoleModel, picksForTier, planFieldRoom, PLANNER_OPENING, resolveRole, REVIEW_OPENING, RiffError, shotPromptRoom, type ReferenceUse } from "@riff/core";
 import { fakeStillBytes } from "@riff/core/testing";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
@@ -119,6 +119,21 @@ describe("plan handler", () => {
     const projectId = (claimed!.payload as { projectId: string }).projectId;
     return { shots: (await s.repository.listShots(projectId)).items, project: (await s.repository.getProject(projectId))!, prompts, result: result as Record<string, unknown> };
   }
+
+  it("a plan that cannot be stored leaves the project as it was: no shot of it is written", async () => {
+    let held!: ReturnType<typeof openLocal>;
+    const planned = runPlan("[plan] A dancer on a roof.", async (s) => {
+      held = s;
+      vi.spyOn(s.getArtifacts(), "put").mockRejectedValue(new RiffError("storage_unavailable", "Storage could not be reached.", ""));
+      return {};
+    });
+    await expect(planned).rejects.toThrow("Storage could not be reached.");
+    const [job] = (await held.jobQueue.list({ ownerId: "local", kind: ["plan"] })).items;
+    const projectId = (job!.payload as { projectId: string }).projectId;
+    // Written first, the shots stood with no cast, no story and no script behind them.
+    expect((await held.repository.listShots(projectId)).items).toEqual([]);
+    expect((await held.repository.getProject(projectId))!.world.story ?? "").toBe("");
+  });
 
   it("people the plan invents join the project cast with one look line, and each shot that shows them names them", async () => {
     const { shots, project, prompts } = await runPlan("[plan-cast] A phone ad for a cold brew bottle.");

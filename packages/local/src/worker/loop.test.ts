@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { invalidInput, ManualClock } from "@riff/core";
+import { invalidInput, ManualClock, modelNetworkError, RiffError } from "@riff/core";
 import { MemoryJobQueue } from "@riff/core/testing";
 import { LEASE_MS, retryInMs } from "./constants.js";
 import { clearHandlers, register } from "./registry.js";
-import { resetWorkerForTests, startWorker } from "./loop.js";
+import { isOutage, resetWorkerForTests, startWorker } from "./loop.js";
+import { storageFailed } from "../storage/errors.js";
 import { scopedChoices } from "../settings/choice-scope.js";
 
 afterEach(async () => {
@@ -117,6 +118,39 @@ describe("worker loop", () => {
     } finally {
       await w.stop();
     }
+  });
+
+  it("a dropped connection is waited out from the checkpoint, and is not one of the job's tries", async () => {
+    const queue = new MemoryJobQueue();
+    const dropped = [modelNetworkError({ cause: { code: "ENOTFOUND" } }), storageFailed(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }))];
+    const seen: unknown[] = [], labels: string[] = [];
+    register("video", async (job, ctx) => {
+      seen.push(job.checkpoint);
+      labels.push((await queue.get(job.id))?.progress?.label ?? "");
+      await ctx.heartbeat({ checkpoint: { predictionId: "paid" }, progress: { fraction: 0.5, label: "Rendering", etaSec: null } });
+      const fault = dropped.shift();
+      if (fault) throw fault;
+      return { ok: true };
+    });
+    const job = await queue.enqueue({ ownerId: "u1", kind: "video", payload: { n: 1 }, maxAttempts: 1 });
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined, outageWaitMs: 5 });
+    try {
+      await expect.poll(() => queue.get(job.id).then((j) => j?.status)).toBe("succeeded");
+      expect(seen).toEqual([null, { predictionId: "paid" }, { predictionId: "paid" }]);
+      expect(labels.slice(1)).toEqual(["Waiting for the connection", "Waiting for the connection"]);
+      expect((await queue.get(job.id))?.attempts).toBe(1);
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("a host that refuses, a full disk or a model's own fault is reported at once", async () => {
+    expect(isOutage(modelNetworkError({ cause: { code: "ENOTFOUND" } }))).toBe(true);
+    expect(isOutage(modelNetworkError({ cause: { code: "ECONNREFUSED" } }))).toBe(false);
+    expect(isOutage(storageFailed({ name: "AccessDenied" }))).toBe(false);
+    expect(isOutage(new RiffError("storage_unavailable", "The disk is full.", ""))).toBe(false);
+    expect(isOutage(new RiffError("provider_unavailable", "The model did not answer.", "", { retryable: true, httpStatus: 500 }))).toBe(false);
+    expect(isOutage(new Error("anything"))).toBe(false);
   });
 
   it("calls onJobTerminal only when the job is finished", async () => {

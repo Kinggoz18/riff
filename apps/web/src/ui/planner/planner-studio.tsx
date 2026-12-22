@@ -45,6 +45,7 @@ import { ShotScene, isSceneUse } from "./scene-stills";
 import { ShotPicture, takesPicture } from "./shot-picture";
 import { ShotBoard, boardLength } from "./shot-board";
 import { BatchPanel } from "./batch-panel";
+import { shotWords } from "./shot-words";
 import { WatchPlayer } from "./watch-player";
 import { ModelControls } from "@/ui/generate/model-controls";
 import { defaultDraftScope, draftScopeLine, draftScopeShots, type DraftScope } from "./draft-scope";
@@ -220,6 +221,9 @@ function sequenceLine(shots: Array<{ durationSec: number }>, seq: Sequenced | nu
   const authored = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
   return !seq || Math.abs(seq.totalMs / 1000 - authored) < 0.05 ? `Sequence ${fmtSec(authored)}` : `Sequence ${fmtSec(authored)} authored · ${fmtSec(seq.totalMs / 1000)} in the Editor sequence`;
 }
+
+/** "Volt", "Volt and Grim", "Volt, Grim and Marella". */
+const andList = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 
 export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit = "prompt", initialJobId, initialProjectId = null }: { initialStep: PlannerStep; initialPanel?: ShotPanel; initialEdit?: ShotEdit; initialJobId?: string; initialProjectId?: string | null }) {
   const frame = useAppFrame();
@@ -686,7 +690,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       issue: !canPlan ? "Add a planning key in Settings." : !short.trim() ? "Describe the short and plan the shots." : alternatives && !format ? "Choose a format for the three alternatives." : formatBlocked,
     };
   } else if (shouldPicture) {
-    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} end ${endsDue.length === 1 ? "picture" : "pictures"}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${peopleFirst.names.join(", ")} first, then ${peopleFirst.then}.` : missingPictures.length ? "Makes the missing shot pictures before you make clips." : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: { kind: "image", count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0, pictureCheck: true }, issue: !data?.canImage ? "Add an image key in Settings." : null };
+    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} end ${endsDue.length === 1 ? "picture" : "pictures"}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${andList(peopleFirst.names)} first, then ${peopleFirst.then}.` : missingPictures.length ? "Makes the missing shot pictures before you make clips." : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: { kind: "image", count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0, pictureCheck: true }, issue: !data?.canImage ? "Add an image key in Settings." : null };
   } else if (voicesDue && (clipsReady || sound!.canSpeak) && !stitchDone && renderOutput === "draft") {
     // Voices come before the clips: a talking shot is then made at its voice's length. Clips already made stay as they are.
     const unvoiced = sound!.voiceDefaults ?? 0;
@@ -719,6 +723,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     const stuck = data?.routing?.problems.find(row => !ids || ids.includes(row.shotId));
     if (stuck) generation = { ...generation, issue: generation.issue ?? `Shot ${stuck.shot} cannot be made: ${stuck.message} ${stuck.fix}` };
   }
+  // The shots this run would make clips for with no picture to start from.
+  const unpictured = generation?.body.action === "render" ? allMissingPictures.filter(shot => generation!.estimate.shotIds?.includes(shot.id)) : [];
   const primaryEnabled = Boolean(generation && !generation.issue && !busy && !running && !confirm);
   const primaryLabel = (() => {
     if (busy || running) {
@@ -829,7 +835,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   }
   function askPictures() {
     const first = picturedFirst(allMissingPictures);
-    setPictureAsk({ title: "Make missing pictures", detail: `${first.names.length ? `${first.names.join(", ")} first, then ` : "Makes "}one picture for each hard cut that has none. Continue shots keep the last-frame chain.`, body: { action: "missing-pictures" }, count: allMissingPictures.length + first.count, hasReferences: defaultRefs.length > 0 });
+    setPictureAsk({ title: "Make missing pictures", detail: `${first.names.length ? `${andList(first.names)} first, then ` : "Makes "}one picture for each hard cut that has none. Continue shots keep the last-frame chain.`, body: { action: "missing-pictures" }, count: allMissingPictures.length + first.count, hasReferences: defaultRefs.length > 0 });
   }
   // The film's length and what it costs to finish, said at the top of the plan before anything is made. A plan
   // longer than its format's short length says so, with what to do.
@@ -990,9 +996,9 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         {scriptLine ? <p className="font-mono text-muted">{scriptLine}</p> : null}
         {changedNow.length ? <p className="plan-scene-change" data-script-changed="">Scene {changedNow[0]! + 1} changed · <button className="text-link" type="button" onClick={() => setReviewScriptOpen(true)}>Review →</button></p> : null}
         <p className="plan-script-revert"><button type="button" className="btn-quiet" onClick={() => setEditScriptOpen(true)}>Edit brief</button></p>
-        <div className="plan-script-columns" style={{ gridTemplateRows: `repeat(${Math.max(scriptLines, 1)}, auto)` }}>
+        <div className="plan-script-columns" data-split={scriptRows.some(row => row.shots.length > 1) || undefined} style={{ gridTemplateRows: `repeat(${Math.max(scriptLines, 1)}, auto)` }}>
         <article className="plan-script-document" aria-label="Script document" data-script-outline="">
-          <ol>{scriptRows.map((row, n) => row.piece ? <li key={row.piece.index} data-many={row.shots.length > 1 || undefined} style={row.shots.length > 1 ? { gridRow: `span ${row.shots.length}` } : undefined} data-selected={row.shots.some(at => (multi.length < 2 && highlightPiece === at) || isPicked(shots[at]))}>
+          <ol>{scriptRows.map((row, n) => row.piece ? <li key={row.piece.index} data-many={row.shots.length > 1 || undefined} style={row.shots.length > 1 ? { gridRow: `span ${row.shots.length}` } : undefined} data-selected={row.shots.length > 1 ? row.shots.every(at => isPicked(shots[at])) : row.shots.some(at => (multi.length < 2 && highlightPiece === at) || isPicked(shots[at]))} data-part={row.shots.length > 1 && row.shots.some(at => isPicked(shots[at])) || undefined}>
           <button type="button" aria-label={`${row.piece.label}: ${row.piece.text.replace(/\s+/g, " ").trim()}`} onClick={() => { const own = row.shots.flatMap(at => shots[at] ? [shots[at]!.id] : []); if (own[0]) openShot(own[0], own); }}>
             <span className="plan-scene-body"><span className="plan-scene-line"><span className="label">{row.piece.label}<span className="sr-only">:</span></span><span className="font-mono">{boardLength(shots.slice(0, row.shots[0] ?? n))}–{boardLength(shots.slice(0, (row.shots.at(-1) ?? n) + 1))}</span></span>
             <span className="plan-script-words">{row.piece.text.split("\n").map((line, i) => <span key={i}>{/^[^:]{1,30}:.*[“"']/.test(line) ? <em>{line}</em> : line}</span>)}</span></span>
@@ -1000,7 +1006,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         </li> : <li key={`scene-empty-${n}`} style={row.shots.length > 1 ? { gridRow: `span ${row.shots.length}` } : undefined} />)}</ol></article>
         <div className="plan-linked-shots">
           <ol aria-label="Linked shots">{scriptRows.flatMap((row, n) => row.shots.length ? row.shots : [-1 - n]).map(at => { const shot = shots[at]; return shot ? <li key={shot.id} data-selected={isPicked(shot)}><button type="button" aria-label={`Shot ${at + 1}: ${shot.prompt.trim() || "no words yet"}, ${boardLength([shot])}${pictureFor(shot) ? "" : ", no picture"}`} onClick={event => { if (event.shiftKey || event.metaKey || event.ctrlKey) { togglePick(shot.id); frame.update({ inspector: true, tab: "settings" }); } else openShot(shot.id); }}>
-            <span className="plan-linked-picture">{pictureFor(shot) ? <img src={`/api/media/${pictureFor(shot)}?poster=1`} alt={`Picture for shot ${at + 1}`} /> : null}</span><span className="plan-linked-text"><b className="font-mono">{String(at + 1).padStart(2, "0")}</b><span>{shot.prompt}</span></span><span className="font-mono">{boardLength([shot])}</span>
+            <span className="plan-linked-picture">{pictureFor(shot) ? <img src={`/api/media/${pictureFor(shot)}?poster=1`} alt={`Picture for shot ${at + 1}`} /> : null}</span><span className="plan-linked-text"><b className="font-mono">{String(at + 1).padStart(2, "0")}</b><span>{shotWords(shot)}</span></span><span className="font-mono">{boardLength([shot])}</span>
           </button></li> : <li key={`shot-empty-${at}`} />; })}</ol>
         </div>
       </div>
@@ -1300,7 +1306,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
             {!isPlanning && effectiveRenderOutput === "draft" && (generation.body.action === "render" || generation.body.action === "missing-pictures") ? <div className="batch-grid">
             {missingPictures.length || endsDue.length ? <div><FieldLabel htmlFor="run-makes">Make</FieldLabel><Select id="run-makes" ariaLabel="What to make" value={shouldPicture ? "pictures" : "clips"} options={[{ value: "pictures", label: "Pictures first" }, { value: "clips", label: "Draft clips" }]} onChange={value => setSkipPictures(value === "clips")} /></div> : null}
             <div><FieldLabel htmlFor="render-scope">Scope</FieldLabel><Select id="render-scope" ariaLabel="Render scope" value={scopeKind} options={[{ value: "all", label: "All" }, ...(shots.some(shot => !shot.latestGenerationId) && shots.some(shot => shot.latestGenerationId) ? [{ value: "missing", label: "Shots without a clip" }] : []), { value: "selected", label: "Selected" }, { value: "from", label: "From selected" }]} onChange={value => setScopeKind(value === "selected" || value === "from" || value === "missing" ? value : "all")} /></div></div> : null}
-            {generation.body.action === "render" && missingPictures.length ? <p className="text-muted">{missingPictures.length === 1 ? `Shot ${missingPictures[0]!.index + 1} has no picture yet. Its clip starts from its words and your cast.` : `${missingPictures.length} of these shots have no picture yet. Their clips start from the words and your cast.`}</p> : null}
+            {unpictured.length ? <p className="text-muted">{unpictured.length === 1 ? `Shot ${unpictured[0]!.index + 1} has no picture yet. Its clip starts from its words and your cast.` : `${unpictured.length} of these shots have no picture yet. Their clips start from the words and your cast.`}</p> : null}
             {draftsStarted && generation.body.action === "render" ? <p>Finished shots in this scope will get new takes.</p> : null}
             {generation.body.action === "render" && shots.filter(shot => shot.spec?.blocking && shot.spec.scene).length >= 2 && data?.project ? <label className="flex min-h-11 gap-2 items-center"><input type="checkbox" data-multi-shot="" checked={data.project.world.multiShotClips === true} onChange={event => { void sendJson("/api/planner", "POST", { action: "set-multi-shot", projectId: data.project.id, on: event.target.checked }).then(got => { if (!got.ok) setError({ message: got.message, hint: got.hint }); else void load(); }); }} />Make blocked shots in one place as one clip with cuts, where the model can</label> : null}
             {dependentLabel && ["reshoot", "render"].includes(String(generation.body.action)) ? <p>{dependentLabel} continue from this shot. Their previous takes stay until you choose to redo them.</p> : null}

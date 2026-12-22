@@ -979,6 +979,17 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       assets: new Set(baseOwned.filter((row) => row.use.source.type === "asset").map((row) => row.use.source.id)),
     };
 
+    // The answer is stored before the project is touched. Storage may be on another computer: when it could not be reached, the
+    // old shots were already gone and the new ones stood with no cast, no story and no script behind them.
+    const art = await deps.artifacts.put(new TextEncoder().encode(lastText), {
+      kind: "plan",
+      contentType: "application/json",
+      inputs: { short: payload.short, storyHelp: payload.storyHelp, format: payload.format },
+      jobId: job.id,
+      projectId: payload.projectId,
+      quality: null,
+    });
+
     if (payload.replace && !payload.replanIndices?.length) {
       for (const shot of existing) {
         if (shot.latestGenerationId) continue;
@@ -1118,16 +1129,6 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       };
       if (prior) await deps.repository.updateShot(prior.id, authored); else await deps.repository.insertShot(authored);
     }
-
-    const bytes = new TextEncoder().encode(lastText);
-    const art = await deps.artifacts.put(bytes, {
-      kind: "plan",
-      contentType: "application/json",
-      inputs: { short: payload.short, storyHelp: payload.storyHelp, format: payload.format },
-      jobId: job.id,
-      projectId: payload.projectId,
-      quality: null,
-    });
 
     // With no scene picture and no scene chosen yet, the place the planner settled on is kept and sent with every shot.
     const settled = !project.world.scene && !sceneSet.length && planPlaces.length < 2 && "scene" in parsed && parsed.scene ? parsed.scene : null;

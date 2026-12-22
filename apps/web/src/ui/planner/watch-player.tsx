@@ -6,14 +6,15 @@ import { getJson } from "@/settings/api";
 import { Select } from "@/ui/select";
 import { HeaderActions, SummaryChip } from "../kit";
 import { isPlainKey } from "../hotkeys";
+import { shotWords } from "./shot-words";
 import dynamic from "next/dynamic";
 
 // The 3D view loads only when a blocked shot is on screen.
 const SceneCanvas = dynamic(() => import("../blocking/scene-canvas").then(module => module.SceneCanvas), { ssr: false });
 
-/** The shot's words for its card, without the lines the app adds after them. */
+/** The shot's words for its card, kept to a few lines. */
 function cardWords(shot: Shot): string {
-  const first = shot.prompt.split(/\n|(?:Ends with|Opens with|Setting|Lens|Motion|Blocking):/)[0]!.trim();
+  const first = shotWords(shot);
   return first.length > 220 ? `${first.slice(0, 217).trimEnd()}...` : first;
 }
 

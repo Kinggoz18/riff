@@ -91,6 +91,14 @@ describe("each style is told its own craft and offered only what it can make", (
     for (const source of ["idea", "script", "text"] as const) expect(storyboardSystem(ask({ source, format: "ugc-ad", genre: "comedy" })), source).toContain("Genre: Comedy");
     expect(storyboardSystem(ask({ source: "script" }))).not.toContain(pick);
   });
+  it("a narrated kind of film lets a script's own speakers speak, and an idea keeps to its narrator", () => {
+    const stands = "The script's own lines stand, whoever it gives them to.";
+    for (const format of ["explainer", "product-demo", "music-video"]) {
+      expect(storyboardSystem(ask({ format, source: "script" }))).toContain(stands);
+      expect(storyboardSystem(ask({ format, source: "idea" }))).not.toContain(stands);
+    }
+    expect(storyboardSystem(ask({ format: "short-story", source: "script" }))).not.toContain(stands);
+  });
   it("states a clip's length in whole seconds, whatever fraction the model's page gives", () => {
     expect(storyboardSystem(ask({ limits: { min: 0.92, max: 15.4 } }))).toContain("makes each shot 1-15 seconds long: never plan a shot shorter than 1 second or longer than 15");
   });

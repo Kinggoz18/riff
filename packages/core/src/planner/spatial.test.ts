@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { shotIncoherence, type CoherenceContext } from "./coherence.js";
 import { directShots, type DirectionContext } from "./direct.js";
 import { parsePlan, type PlannedShot } from "./parse.js";
-import { mirrored, parseLayout, propsInWords, showsCross, spatialFaults, spatialLine, spatialPlans } from "./spatial.js";
+import { mirrored, parseLayout, propsInWords, showsCross, spatialFaults, spatialLine, spatialPlans, spatialRepair } from "./spatial.js";
 import { SOAP_AFTER, SOAP_AFTER_PEOPLE, SOAP_BRIEF, SOAP_FIFTH, SOAP_FIFTH_PEOPLE, SOAP_FOURTH, SOAP_FOURTH_PEOPLE, SOAP_PLAN, SOAP_SCENES, SOAP_THIRD, SOAP_THIRD_PEOPLE } from "./direct.fixture.js";
 
 const shot = (over: Partial<PlannedShot>): PlannedShot => ({ prompt: "Ada walks in.", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], purpose: "x", ...over });
@@ -178,6 +178,38 @@ describe("edge cases", () => {
     expect([out.shots[1]!.prompt, out.shots[1]!.durationSec]).toEqual(["Medium shot of Ada frame-left, singing camera-right toward Ben.", 9]);
   });
 
+  describe("a look belongs to whoever is looking", () => {
+    // Lines from two plans whose looks were all right as written: each was turned the wrong way for the reason beside it.
+    const looksIn = (names: string[], sides: Array<[string, "left" | "right"]>, line: Partial<PlannedShot>) => {
+      const layout = [{ place: "Here", people: sides.map(([name, side]) => ({ name, side })), props: [] }];
+      const base = { prompt: "", durationSec: 5, location: "Here", shotType: "medium", cast: names } as unknown as PlannedShot;
+      return spatialRepair([{ ...base, ...line }], { names, layout, scene: null }).shots[0]!;
+    };
+    const soap = (prompt: string) => looksIn(["Anselm", "Mira"], [["Anselm", "left"], ["Mira", "right"]], { prompt }).prompt;
+    const whale = (prompt: string) => looksIn(["Elena", "Sky Whale"], [["Elena", "left"], ["Sky Whale", "right"]], { prompt }).prompt;
+    it("a shoulder at the edge of the frame is not the person the next sentence is about", () => {
+      const line = (way: string) => `Anselm stands beside the red truck, Mira's teal shoulder at the far right edge. He plants his free hand on the table and looks camera-${way} at Mira.`;
+      expect(soap(line("right"))).toBe(line("right"));
+      expect(soap(line("left"))).toBe(line("right"));
+    });
+    it("two looks in one sentence are each their own person's", () => {
+      const both = "Wide shot of the table with Anselm frame-left hands on table looking camera-right and Mira frame-right standing at the table looking camera-left at Anselm.";
+      expect(soap(both)).toBe(both);
+    });
+    it("a long name is also known by its last word, and an eye that watches is its owner's", () => {
+      for (const right of [
+        "Elena crouches near the crowned head, facing the light while the whale looks camera-left at her.",
+        "The whale's amber eye watches camera-left. Elena vaults across one high ridge.",
+        "The Sky Whale's huge amber eye fills the edge, looking camera-left at her.",
+      ]) { expect(whale(right)).toBe(right); expect(whale(right.replace("camera-left", "camera-right"))).toBe(right); }
+    });
+    it("where someone kneels is not who looks, and a thing the plan does not know turns as it is written", () => {
+      const kneels = "Elena kneels frame-left on the whale's crowned head, looking camera-right as she opens the lantern.";
+      expect(whale(kneels)).toBe(kneels);
+      const crane = "Elena waits at the rail while the crane turns camera-left over the deck.";
+      expect(whale(crane)).toBe(crane);
+    });
+  });
   it("a turn away, a step back and a view from behind are the shot's own choice", () => {
     const away = [wide, shot({ prompt: "Medium shot of Ada frame-left, she turns away, facing camera-left.", cast: ["Ada"] }), shot({ prompt: "Medium shot of Ben frame-right, he steps back camera-right.", cast: ["Ben"] })];
     const out = plain(away);

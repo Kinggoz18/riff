@@ -36,6 +36,19 @@ const SPOT: ReadonlyArray<[RegExp, string]> = [
   [/\bforeground\b/i, "foreground"],
   [/\bbackground\b/i, "background"],
 ];
+/**
+ * Where a clause puts each of the people it names. "Grim center and Marella right" gives each the place written after their
+ * name; "Grim and Marella wait frame-left" gives both the one place there is; a clause that opens on the place ("frame-left,
+ * Grim") gives it to whoever follows. Read as one place for the whole clause, two people standing apart were taken to share it.
+ */
+function spotsOf(clause: string, cast: readonly string[]): Array<{ name: string; spot: string }> {
+  const spots = SPOT.flatMap(([re, spot]) => [...clause.matchAll(new RegExp(re.source, "gi"))].map((hit) => ({ at: hit.index, spot }))).sort((a, b) => a.at - b.at);
+  const people = cast.filter((name) => names(clause, name)).map((name) => ({ name, at: clause.toLowerCase().indexOf(name.trim().toLowerCase()) })).sort((a, b) => a.at - b.at);
+  if (!spots.length || !people.length) return [];
+  const placeFirst = spots[0]!.at < people[0]!.at;
+  return people.map(({ name, at }) => ({ name, spot: (placeFirst ? spots.filter((row) => row.at < at).at(-1) : spots.find((row) => row.at > at) ?? spots.at(-1))!.spot }));
+}
+
 /** Words that already say how two people stand to each other. */
 const RELATED = /\b(?:beside|behind|next to|in front of|side by side|apart|between|facing|opposite|ahead of|above|below|flank(?:s|ed|ing)?|shoulder to shoulder|back to back)\b/i;
 
@@ -50,11 +63,8 @@ export function sharedSpots(opening: string, cast: readonly string[]): string[][
   const related = (group: readonly string[]) => clauses.some((clause) => RELATED.test(clause) && group.every((name) => names(clause, name)));
   for (const clause of clauses) {
     if (RELATED.test(clause)) continue;
-    const spot = SPOT.find(([re]) => re.test(clause))?.[1];
-    if (!spot) continue;
     // In the order the opening writes them, so the line added reads as the opening does.
-    const here = cast.filter((name) => names(clause, name)).sort((a, b) => clause.toLowerCase().indexOf(a.toLowerCase()) - clause.toLowerCase().indexOf(b.toLowerCase()));
-    for (const name of here) if (!(at.get(spot) ?? []).includes(name)) at.set(spot, [...(at.get(spot) ?? []), name]);
+    for (const { name, spot } of spotsOf(clause, cast)) if (!(at.get(spot) ?? []).includes(name)) at.set(spot, [...(at.get(spot) ?? []), name]);
   }
   return [...at.values()].filter((group) => group.length > 1 && !related(group));
 }
