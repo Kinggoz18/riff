@@ -184,12 +184,42 @@ describe("plan handler", () => {
     it("goes treatment, beats, shots, then a review, and the review's edits land", async () => {
       const { shots, prompts, result } = await runPlan("[plan] A paper boat crosses a rainy city.", steps);
       expect(prompts.map(kind).filter((k) => k !== "other")).toEqual(["treatment", "beats", "shots", "review"]);
-      // The shots pass is told the story and how to cover each scene.
-      expect(prompts.find((p) => kind(p) === "shots")).toContain("Cover each scene");
+      // The shots pass is told the story, and that the film shows every beat of it in its time.
+      expect(prompts.find((p) => kind(p) === "shots")).toContain("The film shows every beat, in this order, inside its time.");
       expect(prompts.find((p) => kind(p) === "shots")).toContain("[Street] A child sets the boat on the stream");
       // The scripted review moves shot 1 to a wide with a slow push in.
       expect(shots[0]!.spec?.shotType).toBe("wide");
       expect(result).toMatchObject({ passes: ["treatment", "beats", "shots", "review"], review: { edits: 1 } });
+    });
+
+    it("the steps before the shots know the film they write for: its kind, its style, how long it runs and what it already has, apart from the brief", async () => {
+      const clay = async (s: ReturnType<typeof openLocal>) => {
+        await steps(s);
+        const project = await (await import("../../jobs/plan-api.js")).ensurePlannerProject({ ownerId: "local", repository: s.repository });
+        const memory = { revision: 1, cast: [], look: { photoreal: false, stylePackId: "clay", lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} };
+        await s.repository.saveProject({ ...project, world: { ...project.world, memory } } as never);
+        return { format: "short-story" } as never;
+      };
+      const brief = "[plan] A paper boat crosses a rainy city. About 20 seconds.";
+      const { prompts } = await runPlan(brief, clay);
+      const of = (step: string) => prompts.find((p) => kind(p) === step)!;
+      for (const step of ["treatment", "beats"]) {
+        expect(of(step), step).toMatch(/THIS FILM\n- Format: Short story\.[\s\S]*clay[\s\S]*17 seconds to 23 seconds/i);
+        // The person's words stand alone between the lines, and Riff's own words about the film stand before them.
+        expect(of(step), step).toContain(`\n---\n${brief}\n---`);
+      }
+      expect(of("beats")).toMatch(/a film of this length has room for \d+ to \d+ of them/);
+      // How a scene is covered is said once, in the storyboard's own words.
+      expect(of("shots")).not.toContain("Cover each scene");
+    });
+
+    it("a story is told in full only when the person asked to read one", async () => {
+      const told = await runPlan("[plan] A paper boat crosses a rainy city.", async () => ({ storyHelp: true }) as never);
+      expect(told.prompts[0]).toContain("- story: the story itself, written to be read, before you plan a shot of it");
+      expect(told.prompts[0]).not.toContain("- story: what happens, in two or three sentences.");
+      const plain = await runPlan("[plan] A paper boat crosses a rainy city.");
+      expect(plain.prompts[0]).toContain("- story: what happens, in two or three sentences.");
+      for (const { prompts } of [told, plain]) expect(prompts[0]).not.toContain("Write a short story in the story field");
     });
 
     it("writes the look and the world once, into the project, where nothing was written", async () => {

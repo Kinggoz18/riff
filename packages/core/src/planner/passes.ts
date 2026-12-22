@@ -6,7 +6,7 @@ import { FRAMING_TO_TYPE, SHOT_TYPES } from "../harness/spec.js";
 import type { PlannedShot } from "./parse.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
 import { PLAN_FIELD_FLOORS } from "./room.js";
-import { SHOT_MAKING } from "./storyboard.js";
+import { briefBlock, hasBlock, SHOT_MAKING } from "./storyboard.js";
 import { parseLookBible, parsePlaces, parseProps, type LookBible, type PlaceBible, type ProjectMemory, type PropItem } from "../harness/memory.js";
 
 /**
@@ -57,14 +57,18 @@ function firstObject(text: string): Record<string, unknown> | null {
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), max) : "");
 
-export function treatmentPrompt(brief: string): string {
-  return `Write the treatment for a short film from this brief: what it is about, how it should feel, and the scenes it needs, each with its purpose. Keep it to what a short of the brief's length can hold. ${NOTES_FIRST}
+/** What a step before the storyboard knows of its film: what it is held to (`filmFacts`), and what it already has. */
+export type StepFilm = { facts?: readonly string[]; has?: readonly string[] };
+const filmBlocks = (brief: string, film: StepFilm) =>
+  [...(film.facts?.length ? [`THIS FILM\n${film.facts.map((fact) => `- ${fact}`).join("\n")}`] : []), ...hasBlock(film.has ?? []), briefBlock(brief)].join("\n\n");
+
+export function treatmentPrompt(brief: string, film: StepFilm = {}): string {
+  return `Write the treatment for a short film from this brief: what it is about, how it should feel, and the scenes it needs, each with its purpose. Keep it to what a film of this kind and length can show: few places, few people, one thing that changes. ${NOTES_FIRST}
 Also write the look once for the whole short (short phrases a camera can see). ${LOOK_DEVICE_RULE} Write each place's dressing, time of day, weather and what is heard there, what each person without a picture wears (a person from a picture keeps the clothes in it: leave them out of wardrobe unless the brief asks for a change), and any prop that must look the same wherever it appears.
 JSON: {"logline":"","treatment":"","tone":"","scenes":[{"name":"","purpose":""}],"look":{"palette":"","lens":"","light":"","texture":"","grade":""},"places":[{"name":"","dressing":"","time":"","weather":"","sound":""}],"wardrobe":[{"name":"","clothes":""}],"props":[{"name":"","look":""}]}
 Example, for "a courier races a storm to deliver a wedding ring": {"logline":"A bike courier races a breaking storm to get a ring to a wedding.","treatment":"Open on the ring in its box at the depot, then the courier sets off as the sky darkens. The ride gets harder as the rain comes in; she arrives soaked just as the vows begin and hands it over.","tone":"Urgent, then warm.","scenes":[{"name":"Depot","purpose":"Set up the ring and the deadline"},{"name":"The ride","purpose":"Build the race against the storm"},{"name":"The church","purpose":"Pay off with the handover"}],"look":{"palette":"slate greys with one warm brass accent","lens":"35mm on the street, 85mm for faces","light":"storm light outside, warm tungsten inside","texture":"wet surfaces, fine grain","grade":"cool and contrasty, warming at the end"},"places":[{"name":"Depot","dressing":"stacked parcels, a wall clock","time":"late afternoon","weather":"dry, sky darkening","sound":"distant traffic, a ticking clock"}],"wardrobe":[{"name":"Courier","clothes":"yellow rain jacket, black cycling tights"}],"props":[{"name":"Ring box","look":"small navy velvet box with a gold clasp"}]}
 
-Brief:
-${brief}`;
+${filmBlocks(brief, film)}`;
 }
 
 export function parseTreatment(text: string): Treatment | null {
@@ -78,13 +82,14 @@ export function parseTreatment(text: string): Treatment | null {
   return treatment ? { logline: str(o.logline, 300), treatment, tone: str(o.tone, 200), scenes, world } : null;
 }
 
-export function beatsPrompt(brief: string, t: Treatment): string {
-  return `Break this treatment into beats: the moments, in order, that the audience must see or feel. Each beat belongs to one scene. ${NOTES_FIRST}
+/** `moments` is how many the film has room to show (`momentsIn`). */
+export function beatsPrompt(brief: string, t: Treatment, film: StepFilm = {}, moments: readonly [number, number] | null = null): string {
+  const room = moments ? ` Most beats get one shot of their own, so a film of this length has room for ${moments[0] === moments[1] ? moments[1] : `${moments[0]} to ${moments[1]}`} of them: choose the ones it cannot do without.` : "";
+  return `Break this treatment into beats: the moments, in order, that the audience must see or hear. A beat is one thing that happens and can be filmed, not a mood or a summary. Each beat belongs to one scene.${room} ${NOTES_FIRST}
 JSON: {"beats":[{"scene":"","beat":"","feeling":""}]}
 Example: {"beats":[{"scene":"Depot","beat":"The ring box is handed over with a time scrawled on it","feeling":"pressure"},{"scene":"The ride","beat":"First drops hit her visor as she swerves through traffic","feeling":"urgency"}]}
 
-Brief:
-${brief}
+${filmBlocks(brief, film)}
 
 Treatment: ${t.treatment}
 Tone: ${t.tone}
@@ -104,7 +109,7 @@ export function shotsContext(t: Treatment, beats: readonly Beat[]): string {
     `Treatment: ${t.treatment}`,
     t.tone ? `Tone: ${t.tone}` : "",
     `Beats, in order (the feeling in brackets is for the audience: show it by what happens, never name it in a shot):\n${beats.map((b, i) => `${i + 1}. [${b.scene}] ${b.beat}${b.feeling ? ` (${b.feeling})` : ""}`).join("\n")}`,
-    "Cover each scene: show the place wide when the short arrives there, then go closer on who acts, and use a reaction shot where a moment lands on someone. Turn every beat into at least one shot, in order. Example, one scene: a wide of the rainy street as she turns in; a medium as she stands on the pedals; a wide as she drops the bike and runs up the church steps.",
+    "The film shows every beat, in this order, inside its time. A beat that needs two views is two shots; beats that read in one view share a shot. The treatment and the beats say what happens: how it is shot is yours, by everything said above.",
   ].filter(Boolean).join("\n");
 }
 

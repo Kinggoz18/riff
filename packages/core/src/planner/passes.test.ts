@@ -21,7 +21,7 @@ describe("planning in passes", () => {
     expect(beatsPrompt("a boat", t)).toContain("Street (Launch the boat)");
     const ctx = shotsContext(t, parseBeats(FAKE_BEATS)!);
     expect(ctx).toContain("1. [Street] A child sets the boat on the stream (hope)");
-    expect(ctx).toContain("Cover each scene");
+    expect(ctx).toContain("The film shows every beat, in this order, inside its time.");
     expect(reviewPrompt([shot()], [{ shot: 1, problem: "x" }], { words: 300, motion: 120 })).toContain("Shot 1: x");
   });
 });

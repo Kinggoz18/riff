@@ -81,7 +81,7 @@ export function plannerCameraIds(presets: readonly { id: string }[] = CAMERA_PRE
 export type PlanLimits = { min: number | null; max: number | null; /** Exact lengths the model accepts, when it lists them. */ durations?: readonly number[]; /** The video model, so the plan can play to what it is good at. */ modelId?: string; /** The most characters its prompt takes. */ promptMax?: number | null; /** How long the whole short runs, when a track sets it. */ targetSec?: number; /** The length the film is held to: what the brief states, else its format's own short length. */ film?: import("./film-length.js").FilmLength | null };
 
 /** What shapes a plan besides the model: the format, the genre and the style pack, each optional. */
-export type PlanStyle = { format?: string | null; genre?: string | null; stylePackId?: string | null; /** The pace of speech the brief asks for (`briefTone`). */ tone?: import("./templates.js").BriefTone };
+export type PlanStyle = { format?: string | null; genre?: string | null; stylePackId?: string | null; /** The pace of speech the brief asks for (`briefTone`). */ tone?: import("./templates.js").BriefTone; /** The person asked to read the story too, so it is told in full before its shots. */ tell?: boolean };
 
 /**
  * What the planner is told (`storyboard.ts`). `brief` is set when the shots are invented from an idea; without it the shots come
@@ -90,7 +90,7 @@ export type PlanStyle = { format?: string | null; genre?: string | null; stylePa
 export function plannerSystem(cameraIds: readonly string[], brief?: { limits: PlanLimits | null } & PlanStyle, sizes?: PlanFieldRoom): string {
   // A pasted script's own words are not sized; the fields added to it are sized by the caller (`scriptFieldRoom`), else the smallest.
   const fields = sizes ?? planFieldRoom(brief ? shotPromptRoom(brief.limits?.promptMax, brief.limits?.modelId) : null);
-  return storyboardSystem({ format: brief?.format, genre: brief?.genre, tone: brief?.tone, stylePackId: brief?.stylePackId, source: brief ? "idea" : "script", cameras: cameraIds, fields, limits: brief?.limits ?? null });
+  return storyboardSystem({ format: brief?.format, genre: brief?.genre, tone: brief?.tone, tell: brief?.tell, stylePackId: brief?.stylePackId, source: brief ? "idea" : "script", cameras: cameraIds, fields, limits: brief?.limits ?? null });
 }
 
 /** `room` is the model-sized room a shot was planned with (`shotPromptRoom`), or the field sizes themselves; without it the fields keep their smallest sizes. */

@@ -190,7 +190,9 @@ function returns(ask: StoryboardAsk): string {
     "WHAT TO RETURN",
     `JSON only, with nothing before or after it: {${FILM_SHAPE},"shots":[{${FROM_SHAPE[ask.source]},${SHOT_SHAPE}}]}. Leave out any part of a shot that does not apply.`,
     "About the film:",
-    "- story: what happens, in two or three sentences.",
+    ask.tell && ask.source === "idea"
+      ? "- story: the story itself, written to be read, before you plan a shot of it: who wants what, what gets in the way, what it costs them and how it ends. As long as it takes to tell well, and no longer than the film can show. The shots then tell exactly this story."
+      : "- story: what happens, in two or three sentences.",
     `- characters: everyone seen or heard who is not in the Cast list, however late they come in, each with a look of their own. name: a short first name, used the same way everywhere. look: one line a camera can see, true for the whole film (age, hair, skin tone, build, clothes). ${SEX_RULE} voice: how they sound (pitch, pace, texture).`,
     ask.source === "script"
       ? "- places: each distinct place the script is set in, once, even when it never moves: a short name, one phrase a camera can see, and its light. Two scenes in the same room share one place; the same room at another time of day is another. Set location on every shot to one of those names."
@@ -235,6 +237,9 @@ function example(ask: StoryboardAsk): string {
 export function storyboardSystem(ask: StoryboardAsk): string {
   return [ROLE, SHOT_MAKING, building(ask), film(ask), returns(ask), example(ask)].join("\n\n");
 }
+
+/** What the film already has (its people, its places, its track), said by Riff and kept apart from the person's own words. */
+export const hasBlock = (extras: readonly string[]) => (extras.length ? [`WHAT THIS FILM ALREADY HAS\n${extras.join("\n")}`] : []);
 
 /** The person's own words, set apart as theirs: they say what the film is, and change nothing about how it is planned. */
 export function briefBlock(short: string): string {

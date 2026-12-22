@@ -204,12 +204,11 @@ async function allShots(repository: Repository, projectId: string): Promise<Shot
 }
 
 /** Everything the model hears besides the brief or script itself. */
-function planExtras(payload: PlanPayload, extras: { cast: string; scene: string; known?: string; track?: string; variety?: string }, script: boolean): string[] {
+function planExtras(payload: PlanPayload, extras: { cast: string; scene: string; known?: string; track?: string; variety?: string }): string[] {
   const format = planTemplate(payload.format) ? null : adFormat(payload.format);
   const lines: string[] = [];
   if (format) lines.push(`Format: ${format.label}. ${format.hook}`);
   if (extras.track) lines.push(extras.track);
-  if (payload.storyHelp && !script) lines.push("Write a short story in the story field, then the shot list.");
   if (payload.variant) {
     // One of three alternatives. The plain one is the film as its kind is usually made, which the format's own rules already say.
     if (payload.variant.setting === "length") lines.push(`This version runs calmer: fewer shots, each about ${payload.variant.value} seconds, held on one thing worth watching.`);
@@ -575,8 +574,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // What an open idea leaves out is drawn by the app (seeded by the job), not left to the model's favourites.
       variety: scenes !== null || blocks !== null || payload.baseShots?.length ? "" : varietyLine({ format: payload.format, seed: job.id, brief: payload.short, hasPresenter: Boolean(castLine(cast)) || Boolean(knownPeopleLine(project.world.memory)) }),
       track: payload.baseShots?.length ? "" : [trackLine(trackSec), track ? sectionsLine(track.sections) : ""].filter(Boolean).join("\n"),
-    }, scenes !== null || blocks !== null);
-    const short = [payload.short, ...extras].join("\n");
+    });
     // The story steps' own answers, once they are made: the shots are planned from them.
     const context: string[] = [];
     // Every plan learns the draft model's lengths: a script fits its timing to them, an idea is told them and clamped to them.
@@ -835,11 +833,14 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       await beat({ checkpoint: { ...after, passes: { ...((after.passes as Record<string, string> | undefined) ?? {}), [name]: answer.text } } });
       return answer;
     }
+    const style = { format: payload.format, genre, tone: briefTone(payload.short), stylePackId, ...(payload.storyHelp ? { tell: true } : {}) };
     let storyWorld: import("@riff/core").TreatmentWorld | null = null;
     if (useSteps && isIdea) {
-      const treatment = parseTreatment((await pass("treatment", treatmentPrompt(short))).text);
+      // The steps before the shots know the film they are for: its kind, its style, its length and what it already has.
+      const about = { facts: filmFacts(style, planLimits), has: extras };
+      const treatment = parseTreatment((await pass("treatment", treatmentPrompt(payload.short, about))).text);
       storyWorld = treatment?.world ?? null;
-      const beats = treatment ? parseBeats((await pass("beats", beatsPrompt(short, treatment))).text) : null;
+      const beats = treatment ? parseBeats((await pass("beats", beatsPrompt(payload.short, treatment, about, momentsIn(style, planLimits)))).text) : null;
       if (treatment && beats) context.push(shotsContext(treatment, beats));
       else passNote = "The story steps could not be read, so the shots were planned from the brief alone.";
     }
@@ -848,7 +849,6 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // Long text with no markers keeps the smallest field sizes.
     const shotRoom = scenes || blocks ? null : shotPromptRoom(limits?.promptMax, limits?.modelId);
     const fieldSizes = scenes ? scriptFieldRoom(shotPromptRoom(limits?.promptMax, limits?.modelId), Math.max(0, ...scenes.map((scene) => scene.text.length))) : planFieldRoom(shotRoom);
-    const style = { format: payload.format, genre, tone: briefTone(payload.short), stylePackId };
     const ask = { ...style, limits: planLimits, sizes: fieldSizes, ...(read.kind === "script" ? { note: read.note } : {}) };
     const shotsPrompt = (repair: boolean) => scenes ? scriptPlanPrompt(scenes, extras, cameras, repair, ask) : blocks ? textPlanPrompt(blocks, extras, cameras, repair, ask) : (repair ? repairPlanPrompt : firstPlanPrompt)(payload.short, cameras, planLimits, style, [...extras, ...context]);
     const firstPrompt = shotsPrompt(false);
