@@ -236,9 +236,11 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
   do { const page = await env.repository.listShots(project.id, { limit: 200, cursor }); shots.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
   const summary: RouteSummary = { routes: [], problems: [] };
   const now = () => iso((env.clock ?? systemClock).now());
-  const save = async (i: number, spec: Record<string, unknown>) => {
-    const saved = await env.repository.updateShot(shots[i]!.id, { spec: spec as never, updatedAt: now() });
-    shots[i] = saved ?? { ...shots[i]!, spec: spec as never };
+  // Asking the models takes a moment, and the person may have changed the shot meanwhile: what was worked out is added to the
+  // shot as it is now, never to the copy read at the start.
+  const save = async (i: number, found: Record<string, unknown>) => {
+    const shot = (await env.repository.getShot(shots[i]!.id)) ?? shots[i]!;
+    shots[i] = await env.repository.updateShot(shot.id, { spec: { ...shot.spec, ...found } as never, updatedAt: now() });
   };
   const count = (route: ShotRoute, shot: Shot) => {
     const row = summary.routes.find((item) => item.model === route.model && item.reason === route.reason);
@@ -262,7 +264,7 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
     const start = isBlockedShot(shot) ? null : sentStartPicture(shot);
     if (start && shot.spec?.pictureFaces?.assetId !== start) {
       const faces = await pictureHasFace(env, start);
-      if (faces !== null) { await save(i, { ...shot.spec, pictureFaces: { assetId: start, faces } }); shot = shots[i]!; }
+      if (faces !== null) { await save(i, { pictureFaces: { assetId: start, faces } }); shot = shots[i]!; }
     }
     const run = inRun.get(shot.id);
     const ask = run ? null : await askFor(env, shot, shots, project);
@@ -275,7 +277,7 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
       : run ? `Made as one ${route.durationSec} s clip with the shots that follow, on ${route.name}.`
       : routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "");
     const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
-    if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { ...shot.spec, route: next });
+    if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { route: next });
     if (route.problem) { summary.problems.push({ shotId: shot.id, shot: shot.index + 1, ...route.problem }); continue; }
     count(route, shot);
   }

@@ -139,6 +139,21 @@ describe("the route is saved on each shot and made again on change", () => {
     t.s.db.close();
   }, 30_000);
 
+  it("an edit made while the models are asked stays on the shot, beside its route", async () => {
+    const t = setup();
+    const shot = await t.shot("A courier crosses the street.", 5);
+    const edit = { setting: "a wet street at dusk", light: "neon" };
+    // The person changes the shot right after the refresh has read it.
+    const repository = new Proxy(t.s.repository, { get: (store, name) => name === "listShots"
+      ? async (...args: Parameters<typeof store.listShots>) => { const page = await store.listShots(...args); await patchPlannerShot({ ownerId: "local", shotId: shot.id, patch: { spec: edit }, repository: store }); return page; }
+      : typeof store[name as keyof typeof store] === "function" ? (store[name as keyof typeof store] as (...args: never[]) => unknown).bind(store) : store[name as keyof typeof store] });
+    const seen = await refreshShotRoutes({ ...t.env, repository, projectId: shot.projectId });
+    const now = (await t.s.repository.getShot(shot.id))!.spec!;
+    expect(now).toMatchObject({ ...edit, route: { model: START_LIST } });
+    expect(seen.shots[0]!.spec).toEqual(now);
+    t.s.db.close();
+  }, 30_000);
+
   it("a change of Settings model re-checks every shot and says so on the shot", async () => {
     const t = setup();
     const a = await t.shot("A boat leaves the harbour", 3);
