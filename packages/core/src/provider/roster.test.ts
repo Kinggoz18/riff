@@ -51,3 +51,16 @@ describe("a service's model roster", () => {
     expect(() => assertCutoutPayload({ assetId: "a", provider: "fal", media: "video" }, roster)).toThrow("Removing the background from clips isn't available here.");
   });
 });
+
+describe("a model split by what a clip starts from", () => {
+  it("is on the list by either endpoint, so a take made on the other can be made again", () => {
+    const listed = parseModelRoster({ roles: { videoPreview: ["fal:kling/v4.5-preview/image-to-video"], videoFinal: ["fal:kling/v4.5-preview/text-to-video"] } });
+    for (const role of ["videoPreview", "videoFinal"] as const) {
+      expect(rosterAllows(listed, role, "fal:kling/v4.5-preview/image-to-video"), role).toBe(true);
+      expect(rosterAllows(listed, role, "fal:kling/v4.5-preview/text-to-video"), role).toBe(true);
+      expect(rosterAllows(listed, role, "fal:kling/v4.0/text-to-video"), role).toBe(false);
+      // The other provider's copy is another model.
+      expect(rosterAllows(listed, role, "replicate:kling/v4.5-preview/text-to-video"), role).toBe(false);
+    }
+  });
+});
