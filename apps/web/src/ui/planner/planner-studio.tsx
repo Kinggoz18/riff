@@ -85,6 +85,14 @@ type PlanOutput = "shots" | "story" | "alternatives";
 type RenderOutput = "draft" | "hd" | "pick" | "reshoot" | "resume" | "from" | "chain" | "score";
 type GenerationReview = { title: string; detail: string; body: Record<string, unknown>; estimate: EstimateQuery; issue: string | null; jobId?: string };
 
+const pictureQuote = (ask: { count: number; hasReferences: boolean }): EstimateQuery => ({ kind: "image", count: ask.count, hasReferences: ask.hasReferences, pictureCheck: true });
+
+/** Let it rip in a dialog that shows a price: locked until that price is there, as Create's is. */
+function PricedRun({ query, disabled, busy = false, onRun }: { query: EstimateQuery; disabled: boolean; busy?: boolean; onRun: () => void }) {
+  const priced = useEstimate(query) !== null;
+  return <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={disabled || !priced} aria-busy={busy || undefined} onClick={onRun}>{busy ? "Starting…" : "Let it rip"}</button>;
+}
+
 function PlannerPrice({ query, compact = false, extra }: { query: EstimateQuery; compact?: boolean; /** A paid extra: the price reads "+ $X for …". */ extra?: string }) {
   const estimate = useEstimate(query);
   // A shot no model can make is named with its fix, and the shots that go to another model are counted with the reason.
@@ -1295,7 +1303,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       {scopeAsk && generation ? (
         <Sheet title={generation.title} label="Confirm generation" size="md" onClose={cancelScope} footer={<>
           <button type="button" className="btn-quiet" data-dialog-initial="" onClick={cancelScope}>Cancel</button>
-          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={!primaryEnabled || ((generation.body.action === "voices" || generation.body.action === "lip-sync") && !voiceConsent)} onClick={() => { scopeRevert.current = null; setScopeAsk(false); void onPrimary(); }}>Let it rip</button>
+          <PricedRun query={generation.estimate} disabled={!primaryEnabled || ((generation.body.action === "voices" || generation.body.action === "lip-sync") && !voiceConsent)} onRun={() => { scopeRevert.current = null; setScopeAsk(false); void onPrimary(); }} />
         </>}>
           <div className="grid gap-3" data-scope-confirm="">
             <p className="label text-xs" data-render-scope={renderOutput}>{scopeText}</p>
@@ -1336,10 +1344,10 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       {pictureAsk ? (
         <Sheet title={pictureAsk.title} size="sm" onClose={() => setPictureAsk(null)} footer={<>
           <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPictureAsk(null)}>Cancel</button>
-          <button type="button" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={busy || running} aria-busy={posting === pictureAsk.body || undefined} onClick={() => { const body = pictureAsk.body; answer(body, false, () => setPictureAsk(current => current?.body === body ? null : current)); }}>{posting === pictureAsk.body ? "Starting…" : "Let it rip"}</button>
+          <PricedRun query={pictureQuote(pictureAsk)} disabled={busy || running} busy={posting === pictureAsk.body} onRun={() => { const body = pictureAsk.body; answer(body, false, () => setPictureAsk(current => current?.body === body ? null : current)); }} />
         </>}>
           <p>{pictureAsk.detail}</p>
-          <PlannerPrice query={{ kind: "image", count: pictureAsk.count, hasReferences: pictureAsk.hasReferences, pictureCheck: true }} />
+          <PlannerPrice query={pictureQuote(pictureAsk)} />
         </Sheet>
       ) : null}
       {deleteAsk && data?.project ? (

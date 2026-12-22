@@ -60,6 +60,7 @@ function FreeGenerationLine({ estimate, left, className, compact }: { estimate: 
     : <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line data-free-generation title={title}>{text}</p>;
 }
 
+/** The price of what is about to run. An estimate of null is one still being asked for; a model with no rate answers with one that says so. */
 export function PriceLine({ estimate, className = "", quietUnpriced = false, compact = false, extra, freeLeft = null }: {
   estimate: Estimate | null;
   className?: string;
@@ -71,18 +72,23 @@ export function PriceLine({ estimate, className = "", quietUnpriced = false, com
   freeLeft?: number | null;
 }) {
   if (freeLeft !== null && freeLeft > 0 && estimate && !estimate.reviewError) return <FreeGenerationLine estimate={estimate} left={freeLeft} className={className} compact={compact} />;
+  if (!estimate) {
+    if (quietUnpriced) return <span className="sr-only" data-price-line>Working out the price</span>;
+    if (compact) return <span className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title="Working out the price">…</span>;
+    return <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line>Working out the price…</p>;
+  }
   const lead = extra ? "+ " : "About ";
   const tail = extra ? ` for ${extra}` : "";
-  const unknownReason = estimate?.unknownReasons?.join("\n");
+  const unknownReason = estimate.unknownReasons?.join("\n");
   // One line with no listed price does not hide the rest: the priced part is shown, and what is left out is named.
-  const part = estimate && estimate.oneTake === null ? pricedPart(estimate) : null;
+  const part = estimate.oneTake === null ? pricedPart(estimate) : null;
   if (part) {
     const left = `${part.unpriced.join(", ")} (not listed)`;
-    const title = lineTitle(estimate!);
+    const title = lineTitle(estimate);
     if (compact) return <span className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={`About ${formatPrice(part.microUsd)} + ${left}\n${title}`}>~{formatPrice(part.microUsd)}+</span>;
     return <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={title}>{lead}{formatPrice(part.microUsd)} + {left}{tail}</p>;
   }
-  if (!estimate || estimate.oneTake === null) {
+  if (estimate.oneTake === null) {
     if (quietUnpriced) return <span className="sr-only" data-price-line>{unknownReason ? "Full price unknown" : "No price listed"}</span>;
     return (
       <p className={`price-line font-mono text-xs text-muted ${className}`.trim()} data-price-line title={unknownReason ?? NO_PRICE_HINT}>
