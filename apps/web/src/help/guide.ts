@@ -666,8 +666,8 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         summary: "Fix, extend, bridge, reframe, add sound, speak or sharpen a clip.",
         body: [
           "Select a clip, then open the ✦ button on the timeline toolbar (or press G). Each edit asks first with its price. Fix an area changes one marked part of the picture. Extend adds seconds that carry on from the last frame. Bridge makes a short clip from one clip into another. Reframe changes the shape and fills the new edges.",
-          "Sound effects make a sound from a few words. Voiceover turns words into speech. Lip sync makes a face speak a sound you choose. Voiceover and lip sync ask you to confirm the voice is yours, a voice the provider lists for anyone, or used with permission. Upscale makes the clip sharper at a larger size. Music makes a music bed from a few words.",
-          "The result arrives as a new clip after the others, or a new sound on the sound track. Nothing already on the timeline changes. One edit works at a time. The models come from Settings, Models: Video edit, Sound effects, Speech, Lip sync and Music.",
+          "Sound effects make a sound from a few words. Voiceover turns words into speech. Lip sync makes a face speak a sound you choose. Voiceover and lip sync ask you to confirm the voice is yours, a voice the provider lists for anyone, or used with permission. Upscale makes the clip sharper at a larger size. For music, import a track of your own and add it as sound.",
+          "The result arrives as a new clip after the others, or a new sound on the sound track. Nothing already on the timeline changes. One edit works at a time. The models come from Settings, Models: Video edit, Sound effects, Speech and Lip sync.",
           "Part to edit: Fix an area, Lip sync, Sound effects, Upscale and Reframe work on the seconds you choose with From and To. It starts on the part kept on the timeline, cut to the longest clip the edit's model takes, and the note under it says what goes to the model. Only that part is sent and priced. Fix and Lip sync put the changed part back into the whole clip; a sound lands under the part it was made for; Upscale and Reframe add the part as a new clip.",
           `Words: as long as the edit's model takes. When a model lists no limit, Riff allows ${EDIT_PROMPT_MAX.toLocaleString("en")} characters for an edit and ${SPEECH_TEXT_MAX.toLocaleString("en")} for a voiceover. The count shows as you near it, and Let it rip waits while the words are over. Nothing you type is cut.`,
         ],
@@ -1330,7 +1330,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         title: "What an app can make",
         summary: "Pictures and clips, the Editor's edits, and Recast.",
         body: [
-          "An app you allowed to start jobs can make pictures and clips, change a clip the way the Editor does (fix an area, extend, bridge two clips, reframe, make it sharper, add sound effects) and make music. Each edit makes a new item in Assets; the clip it started from stays as it was.",
+          "An app you allowed to start jobs can make pictures and clips, change a clip the way the Editor does (fix an area, extend, bridge two clips, reframe, make it sharper, add sound effects) and make an instrumental track, which the Editor itself does not make. Each edit makes a new item in Assets; the clip it started from stays as it was.",
           "It can also recast a clip: give it the clip and one picture for each person, and say who becomes whom. The draft it makes lands in Assets.",
           "Voiceover and Lip sync stay in the Editor, because they need your own word that the voice or face is yours or used with permission.",
           "Each job is priced and held on your credit before it starts, and counts against the app's daily limit.",

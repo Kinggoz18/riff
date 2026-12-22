@@ -257,7 +257,8 @@ Price:
 Makes an instrumental bed for a cut, from the format, the genre and the mood of the shots.
 
 It is made from the Planner's Sound step, then sits under the voices on the cut's sound track in the Editor.
-The Planner is in the free app only and is still being built, so Riff Online does not offer Music.
+The Planner is in the free app only and is still being built, so Riff Online's own screens do not offer Music.
+A connected AI app can ask for it, online or on your computer: `edit_clip` with `op: music`.
 See the README's Under development list.
 
 What is sent:
