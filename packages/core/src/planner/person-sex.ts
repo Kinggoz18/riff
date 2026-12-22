@@ -12,6 +12,12 @@ const MAN = /\b(?:man|men|male|boy|guy|gentleman|father|dad|grandfather|grandpa|
 const NEUTRAL = /\b(?:non-?binary|androgynous|person|adult|child|kid|teenager|figure)\b/i;
 const CHILD = /\b(?:child|kid|girl|boy|toddler|\d-year-old|1[0-5]-year-old|pre-?teen)\b/i;
 
+/** Someone spoken of by what they are and not by name: "an old man", "her sister". */
+const ROLE = {
+  woman: /\b(?:woman|women|girls?|lady|ladies|mother|mum|mom|grandmother|grandma|sisters?|daughters?|wife|aunt|actress|waitress|queen)\b/i,
+  man: /\b(?:man|men|boys?|guys?|gentleman|gentlemen|father|dad|grandfather|grandpa|brothers?|sons?|husband|uncle|actor|waiter|king)\b/i,
+} as const;
+
 /** What a look line says the person reads as, or null when it leaves it out. */
 export function statedSex(look: string): Sex | null {
   const woman = WOMAN.test(look), man = MAN.test(look);
@@ -72,18 +78,26 @@ export function agreePronouns(prompt: string, sex: Sex): string {
   return fixed.replace(/\u0000(\d+)\u0000/g, (_all, i: string) => spoken[Number(i)]!);
 }
 
+/** Whether "she" (or "he") could stand for this person: their look says so, or they are a person whose look does not say. */
+function couldBe(look: string, sex: Sex): boolean {
+  const stated = statedSex(look);
+  return stated === sex || (stated === null && !notAPerson({ kind: "person", name: "", description: look }));
+}
+
 /**
- * One action line (a beat) with its pronouns agreeing with its subject: the first person it names, when their look says
- * what they read as and nobody else it names reads otherwise. A planner wrote "Grim rolls out of her landing" for a
- * dog-man; a clip model given the wrong pronoun has a second person to account for.
+ * One action line (a beat) with its pronouns agreeing with its subject, the first person it names, when nobody else could
+ * own them. A planner wrote "Grim rolls out of her landing" for a dog-man; a clip model given the wrong pronoun has a second
+ * person to account for. `people` is everyone the shot shows and `words` its description: "Maya keeps watching him as he
+ * turns" speaks of the man beside her, and made to agree with Maya it said the opposite.
  */
-export function agreeBeatPronouns(beat: string, people: ReadonlyArray<{ name: string; look: string }>): string {
+export function agreeBeatPronouns(beat: string, people: ReadonlyArray<{ name: string; look: string }>, words = ""): string {
   const at = (name: string) => unspoken(beat).search(new RegExp(`\\b${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"));
-  const named = people.filter((row) => row.name.trim() && at(row.name) >= 0).sort((a, b) => at(a.name) - at(b.name));
-  const sex = named[0] ? statedSex(named[0].look) : null;
-  if (!sex || sex === "neutral") return beat;
-  if (named.slice(1).some((row) => { const other = statedSex(row.look); return other !== null && other !== sex; })) return beat;
-  return pronounsDisagree(beat, sex) ? agreePronouns(beat, sex) : beat;
+  const subject = people.filter((row) => row.name.trim() && at(row.name) >= 0).sort((a, b) => at(a.name) - at(b.name))[0];
+  const sex = subject ? statedSex(subject.look) : null;
+  if (!subject || !sex || sex === "neutral" || !pronounsDisagree(beat, sex)) return beat;
+  const other = sex === "woman" ? "man" : "woman";
+  if (people.some((row) => row !== subject && couldBe(row.look, other)) || ROLE[other].test(unspoken(`${words} ${beat}`))) return beat;
+  return agreePronouns(beat, sex);
 }
 
 /** Whether a shot's pronouns for its one person disagree with what their look says. */
@@ -98,10 +112,11 @@ export type SettledPeople<P, S> = { people: P[]; shots: S[]; /** Whose look had 
 /**
  * The plan-time check and repair. Every person's look states what they read as: a look that leaves it out takes it from
  * how the shots that show only them speak of them, and with no such evidence says "person", an explicit neutral, never a
- * guess from the name. Then each shot that shows one person alone uses the pronouns their look calls for. `fixed` people
- * (someone the person added, or who has a picture) keep their words: only people the plan wrote are repaired.
+ * guess from the name. Then each shot that shows one person alone uses the pronouns their look calls for, unless its cast or
+ * its words have someone else who could own them. `fixed` people (someone the person added, or who has a picture) keep their
+ * words: only people the plan wrote are repaired.
  */
-export function settlePeople<P extends { name: string; look: string; fixed?: boolean }, S extends { prompt: string }>(people: readonly P[], shots: readonly S[]): SettledPeople<P, S> {
+export function settlePeople<P extends { name: string; look: string; fixed?: boolean }, S extends { prompt: string; cast?: string[] }>(people: readonly P[], shots: readonly S[]): SettledPeople<P, S> {
   const names = people.map((row) => row.name);
   const prompts = shots.map((shot) => shot.prompt);
   const stated: string[] = [];
@@ -116,6 +131,9 @@ export function settlePeople<P extends { name: string; look: string; fixed?: boo
     const alone = settled.filter((person) => onlyOf(shot.prompt, person.name, names));
     const sex = alone.length === 1 ? statedSex(alone[0]!.look) : null;
     if (!sex || !pronounsDisagree(shot.prompt, sex)) return shot;
+    const other = sex === "woman" ? "man" : "woman";
+    const listed = settled.filter((person) => person !== alone[0] && shot.cast?.some((name) => name.trim().toLowerCase() === person.name.trim().toLowerCase()));
+    if (listed.some((person) => couldBe(person.look, other)) || ROLE[other].test(unspoken(shot.prompt))) return shot;
     agreed.push(i + 1);
     return { ...shot, prompt: agreePronouns(shot.prompt, sex) };
   });

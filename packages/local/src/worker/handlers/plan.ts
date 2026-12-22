@@ -1094,7 +1094,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // A first frame the plan lists nobody for shows nobody: any clause of the opening that still puts figures in it goes.
       if (planned.openState && inFirstFrame !== null && !inFirstFrame.length && peopleHere.length) planned.openState = withoutFigures(planned.openState);
       // Each action line speaks of its subject with the pronouns that person's own look gives.
-      if (planned.beats?.length) { const looks = peopleHere.map((row) => ({ name: row.label, look: memory.cast.find((item) => item.id === row.castId)?.description ?? "" })); planned.beats = planned.beats.map((beat) => agreeBeatPronouns(beat, looks)); }
+      if (planned.beats?.length) { const looks = peopleHere.map((row) => ({ name: row.label, look: memory.cast.find((item) => item.id === row.castId)?.description ?? "" })); planned.beats = planned.beats.map((beat) => agreeBeatPronouns(beat, looks, planned.prompt)); }
       // A scene whose length the script itself gives keeps it; one it leaves open is sized like any other shot.
       const ownTiming = Boolean(fromScript && typeof scenes?.[fromScript.sceneOf[i] ?? -1]?.durationSec === "number");
       const madeSec = cuts?.[i]?.durationSec ?? spokenLength({ ...planned, dialogue }, limits, ownTiming, pace, beatSec);

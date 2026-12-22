@@ -56,10 +56,19 @@ describe("an action line speaks of its subject with that person's own pronouns",
     expect(agreeBeatPronouns("The mech swings its massive arm and Grim vaults over it", CAST)).toBe("The mech swings its massive arm and Grim vaults over it");
   });
 
-  it("a line that names a man and a woman is left alone: the pronoun may be either's", () => {
-    const pair = [{ name: "Tom", look: "man, 40s" }, { name: "Ada", look: "woman, 30s" }];
-    expect(agreeBeatPronouns("Tom hands Ada her coat", pair)).toBe("Tom hands Ada her coat");
-    expect(agreeBeatPronouns("Tom picks up her coat", pair)).toBe("Tom picks up his coat");
+  it("a pronoun that could be somebody else's is left alone, whether the line names them or not", () => {
+    const tom = { name: "Tom", look: "man, 40s" }, ada = { name: "Ada", look: "woman, 30s" }, maya = { name: "Maya", look: "girl, 7, yellow cotton pyjamas" };
+    expect(agreeBeatPronouns("Tom hands Ada her coat", [tom, ada])).toBe("Tom hands Ada her coat");
+    // The shot shows both, so "her" is Ada's coat and "him" is Tom: made to agree with the one named, each said the opposite.
+    expect(agreeBeatPronouns("Tom picks up her coat", [tom, ada])).toBe("Tom picks up her coat");
+    expect(agreeBeatPronouns("Maya keeps watching him from the bed as he turns to the camera", [tom, maya])).toBe("Maya keeps watching him from the bed as he turns to the camera");
+    // Someone with a picture and no words about them may be anyone.
+    expect(agreeBeatPronouns("Tom hands her the jar", [tom, { name: "The presenter", look: "" }])).toBe("Tom hands her the jar");
+    // Someone the shot only describes.
+    expect(agreeBeatPronouns("Maya drops the coin into his palm", [maya], "Maya pays an old man at a fruit stall.")).toBe("Maya drops the coin into his palm");
+    // Nobody else is there: the pronoun is the subject's own.
+    expect(agreeBeatPronouns("Tom picks up her coat", [tom])).toBe("Tom picks up his coat");
+    expect(agreeBeatPronouns("Tom picks up her coat", [tom, maya], "Tom and Maya wait.")).toBe("Tom picks up her coat");
   });
 });
 

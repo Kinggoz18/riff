@@ -45,6 +45,17 @@ describe("a person in the cast always says what they read as, and the shots agre
     expect(settled.shots[1]!.prompt).toBe("Ada hands Marco his ladle and she laughs.");
     expect(settled.agreed).toEqual([1]);
   });
+  it("a shot that names one person and has another in it keeps its pronouns: they may be the other's", () => {
+    const people = [{ name: "Tom", look: "man, 40s, grey beard" }, { name: "Ada", look: "woman, 30s, yellow coat" }];
+    const shots = [
+      { prompt: "Tom waits at the counter. She hands him the bag.", cast: ["Tom", "Ada"] },
+      { prompt: "Tom buys a peach from an old woman, and she counts out his change.", cast: ["Tom"] },
+      { prompt: "Tom sets down her ladle.", cast: ["Tom"] },
+    ];
+    const settled = settlePeople(people, shots);
+    expect(settled.shots.map((shot) => shot.prompt)).toEqual([shots[0]!.prompt, shots[1]!.prompt, "Tom sets down his ladle."]);
+    expect(settled.agreed).toEqual([3]);
+  });
   it("someone the person added keeps their own words, and still sets the pronouns", () => {
     const settled = settlePeople([{ name: "The presenter", look: "", fixed: true }, { name: "Tomi", look: "a man in a red cap", fixed: true }], [{ prompt: "Tomi adjusts her cap." }, { prompt: "The presenter smiles." }]);
     expect(settled.people.map((row) => row.look)).toEqual(["", "a man in a red cap"]);
