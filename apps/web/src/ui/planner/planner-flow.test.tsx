@@ -328,6 +328,20 @@ it("after a shot of a joined film is made again, joins it again before HD, then 
   await click("Let it rip"); expect(posts).toEqual([expect.objectContaining({ body: expect.objectContaining({ action: "hd" }) })]);
 });
 
+it("says why a clip could not be made that began and failed between two looks at the film", async () => {
+  const { clip, add } = finishedFilm();
+  data.jobs = data.jobs.filter(job => !["hd", "h2", "h3"].includes(job.id)) as never;
+  Object.assign(data.shots[1]!, { latestGenerationId: "gen-d2" }); Object.assign(data.shots[2]!, { latestGenerationId: "gen-d3" });
+  add({ ...clip("h2", "shot-2", "final", { draftSha256: "sha-d2" }), status: "running", result: null });
+  await mount(); await click("Board");
+  // The second shot's clip is done, and the third's was asked for and refused at once.
+  Object.assign(data.jobs.find(job => job.id === "h2")!, { status: "succeeded", result: { assetId: "file-h2", generationId: "gen-h2" } }); Object.assign(data.shots[1]!, { latestGenerationId: "gen-h2" });
+  add({ ...clip("h3-now", "shot-3", "final", { draftSha256: "sha-d3" }), createdAt: new Date(Date.now() + 500).toISOString(), status: "failed", result: null, error: { code: "credit", message: "You need more credit for this.", hint: "Add credit, then carry on." } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(text(view.root)).toContain("Shot 3: You need more credit for this.");
+  expect(dock()).toContain("Make it HD"); await primary(); expect(text(view.root)).toContain("Generate 1 HD video");
+});
+
 it("does not take a cut for the film once a shot was added to it", async () => {
   const { add, clip } = finishedFilm();
   data.shots = [...data.shots, { ...data.shots[0]!, id: "shot-4", index: 3, title: "Shot 4", prompt: "A gull", startImageAssetId: "start-4", latestGenerationId: null }] as never;

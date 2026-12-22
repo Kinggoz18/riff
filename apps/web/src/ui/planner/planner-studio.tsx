@@ -468,9 +468,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     // Work that was running here and failed says why. A shot's first clip says it on the shot's own card; a plan or a picture has
     // none, and a new take or an HD clip is behind the clip the shot still shows.
     const shotOf = (job: JobRow) => data.shots.find(shot => shot.id === job.payload.shotId);
-    const failed = data.jobs.find(job => job.status === "failed" && ["queued", "running"].includes(before.get(job.id) ?? "") && (job.kind !== "video" || (shotOf(job) && videoJobFor(data.jobs, shotOf(job)!.id, shotOf(job)!.latestGenerationId)?.id !== job.id)));
+    // Over since the last look: seen at work before, or begun and ended since this page opened.
+    const justEnded = (job: JobRow) => ["queued", "running"].includes(before.get(job.id) ?? "") || (!before.has(job.id) && Date.parse(job.createdAt) >= mountedAt.current - 1000);
+    const failed = data.jobs.find(job => job.status === "failed" && justEnded(job) && (job.kind !== "video" || (shotOf(job) && videoJobFor(data.jobs, shotOf(job)!.id, shotOf(job)!.latestGenerationId)?.id !== job.id)));
     if (failed) setError({ message: `${failed.kind === "video" ? `Shot ${shotOf(failed)!.index + 1}: ` : ""}${failed.error?.message ?? "That did not finish."}`, hint: failed.error?.hint ?? "Try again.", jobId: failed.id });
-    const finished = data.jobs.filter(job => job.status === "succeeded" && (["queued", "running"].includes(before.get(job.id) ?? "") || (!before.has(job.id) && Date.parse(job.createdAt) >= mountedAt.current - 1000)));
+    const finished = data.jobs.filter(job => job.status === "succeeded" && justEnded(job));
     if (!finished.length) return;
     // HD was chosen for one run. Once its film is joined, the dock goes back to what comes next: the film itself.
     if (finished.some(job => job.kind === "stitch" && job.payload.quality === "final")) { setRenderOutput(current => current === "hd" ? "draft" : current); setSkipPictures(false); }
