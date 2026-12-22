@@ -835,8 +835,9 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const unpictured = generation?.body.action === "render" ? allMissingPictures.filter(shot => generation!.estimate.shotIds?.includes(shot.id)) : [];
   // Another run of a finished film is a choice made in Plan options, never the next thing offered.
   const handOver = Boolean(filmAsset) && renderOutput === "draft" && !skipPictures && !again && !isPlanning && !shouldPicture;
-  // Why the button waits, said beside it: a tooltip alone never reaches a phone.
-  const waitsFor = !isPlanning && !busy && !running && !handOver ? generation?.issue ?? null : null;
+  // Why the button waits, said beside it: a tooltip alone never reaches a phone. It stays while a change is being saved, so the
+  // page does not move under an open menu.
+  const waitsFor = !isPlanning && !running && !handOver ? generation?.issue ?? null : null;
   const primaryEnabled = Boolean(generation && !generation.issue && !busy && !running && !confirm && !handOver);
   const primaryLabel = (() => {
     if (busy || running) {
