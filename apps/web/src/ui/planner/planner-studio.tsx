@@ -36,6 +36,8 @@ import { isBlockedShot, layoutPeople, samePerson,
   templatesForMedia,
   type BudgetCaps,
   type Estimate,
+  filmCut,
+  planHd,
   type Shot,
   DEFAULT_BUDGET,
   formatPrice,
@@ -188,6 +190,8 @@ type PlannerData = {
 
 const CAN_BLOCK = toolShown(deployment, "blocking");
 
+/** What the main button calls each step that is not a run of clips. */
+const STEP_WORD: Record<string, string> = { "missing-pictures": "Make pictures", voices: "Make voices", effects: "Make the sounds", music: "Make the music", "lip-sync": "Lip sync", stitch: "Join the cut" };
 const modelKey = (model: { provider: string; id: string } | null | undefined) => (model ? `${model.provider}:${model.id}` : "");
 /** A shot's settings on this model, or on the default with none. */
 function onModel(spec: Shot["spec"], pick: { provider: string; id: string } | null): Record<string, unknown> {
@@ -672,15 +676,19 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const stitchJobs = jobs.filter(job => job.kind === "stitch" && job.payload.shotIds?.join("|") === shots.map(shot => shot.id).join("|"));
   // A cut of chosen clips only is shown too, but only a cut of every shot unlocks HD.
   const shownStitchJobs = jobs.filter(job => job.kind === "stitch" && (job.payload.shotIds ?? []).length > 0 && (job.payload.shotIds ?? []).every(id => shots.some(shot => shot.id === id)));
-  const stitchJob = shownStitchJobs[0];
+  // The cut that is the film now: every shot, in order, on the clip it uses. One joined earlier is it again when a shot goes back
+  // to the clip that cut holds.
+  const filmNow = filmCut(shots, jobs);
+  const stitchJob = filmNow.current && stitchJobs[0]?.id === shownStitchJobs[0]?.id && stitchJobs[0]?.status === "succeeded" ? filmNow.current : shownStitchJobs[0];
   const clipShots = shots.filter(shot => videoJobFor(jobs, shot.id, shot.latestGenerationId)?.status === "succeeded");
   const joinList = clipShots.filter(shot => joinPicked.includes(shot.id));
   const stitchDone = stitchJob?.status === "succeeded";
   const stitchAsset = stitchJob?.result?.assetId;
-  // The newest cut is the HD film, made of the clips the shots still use: it is finished, so the dock hands it over.
-  const filmMade = stitchJob?.status === "succeeded" && stitchJob.payload.quality === "final" && stitchJobs[0]?.id === stitchJob.id
-    && shots.every(shot => { const clip = videoJobFor(jobs, shot.id, shot.latestGenerationId); return !clip || Date.parse(clip.createdAt) <= Date.parse(stitchJob.createdAt); });
-  const draftCut = stitchJobs.some((job) => job.status === "succeeded" && job.payload.quality !== "final");
+  // What comes next follows the film as it is: a shot made again since the join, or added, asks for the join again before HD.
+  const cutReady = filmNow.current !== null;
+  const filmAsset = filmNow.finished ? filmNow.current?.result?.assetId : undefined;
+  // Shots picked together are what the next run makes, also when every one of them has a clip and the cut is joined.
+  const again = multi.length > 1 && clipsReady;
   // Continue joins measured on the last joined cut that jump more than the limit, unless kept for this take.
   const jumps = stitchDone ? (stitchJob?.result?.joins ?? []).filter(row => {
     const shot = shots.find(item => item.id === row.shotId);
@@ -702,6 +710,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const remainingShots = targetIndex >= 0 ? shots.slice(targetIndex) : [];
   const canResumeTarget = Boolean(target && ((targetIndex === 0 && targetJob && jobNeedsYou(targetJob)) || (targetIndex > 0 && canResumeShot(target, data?.lastAssetId[shots[targetIndex - 1]!.id]) && (!targetJob || jobNeedsYou(targetJob)))));
   // Later shots that continue from this one start on its last frame, so a new take here leaves them out of step.
+  /** "Shot 2 has a new clip", "Shots 2 and 5 have new clips". */
+  function shotNumbers(ids: readonly string[]): string {
+    const n = ids.map(id => shots.findIndex(shot => shot.id === id) + 1);
+    return n.length === 1 ? `Shot ${n[0]} has a new clip` : `Shots ${n.slice(0, -1).join(", ")} and ${n.at(-1)} have new clips`;
+  }
   /** The shots a clip run makes, as its request names them. */
   function runShots(request: Record<string, unknown>): Shot[] {
     const body = request as { action?: string; shotId?: string; scope?: { kind: string; shotIds?: string[]; shotId?: string } };
@@ -725,7 +738,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   // With end pictures on, the shots that land on a pose get one once their start pictures exist, before any clip is made.
   const endsDue = (data?.sound?.endPicturesDue ?? []).filter(id => inScope.has(id));
   const shouldPicture = !isPlanning && !skipPictures && (missingPictures.length > 0 || endsDue.length > 0) && !clipsReady;
-  const effectiveRenderOutput = !skipPictures && renderOutput === "draft" && stitchDone ? "hd" : renderOutput;
+  const effectiveRenderOutput = !skipPictures && renderOutput === "draft" && cutReady && !again ? "hd" : renderOutput;
+  // HD makes the clips of the joined cut that are not in HD yet, and joins them with the ones that are.
+  const hd = planHd(shots, jobs);
+  const hdShots = hd.problem ? shots : shots.filter(shot => hd.make.includes(shot.id));
+  const hdKept = shots.length - hdShots.length;
   const sound = data?.sound ?? null;
   // Captions follow the film's setting, else its format's: the Watch preview and the joined cut agree.
   const captionsOn = sound?.captions ?? planTemplate(format)?.captions ?? false;
@@ -741,11 +758,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   // Lip sync comes after the voices and before HD: it runs on each talking shot's current clip, so a draft is checked with
   // its mouths synced, and HD (the last step) syncs its new clips again on its own.
   const lipSyncDue = Boolean(sound && voiceMode && (sound.lipSyncMissing ?? 0) > 0 && clipsReady && !voicesDue && !lipSyncRunning);
-  const resyncOnHd = sound?.lipSyncSynced ?? 0;
+  const resyncOnHd = Math.min(sound?.lipSyncSynced ?? 0, hdKept ? talkingShots.filter(shot => hdShots.includes(shot)).length : Infinity);
   // Paid extras are on unless turned off, and are switched where their price is shown, not in Plan options.
   const setExtra = (action: "set-effects" | "set-end-pictures", on: boolean) => { if (!data?.project) return; void sendJson("/api/planner", "POST", { action, projectId: data.project.id, on }).then(got => { if (!got.ok) setError({ message: got.message, hint: got.hint }); else void load(); }); };
   const extrasOff = [
-    sound && sound.effects === false && clipsReady && !stitchDone ? { id: "effects", action: "set-effects" as const, label: "Ambience and effects are" } : null,
+    sound && sound.effects === false && clipsReady && !cutReady ? { id: "effects", action: "set-effects" as const, label: "Ambience and effects are" } : null,
     sound && sound.endPictures === false && shots.length > 0 && !clipsReady ? { id: "end-pictures", action: "set-end-pictures" as const, label: "End pictures are" } : null,
   ].filter((row): row is NonNullable<typeof row> => Boolean(row));
   // A product brought on Home counts as added while it is being saved, so planning does not ask for one it already has.
@@ -778,28 +795,28 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     };
   } else if (shouldPicture) {
     generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} end ${endsDue.length === 1 ? "picture" : "pictures"}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${andList(peopleFirst.names)} first, then ${peopleFirst.then}.` : missingPictures.length ? (scopeKind === "all" ? "Makes the missing shot pictures before you make clips." : "") : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: { kind: "image", count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0, pictureCheck: true }, issue: !data?.canImage ? keyLine("Add an image key in Settings.") : null };
-  } else if (voicesDue && (clipsReady || sound!.canSpeak) && !stitchDone && renderOutput === "draft") {
+  } else if (voicesDue && (clipsReady || sound!.canSpeak) && !cutReady && renderOutput === "draft") {
     // Voices come before the clips: a talking shot is then made at its voice's length. Clips already made stay as they are.
     const unvoiced = sound!.voiceDefaults ?? 0;
     generation = { title: `Make ${sound!.voicesMissing} ${sound!.voicesMissing === 1 ? "voice line" : "voice lines"}`, detail: `One voice per line. ${clipsReady ? "The clips stay as they are." : "Each talking shot is then made as long as its voice."}${unvoiced ? ` ${unvoiced} ${unvoiced === 1 ? "line has" : "lines have"} no voice chosen and will use the speech model's default: choose one in Project, Cast.` : ""}`, body: { action: "voices", consent: voiceConsent }, estimate: { kind: "edit", op: "speech", count: sound!.voicesMissing, characters: sound!.voiceCharacters }, issue: !sound!.canSpeak ? keyLine("Add a speech key in Settings.") : null };
-  } else if (effectsDue && clipsReady && !stitchDone && renderOutput === "draft") {
+  } else if (effectsDue && clipsReady && !cutReady && !again && renderOutput === "draft") {
     const count = sound!.effectsMissing ?? 0;
     generation = { title: `Make ${count} ${count === 1 ? "sound" : "sounds"} for the silent clips`, detail: "Ambience and effects for clips with no sound of their own: one bed for each place, and each shot's own sound line. The clips stay as they are.", body: { action: "effects" }, estimate: { kind: "edit", op: "sfx", count, durationSec: Math.max(1, Math.round((sound!.effectsSeconds ?? count * 4) / Math.max(1, count))) }, issue: !sound!.canEffects ? keyLine("Add a sound effects key in Settings.") : null };
-  } else if (musicDue && clipsReady && !stitchDone && renderOutput === "draft") {
+  } else if (musicDue && clipsReady && !cutReady && !again && renderOutput === "draft") {
     generation = { title: "Make the music", detail: "One instrumental bed for the whole cut, from the format, the genre and the mood of the shots. It plays low under the voices. The clips stay as they are.", body: { action: "music" }, estimate: { kind: "edit", op: "music", count: 1, durationSec: Math.max(1, sound!.musicSeconds ?? 30) }, issue: !sound!.canMusic ? keyLine("Add a key for the music model in Settings.") : null };
-  } else if (lipSyncDue && renderOutput === "draft") {
+  } else if (lipSyncDue && !again && renderOutput === "draft") {
     const count = sound!.lipSyncMissing ?? talkingShots.length;
     generation = { title: `Lip sync ${count} talking ${count === 1 ? "shot" : "shots"}`, detail: "Syncs mouths on the current clips, then joins the cut again. Making it HD later syncs the HD clips again.", body: { action: "lip-sync", consent: voiceConsent }, estimate: { kind: "edit", op: "lipsync", count, durationSec: talkingShots.length ? Math.round(talkingShots.reduce((n, shot) => n + shot.durationSec, 0) / talkingShots.length) : 4 }, issue: !sound!.canLipSync ? keyLine("Add a lip sync key in Settings.") : null };
-  } else if (clipsReady && !stitchDone && renderOutput === "draft") {
-    generation = { title: "Join the cut", detail: "Joins the existing clips in shot order.", body: { action: "stitch" }, estimate: { kind: "stitch" }, issue: null };
+  } else if (clipsReady && !cutReady && !again && renderOutput === "draft") {
+    generation = { title: "Join the cut", detail: `${filmNow.changed.length ? `${shotNumbers(filmNow.changed)} since the last cut. ` : ""}Joins the clips in shot order.`, body: { action: "stitch" }, estimate: { kind: "stitch" }, issue: null };
   } else {
     if (effectiveRenderOutput === "draft") generation = { title: `Generate ${scopedShots.length ? `${scopedShots.length} ` : ""}draft ${scopedShots.length === 1 ? "video" : "videos"}`, detail: `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} Each shot makes one clip.`, body: { action: "render", scope: scopeKind === "selected" || scopeKind === "missing" ? { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } : scopeKind === "from" ? { kind: "from", shotId: selected?.id } : { kind: "all" }, confirmRerender: draftsStarted, generateAudio: nativeAudio && generateAudio }, estimate: videoEstimate(scopedShots), issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : scopedShots.length === 0 ? (scopeKind === "missing" ? "Every shot has a clip." : "Select a shot first.") : scopedShots.some(shot => !shot.prompt.trim()) ? "Add a prompt to every shot in this scope." : null };
-    else if (effectiveRenderOutput === "hd") generation = { title: `Generate ${shots.length ? `${shots.length} ` : ""}HD videos`, detail: `Makes each shot of your cut again in HD, then joins them.${resyncOnHd ? ` The ${resyncOnHd} lip-synced ${resyncOnHd === 1 ? "shot is" : "shots are"} synced again on ${resyncOnHd === 1 ? "its" : "their"} HD ${resyncOnHd === 1 ? "clip" : "clips"}, at the lip sync price.` : ""}`, body: { action: "hd", generateAudio: nativeAudio && generateAudio }, estimate: videoEstimate(shots, "hd"), issue: !data?.canHd ? keyLine("Add an HD video key in Settings.") : !draftCut ? "Join the draft clips before making HD." : !stitchJob?.approved ? "Use the cut in Review before making HD." : null };
+    else if (effectiveRenderOutput === "hd") generation = { title: `Generate ${hdShots.length ? `${hdShots.length} ` : ""}HD ${hdShots.length === 1 ? "video" : "videos"}`, detail: `${hdKept ? `Makes only what is not in HD yet, then joins it with the ${hdKept === 1 ? "clip that is" : `${hdKept} clips that are`}.` : "Makes each shot of your cut again in HD, then joins them."}${resyncOnHd ? ` The ${resyncOnHd} lip-synced ${resyncOnHd === 1 ? "shot is" : "shots are"} synced again on ${resyncOnHd === 1 ? "its" : "their"} HD ${resyncOnHd === 1 ? "clip" : "clips"}, at the lip sync price.` : ""}`, body: { action: "hd", generateAudio: nativeAudio && generateAudio }, estimate: videoEstimate(hdShots, "hd"), issue: !data?.canHd ? keyLine("Add an HD video key in Settings.") : hd.problem ? `${hd.problem.message} ${hd.problem.hint}` : !jobs.find(job => job.id === hd.cut.id)?.approved ? "Choose Use this take in Review first." : null };
     else if (effectiveRenderOutput === "pick") generation = { title: `Generate ${pickedList.length} selected ${pickedList.length === 1 ? "video" : "videos"}`, detail: "Makes a draft video for each shot you ticked. Shots you leave out keep their takes. A continue shot starts from the last frame of the shot before it.", body: { action: "render", scope: { kind: "shots", shotIds: pickedList.map(shot => shot.id) }, generateAudio: nativeAudio && generateAudio }, estimate: videoEstimate(pickedList), issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : pickedList.length === 0 ? "Tick the shots to generate." : pickedList.some(shot => !shot.prompt.trim()) ? "Add a prompt to every selected shot first." : pickedBusy ? "A selected shot is already rendering." : null };
     else if (effectiveRenderOutput === "reshoot") generation = { title: `Generate a new take for shot ${targetIndex + 1}`, detail: "Generates one new draft video for this shot using its saved references and current prompt.", body: { action: "reshoot", shotId: target?.id, generateAudio: nativeAudio && generateAudio }, estimate: { kind: "reshoot", jobId: targetJob?.status === "failed" ? targetJob.id : null, references: target?.references, startImageAssetId: target?.startImageAssetId, durationSec: target?.durationSec ?? 4, hasReferences: (target?.references.length ?? 0) > 0, hasAudio: nativeAudio && generateAudio }, issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : !target?.prompt.trim() || !targetJob || !["succeeded", "failed", "cancelled"].includes(targetJob.status) ? "Choose a finished or failed shot to reshoot." : null };
     else if (effectiveRenderOutput === "from") generation = { title: `Redo from shot ${targetIndex + 1}`, detail: `Makes new drafts for shot ${targetIndex + 1} and the ${remainingShots.length - 1} after it. Earlier shots keep their takes.`, body: { action: "render", scope: { kind: "from", shotId: target?.id }, generateAudio: nativeAudio && generateAudio }, estimate: videoEstimate(remainingShots), issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : !target?.prompt.trim() || remainingShots.some(shot => !shot.prompt.trim()) ? "Add a prompt to every remaining shot first." : !targetJob || !["succeeded", "failed", "cancelled"].includes(targetJob.status) ? "Choose a finished or failed shot to redo from." : null };
     else if (effectiveRenderOutput === "chain") generation = { title: `Redo shot ${targetIndex + 1} and what continues`, detail: `Makes new drafts for shot ${targetIndex + 1} and the ${dependentShots.length} after it that continue from it. Other shots keep their takes.`, body: { action: "render", scope: { kind: "chain", shotId: target?.id }, generateAudio: nativeAudio && generateAudio }, estimate: videoEstimate([...(target ? [target] : []), ...dependentShots]), issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : !target?.prompt.trim() || dependentShots.some(shot => !shot.prompt.trim()) ? "Add a prompt to every shot being redone first." : !targetJob || !["succeeded", "failed", "cancelled"].includes(targetJob.status) ? "Choose a finished or failed shot to redo." : null };
-    else if (effectiveRenderOutput === "resume") generation = { title: `Generate videos from shot ${targetIndex + 1}`, detail: `Resumes this shot and continues through ${remainingShots.length} remaining shots. Existing inputs and call caps still apply.`, body: { action: "resume", shotId: target?.id }, estimate: videoEstimate(remainingShots), issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : !canResumeTarget ? "Choose a stopped shot with the required starting frame." : remainingShots.some(shot => !shot.prompt.trim()) ? "Add a prompt to every remaining shot first." : null };
+    else if (effectiveRenderOutput === "resume") generation = { title: `Generate videos from shot ${targetIndex + 1}`, detail: `Starts again at this shot and goes on to the end, ${remainingShots.length} ${remainingShots.length === 1 ? "shot" : "shots"} in all. Earlier shots keep their takes.`, body: { action: "resume", shotId: target?.id }, estimate: videoEstimate(remainingShots), issue: !data?.canRender ? keyLine("Add a draft video key in Settings.") : !canResumeTarget ? "Choose a stopped shot with the required starting frame." : remainingShots.some(shot => !shot.prompt.trim()) ? "Add a prompt to every remaining shot first." : null };
     else generation = { title: `Generate a new score for shot ${targetIndex + 1}`, detail: "Uses AI to score the existing take again. The video is kept.", body: { action: "score-again" }, jobId: targetJob?.id, estimate: { kind: "qa" }, issue: !data?.canScore ? keyLine("Add a quality scoring key in Settings.") : !targetJob || targetJob.qa?.status !== "unreadable" ? "Choose a take whose score could not be read." : null };
   }
   // With the approval gate on, pictures and drafts wait for the film to be watched and approved in Watch.
@@ -813,7 +830,9 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   // The shots this run would make clips for with no picture to start from.
   const unpictured = generation?.body.action === "render" ? allMissingPictures.filter(shot => generation!.estimate.shotIds?.includes(shot.id)) : [];
   // Another run of a finished film is a choice made in Plan options, never the next thing offered.
-  const handOver = filmMade && renderOutput === "draft" && !isPlanning && !shouldPicture && Boolean(stitchAsset);
+  const handOver = Boolean(filmAsset) && renderOutput === "draft" && !skipPictures && !again && !isPlanning && !shouldPicture;
+  // Why the button waits, said beside it: a tooltip alone never reaches a phone.
+  const waitsFor = !isPlanning && !busy && !running && !handOver ? generation?.issue ?? null : null;
   const primaryEnabled = Boolean(generation && !generation.issue && !busy && !running && !confirm && !handOver);
   const primaryLabel = (() => {
     if (busy || running) {
@@ -835,7 +854,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     setScopeAsk(true);
   }
 
-  const scopeText = isPlanning ? `Plan from your ${pasted.kind === "script" ? "script" : "brief"}${shots.length ? " · replaces the shot list" : ""}` : renderOutput === "draft" && (generation?.body.action === "render" || generation?.body.action === "missing-pictures") ? draftScopeLine(scopeKind, scopedShots, shots.length).scope : renderOutput === "draft" || renderOutput === "hd" ? `Scope: whole sequence · ${shots.length} ${shots.length === 1 ? "shot" : "shots"}` : renderOutput === "pick" ? `Scope: ${pickedList.length} of ${shots.length} ${shots.length === 1 ? "shot" : "shots"} selected` : renderOutput === "chain" ? `Scope: shot ${targetIndex + 1} and the ${dependentShots.length} that continue` : (renderOutput === "resume" || renderOutput === "from") ? `Scope: shot ${targetIndex + 1} onward · ${remainingShots.length} ${remainingShots.length === 1 ? "shot" : "shots"}` : `Scope: shot ${targetIndex + 1} only`;
+  const scopeText = isPlanning ? `Plan from your ${pasted.kind === "script" ? "script" : "brief"}${shots.length ? " · replaces the shot list" : ""}` : renderOutput === "draft" && (generation?.body.action === "render" || generation?.body.action === "missing-pictures") ? draftScopeLine(scopeKind, scopedShots, shots.length).scope : effectiveRenderOutput === "hd" && hdKept ? `Scope: ${hdShots.length} of ${shots.length} shots, not in HD yet` : renderOutput === "draft" || renderOutput === "hd" ? `Scope: whole sequence · ${shots.length} ${shots.length === 1 ? "shot" : "shots"}` : renderOutput === "pick" ? `Scope: ${pickedList.length} of ${shots.length} ${shots.length === 1 ? "shot" : "shots"} selected` : renderOutput === "chain" ? `Scope: shot ${targetIndex + 1} and the ${dependentShots.length} that continue` : (renderOutput === "resume" || renderOutput === "from") ? `Scope: shot ${targetIndex + 1} onward · ${remainingShots.length} ${remainingShots.length === 1 ? "shot" : "shots"}` : `Scope: shot ${targetIndex + 1} only`;
   const readyDrafts = shots.filter(shot => videoJobFor(data?.jobs ?? [], shot.id, shot.latestGenerationId)?.status === "succeeded").length;
   const outputWord: Record<string, string> = { draft: "Draft clips", hd: "HD clips", pick: "Selected shots", reshoot: "New take", from: "Redo from here", chain: "Redo and what continues", resume: "Resume", score: "New score" };
   const moreOptions: Array<{ value: RenderOutput; label: string }> = [
@@ -948,7 +967,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       <div className="film-stat" data-over={filmOver?.many ? "" : undefined}><dt>Shots</dt><dd>{shots.length}</dd>{filmRange ? <small>{filmOver?.many ? "over " : held?.counted ? "of " : "usually "}{filmRange.shots}</small> : null}</div>
       <div className="film-stat" data-over={filmOver?.long ? "" : undefined}><dt>Length</dt><dd>{filmClock(filmTotal)}</dd>{filmRange ? <small>{filmOver?.long ? "over " : "of "}{filmRange.seconds}</small> : null}</div>
       {clipsReady ? null : <div className="film-stat"><dt>Drafts</dt><dd><PlannerPrice query={videoEstimate(shots)} compact /></dd><small>to finish</small></div>}
-      {filmMade || (stitchDone && renderOutput === "hd") ? null : <div className="film-stat"><dt>Then HD</dt><dd><PlannerPrice query={videoEstimate(shots, "hd")} compact /></dd><small>final cut</small></div>}
+      {filmNow.finished || (stitchDone && renderOutput === "hd") ? null : <div className="film-stat"><dt>Then HD</dt><dd><PlannerPrice query={videoEstimate(hdShots, "hd")} compact /></dd><small>final cut</small></div>}
       {data?.spent && data.spent.microUsd > 0 ? <div className="film-stat" data-film-spent=""><dt>Spent so far</dt><dd>{formatPrice(data.spent.microUsd)}</dd><small>{data.spent.estimated ? "estimated, in Planner" : "in Planner"}</small></div> : null}
       {allMissingPictures.length ? <div className="film-stat"><dt>Pictures</dt><dd>{allMissingPictures.length} to make</dd><small><PlannerPrice query={{ kind: "image", count: allMissingPictures.length, hasReferences: defaultRefs.length > 0, pictureCheck: true }} compact /> first</small></div> : null}
     </dl>
@@ -959,7 +978,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   </section> : null;
   const paidExtra = generation?.body.action === "effects" ? { id: "effects", action: "set-effects" as const, label: "ambience and effects", detail: "For clips with no sound of their own." }
     : generation?.body.action === "missing-pictures" && !missingPictures.length && endsDue.length ? { id: "end-pictures", action: "set-end-pictures" as const, label: "end pictures", detail: "A shot that ends on a pose gets a picture to land on." } : null;
-  const primaryTask = isPlanning ? "Plan the shots" : shouldPicture ? "Make pictures" : voicesDue && clipsReady && !stitchDone && renderOutput === "draft" ? "Make voices" : lipSyncDue && renderOutput === "draft" ? "Lip sync" : clipsReady && !stitchDone ? "Join the cut" : renderOutput === "draft" && stitchDone && !skipPictures ? "Make it HD" : outputWord[renderOutput] ?? "Draft clips";
+  // The button names the step it runs, which is the one shown with its price.
+  const primaryTask = isPlanning ? "Plan the shots" : STEP_WORD[String(generation?.body.action)] ?? (effectiveRenderOutput === "hd" && renderOutput === "draft" ? "Make it HD" : outputWord[renderOutput] ?? "Draft clips");
   const docPieces = pieces.length ? pieces : shots.map((shot, index) => ({ index, text: shot.prompt, label: `Scene ${index + 1}` }));
   const scriptRows = rowsOfScript(docPieces, shots.map(shot => shot.id), pieces.length ? savedScript?.madeFrom : undefined);
   const scriptLines = scriptRows.reduce((sum, row) => sum + Math.max(1, row.shots.length), 0);
@@ -1119,7 +1139,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       {stitchLine ? <p role="status" className="font-mono">{stitchLine}</p> : null}
       {cutSound.length ? <div role="status" data-cut-sound><p className="font-mono">Check the sound of this cut:</p>{cutSound.map(row => <p key={row.id} className="text-sm text-muted">{row.problem}</p>)}</div> : null}
     </Canvas>
-    <Dock variant="render" wrap>{replan && shots.length ? <p className="plan-replan-note" role="status">Re-plan needed<button type="button" className="btn-quiet" onClick={undoReplan}>Undo</button></p> : null}<p className="plan-dock-summary font-mono">{multi.length > 1 ? `${multi.length} of ` : ""}{shots.length} shots · {boardLength(multi.length > 1 ? played.filter(shot => multi.includes(shot.id)) : played)}{missingPictures.length ? ` · ${missingPictures.length} without a picture` : ""}</p><div className="kit-dock-actions" style={{ flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }}>{handOver ? <a className="btn-primary cut label plan-dock-primary" href={`/api/media/${stitchAsset}?download=1`} data-film-made="">Download the film</a> : <>{generation ? <PlannerPrice query={generation.estimate} compact extra={paidExtra?.label} /> : null}<button type="button" style={{ whiteSpace: "normal", maxWidth: "100%" }} className="btn-primary cut label plan-dock-primary" disabled={!primaryEnabled} title={generation?.issue ?? `${readyDrafts} drafts ready`} onClick={() => { askRun(); if (primaryTask === "Make it HD") { setSkipPictures(true); setRenderOutput("hd"); } }}>{busy || running ? "Working…" : <>Let it rip<span className="plan-dock-task"> · {primaryTask}</span></>}</button></>}{running ? <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={stopping} onClick={() => setStopAsk(true)}>{stopping ? "Stopping…" : "Stop"}</button> : null}</div></Dock>
+    <Dock variant="render" wrap>{replan && shots.length ? <p className="plan-replan-note" role="status">Re-plan needed<button type="button" className="btn-quiet" onClick={undoReplan}>Undo</button></p> : null}<p className="plan-dock-summary font-mono">{multi.length > 1 ? `${multi.length} of ` : ""}{shots.length} shots · {boardLength(multi.length > 1 ? played.filter(shot => multi.includes(shot.id)) : played)}{missingPictures.length ? ` · ${missingPictures.length} without a picture` : ""}{waitsFor ? <span className="plan-dock-waits" role="status" data-waits-for="">{waitsFor}</span> : null}</p><div className="kit-dock-actions" style={{ flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }}>{handOver ? <a className="btn-primary cut label plan-dock-primary" href={`/api/media/${filmAsset}?download=1`} data-film-made="">Download the film</a> : <>{generation ? <PlannerPrice query={generation.estimate} compact extra={paidExtra?.label} /> : null}<button type="button" style={{ whiteSpace: "normal", maxWidth: "100%" }} className="btn-primary cut label plan-dock-primary" disabled={!primaryEnabled} title={generation?.issue ?? `${readyDrafts} drafts ready`} onClick={() => { askRun(); if (primaryTask === "Make it HD") { setSkipPictures(true); setRenderOutput("hd"); } }}>{busy || running ? "Working…" : <>Let it rip<span className="plan-dock-task"> · {primaryTask}</span></>}</button></>}{running ? <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={stopping} onClick={() => setStopAsk(true)}>{stopping ? "Stopping…" : "Stop"}</button> : null}</div></Dock>
     <Inspector name={reviewCut && view === "watch" ? "Cut" : multi.length >= 2 ? `${multi.length} shots` : selected ? `Shot ${String(selected.index + 1).padStart(2, "0")}` : "Planner"}
       settings={multi.length >= 2 ? <BatchPanel count={multi.length} durationChoices={durationChoices} busy={busy} onClear={() => pickShots([])} onApply={patch => { for (const id of multi) if (data?.project) edits.enqueue(`${data.project.id}/${id}`, patch); setData(current => current ? { ...current, shots: current.shots.map(shot => multi.includes(shot.id) ? { ...shot, ...patch } : shot) } : current); return edits.flush(true); }} /> : selected ? <>
         <InspectorSection label="Prompt" summary={selected.prompt.slice(0, 48)} open={openSection === "prompt"}><div className="mt-4">

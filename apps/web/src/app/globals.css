@@ -1212,6 +1212,7 @@ a.history-row-cells:hover { background: var(--hover); }
   .plan-dock-summary { font-size: var(--fs-small); }
 }
 .plan-dock-summary { flex: 1; }
+.plan-dock-waits { display: block; color: var(--steel-text); font-size: var(--fs-small); }
 @media (max-width: 599px) { .plan-dock-task { display: none; } .plan-dock-primary { white-space: nowrap; } }
 
 /* Region typography is independent of legacy utility sizes. */

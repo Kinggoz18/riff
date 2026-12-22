@@ -268,17 +268,72 @@ it("says which later shots keep their takes only when the run leaves them out", 
   expect(text(view.root)).not.toContain("keeps its take");
 });
 
-it("hands over a film whose HD cut is made, with nothing more to pay, until a clip in it changes", async () => {
-  const at = (iso: string) => ({ createdAt: iso });
-  data.jobs = [{ id: "hd-cut", approved: false, kind: "stitch", status: "succeeded", payload: { shotIds: data.shots.map(shot => shot.id), quality: "final" }, result: { assetId: "hd-film" }, progress: null, error: null, ...at("2027-01-02T00:00:00.000Z") } as never, ...data.jobs.map(job => ({ ...job, ...at("2027-01-01T00:00:00.000Z") }))] as never;
-  await mount(); await click("Board");
-  const film = () => view.root.findAll(node => node.type === "a" && node.props["data-film-made"] !== undefined);
-  expect(film()[0]!.props.href).toBe("/api/media/hd-film?download=1");
+/** Three shots with a clip each, joined, all in HD: what the page holds once a film is finished. */
+function finishedFilm() {
+  const base = fixture().shots[0]!;
+  const clip = (id: string, shot: string, quality: string, extra: object = {}) => ({ id, kind: "video", status: "succeeded", createdAt: `2030-01-01T00:00:0${data.jobs.length}.000Z`, payload: { shotId: shot, quality, ...extra }, result: { assetId: `file-${id}`, generationId: `gen-${id}`, artifactSha256: `sha-${id}` }, progress: null, error: null });
+  const cut = (id: string, clips: string[], quality: string) => ({ id, kind: "stitch", status: "succeeded", approved: true, createdAt: `2030-01-01T00:00:0${data.jobs.length}.000Z`, payload: { projectId: "project-a", quality, shotIds: ["shot-1", "shot-2", "shot-3"], clips: clips.map((clipId, i) => ({ shotId: `shot-${i + 1}`, assetId: `file-${clipId}`, inMs: 0, outMs: null })) }, result: { assetId: `film-${id}` }, progress: null, error: null });
+  // The page lists jobs newest first.
+  const add = (job: object) => { data.jobs = [job, ...data.jobs] as never; };
+  const use = (n: number, clipId: string) => { Object.assign(data.shots[n - 1]!, { latestGenerationId: `gen-${clipId}` }); };
+  data.shots = [1, 2, 3].map(n => ({ ...base, id: `shot-${n}`, index: n - 1, title: `Shot ${n}`, prompt: `A boat ${n}` })) as never;
+  data.jobs = [];
+  for (const n of [1, 2, 3]) add(clip(`d${n}`, `shot-${n}`, "draft"));
+  add(cut("drafts", ["d1", "d2", "d3"], "draft"));
+  for (const n of [1, 2, 3]) { add(clip(`h${n}`, `shot-${n}`, "final", { draftSha256: `sha-d${n}` })); use(n, `h${n}`); }
+  add(cut("hd", ["h1", "h2", "h3"], "final"));
+  return { clip, cut, add, use };
+}
+const film = () => view.root.findAll(node => node.type === "a" && node.props["data-film-made"] !== undefined);
+
+it("hands over a finished film, with nothing more to pay", async () => {
+  finishedFilm(); await mount(); await click("Board");
+  expect(film()[0]!.props.href).toBe("/api/media/film-hd?download=1");
   expect(text(view.root)).not.toContain("Make it HD"); expect(text(view.root)).not.toContain("Then HD");
-  // HD again is still there for someone who asks for it, with its price.
+  // HD again, or drafts again, are still there for someone who asks for them, with their price.
   await generationOption("HD clips"); expect(film()).toEqual([]); expect(dock()).toContain("HD clips");
+  await generationOption("Draft clips"); expect(film()).toEqual([]); expect(dock()).toContain("Draft clips");
+});
+
+it("after a shot of a joined film is made again, joins it again before HD, then makes only that shot in HD", async () => {
+  const { clip, cut, add, use } = finishedFilm();
+  add(clip("d2b", "shot-2", "draft")); use(2, "d2b");
+  await mount(); await click("Board");
+  expect(film()).toEqual([]); expect(dock()).toContain("Join the cut");
+  await primary(); expect(text(view.root)).toContain("Shot 2 has a new clip since the last cut."); await click("Let it rip");
+  expect(posts.at(-1)!.body).toMatchObject({ action: "stitch" });
   await act(async () => view.unmount());
-  // A shot made again since: that film is no longer this one.
-  Object.assign(data.jobs.find(job => job.id === "video-shot-1")!, at("2027-01-03T00:00:00.000Z"));
-  await mount(); await click("Board"); expect(film()).toEqual([]); expect(dock()).toContain("Make it HD");
+
+  add(cut("again", ["h1", "d2b", "h3"], "draft")); posts = [];
+  await mount(); await click("Board"); expect(dock()).toContain("Make it HD");
+  await primary();
+  expect(text(view.root)).toContain("Generate 1 HD video"); expect(text(view.root)).toContain("Scope: 1 of 3 shots, not in HD yet");
+  expect(text(view.root)).toContain("Makes only what is not in HD yet, then joins it with the 2 clips that are.");
+  await click("Let it rip"); expect(posts).toEqual([expect.objectContaining({ body: expect.objectContaining({ action: "hd" }) })]);
+});
+
+it("does not take a cut for the film once a shot was added to it", async () => {
+  const { add, clip } = finishedFilm();
+  data.shots = [...data.shots, { ...data.shots[0]!, id: "shot-4", index: 3, title: "Shot 4", prompt: "A gull", startImageAssetId: "start-4", latestGenerationId: null }] as never;
+  await mount(); await click("Board"); expect(film()).toEqual([]); expect(dock()).toContain("Draft clips");
+  await primary(); expect(text(view.root)).toContain("Makes shot 4, which has no clip yet."); await click("Cancel");
+  await act(async () => view.unmount());
+  add(clip("d4", "shot-4", "draft")); Object.assign(data.shots[3]!, { latestGenerationId: "gen-d4" });
+  await mount(); await click("Board"); expect(dock()).toContain("Join the cut");
+});
+
+it("Let it rip makes the picked shots again, whatever the film is ready for next", async () => {
+  finishedFilm(); await mount(); await click("Board");
+  await press(boardShot(1)); await act(async () => { boardShot(2).props.onClick({ shiftKey: true }); });
+  expect(film()).toEqual([]); expect(dock()).toContain("Draft clips");
+  await primary(); expect(text(view.root)).toContain("Makes shots 1 and 2 only."); expect(text(view.root)).toContain("Finished shots in this scope will get new takes.");
+  await click("Let it rip"); expect(posts[0]!.body).toMatchObject({ action: "render", scope: { kind: "shots", shotIds: ["shot-1", "shot-2"] }, confirmRerender: true });
+});
+
+it("holds HD back while a shot uses a clip improved as a draft, and says how to have both", async () => {
+  const { add, clip, cut, use } = finishedFilm();
+  add(clip("i2", "shot-2", "draft", { improvedFrom: { jobId: "d2", change: "a calmer sea" } })); use(2, "i2"); add(cut("again", ["h1", "i2", "h3"], "draft"));
+  await mount(); await click("Board"); expect(dock()).toContain("Make it HD");
+  expect(text(view.root)).toContain("Shot 2 uses a clip with no draft to make HD from.");
+  expect(view.root.findAllByType("button").find(button => String(button.props.className).includes("plan-dock-primary"))!.props.disabled).toBe(true);
 });
