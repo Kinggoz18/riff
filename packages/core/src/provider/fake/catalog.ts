@@ -94,7 +94,10 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
   return schema;
 }
 
-/** Scripted listed rates for the fake catalog. A model without one here is priced at what its provider's page recorded. */
+/**
+ * Scripted listed rates for the fake catalog. Empty means no listed rate, except for a model that plans: that one is priced at
+ * what its provider's page recorded, so a plan has a price here too.
+ */
 const FAKE_RATES: Record<string, Record<string, string>> = {
   "alibaba/wan-3.0/reference-to-video": { usd_per_second_480p: "0.05", usd_per_second_720p: "0.10", usd_per_second_1080p: "0.20" },
   "bytedance/seedance-2.0-fast": { usd_per_second_480p: "0.07", usd_per_second_720p: "0.15" },
@@ -150,7 +153,7 @@ function modelFromPin(pin: PresetRow): CatalogModel {
     versionId: pin.version,
     schema,
     caps: capabilitiesFromSchema(schema, pin.id),
-    rates: FAKE_RATES[pin.id] ?? (pin.provider === "replicate" ? replicateListedRates(pin.id) : pin.provider === "fal" ? falListedRates(pin.id) : {}),
+    rates: FAKE_RATES[pin.id] ?? (pin.role !== "planner" ? {} : pin.provider === "replicate" ? replicateListedRates(pin.id) : pin.provider === "fal" ? falListedRates(pin.id) : {}),
     provider: pin.provider,
   };
 }
