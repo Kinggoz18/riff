@@ -50,17 +50,17 @@ export function takeTryThis() {
   }
 }
 
-/** The work's words, output and the shape, size and length it used go into Create's saved form, to be checked before anything is spent. */
+/** The work's words, output and the shape, size, length and style it used go into Create's saved form, to be checked before anything is spent. */
 function queueTryThis(prompt: string, create: NonNullable<Work["try"]["create"]>) {
   try {
     const raw = sessionStorage.getItem(FORM_KEY);
     const saved = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     const formats = saved.formats && typeof saved.formats === "object" ? (saved.formats as Record<string, Record<string, unknown>>) : {};
-    const { output, ...shape } = create;
+    const { output, stylePresetId, ...shape } = create;
     const format = { ...formats[output], ...shape };
     // Create keeps a saved format only when it is whole, so a partial one is left for Create's own default to fill.
     const whole = typeof format.aspectRatio === "string" && typeof format.resolution === "string";
-    sessionStorage.setItem(FORM_KEY, JSON.stringify({ ...saved, prompt, output, mode: "text", step: "shot", ...(whole ? { formats: { ...formats, [output]: format } } : {}) }));
+    sessionStorage.setItem(FORM_KEY, JSON.stringify({ ...saved, prompt, output, mode: "text", step: "shot", ...(stylePresetId ? { stylePresetId, overrideLook: true } : {}), ...(whole ? { formats: { ...formats, [output]: format } } : {}) }));
     sessionStorage.removeItem(START_KEY);
   } catch {
     /* storage blocked: Create opens with its current form */

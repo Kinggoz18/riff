@@ -54,6 +54,13 @@ it("Create takes ?try= off the address and fills the work's words and output, ke
   expect(store.has("riff.generate.start")).toBe(false);
 });
 
+it("a work made in a style pack opens Create in that pack, whatever look the project has", () => {
+  const drawn = WORKS.find((row) => row.try.create?.stylePresetId)!;
+  visit(tryThisHref(drawn));
+  takeTryThis();
+  expect(form()).toMatchObject({ prompt: drawn.prompt, stylePresetId: drawn.try.create!.stylePresetId, overrideLook: true });
+});
+
 it("an unknown work in ?try= is dropped from the address and changes nothing", () => {
   const replaced = visit("/generate?try=nope");
   takeTryThis();

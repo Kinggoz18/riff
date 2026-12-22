@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LOCAL, ONLINE, hiddenRouteTool } from "../deployment.js";
 import { modelLabel } from "../provider/model-label.js";
+import { STYLE_PACKS } from "../styles/packs.js";
 import { CATALOG, TOOLS, catalogById, catalogShown, catalogWorks, worksShown } from "./catalog.js";
 import { WORKS, WORK_BUDGET, madeLabel, workById, workClipUrl, workRatio } from "./works.js";
 import { workFacts } from "./work-facts.js";
@@ -62,6 +63,15 @@ describe("works in Explore", () => {
         expect(hiddenRouteTool(deployment, new URL(work.try.href, "http://x").pathname), `${deployment.name}: ${work.id}`).toBeNull();
         if (work.try.create) expect(work.try.href, work.id).toMatch(/^\/generate\b/);
       }
+    }
+  });
+
+  it("made in a style pack say so in their settings, and Try this opens that same pack", () => {
+    const labels = new Set(STYLE_PACKS.map((pack) => pack.label));
+    for (const work of WORKS.filter((row) => row.try.create)) {
+      const named = work.settings.filter((setting) => labels.has(setting));
+      const pack = STYLE_PACKS.find((row) => row.id === work.try.create!.stylePresetId);
+      expect(named, work.id).toEqual(work.try.create!.stylePresetId ? [pack?.label] : []);
     }
   });
 
