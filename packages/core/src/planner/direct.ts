@@ -116,7 +116,7 @@ const FEELING_TAIL = new RegExp(`\\s+(?:with|in|from|through|out of)\\s+(?:[\\w'
 const MICRO = /\b(?:teary|tearful|sobs?|sobbing|weeps?|weeping(?! (?:willow|fig))|nostrils?|micro-?expressions?|tension lines|wet eyes)\b|\b(?:in|into|through|back|sheds?|shedding|wip\w+|single|silent) (?:away |off |at )?(?:a |the |his |her |their |single |silent )*tears?\b(?! (?:the|a|an|it|them|open|off|up|apart|into|in (?:half|two))\b)|\btears? (?:well|roll|stream|track|run|fall|form|gather|glisten|spill|brim|slip|trac)\w*|\b(?:swallow(?:s|ing)?|gulp(?:s|ing)?)\b(?! (?:the|a|an|it|them|his|her|their|its|one|another|some|down|up|whole)\b)|\bthroat (?:tighten|bob|work|mov|catch|clos)\w*|\blump in (?:his|her|their) throat|\bblinks? (?:rapidly|slowly|back)|\beyes? (?:soften\w*|brighten\w*|moisten\w*|searching|crinkl\w*|(?:are )?(?:open and )?wet)\b|\bjaw (?:muscles?|flex\w*)|\bcorners? of (?:his|her|their|the) mouth/i;
 /** The same words of a thing are plain action or weather: a recipe that tears, a misty river, a leaf that trembles. They count only on a person. */
 const MICRO_ON_A_FACE = /\b(?:tears?|glisten\w*|welling|misty|redden\w*|trembl\w*|quiver\w*|twitch\w*)\b/i;
-const ON_A_FACE = /\b(?:eyes?|eyelids?|lashes|cheeks?|face|lips?|mouth|chin|jaw|brows?|eyebrows?|voice|hands?|fingers?|shoulders?)\b|\b(?:he|she|they)\s+(?:\w+ly\s+)?(?:trembl|quiver)/i;
+const ON_A_FACE = /\b(?:eyes?|eyelids?|lashes|cheeks?|face|lips?|mouth|chin|jaw|brows?|eyebrows?|voice|hands?|fingers?|fists?|grip|grasp|shoulders?)\b|\b(?:he|she|they)\s+(?:\w+ly\s+)?(?:trembl|quiver)/i;
 
 /** The first small piece of face acting a text asks for, read a clause at a time; null when there is none. */
 function smallActing(text: string): string | null {

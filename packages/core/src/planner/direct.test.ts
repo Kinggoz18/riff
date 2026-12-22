@@ -49,8 +49,7 @@ describe("the direction checks on a real plan", () => {
     for (const kind of ["feeling", "micro", "portrait", "sign", "slow", "pace", "eyeline", "alone"]) expect(after.filter((row) => row.kind === kind), kind).toEqual([]);
     const text = shots.map((row) => [row.prompt, row.motion, row.endState, row.blocking].join(" ")).join(" ");
     expect(text).not.toMatch(/Marco's Tacos|Lisa's Kitchen/);
-    // The paper that trembles in his grip is a thing in the picture; his jaw and eyes are not told to.
-    expect(text).not.toMatch(/\btears?\b|(?<!paper )trembl|glisten|vulnerab|defian|raw emotion/i);
+    expect(text).not.toMatch(/\btears?\b|trembl|glisten|vulnerab|defian|raw emotion/i);
     // Nobody moves slowly. The camera may: the last shot still pulls back slowly.
     expect(shots.map((row) => [row.motion, row.endState, row.blocking].join(" ")).join(" ")).not.toMatch(/\bslow(?:ly)?\b/i);
     expect(shots.flatMap((row) => row.prompt.match(/(?:\S+ ){2}slow(?:ly)?\b/gi) ?? [])).toEqual(["pulling back slowly"]);
@@ -285,6 +284,7 @@ describe("small face acting is taken out of faces, and never out of the story", 
     expect(plain("Mira stands by the truck. She wipes away a tear, then turns to the window.").prompt).toContain("She turns to the window.");
     expect(plain("The heron gulps, then folds its neck beside the old man.").prompt).toContain("The heron folds its neck beside the old man.");
     expect(plain("Mira grips the counter, her chin trembling, tears on her cheeks.").prompt).toMatch(/^Mira grips the counter\./);
+    expect(plain("Mira lifts the letter. The paper trembles in her grip.").prompt).not.toContain("trembl");
     expect(plain("Mira swallows hard, hands on her hips.").prompt).not.toMatch(/swallow|Mira hands/);
   });
   it("a style that draws its faces may act with them; footage may not", () => {
