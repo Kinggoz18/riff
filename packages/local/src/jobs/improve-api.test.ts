@@ -249,11 +249,12 @@ describe("versions of a shot", () => {
   });
 });
 
-// Every Improve a deployment shows starts in it. The online service hides the Planner, and its queue refuses the Planner's own
-// work by what it is for; Create's Improve and a take's Improve are not the Planner's and must start there as in the free app.
-describe("Improve in both deployments", () => {
-  for (const deployment of [LOCAL, ONLINE]) {
-    const name = deployment === LOCAL ? "the free app" : "the online service";
+// Every Improve a deployment shows starts in it. A service that leaves the Planner out refuses the Planner's own work at its
+// queue, by what it is for; Create's Improve and a take's Improve are not the Planner's and must start there as in the free app.
+const WITHOUT_PLANNER: Deployment = { ...ONLINE, tools: { ...ONLINE.tools, planner: "hidden" } };
+describe("Improve in every deployment", () => {
+  for (const [name, deployment] of [["the free app", LOCAL], ["the online service", ONLINE], ["a service without the Planner", WITHOUT_PLANNER]] as const) {
+    const planner = deployment.tools.planner === "on";
     it(`starts Create's Improve and a take's Improve in ${name}`, async () => {
       const { s, finished, deps } = await setup(deployment);
       try {
@@ -267,12 +268,12 @@ describe("Improve in both deployments", () => {
         expect((await enqueueImproveTake({ ...deps, ownerId: "local", groupId: "group_create", jobId: take.id, change: "warmer light" })).kind).toBe("edit");
       } finally { s.db.close(); }
     });
-    it(`${deployment === LOCAL ? "runs" : "refuses"} the Planner's own work in ${name}`, async () => {
+    it(`${planner ? "runs" : "refuses"} the Planner's own work in ${name}`, async () => {
       const { s, deps } = await setup(deployment);
       try {
         const shotImprove = enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_planner", prompt: "Maya holds up the phone Ends with: She smiles.", modelId: null, media: "video", shotId: "sht_a" });
         const plan = enqueuePlanJob({ ownerId: "local", body: { short: "A paper boat crosses a rainy city.", groupId: "group_planner", projectId: "prj_a", replace: true }, ...deps });
-        if (deployment === LOCAL) {
+        if (planner) {
           expect((await shotImprove).kind).toBe("plan");
           expect((await plan).kind).toBe("plan");
         } else {

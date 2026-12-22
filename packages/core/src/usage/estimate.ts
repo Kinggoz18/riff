@@ -206,7 +206,7 @@ const tokenCallUsd = (tariffs: Record<string, string> | undefined, bound: { inpu
 };
 
 /** The table with one model's call priced at another size. A model billed by the run, or not billed at all, is as it was. */
-function sizedCall(rates: RateTable, model: string, bound: { input: number; output: number }): RateTable {
+export function sizedCall(rates: RateTable, model: string, bound: { input: number; output: number }): RateTable {
   const row = rates[model];
   // A price for each run, where the page lists one, already stands over the tokens.
   if (!row || row.unit !== "run" || row.microUsd === null) return rates;

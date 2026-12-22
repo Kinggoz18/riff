@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -592,6 +592,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // An alternative made from a plan is made at lengths the model takes, so the list shows what will be rendered.
     const variantLimits = payload.baseShots?.length ? await videoDurationLimits(deps, job.ownerId, payload.references) : null;
 
+    // Writing a film's plan is a long call, priced on the page as one (`FILM_CALL_BOUND`): as much is set aside for it.
+    const wholeFilm = planJobTool(payload) === "planner" && payload.mode !== "improve";
     async function completeOnce(prompt: string, ask: Parameters<typeof buildPlanInput>[3] = {}) {
       const input = buildPlanInput(model.schema, prompt, model.versionId, ask);
       // A scene makes up to two calls in a row; each gets its own limit within what is left of the job, so a slow first answer
@@ -624,7 +626,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
               projectId: payload.projectId,
               caps: deps.settings.getBudget(),
               provider: pick.provider,
-              upToMicroUsd: listedCallCost({ pick, modelRates: model.rates }),
+              upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, ...(wholeFilm ? { tokens: FILM_CALL_BOUND.write } : {}) }),
             });
             return { id: row.id };
           },

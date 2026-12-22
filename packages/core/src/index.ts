@@ -64,6 +64,8 @@ export {
   priceCallPlan,
   listedRateFromRaw,
   lineCost,
+  sizedCall,
+  FILM_CALL_BOUND,
   DEFAULT_ESTIMATE_SETTINGS,
 } from "./usage/estimate.js";
 export type {

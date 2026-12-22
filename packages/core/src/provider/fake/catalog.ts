@@ -3,6 +3,7 @@ import { FAL_SCHEMA_SNAPSHOT } from "../fal/snapshot.js";
 import { REPLICATE_SCHEMA_SNAPSHOT } from "../replicate/snapshot.js";
 import { taskTwin, type CatalogModel, type ProviderKind } from "../models.js";
 import { cutoutModelFor } from "../../jobs/cutout.js";
+import { falListedRates, replicateListedRates } from "../listed-prices.js";
 import { providerPresets, type PresetRow } from "../presets.js";
 import { veoSchema, klingO3Schema, mediaVisionSchema, routerPinSchema, schemaForRole } from "./schemas.js";
 
@@ -93,7 +94,7 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
   return schema;
 }
 
-/** Scripted listed rates for the fake catalog. Empty means no listed rate. */
+/** Scripted listed rates for the fake catalog. A model without one here is priced at what its provider's page recorded. */
 const FAKE_RATES: Record<string, Record<string, string>> = {
   "alibaba/wan-3.0/reference-to-video": { usd_per_second_480p: "0.05", usd_per_second_720p: "0.10", usd_per_second_1080p: "0.20" },
   "bytedance/seedance-2.0-fast": { usd_per_second_480p: "0.07", usd_per_second_720p: "0.15" },
@@ -149,7 +150,7 @@ function modelFromPin(pin: PresetRow): CatalogModel {
     versionId: pin.version,
     schema,
     caps: capabilitiesFromSchema(schema, pin.id),
-    rates: FAKE_RATES[pin.id] ?? {},
+    rates: FAKE_RATES[pin.id] ?? (pin.provider === "replicate" ? replicateListedRates(pin.id) : pin.provider === "fal" ? falListedRates(pin.id) : {}),
     provider: pin.provider,
   };
 }

@@ -7,6 +7,7 @@ import {
   listedRateFromRaw,
   replicatePageTiers,
   RiffError,
+  sizedCall,
   usageFromPaid,
   type BilledCost,
   type ComputedCharge,
@@ -28,11 +29,14 @@ export type CallPriceInput = {
   billsInput?: boolean;
   /** Outputs one call makes, each billed in full (a sound model's samples, `outputsPerCall`). One when not given. */
   outputs?: number;
+  /** A call billed by the token that is longer than a usual one (planning a film): the most it reads and writes. */
+  tokens?: { input: number; output: number };
 };
 
 function priced(opts: CallPriceInput) {
   const rates = opts.modelRates ?? {};
-  const rate = listedRateFromRaw(opts.pick.id, rates, opts.resolution, opts.generateAudio);
+  const listed = listedRateFromRaw(opts.pick.id, rates, opts.resolution, opts.generateAudio);
+  const rate = opts.tokens ? sizedCall({ [opts.pick.id]: { ...listed, tariffs: rates } }, opts.pick.id, opts.tokens)[opts.pick.id]! : listed;
   // A call that makes several outputs bills each one's seconds: two 6-second samples are 12 seconds.
   const units = rate.unit === "run" ? 1 : (opts.units ?? 1) * (rate.unit === "second" ? Math.max(1, Math.floor(opts.outputs ?? 1)) : 1);
   // A voice billed by the character is recorded under the token unit, one to a character, as its provider counts them.

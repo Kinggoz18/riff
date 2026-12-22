@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ACTIVE_PROVIDER_KEY, LOCAL, ONLINE, picksForTier, type Deployment, type ImagePayload, type ModelRole, type PlanPayload, type QualityTier } from "@riff/core";
+import { ACTIVE_PROVIDER_KEY, FILM_CALL_BOUND, LOCAL, ONLINE, picksForTier, type Deployment, type ImagePayload, type ModelRole, type PlanPayload, type QualityTier } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
@@ -62,10 +62,12 @@ describe("the planner a film is made with", () => {
     s.db.close();
   });
 
-  /** Runs the queued plan job with the fake planner and says which model it was sent to. */
-  async function runsOn(services: ReturnType<typeof open>): Promise<string> {
+  /** Runs the queued plan job with the fake planner and says which model it was sent to, and what was set aside for each call. */
+  async function runsOn(services: ReturnType<typeof open>): Promise<{ model: string; held: Array<number | null | undefined> }> {
     const { s, dataDir } = services;
-    const asked: ModelRoles[] = [];
+    const asked: ModelRoles[] = [], held: Array<number | null | undefined> = [];
+    const reserve = s.ledger.reserve.bind(s.ledger);
+    s.ledger.reserve = (input) => { held.push(input.upToMicroUsd); return reserve(input); };
     const handler = createPlanHandler(() => ({
       sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository,
       usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256,
@@ -78,7 +80,7 @@ describe("the planner a film is made with", () => {
     const claimed = (await s.jobQueue.claim({ kinds: ["plan"] }))!;
     await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal).catch(() => undefined);
     s.db.close();
-    return asked[0]!.planner;
+    return { model: asked[0]!.planner, held };
   }
 
   it("writes the film's plan and improves its shots online, while Improve in Create stays on the level's own", async () => {
@@ -92,17 +94,25 @@ describe("the planner a film is made with", () => {
     const plan = online();
     const job = await enqueuePlanJob({ ownerId: "local", body: { short: "[plan] A paper boat crosses a rainy city.", groupId: "group_FILM" }, ...plan.deps });
     expect((job.payload as PlanPayload).mode).toBeUndefined();
-    expect(await runsOn(plan)).toBe(SOL);
+    const planned = await runsOn(plan);
+    expect(planned.model).toBe(SOL);
 
     const shot = online();
     const made = await addPlannerShot({ ownerId: "local", repository: shot.s.repository, prompt: "A paper boat turns in the gutter." });
     await enqueuePromptImprove({ ...shot.deps, ownerId: "local", projectId: made.projectId, groupId: "group_FILM", prompt: "A paper boat turns in the gutter.", modelId: null, media: "video", shotId: made.id });
-    expect(await runsOn(shot)).toBe(SOL);
+    const improved = await runsOn(shot);
+    expect(improved.model).toBe(SOL);
+    // Writing a film sets aside what the page prices it at, a long call's worth; one shot's words are a short call.
+    const cost = (bound: { input: number; output: number }) => 2 * bound.input + 10 * bound.output;
+    expect(planned.held.length).toBeGreaterThan(0);
+    expect(new Set(planned.held)).toEqual(new Set([cost(FILM_CALL_BOUND.write)]));
+    expect(improved.held[0]).toBeGreaterThan(0);
+    expect(improved.held[0]).toBeLessThan(cost(FILM_CALL_BOUND.write) / 2);
 
     const create = online();
     const other = await addPlannerShot({ ownerId: "local", repository: create.s.repository, prompt: "Anything." });
     await enqueuePromptImprove({ ...create.deps, ownerId: "local", projectId: other.projectId, groupId: "group_CREATE", prompt: "A paper boat in the rain.", modelId: null, media: "video" });
-    expect(await runsOn(create)).toBe(level);
+    expect((await runsOn(create)).model).toBe(level);
   });
 
   it("is what a plan is priced on, where the page says it is a film's", async () => {
@@ -113,6 +123,7 @@ describe("the planner a film is made with", () => {
     const film = await estimateFromQuery({ dataDir, settings: s.settings, query: { ...query, film: true } });
     const other = await estimateFromQuery({ dataDir, settings: s.settings, query });
     expect(film.lines[0]!.model).toBe("openai/gpt-5.6-sol");
+    expect(film.oneTake).toBeGreaterThan(0);
     expect(other.lines[0]!.model).not.toBe("openai/gpt-5.6-sol");
     s.db.close();
   });
