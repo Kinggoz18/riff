@@ -297,6 +297,20 @@ describe("the send follows the route", () => {
     t.s.db.close();
   }, 60_000);
 
+  it("a model picked on a shot counts at once, for its draft and its HD, and is never answered with the route it had before", async () => {
+    const t = setup(START_LIST);
+    const ask = { startFrame: true, references: [], durationSec: 6 };
+    const before = await routeShot(t.env, ask);
+    expect(before.model).toBe(START_LIST);
+    const picked = await routeShot(t.env, { ...ask, model: { provider: "replicate", id: "google/veo-3.1" } });
+    expect([picked.model, picked.via]).toEqual([FEW, "shot"]);
+    // A take made on a pick is finished on it, so its HD is routed, and priced, there and not on the Settings final model.
+    expect(picked.final?.model).toBe(FEW);
+    expect(before.final?.model).not.toBe(FEW);
+    expect((await routeShot(t.env, ask)).model).toBe(START_LIST);
+    t.s.db.close();
+  }, 60_000);
+
   it("a model picked on a shot that cannot make it is a problem on the shot, not a silent move to another model", async () => {
     const t = setup(START_LIST);
     // FEW makes 4, 6 or 8 s only; a 30 s shot is past its longest clip.

@@ -85,7 +85,7 @@ export async function routeShot(env: RouteEnv, ask: RouteAsk, clock: Clock = sys
   const roles = filledRoles(env.settings);
   const mode = env.settings.getRoutingMode();
   const keys = PROVIDER_KINDS.map((id) => (env.secrets.getText(id) ? id : "")).join(",");
-  const cacheKey = JSON.stringify([roles.videoPreview, mode, keys, ask.stylePresetId ?? null, ask.layout ?? null, ask.startFrame, ask.endFrame === true, ask.framesShowCast === true, ask.references.map((use) => `${use.role}:${use.source.type}:${use.source.id}`), ask.durationSec, ask.cut ?? "", ask.cameraPresetId ?? "", ask.generateAudio === true, ask.photoreal === true, ask.aspectRatio ?? "", ask.strictOutput === true, ask.faces === true, roles.videoFinal]);
+  const cacheKey = JSON.stringify([roles.videoPreview, mode, keys, ask.stylePresetId ?? null, ask.layout ?? null, ask.startFrame, ask.endFrame === true, ask.framesShowCast === true, ask.references.map((use) => `${use.role}:${use.source.type}:${use.source.id}`), ask.durationSec, ask.cut ?? "", ask.cameraPresetId ?? "", ask.generateAudio === true, ask.photoreal === true, ask.aspectRatio ?? "", ask.strictOutput === true, ask.faces === true, roles.videoFinal, ask.model ? encodeRolePick(ask.model.provider, ask.model.id) : ""]);
   const hit = recent.get(cacheKey);
   if (hit && clock.now() - hit.at < RECENT_MS) return hit.route;
   const route = await decide(env, ask, roles, mode);
@@ -144,11 +144,12 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   const problem = !ask.layout && longest !== null && ask.durationSec > longest
     ? { message: `${shortModelName(checked.model)} makes clips up to ${longest} s; this shot is ${ask.durationSec} s.`, fix: `Make it ${longest} s, or split it into two shots.` }
     : null;
-  // HD is made on the model the route froze for it (auto, layout) or the Settings final model, checked for the same inputs.
+  // HD is made on the model the route froze for it (auto, layout), on the shot's own model where the person picked one (a take
+  // made on a pick is finished on it), or on the Settings final model, checked for the same inputs.
   // What differs from the draft is said now, on the shot, not first in the HD confirmation.
   let final: ShotRoute["final"] = null;
   try {
-    const hd = await review(via === "settings" ? null : autoFinal, "final");
+    const hd = await review(via === "shot" ? override : via === "settings" ? null : autoFinal, "final");
     const hdLongest = hd.limits.output.max ?? (hd.limits.output.durations.length ? Math.max(...hd.limits.output.durations) : null);
     const hdName = shortModelName(hd.model);
     const note = !ask.layout && hdLongest !== null && ask.durationSec > hdLongest ? `HD on ${hdName} makes clips up to ${hdLongest} s; this shot is ${ask.durationSec} s.`
