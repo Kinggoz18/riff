@@ -172,6 +172,7 @@ export function parseWorld(raw: unknown): ProjectWorld {
     ...(Object.keys(memory.sceneNotes).length ? { sceneNotes: memory.sceneNotes } : {}),
     ...(parseSound(rec.sound) ? { sound: parseSound(rec.sound)! } : {}),
     ...(rec.multiShotClips === true ? { multiShotClips: true } : {}),
+    ...(typeof rec.stoppedAt === "string" && Number.isFinite(Date.parse(rec.stoppedAt)) ? { stoppedAt: rec.stoppedAt } : {}),
     ...(rec.endPictures === false ? { endPictures: false } : {}),
     ...(rec.approveFilm === true ? { approveFilm: true } : {}),
     ...(typeof rec.filmApproved === "string" && rec.filmApproved.length <= 80 ? { filmApproved: rec.filmApproved } : {}),
@@ -199,6 +200,7 @@ export function worldToJson(world: {
   memory?: ProjectMemory;
   sound?: ProjectSound;
   multiShotClips?: boolean;
+  stoppedAt?: string;
   endPictures?: boolean;
   approveFilm?: boolean;
   filmApproved?: string;
@@ -210,6 +212,7 @@ export function worldToJson(world: {
     ...(world.keptJoins?.length ? { keptJoins: world.keptJoins } : {}),
     ...(world.sound ? { sound: world.sound as unknown as Json } : {}),
     ...(world.multiShotClips ? { multiShotClips: true } : {}),
+    ...(world.stoppedAt ? { stoppedAt: world.stoppedAt } : {}),
     ...(world.endPictures === false ? { endPictures: false } : {}),
     ...(world.approveFilm ? { approveFilm: true } : {}),
     ...(world.filmApproved ? { filmApproved: world.filmApproved } : {}),

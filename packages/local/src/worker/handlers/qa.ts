@@ -58,6 +58,7 @@ import { keepBestTake } from "../../qa/keeper.js";
 import { trimDeadTime } from "../../qa/trim.js";
 import { checkFraming } from "../../qa/framing.js";
 import { takePromptCap } from "../../jobs/prompt-cap.js";
+import { stoppedRun } from "../../jobs/stale-run.js";
 import { describeVision, visionModelInfo } from "../../vision/describe.js";
 import { extractFramesAt, extractPercentFrames, QA_FRAME_PERCENTS } from "../../ffmpeg/stills.js";
 import { measureClip } from "../../ffmpeg/measures.js";
@@ -296,7 +297,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       const hasIdentityWarning = source?.kind === "recast" && Object.values(decisions ?? {}).some((piece) => piece.replacementReview?.state === "review" || (piece.identityCheck?.decision && piece.identityCheck.decision.status !== "pass"));
       if (hasIdentityWarning && status !== "unreadable") status = "held";
       const projectId = typeof generation.params.projectId === "string" ? generation.params.projectId : null;
-      if (status === "fail" && qa.autoReshoot && payload.take <= qa.maxReshoots) {
+      if (status === "fail" && qa.autoReshoot && payload.take <= qa.maxReshoots && !(source && await stoppedRun(source, deps.repository))) {
         const caps = deps.settings.getBudget();
         const jobUsed = await deps.ledger.openCount({ jobId: payload.sourceJobId, kind: "call" });
         const projectUsed = projectId ? await deps.ledger.openCount({ projectId, kind: "call" }) : 0;

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { filmCut, picksForTier, type Job, type StitchPayload, type VideoPayload } from "@riff/core";
+import { filmCut, picksForTier, type ClaimedJob, type Job, type StitchPayload, type VideoPayload } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -14,6 +14,7 @@ import { enqueueRenderScope } from "./plan-api.js";
 import { addPlannerShot } from "./shot-authoring.js";
 import { enqueuePlannerHd, enqueueStitchJob, reconcilePlannerFinals } from "./stitch-api.js";
 import { forgetRoutes } from "./shot-route.js";
+import { stopPlannerWork } from "./stop-work.js";
 
 /** A film of three shots, taken from its drafts to HD with the fake provider: one from a picture, one that carries on from it, one from its words alone. */
 const dirs: string[] = [];
@@ -45,8 +46,8 @@ async function setup() {
   const jobs = async () => (await s.jobQueue.list({ ownerId: "local" }, { limit: 200 })).items;
   const shots = async () => (await s.repository.listShots(projectId, { limit: 50 })).items;
   /** Runs the clip that is waiting, which may start the next one. */
-  async function clip(): Promise<Job<VideoPayload>> {
-    const claimed = (await s.jobQueue.claim({ kinds: ["video"] }))!;
+  const clip = async () => finish((await s.jobQueue.claim({ kinds: ["video"] }))!);
+  async function finish(claimed: ClaimedJob): Promise<Job<VideoPayload>> {
     const result = await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal);
     await s.jobQueue.complete(claimed.id, claimed.claimToken, result as never);
     return (await s.jobQueue.get(claimed.id)) as Job<VideoPayload>;
@@ -67,7 +68,7 @@ async function setup() {
   }
   const told = (list: Array<Job<VideoPayload>>) => list.map((job) => [job.payload.shotId, job.payload.quality]);
   const fileOf = (job: Job | undefined) => (job?.result as { assetId?: string } | undefined)?.assetId;
-  return { s, common, projectId, ferry, passes, night, jobs, shots, clip, clips, joined, told, fileOf };
+  return { s, common, projectId, ferry, passes, night, jobs, shots, clip, clips, finish, joined, told, fileOf };
 }
 
 describe("a film from its drafts to HD, and one shot changed after it", () => {
@@ -161,6 +162,32 @@ describe("a film from its drafts to HD, and one shot changed after it", () => {
     expect(film.payload.clips!.map((clip) => clip.assetId)).toEqual([first, ...rest].map(t.fileOf));
     expect(filmCut(await t.shots(), await t.jobs())).toMatchObject({ current: { id: film.id }, finished: true });
     await expect(enqueuePlannerHd({ ...common, projectId })).rejects.toThrow("Every clip in this film is in HD already.");
+    t.s.db.close();
+  }, 120_000);
+
+  it("ends the run when the person presses Stop: the clip being made finishes, and no other is started or paid for", async () => {
+    const t = await setup();
+    const { common, projectId, ferry, passes, night } = t;
+    /** Stop, pressed while a clip is being made. */
+    const stopWhileMaking = async () => { const claimed = (await t.s.jobQueue.claim({ kinds: ["video"] }))!; await new Promise((done) => setTimeout(done, 5)); const stopped = await stopPlannerWork({ ownerId: "local", projectId, queue: t.s.jobQueue, repository: t.s.repository }); await new Promise((done) => setTimeout(done, 5)); return { stopped, made: await t.finish(claimed) }; };
+
+    // Drafts: the second shot carries on from the first, so it is only asked for when the first is done.
+    await enqueueRenderScope({ ...common, projectId, scope: { kind: "all" }, joinAfter: false });
+    const draft = await stopWhileMaking();
+    expect([draft.stopped, draft.made.status]).toEqual([1, "succeeded"]);
+    expect(await t.clips()).toEqual([]);
+    // Asked for again, the shots that are missing are made, and the run goes on to its end.
+    await enqueueRenderScope({ ...common, projectId, scope: { kind: "shots", shotIds: [ferry, passes, night].filter((id) => id !== draft.made.payload.shotId) }, joinAfter: false });
+    await t.clips(); await enqueueStitchJob({ ...common, projectId }); await t.joined();
+
+    // HD, one shot after another: stopped at the first, the other two are neither made nor joined.
+    await enqueuePlannerHd({ ...common, projectId });
+    const hd = await stopWhileMaking();
+    expect([hd.made.payload.shotId, hd.made.payload.quality]).toEqual([ferry, "final"]);
+    expect(await t.clips()).toEqual([]);
+    expect(await reconcilePlannerFinals({ ...common })).toBe(0);
+    await enqueuePlannerHd({ ...common, projectId });
+    expect(t.told(await t.clips())).toEqual([[passes, "final"], [night, "final"]]);
     t.s.db.close();
   }, 120_000);
 });

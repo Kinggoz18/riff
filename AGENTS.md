@@ -44,6 +44,7 @@ The same code also runs Riff's paid online service. The free app and the online 
 | Fake provider and recorded fixtures | `packages/core/src/provider/fake/`, `packages/core/src/provider/fixtures/` |
 | Prompt and length fallbacks | `packages/core/src/jobs/limits.ts` |
 | A planned shot's prompt room | `packages/core/src/planner/room.ts` (`shotPromptRoom`) |
+| A film's joined cut: what is still in it, and what HD has left to make | `packages/core/src/planner/cut.ts` (`filmCut`, `planHd`) |
 | Kinds of film (formats) | `packages/core/src/planner/templates.ts` (`PLAN_TEMPLATES`) |
 | Style packs | `packages/core/src/styles/profile.ts` (`StyleProfile`) |
 | Free app and online service settings | `packages/core/src/deployment.ts` (`LOCAL`, `ONLINE`, chosen by `RIFF_DEPLOYMENT`) |

@@ -62,6 +62,8 @@ export type ProjectWorld = {
   sound?: import("./planner/world.js").ProjectSound;
   /** Draw a run of blocked shots in one place as one layout clip with cuts, on routes that follow cuts. Off when absent. */
   multiShotClips?: boolean;
+  /** When the person last pressed Stop in this short. Work asked for before it finishes what is running and starts nothing more. */
+  stoppedAt?: string;
   /** Make an end picture for each shot that ends on a pose, from its start picture, when the draft model takes a last frame. On unless the person turned it off where its price is shown: only `false` is saved. */
   endPictures?: boolean;
   /** Pictures and drafts wait until the person approves the free animatic of the film as it is now. Off when absent. */

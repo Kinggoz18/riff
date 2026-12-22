@@ -1507,17 +1507,7 @@ async function runPlannerStep(body: {
   if (action === "use-picture") return rt.useShotPicture({ ownerId: user.id, shotId, assetId: typeof body.assetId === "string" ? body.assetId : null, confirmHardCut: body.confirmHardCut === true, repository: s.repository });
   if (action === "set-defaults") return rt.setPlannerDefaults({ ownerId: user.id, projectId, references: body.defaults?.references ?? [], stylePresetId: body.defaults?.stylePresetId ?? null, apply: body.defaults?.apply === true, repository: s.repository });
   if (action === "stop-all") {
-    // Everything queued or running in this short. Only the queued ones are cancelled; a running job finishes (the queue leaves it alone).
-    const project = await rt.findPlannerProject(s.repository, user.id, projectId);
-    if (!project) return { stopped: 0 };
-    const all: Job[] = [];
-    let cursor: string | undefined;
-    do { const page = await s.jobQueue.list({ ownerId: user.id }, { limit: 200, cursor }); all.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
-    const mine = new Set(all.filter(job => plannerProjectOf(job.payload) === project.id).map(job => job.id));
-    const active = all.filter(job => (job.status === "queued" || job.status === "running") && (mine.has(job.id) || mine.has((job.payload as { sourceJobId?: string }).sourceJobId ?? "")));
-    const queued = active.filter(job => job.status === "queued");
-    for (const job of queued) await s.jobQueue.cancel(job.id);
-    return { stopped: queued.length };
+    return { stopped: await rt.stopPlannerWork({ ownerId: user.id, projectId, queue: s.jobQueue, repository: s.repository }) };
   }
   if (action === "delete-project") {
     // Removes the plan, its shots and its edit history. Pictures and clips stay in Library.
