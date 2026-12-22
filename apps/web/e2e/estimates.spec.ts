@@ -1,7 +1,7 @@
 import { seedCreateDraft } from "./create-fixture";
 import { expect, test, type Page } from "./test";
 import { readFileSync } from "node:fs";
-import { createReview, createSection, expectSpent, shotDir, snap } from "./shot";
+import { closeCreateInspector, createReview, createSection, expectSpent, shotDir, snap } from "./shot";
 import { wipeUsageEntries } from "./wipe-usage";
 
 const dir = shotDir("estimates");
@@ -127,6 +127,7 @@ test("a take from an uploaded picture is priced, and naming the cast never holds
     await page.goto("/generate?mode=image");
     await createSection(page, "Frames");
     await page.getByLabel("Start frame file", { exact: true }).setInputFiles(picture);
+    await closeCreateInspector(page);
     await page.getByLabel("Prompt", { exact: true }).fill("Mara waits at the window.");
     // A start picture is a picture, not a clip that may be billed by the second.
     await expect(page.locator(".create-compose-action [data-price-line]")).toContainText("$0.20", { timeout: 20_000 });
