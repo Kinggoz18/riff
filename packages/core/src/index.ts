@@ -674,6 +674,7 @@ export { FAL_PAGE_BASE, falPageRates, falRatesFromNote, parseFalModelPage, readF
 export { FAL_PAGE_RATES, FAL_PAGE_READ_ON } from "./provider/fal/page-rates.js";
 export { REPLICATE_SCHEMA_SNAPSHOT } from "./provider/replicate/snapshot.js";
 export { shotPlaces, settingWithPlace } from "./planner/shot-place.js";
+export { filmCut, planHd, type CutJob, type CutShot, type FilmCut, type HdPlan } from "./planner/cut.js";
 export { requiredSettingFrom, withRequiredSettings, settingLearned, resetRequiredSettingsForTests, type RequiredSetting } from "./provider/required-settings.js";
 export { BEAT_SEC, beatSeconds, orderedMotion, motionLine, crowdedNote } from "./planner/beats.js";
 export { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./planner/words.js";

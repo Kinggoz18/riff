@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { PEOPLE_APART_LINE, LINE_BREATH_MS, parseWorld, picksForTier, resolveRole, type CastItem, type EditPayload, type ImagePayload, type ProviderClient, type StitchFrozenClip } from "@riff/core";
+import { PEOPLE_APART_LINE, LINE_BREATH_MS, parseWorld, picksForTier, planHd, resolveRole, type CastItem, type EditPayload, type ImagePayload, type ProviderClient, type StitchFrozenClip } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -14,7 +14,7 @@ import { addPlannerShot } from "./shot-authoring.js";
 import { approvePlannerFilm, enqueueShotOne, setApproveFilm, setPlannerSound } from "./plan-api.js";
 import { endPicturesDue, endStateOf, enqueueEndPicture, setEndPictures, continueAfterCastSheets, continueAfterPlaceLeads, enqueueMissingPictures, enqueueShotPicture, enqueueShotPreview, SAME_PLACE } from "./shot-pictures.js";
 import { bindCastSheet, castSheetPrompt, enqueueCastSheets } from "./cast-sheets.js";
-import { endCardStart, END_CARD_MIN_MS, effectsStatus, enqueuePlannerEffects, enqueuePlannerLipSync, enqueuePlannerVoices, lipSyncChosen, lipSyncSources, lipSyncStatus, lipSyncedClips, plannerTracks, voiceLines, voiceStatus, withPlannerText, EFFECTS_VOLUME, SPLIT_LEAD_MS, lipSyncWouldRun } from "./planner-sound.js";
+import { endCardStart, END_CARD_MIN_MS, effectsStatus, enqueuePlannerEffects, enqueuePlannerLipSync, enqueuePlannerVoices, lipSyncChosen, lipSyncStatus, lipSyncedClips, plannerTracks, voiceLines, voiceStatus, withPlannerText, EFFECTS_VOLUME, SPLIT_LEAD_MS, lipSyncWouldRun } from "./planner-sound.js";
 import { duckUnderVoices } from "../ffmpeg/stitch.js";
 import { enqueueFinalStitch, enqueueStitchJob, rejoinAfterLipSync } from "./stitch-api.js";
 
@@ -332,7 +332,7 @@ describe("formats: voice track and mix", () => {
     const draft = await media("ast_DRAFT", "video", 4);
     await s.repository.saveGeneration({ id: "gen_d", ownerId: "local", kind: "video", prompt: "x", model: "fake", params: { quality: "draft" }, references: [], jobId: null, outputAssetId: draft, seed: null, createdAt: NOW });
     await s.repository.updateShot(shot.id, { latestGenerationId: "gen_d" } as never);
-    await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "formats", payload: { projectId: shot.projectId, shotId: shot.id, quality: "draft" } as never, idempotencyKey: "draft-test", timeoutMs: 1000, maxAttempts: 1 });
+    const drafted = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "formats", payload: { projectId: shot.projectId, shotId: shot.id, quality: "draft" } as never, idempotencyKey: "draft-test", timeoutMs: 1000, maxAttempts: 1 });
     await finish("video", { assetId: draft, generationId: "gen_d" });
     const shots = [(await s.repository.getShot(shot.id))!];
     expect((await lipSyncStatus({ ownerId: "local", project, shots, queue: s.jobQueue })).missing.map((row) => [row.clipAssetId, row.hd])).toEqual([[draft, false]]);
@@ -347,7 +347,9 @@ describe("formats: voice track and mix", () => {
     expect(cut.payload.clips!.map((clip) => clip.assetId)).toEqual([syncedDraft]);
     expect(cut.payload.clips![0]!.volume).toBe(0);
     expect((cut.payload.music ?? []).map((row) => [row.role, row.assetId, row.startMs])).toEqual([["voice", voice, LINE_BREATH_MS]]);
-    expect(await lipSyncSources(s.jobQueue, "local", project.id)).toEqual(new Map([[syncedDraft, draft]]));
+    // HD of that cut is made from the draft behind the synced clip.
+    const jobs = (await s.jobQueue.list({ ownerId: "local" }, { limit: 50 })).items.map((job) => (job.id === cut.id ? { ...job, status: "succeeded" } : job));
+    expect(planHd([{ id: shot.id, latestGenerationId: "gen_d" }], jobs)).toMatchObject({ run: [{ shotId: shot.id, draftJobId: drafted.id }] });
     // HD makes a new clip: it is the one due now, and a lip sync of it that failed is not started again on its own.
     const hd = await media("ast_HD", "video", 4);
     await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "formats", payload: { projectId: shot.projectId, shotId: shot.id, quality: "final" } as never, idempotencyKey: "hd-test", timeoutMs: 1000, maxAttempts: 1 });

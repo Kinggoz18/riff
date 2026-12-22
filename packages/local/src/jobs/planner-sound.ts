@@ -503,16 +503,6 @@ export async function enqueuePlannerLipSync(opts: SoundOpts & { /** Riff syncing
   return out;
 }
 
-/** The original clip a lip-synced clip was made from, so a cut of synced clips still names its drafts and HD clips. */
-export async function lipSyncSources(queue: JobQueue, ownerId: string, projectId: string): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  for (const job of await plannerEdits(queue, ownerId, projectId)) {
-    const made = (job.result as EditResult | null | undefined)?.assetId;
-    if (job.status === "succeeded" && job.payload.planner?.use === "lipsync" && made && job.payload.assetId) out.set(made, job.payload.assetId);
-  }
-  return out;
-}
-
 /** Each clip (draft or HD) that has a finished lip sync, swapped for the synced clip. */
 export async function lipSyncedClips(opts: { ownerId: string; projectId: string; queue: JobQueue; clips: StitchFrozenClip[] }): Promise<{ clips: StitchFrozenClip[]; /** Shots whose synced clip carries its own voice (synced before voices were placed). */ synced: Set<string>; /** Shots whose voice was placed in the clip: where it starts. The clip is muted and the voice plays from the voice track, like every other voice. */ placed: Map<string, number> }> {
   const jobs = await plannerEdits(opts.queue, opts.ownerId, opts.projectId);

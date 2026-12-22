@@ -15,6 +15,7 @@ import {
   type HdRun,
   type StitchFrozenClip,
   markContinueJoins,
+  planHd,
   type DeliveryCanvas,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -22,7 +23,7 @@ import type { SettingsStore } from "../settings/settings-store.js";
 import type { GateStore } from "../ledger/gates.js";
 import { findPlannerProject } from "./plan-api.js";
 import { enqueueVideoJob } from "./video-api.js";
-import { lipSyncedClips, lipSyncSources, plannerMix, plannerTracks, soundKey, withPlannerText } from "./planner-sound.js";
+import { lipSyncedClips, plannerMix, plannerTracks, soundKey, withPlannerText } from "./planner-sound.js";
 
 async function allShots(repository: Repository, projectId: string): Promise<Shot[]> {
   const items: Shot[] = [];
@@ -36,7 +37,7 @@ async function allShots(repository: Repository, projectId: string): Promise<Shot
   return items;
 }
 
-async function allJobs(queue: JobQueue, ownerId: string, kind: Array<"video" | "stitch">): Promise<Job[]> {
+async function allJobs(queue: JobQueue, ownerId: string, kind: Array<"video" | "edit" | "stitch">): Promise<Job[]> {
   const items: Job[] = [];
   let cursor: string | undefined;
   for (;;) {
@@ -166,31 +167,20 @@ export async function enqueuePlannerHd(opts: {
   const project = await findPlannerProject(opts.repository, opts.ownerId, opts.projectId);
   if (!project) throw invalidInput("Plan the shots first.", "");
   const shots = await allShots(opts.repository, project.id);
-  const jobs = await allJobs(opts.queue, opts.ownerId, ["video", "stitch"]);
-  const draftCut = jobs.find(job => job.kind === "stitch" && job.status === "succeeded" && (job.payload as StitchPayload).projectId === project.id && (job.payload as StitchPayload).quality !== "final");
-  if (!draftCut) throw invalidInput("Stitch the drafts first.", "Join the shots, then try HD.");
-  const cut = draftCut.payload as StitchPayload;
-  if (cut.shotIds.join("|") !== shots.map(shot => shot.id).join("|")) throw invalidInput("Stitch the drafts first.", "Join this edit, then try HD.");
-  // A lip-synced clip in the cut stands for the draft it was made from.
-  const sources = await lipSyncSources(opts.queue, opts.ownerId, project.id);
-  const frozen: HdRun["shots"] = [];
-  for (const shotId of cut.shotIds) {
-    const clip = cut.clips?.find(row => row.shotId === shotId);
-    const draftAsset = clip ? sources.get(clip.assetId) ?? clip.assetId : null;
-    const shot = shots.find(row => row.id === shotId);
-    const draft = jobs.find(job => job.kind === "video" && job.status === "succeeded" && (job.payload as VideoPayload).shotId === shotId && (job.payload as VideoPayload).quality !== "final" && (!draftAsset || (job.result as { assetId?: string })?.assetId === draftAsset));
-    if (!draft) throw invalidInput("A selected draft is missing.", "Stitch the drafts again, then try HD.");
-    frozen.push({ shotId, draftJobId: draft.id, inMs: clip?.inMs ?? shot?.trimInMs ?? 0, outMs: clip?.outMs ?? shot?.trimOutMs ?? null });
-  }
-  if (!frozen[0]) throw invalidInput("Plan the shots first.", "");
+  if (!shots.length) throw invalidInput("Plan the shots first.", "");
+  const jobs = await allJobs(opts.queue, opts.ownerId, ["video", "edit", "stitch"]);
+  const plan = planHd(shots, jobs.filter(job => job.kind !== "stitch" || (job.payload as StitchPayload).projectId === project.id));
+  if (plan.problem) throw invalidInput(plan.problem.message, plan.problem.hint);
+  const { cut, run, make } = plan;
+  const frozen = run.filter(row => make.includes(row.shotId));
   if (frozen.some(row => (jobs.find(job => job.id === row.draftJobId)?.payload as VideoPayload | undefined)?.joinAfter === false)) {
-    const sha = (draftCut.result as { artifactSha256?: string } | null)?.artifactSha256;
-    if (!sha || !await opts.gates.valid(draftCut.id, "use-take", sha)) throw invalidInput("Use the cut in Review before making HD.", "Review the joined cut and choose Use this take.");
+    const sha = (cut.result as { artifactSha256?: string } | null)?.artifactSha256;
+    if (!sha || !await opts.gates.valid(cut.id, "use-take", sha)) throw invalidInput("The cut is not approved yet.", "Choose Use this take in Review, then make it HD.");
   }
-  const hdRun: HdRun = { cutId: draftCut.id, shots: frozen };
+  const hdRun: HdRun = { cutId: cut.id, shots: run };
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir,
     ownerId: opts.ownerId,
-    body: { quality: "final", draftJobId: frozen[0].draftJobId, groupId: opts.groupId, thenShotId: frozen[1]?.shotId ?? null, chainKey: `hd:${draftCut.id}:${frozen[0].shotId}` },
+    body: { quality: "final", draftJobId: frozen[0]!.draftJobId, groupId: opts.groupId, thenShotId: frozen[1]?.shotId ?? null, chainKey: `hd:${cut.id}:${frozen[0]!.shotId}` },
     hdRun,
     queue: opts.queue, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, gates: opts.gates, hash: opts.hash,
   });
@@ -206,10 +196,11 @@ export async function enqueueFinalStitch(opts: {
   if (!project || project.ownerId !== opts.ownerId) return null;
   const jobs = await allJobs(opts.queue, opts.ownerId, ["video"]);
   const run = opts.hdRun ?? jobs.filter(job => (job.payload as VideoPayload).projectId === project.id).map(job => (job.payload as VideoPayload).hdRun).find(Boolean);
-  const selected = run?.shots ?? (await allShots(opts.repository, project.id)).map(shot => ({ shotId: shot.id, inMs: shot.trimInMs, outMs: shot.trimOutMs }));
+  const selected: Array<Pick<HdRun["shots"][number], "shotId" | "inMs" | "outMs" | "kept">> = run?.shots ?? (await allShots(opts.repository, project.id)).map(shot => ({ shotId: shot.id, inMs: shot.trimInMs, outMs: shot.trimOutMs }));
   if (selected.length === 0) return null;
   const clips: StitchFrozenClip[] = [];
   for (const shot of selected) {
+    if (shot.kept) { clips.push({ shotId: shot.shotId, assetId: shot.kept, inMs: shot.inMs, outMs: shot.outMs }); continue; }
     const hd = jobs.find(job => {
       const p = job.payload as VideoPayload;
       return p.projectId === project.id && p.shotId === shot.shotId && p.quality === "final" && (!run || p.hdRun?.cutId === run.cutId) && job.status === "succeeded";

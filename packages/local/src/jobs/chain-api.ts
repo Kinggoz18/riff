@@ -91,22 +91,29 @@ export async function enqueueChainedShot(opts: {
   const references = mergeReferences(sequence.references, shot.references);
   const priorSnapshot = (previousJob?.result as import("@riff/core").VideoResult | null)?.referenceSnapshot ?? (previousJob?.checkpoint as { referenceSnapshot?: import("@riff/core").ReferenceSnapshot } | null)?.referenceSnapshot;
   const startAsset = continuityShot.startImageAssetId ? await opts.repository.getAsset(continuityShot.startImageAssetId) : null;
-  const start = nextPayload({ generationId: opts.previousGenerationId, lastAssetId: opts.lastAssetId }, continuityShot, startAsset ? { id: startAsset.id, source: startAsset.source } : null);
-  if (!start) return null;
-  const inputs = framedInputs(references, start.startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId);
   const shots = await allShots(opts.repository, project.id);
   const previousShot = shots.find((row) => row.index === shot.index - 1) ?? null;
-  const order = hdRun?.shots.map(row => row.shotId) ?? shots.map(row => row.id);
+  // An HD run leaves out the shots already in HD, so it can come here from further back: this shot still carries on from the
+  // clip right before it.
+  const kept = previousShot?.latestGenerationId && hdRun?.shots.some(row => row.shotId === previousShot.id && row.kept) ? await opts.repository.getGeneration(previousShot.latestGenerationId) : null;
+  const before = kept ?? previous;
+  const lastAssetId = kept ? (kept.params as { lastAssetId?: string | null } | undefined)?.lastAssetId ?? null : opts.lastAssetId;
+  const start = nextPayload({ generationId: before?.id ?? opts.previousGenerationId, lastAssetId }, continuityShot, startAsset ? { id: startAsset.id, source: startAsset.source } : null);
+  // A draft that carries on needs the frame it starts from. HD is made from its draft as that was sent, so a shot that started
+  // from its words alone starts from them again, and the run goes on.
+  if (!start && opts.quality !== "final") return null;
+  const inputs = framedInputs(references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId);
+  const order = hdRun?.shots.filter(row => !row.kept).map(row => row.shotId) ?? shots.map(row => row.id);
   const followingId = order[order.indexOf(shot.id) + 1] ?? null;
   // Drafts carry on only into a shot that continues from this one; a hard cut was started with the render.
   const followingShot = followingId ? shots.find(row => row.id === followingId) : undefined;
   const thenShotId = opts.quality === "final" || followingShot?.cut === "continue" ? followingId : null;
-  if (start.startFrom === "previous") {
+  if (start?.startFrom === "previous") {
     await opts.repository.updateShot(shot.id, { startFrom: "previous", updatedAt: iso(systemClock.now()) });
     // The chain frame may sit a few frames before the end (a sharper one than the last). The shot before is cut there, so the
     // join shows the very frame this shot starts from. A trim the person set is left alone.
-    const offsetMs = (previous?.params as { lastFrameOffsetMs?: unknown } | undefined)?.lastFrameOffsetMs;
-    const clip = previous?.outputAssetId ? await opts.repository.getAsset(previous.outputAssetId) : null;
+    const offsetMs = (before?.params as { lastFrameOffsetMs?: unknown } | undefined)?.lastFrameOffsetMs;
+    const clip = before?.outputAssetId ? await opts.repository.getAsset(before.outputAssetId) : null;
     if (previousShot && previousShot.trimOutMs === null && typeof offsetMs === "number" && offsetMs > 0 && clip?.durationSec) {
       await opts.repository.updateShot(previousShot.id, { trimOutMs: Math.max(1, Math.round(clip.durationSec * 1000 - offsetMs)), updatedAt: iso(systemClock.now()) });
     }
@@ -140,7 +147,7 @@ export async function enqueueChainedShot(opts: {
       body: {
         ...(quality !== "final" && shot.spec?.model ? { modelOverride: shot.spec.model } : {}),
         // A shot that picks up from the last frame also carries on the motion: where the shot before ended and how its camera moved.
-        prompt: [start.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start.startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId, arrivingOf(shot.spec?.subjects)))].join(" "),
+        prompt: [start?.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId, arrivingOf(shot.spec?.subjects)))].join(" "),
         shotCut: shot.cut,
         // The shot's own spec (speakers, setting, camera, what the critic checks), as for the first shot of a run. Its cast list
         // stays out: the frame already carries the people, and naming them would attach their pictures beside the frame.
@@ -153,7 +160,7 @@ export async function enqueueChainedShot(opts: {
         faceAnchors: references.filter((use) => use.source.type === "avatar" && use.role === "identity").map((use) => use.source.id),
         stylePresetId: inputs.stylePresetId,
         seed: sequence.seedPolicy === "fixed" ? sequence.seed : undefined,
-        startImageAssetId: start.startImageAssetId,
+        startImageAssetId: start?.startImageAssetId ?? null,
         mode: "image",
         generateAudio: opts.generateAudio === true,
         groupId: opts.groupId,
@@ -165,12 +172,12 @@ export async function enqueueChainedShot(opts: {
         draftJobId,
         chainKey,
         // One look along a continue run: the draft keeps the model the run started on.
-        ...(quality === "draft" && start.startFrom === "previous" && source?.modelOverride ? { modelOverride: source.modelOverride } : {}),
+        ...(quality === "draft" && start?.startFrom === "previous" && source?.modelOverride ? { modelOverride: source.modelOverride } : {}),
       },
       sequence,
       referenceSnapshot: priorSnapshot,
       hdRun,
-      continuationStartAssetId: quality === "final" ? start.startImageAssetId : undefined,
+      continuationStartAssetId: quality === "final" ? start?.startImageAssetId : undefined,
       queue: opts.queue,
       settings: opts.settings,
       secrets: opts.secrets,
