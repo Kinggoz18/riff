@@ -112,7 +112,20 @@ const FEELING = new RegExp(
 const FEELING_WORD = /\s*\b(?:defensively|defiantly|sadly|hopefully|ruefully|wistfully|tenderly|lovingly|bitterly|guiltily|desperately|sincerely|genuinely|vulnerably|longingly|mournfully|joyfully|genuine|sincere|rueful|raw)\b/i;
 const FEELING_TAIL = new RegExp(`\\s+(?:with|in|from|through|out of)\\s+(?:[\\w'-]+\\s+){0,4}?(?:${FEELING.source}).*$`, "i");
 
-const MICRO = /\b(?:tears?|teary|tearful|weeps?|weeping|sobs?|sobbing|glisten\w*|welling|misty|redden\w*|trembl\w*|quiver\w*|twitch\w*|nostrils?|swallows?|swallowing|gulps?|throat|micro-?expressions?|tension lines|wet eyes)\b|\bblinks? (?:rapidly|slowly|back)|\beyes? (?:soften\w*|brighten\w*|moisten\w*|searching|crinkl\w*|(?:are )?(?:open and )?wet)\b|\bjaw (?:muscles?|flex\w*)|\blips? (?:quiver\w*|trembl\w*)|\bcorners? of (?:his|her|their|the) mouth/i;
+/** Small face acting, in words that mean nothing else: crying, a flared nostril, a hard swallow with nothing in it. */
+const MICRO = /\b(?:teary|tearful|sobs?|sobbing|weeps?|weeping(?! (?:willow|fig))|nostrils?|micro-?expressions?|tension lines|wet eyes)\b|\b(?:in|into|through|back|sheds?|shedding|wip\w+|single|silent) (?:away |off |at )?(?:a |the |his |her |their |single |silent )*tears?\b(?! (?:the|a|an|it|them|open|off|up|apart|into|in (?:half|two))\b)|\btears? (?:well|roll|stream|track|run|fall|form|gather|glisten|spill|brim|slip|trac)\w*|\b(?:swallow(?:s|ing)?|gulp(?:s|ing)?)\b(?! (?:the|a|an|it|them|his|her|their|its|one|another|some|down|up|whole)\b)|\bthroat (?:tighten|bob|work|mov|catch|clos)\w*|\blump in (?:his|her|their) throat|\bblinks? (?:rapidly|slowly|back)|\beyes? (?:soften\w*|brighten\w*|moisten\w*|searching|crinkl\w*|(?:are )?(?:open and )?wet)\b|\bjaw (?:muscles?|flex\w*)|\bcorners? of (?:his|her|their|the) mouth/i;
+/** The same words of a thing are plain action or weather: a recipe that tears, a misty river, a leaf that trembles. They count only on a person. */
+const MICRO_ON_A_FACE = /\b(?:tears?|glisten\w*|welling|misty|redden\w*|trembl\w*|quiver\w*|twitch\w*)\b/i;
+const ON_A_FACE = /\b(?:eyes?|eyelids?|lashes|cheeks?|face|lips?|mouth|chin|jaw|brows?|eyebrows?|voice|hands?|fingers?|shoulders?)\b|\b(?:he|she|they)\s+(?:\w+ly\s+)?(?:trembl|quiver)/i;
+
+/** The first small piece of face acting a text asks for, read a clause at a time; null when there is none. */
+function smallActing(text: string): string | null {
+  for (const clause of text.split(/[,;.!?|]\s+/)) {
+    const found = MICRO.exec(clause) ?? (ON_A_FACE.test(clause) ? MICRO_ON_A_FACE.exec(clause) : null);
+    if (found) return found[0].trim();
+  }
+  return null;
+}
 const FACE_PART = /\b(eyes?|eyebrows?|brows?|mouth|lips?|jaw|nostrils?|throat|cheeks?|chin)\b/i;
 
 const SLOW = /\s*\b(?:very |ever so )?slow(?:ly)?\b(?![- ]mo)/i;
@@ -170,6 +183,13 @@ export function withoutShownWords(text: string): string {
 const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/\s+([.,;!?])/g, "$1").replace(/,(?:\s*,)+/g, ",").replace(/([.!?])\s*[,;]/g, "$1").replace(/^[\s,;]+/, "").trim();
 const upperFirst = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
 
+/** What a drawn, painted or clay face plays with. */
+const DRAWN_FACE = /\b(?:face|faces|eyes?|brows?|eyebrows?|mouth|lips?|cheeks?|grins?|smiles?|frowns?|scowls?|expressions?)\b/i;
+/** A clause that opens on what someone does, with nobody named: "folds its neck", never "hands on her hips". */
+const ACTS = /^(?!(?:hands|arms|legs|knees|palms|fists|fingers|shoulders|eyes|lips|cheeks|brows|sleeves|wings|ears)\b)(?:[a-z]+ly )?[a-z]+s (?:the|a|an|his|her|their|its|it|him|them|into|onto|to|toward|at|on|off|up|down|back|away|out|over|from|across|one|both|\p{Lu})\b/u;
+/** Who a clause is about, when it opens on them: a pronoun, a name, or "the" and one noun. */
+const who = (clause: string): string => /^(?:He|She|It|They|(?!The\b|A\b|An\b|Then\b|And\b|His\b|Her\b|Their\b|Its\b)\p{Lu}[\p{L}'’-]+|The [\p{Ll}'’-]+)(?= )/u.exec(clause.trim())?.[0] ?? "";
+
 /**
  * A text without its feeling and small-acting parts. A feeling that rides on an action loses only the feeling ("eyes fixed
  * forward with barely controlled anger" keeps "eyes fixed forward"); a part that is only a feeling or a small facial move
@@ -183,14 +203,19 @@ function filmable(text: string, opts: { /** A medium that draws its faces keeps 
     const end = /[.!?]+$/.exec(sentence)?.[0] ?? ".";
     const clauses = sentence.replace(/[.!?]+$/, "").split(/[,;]\s+/);
     const good: string[] = [];
+    let left = "";
     for (const raw of clauses) {
       let clause = raw;
+      // A drawn face plays what a real one cannot, in plain sight: "her face drops from a grin to shock" is its action.
+      if (opts.faces && DRAWN_FACE.test(clause)) { good.push(clause); continue; }
       if (FEELING.test(clause) || FEELING_WORD.test(clause)) clause = clause.replace(FEELING_TAIL, "").replace(every(FEELING_WORD), "");
       clause = clause.trim();
       // A word taken out never leaves a joining word hanging ("warmly and", "with").
       clause = clause.replace(/\s+(?:and|or|but|yet|with|while|as|in|of|to)\s*$/i, "").replace(/^(?:and|or|but|with)\s*$/i, "").replace(/\b(and|or)\s+(?=(?:and|or)\b)/gi, "").trim();
-      if (!clause || FEELING.test(clause) || (!opts.faces && MICRO.test(clause))) continue;
-      good.push(clause);
+      if (!clause || FEELING.test(clause) || (!opts.faces && smallActing(clause) !== null)) { if (!good.length && !left) left = who(raw); continue; }
+      // The words that went were the ones that said who: "It gulps, then folds its neck" keeps its "It".
+      const rest = clause.replace(/^(?:and then |and |then )/i, "");
+      good.push(!good.length && left && ACTS.test(rest) ? `${left} ${rest}` : clause);
     }
     // A sentence that opens on "then ..." after its start was cut reads as a fragment: the "then" goes.
     if (good.length) kept.push(`${upperFirst(good.join(", ").replace(/^(?:and |then |and then )/i, ""))}${end}`);
@@ -383,10 +408,10 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
     const lens = toLens(shot, ctx);
     const feeling = lens ? null : FEELING.exec(words) ?? FEELING_WORD.exec(words);
     if (feeling) out.push({ shot: n, kind: "feeling", problem: `Names a feeling ("${feeling[0].trim()}") instead of something done: write one action with the body, a prop or the place.` });
-    const micro = lens || drawnFaces ? null : MICRO.exec(words);
+    const micro = lens || drawnFaces ? null : smallActing(words);
     if (piecesOf(shot, ctx).some((piece) => hasClock(pieceText(shot, piece)))) out.push({ shot: n, kind: "clock", problem: "Puts a clock on what a person does: say what they do and how, in order; the shot's length carries the timing." });
     if (shot.dialogue?.some((row) => row.line.trim() && !row.delivery?.trim())) out.push({ shot: n, kind: "delivery", problem: "A spoken line does not say how it is delivered." });
-    if (micro) out.push({ shot: n, kind: "micro", problem: `Asks for small face acting ("${micro[0].trim()}"): use one clear move that reads from across a room.` });
+    if (micro) out.push({ shot: n, kind: "micro", problem: `Asks for small face acting ("${micro}"): use one clear move that reads from across a room.` });
     else if (!lens && !drawnFaces && faceParts(action) >= 3) out.push({ shot: n, kind: "micro", problem: "Lists several small facial moves: keep one clear move." });
     if (!ctx.keepWords && shownWords(shot.prompt).length) out.push({ shot: n, kind: "sign", problem: "Asks for words to be shown in the picture: describe the object instead." });
     if (!keepsSlow(ctx) && piecesOf(shot, ctx).some((piece) => saysSlow(pieceText(shot, piece)))) out.push({ shot: n, kind: "slow", problem: "Has someone move slowly, which the brief did not ask for: it plays as slow motion." });
@@ -461,9 +486,10 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
     if (!toLens(shot, ctx)) {
       rewrite(shot, ctx, (text, piece) => {
         const bare = unquoted(text);
-        const small = !drawnFaces && MICRO.test(bare);
+        const small = !drawnFaces && smallActing(bare) !== null;
         if (!small && !FEELING.test(bare) && !FEELING_WORD.test(bare)) return text;
         const clean = filmable(text, { faces: drawnFaces, ...(piece.startsWith("beat:") ? { least: 6 } : {}) });
+        if (clean === text) return text;
         if (clean !== null || piece !== "prompt") note(i, small ? "micro" : "feeling", small ? "Took out small face acting." : "Took out feeling words.");
         return clean;
       });

@@ -57,3 +57,18 @@ describe("a person in the cast always says what they read as, and the shots agre
     for (let i = 0; i < 300; i += 1) { const drawn = drawPerson(rand); expect(statedSex(drawn.look), `${drawn.name}: ${drawn.look}`).toMatch(/^(woman|man)$/); }
   });
 });
+
+describe("an animal nobody listed is still not a person", () => {
+  const settled = (look: string) => settlePeople([{ name: "Reed", look }], [{ prompt: "Reed waits by the water." }]).people[0]!.look;
+  it("a beak, wings or a tail, and nothing human, say so", () => {
+    for (const look of [
+      "Grey heron standing on two long legs, with slate-grey wings, a white neck and a black crest",
+      "heron, stands on two long legs with a narrow grey body and a yellow bill",
+      "Barn owl, upright, cream feathers, round spectacles and a tweed waistcoat",
+    ]) expect(settled(look), look).toBe(look);
+  });
+  it("a person stays one, in a feathered hat or a tailcoat", () => {
+    for (const look of ["Late 20s, tan skin, feathered headdress, gold wings strapped to the back", "Tall and lean, white beard, a fur-lined coat with a long tail"]) expect(settled(look), look).toMatch(/^person/i);
+    expect(settled("Tall and quiet, in a long grey coat")).toMatch(/^person/i);
+  });
+});

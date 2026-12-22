@@ -6,6 +6,7 @@ import { mirrored, parseLayout, propsInWords, showsCross, spatialFaults, spatial
 import { SOAP_AFTER, SOAP_AFTER_PEOPLE, SOAP_BRIEF, SOAP_FIFTH, SOAP_FIFTH_PEOPLE, SOAP_FOURTH, SOAP_FOURTH_PEOPLE, SOAP_PLAN, SOAP_SCENES, SOAP_THIRD, SOAP_THIRD_PEOPLE } from "./direct.fixture.js";
 
 const shot = (over: Partial<PlannedShot>): PlannedShot => ({ prompt: "Ada walks in.", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], purpose: "x", ...over });
+type PlannedLayoutProps = Array<{ name: string; side: "left" | "right" }>;
 const two = [{ name: "Ada", look: "30s, red coat" }, { name: "Ben", look: "40s, grey suit" }];
 const spatial = (rows: ReturnType<typeof shotIncoherence>) => rows.filter((row) => ["side", "facing", "shoulder"].includes(row.invariant));
 
@@ -195,6 +196,14 @@ describe("edge cases", () => {
     it("two looks in one sentence are each their own person's", () => {
       const both = "Wide shot of the table with Anselm frame-left hands on table looking camera-right and Mira frame-right standing at the table looking camera-left at Anselm.";
       expect(soap(both)).toBe(both);
+    });
+    it("a look after \"which\" is the one just named's, and nobody is turned from a thing on their own side", () => {
+      const heron = (prompt: string, props: PlannedLayoutProps = []) => spatialRepair([{ prompt, durationSec: 5, location: "Here", shotType: "medium", cast: ["Ivo", "Heron"] } as unknown as PlannedShot], { names: ["Ivo", "Heron"], layout: [{ place: "Here", people: [{ name: "Ivo", side: "left" }, { name: "Heron", side: "right" }], props }], scene: null }).shots[0]!.prompt;
+      const which = "Ivo sits frame-left looking camera-right toward the Heron, which stands frame-right with the silver fish and looks down camera-left.";
+      expect(heron(which)).toBe(which);
+      expect(heron(which.replace("camera-left", "camera-right"))).toBe(which);
+      const float = "The Heron stands frame-right, looking down camera-left at the red float.";
+      expect(heron(float, [{ name: "red float", side: "right" }])).toBe(float);
     });
     it("a long name is also known by its last word, and an eye that watches is its owner's", () => {
       for (const right of [

@@ -160,7 +160,7 @@ function returns(ask: StoryboardAsk): string {
     ask.source === "script"
       ? "- places: each distinct place the script is set in, once, even when it never moves: a short name, one phrase a camera can see, and its light. Two scenes in the same room share one place; the same room at another time of day is another. Set location on every shot to one of those names."
       : "- scene: when the whole film is in one place, that place in one short phrase, its light, and in props the fixed layout (what stands frame-left, frame-right and behind). The app repeats it in every shot. Leave it empty when the film moves between places or a Scenes list is given.\n- places: each distinct place, when the film moves between two or more: a short name, one phrase a camera can see, and its light. Set location on every shot to one of those names.",
-    "- layout: for each place, the side of the frame each person and each fixed prop keeps (place is empty when there is only one), and in by, the prop a person belongs to.",
+    "- layout: for each place, the side of the frame each person and each fixed prop keeps, left or right (place is empty when there is only one), and in by, the prop a person belongs to. Leave out a prop that sits in the middle.",
     ...(ask.source === "script" ? ["- things: every object, vehicle, building, machine or creature the scenes name that is not one of the cast, nor something a cast member wears, carries or is built with, and that the action turns on or that is seen in more than one scene. name: the shortest name the scenes call it by. look: one line a camera can see (size, shape, material, colour, what sets it apart from the cast and from the other things)."] : []),
     "About each shot:",
     words,

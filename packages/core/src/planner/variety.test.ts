@@ -24,7 +24,7 @@ describe("variety", () => {
   it("a brief that tells a story gets no second one: only a name and a look for a person it leaves unnamed", () => {
     const line = varietyLine({ format: "short-story", seed: "x", brief: "An old fisherman teaches a heron to wait with him." });
     expect(line).not.toMatch(/premise|place:|Drawn for this/);
-    expect(line).toMatch(/^If the brief gives its main person no name or look, and they are a person, use this one: \w+, (?:woman|man), [^.]+\. Otherwise leave this out\.$/);
+    expect(line).toMatch(/^If the brief gives its main person no name or look, and they are a person, use this one: \w+, (?:woman|man), [^.]+\. Give them another age when the brief's own word for them suggests one \(a daughter, a student\)\. Otherwise leave this out\.$/);
     // Their clothes are the story's to choose.
     expect(line).not.toMatch(/sweater|jacket|hoodie|shirt|turtleneck|top|crewneck/);
     expect(varietyLine({ format: "short-story", seed: "x", brief: "An old fisherman teaches a heron to wait with him.", hasPresenter: true })).toBe("");

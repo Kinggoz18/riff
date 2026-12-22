@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { briefGenre, directionLints, directShots, sceneFromShots, withoutShownWords } from "./direct.js";
+import { briefGenre, directionLints, directShots, sceneFromShots, withoutShownWords, type DirectionContext } from "./direct.js";
 import { cameraPresetForWords } from "./coherence.js";
 import { SOAP_AFTER, SOAP_AFTER_PEOPLE, SOAP_BRIEF, SOAP_PLAN, SOAP_THIRD, SOAP_THIRD_PEOPLE } from "./direct.fixture.js";
 import { planLints } from "./passes.js";
@@ -49,7 +49,8 @@ describe("the direction checks on a real plan", () => {
     for (const kind of ["feeling", "micro", "portrait", "sign", "slow", "pace", "eyeline", "alone"]) expect(after.filter((row) => row.kind === kind), kind).toEqual([]);
     const text = shots.map((row) => [row.prompt, row.motion, row.endState, row.blocking].join(" ")).join(" ");
     expect(text).not.toMatch(/Marco's Tacos|Lisa's Kitchen/);
-    expect(text).not.toMatch(/\btears?\b|trembl|glisten|vulnerab|defian|raw emotion/i);
+    // The paper that trembles in his grip is a thing in the picture; his jaw and eyes are not told to.
+    expect(text).not.toMatch(/\btears?\b|(?<!paper )trembl|glisten|vulnerab|defian|raw emotion/i);
     // Nobody moves slowly. The camera may: the last shot still pulls back slowly.
     expect(shots.map((row) => [row.motion, row.endState, row.blocking].join(" ")).join(" ")).not.toMatch(/\bslow(?:ly)?\b/i);
     expect(shots.flatMap((row) => row.prompt.match(/(?:\S+ ){2}slow(?:ly)?\b/gi) ?? [])).toEqual(["pulling back slowly"]);
@@ -265,5 +266,30 @@ describe("a third plan: prompts that open with the shot size", () => {
     expect(cameraPresetForWords("the camera spirals upward", ids)).toBeNull();
     expect(cameraPresetForWords("static", ids)).toBe("static");
     expect(cameraPresetForWords("push in", ["static"])).toBeNull();
+  });
+});
+
+describe("small face acting is taken out of faces, and never out of the story", () => {
+  const plain = (prompt: string, over: Partial<PlannedShot> = {}, stylePackId?: string) => directShots([{ prompt, durationSec: 5, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], purpose: "x", shotType: "medium", ...over } as PlannedShot], { format: "short-story", brief: "", ...(stylePackId ? { stylePackId } : {}) } as DirectionContext).shots[0]!;
+  it("a page that tears, a fish that is swallowed, a misty river and a weeping willow are not crying", () => {
+    for (const line of [
+      "Anselm and Mira pull until the recipe sheet tears down the middle.",
+      "Mira tears the recipe in half and drops both pieces on the table.",
+      "The heron swallows the fish and folds its neck beside the old man.",
+      "A misty river bend at dawn, a weeping willow on the far bank.",
+      "A single leaf trembles on the water and drifts under the bridge.",
+    ]) expect(plain(line).prompt, line).toContain(line.replace(/\.$/, ""));
+    expect(plain("They pull the sheet between them.", { beats: ["They pull from both ends", "The sheet tears down the middle"] }).beats).toEqual(["They pull from both ends", "The sheet tears down the middle"]);
+  });
+  it("crying, a hard swallow and a quivering chin still go, and what is left still says who", () => {
+    expect(plain("Mira stands by the truck. She wipes away a tear, then turns to the window.").prompt).toContain("She turns to the window.");
+    expect(plain("The heron gulps, then folds its neck beside the old man.").prompt).toContain("The heron folds its neck beside the old man.");
+    expect(plain("Mira grips the counter, her chin trembling, tears on her cheeks.").prompt).toMatch(/^Mira grips the counter\./);
+    expect(plain("Mira swallows hard, hands on her hips.").prompt).not.toMatch(/swallow|Mira hands/);
+  });
+  it("a style that draws its faces may act with them; footage may not", () => {
+    const line = "Juno looks up from the jar, her face dropping from a grin to open shock.";
+    expect(plain(line, {}, "clay").prompt).toContain("her face dropping from a grin to open shock");
+    expect(plain(line).prompt).not.toContain("shock");
   });
 });

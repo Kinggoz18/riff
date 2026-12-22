@@ -95,7 +95,7 @@ export function varietyLine(input: VarietyInput): string {
     if (input.hasPresenter) return "";
     // The clothes are the story's to choose, so only who the person is is drawn.
     const drawn = drawPerson(rand);
-    return `If the brief gives its main person no name or look, and they are a person, use this one: ${drawn.name}, ${drawn.look.split(", ").slice(0, 4).join(", ")}. Otherwise leave this out.`;
+    return `If the brief gives its main person no name or look, and they are a person, use this one: ${drawn.name}, ${drawn.look.split(", ").slice(0, 4).join(", ")}. Give them another age when the brief's own word for them suggests one (a daughter, a student). Otherwise leave this out.`;
   }
   const keep = " If the brief already states any of this, follow the brief instead.";
   const person = () => { const p = drawPerson(rand); return `${p.name}, ${p.look}`; };

@@ -288,6 +288,8 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
     if (!text.trim()) continue;
     // A shot of one person starts on that person; otherwise whoever is named first.
     let subject: string | null = cast.length === 1 ? placed.find((name) => same(name, cast[0]!)) ?? null : null;
+    // Whoever was named last, in any part: "toward the Heron, which looks down" is the Heron's look.
+    let lastNamed: string | null = null;
     let from = 0;
     for (const sentence of text.split(/(?<=[.;])/)) {
       const base = from;
@@ -299,6 +301,7 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
         offset += clause.length;
         // People in the clause, in order. Whoever only owns something in it ("Mira's shoulder at the edge") is not who acts.
         const named = mentions(clause, placed);
+        if (/^\s*(?:which|who|that)\b/i.test(clause) && lastNamed) subject = lastNamed;
         const acting = named.filter((row) => !row.aimed && !row.owns);
         for (const m of clause.matchAll(DIRECTION)) {
           const at = m.index! + (m[3] ? m[0].length - `${m[3]}-${m[4]}`.length : 0);
@@ -322,11 +325,13 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
           const aimedProp = props.find((prop) => { const found = propPattern(prop.name).exec(tail) ?? propPattern(prop.name).exec(lead); return found !== null && TARGET.test((propPattern(prop.name).exec(tail) ? tail : lead).slice(0, found.index)); });
           const others = placed.filter((name) => !same(name, actor) && sides.get(name) !== sides.get(actor));
           const want = aimedPerson ? sides.get(aimedPerson.name)! : aimedProp ? aimedProp.side : placed.length === 2 && others.length === 1 ? sides.get(others[0]!)! : null;
-          if (!want || (aimedPerson && sides.get(aimedPerson.name) === sides.get(actor))) continue;
+          // Two on one side of the frame may look either way at each other, and so may someone at a thing beside them.
+          if (!want || (aimedPerson && sides.get(aimedPerson.name) === sides.get(actor)) || (!aimedPerson && aimedProp && aimedProp.side === sides.get(actor))) continue;
           out.push({ field, at: start + at, length: `${m[1] ?? m[3]}-${said}`.length, said, want, who: actor, toward: aimedPerson?.name ?? aimedProp?.name ?? others[0] ?? "" });
         }
         const last = acting.at(-1);
         if (last) subject = last.name;
+        lastNamed = named.at(-1)?.name ?? lastNamed;
       }
     }
   }
