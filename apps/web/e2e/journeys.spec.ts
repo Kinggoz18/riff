@@ -8,7 +8,7 @@ import { expect, test, type Page } from "./test";
 const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 test.use({ actionTimeout: 12_000 });
 
-const projectLook = { stylePackId: "cel", photoreal: true };
+const projectLook = { stylePackId: "cel" };
 
 type Take = {
   id: string;
@@ -213,21 +213,22 @@ test("one Look reaches Create and Planner while a shot can override the pack", a
   await pane.getByRole("tab", { name: "Look", exact: true }).click();
   await pickSelect(page, /^style pack$/i, /^cel$/i);
   const readLook = async () => (await (await page.request.get(`/api/projects/${projectId}/memory`)).json()).memory.look;
-  await expect.poll(readLook).toMatchObject({ stylePackId: "cel" });
-  await pane.getByRole("checkbox", { name: "Photoreal", exact: true }).click();
   await expect.poll(readLook).toMatchObject(projectLook);
+  // A drawn pack is the whole look: Photoreal is not offered beside it, and its words never reach the model.
+  await expect(pane.getByText("This style draws its own look, so lens looks and Photoreal do not apply.", { exact: true })).toBeVisible();
+  await expect(pane.getByRole("checkbox", { name: "Photoreal", exact: true })).toHaveCount(0);
   await pane.getByRole("button", { name: "Close project pane", exact: true }).click();
   const look = await createSection(page, "Look");
-  await expect(look).toContainText("Cel · Photoreal");
+  await expect(look).toContainText("Cel");
   const create = wire(await startedFromCreate(page, "A cyclist waits under a bridge."));
   expect(create.prompt).toContain("clean ink lines, flat color, cel look");
-  expect(create.prompt).toContain("natural skin texture");
+  expect(create.prompt).not.toContain("natural skin texture");
 
   const { id: shotId } = await plannerAction(page, projectId, "add-shot", { patch: { prompt: "A cyclist rides over the bridge." } });
   await page.goto("/planner?view=board");
   const inherited = wire(await nextDraft(page, projectId, shotId));
   expect(inherited.prompt).toContain("clean ink lines, flat color, cel look");
-  expect(inherited.prompt).toContain("natural skin texture");
+  expect(inherited.prompt).not.toContain("natural skin texture");
   await closeInspector(page);
   await page.getByRole("button", { name: /^Shot 1:/ }).click();
   await openShotSection(page, "Look");
