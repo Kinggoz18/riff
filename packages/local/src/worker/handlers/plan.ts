@@ -837,7 +837,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     let storyWorld: import("@riff/core").TreatmentWorld | null = null;
     if (useSteps && isIdea) {
       // The steps before the shots know the film they are for: its kind, its style, its length and what it already has.
-      const about = { facts: filmFacts(style, planLimits), has: extras };
+      const about = { facts: filmFacts(style, planLimits), has: extras, drawn: !styleProfile(stylePackId).lensLooks };
       const treatment = parseTreatment((await pass("treatment", treatmentPrompt(payload.short, about))).text);
       storyWorld = treatment?.world ?? null;
       const beats = treatment ? parseBeats((await pass("beats", beatsPrompt(payload.short, treatment, about, momentsIn(style, planLimits)))).text) : null;

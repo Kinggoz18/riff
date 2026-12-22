@@ -17,6 +17,12 @@ describe("planning in passes", () => {
 
   it("gives each pass one worked example and carries the story into the shots", () => {
     expect(treatmentPrompt("a boat").match(/Example/g)).toHaveLength(1);
+    // A drawn or modelled film's style sets its lens-less finish, so its look is asked for as colours and light alone.
+    expect(treatmentPrompt("a boat")).toContain('"look":{"palette":"","lens":"","light":"","texture":"","grade":""}');
+    const drawn = treatmentPrompt("a boat", { drawn: true });
+    expect(drawn).toContain('"look":{"palette":"","light":""}');
+    expect(drawn).not.toMatch(/\d+mm|grain|tungsten|"lens"|"grade"/);
+    for (const text of [treatmentPrompt("a boat"), drawn]) expect(() => JSON.parse(/^Example[^{]*(\{.*\})$/m.exec(text)![1]!)).not.toThrow();
     const t = parseTreatment(FAKE_TREATMENT)!;
     expect(beatsPrompt("a boat", t)).toContain("Street (Launch the boat)");
     const ctx = shotsContext(t, parseBeats(FAKE_BEATS)!);

@@ -6,7 +6,7 @@ import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
 import { voiceWordsFor } from "./voice-words.js";
-import { lookWithoutDevice } from "../planner/filmed-by.js";
+import { plannedLook } from "../planner/filmed-by.js";
 import { placeOnly } from "../planner/picture-rules.js";
 import { namedCast, type ProjectMemory } from "./memory.js";
 import { layoutClause, layoutPerformance, playbookOf, resolveProfile, type LayoutCast, type ModelProfile, type SchemaFeatures } from "./profiles/index.js";
@@ -338,8 +338,8 @@ export function compileShot(input: CompileInput): CompileResult {
     }
     const projectLook = input.projectLook !== false;
     if (projectLook && memory.look.notes.trim() && !has(text, memory.look.notes)) candidates.push({ id: "project-look", text: memory.look.notes, reason: "This project's look notes" });
-    // A look the plan wrote is sent without the thing that films it, whenever it was saved. The person's own look is sent as written.
-    const bible = memory.look.bible && memory.look.bibleBy === "plan" ? lookWithoutDevice(memory.look.bible) : memory.look.bible;
+    // A look the plan wrote is sent as this film's style takes it, whenever it was saved. The person's own look is sent as written.
+    const bible = memory.look.bible && memory.look.bibleBy === "plan" ? plannedLook(memory.look.bible, memory.look.stylePackId) : memory.look.bible;
     const lookParts = bible ? ([["palette", bible.palette], ["lens", bible.lens], ["light", bible.light], ["texture", bible.texture], ["grade", bible.grade]] as const).filter(([, v]) => v.trim()) : [];
     if (projectLook && lookParts.length) candidates.push({ id: "look-bible", text: `Look: ${lookParts.map(([k, v]) => `${k} ${v.replace(/[.\s]+$/, "")}`).join("; ")}.`, reason: "The short's look" });
     // A place the shot is set in or names: how it is dressed, the time and the weather, the same in every shot of it.

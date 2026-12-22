@@ -51,6 +51,15 @@ describe("look and world, written once", () => {
     expect(compileShot({ userText: "A street at night.", memory: m, room: 1000 }).prompt).not.toContain("moored fishing boats");
   });
 
+  it("a drawn film's planned look is sent as its colours and light; the person's own look is sent as they wrote it", () => {
+    const look = (over: Partial<ProjectMemory["look"]>) => world({ look: { ...world().look, ...over } });
+    const sent = (m: ProjectMemory) => compileShot({ userText: "The boat drifts out.", memory: m, room: 1000 }).prompt;
+    // Saved by an earlier plan, or while the film was live action: what is stored stays, what is sent suits the film.
+    expect(sent(look({ stylePackId: "clay", bibleBy: "plan" }))).toContain("Look: palette wet greys, one red accent; light street lamps in rain.");
+    expect(sent(look({ bibleBy: "plan" }))).toContain("lens 24mm low");
+    expect(sent(look({ stylePackId: "clay" }))).toContain("lens 24mm low");
+  });
+
   it("an edit to the project changes the next compile", () => {
     const before = compileShot({ userText: "At the Harbour.", memory: world(), room: 1000 }).prompt;
     const edited = world({ places: [{ name: "Harbour", dressing: "empty quay", time: "dawn", weather: "fog" }] });

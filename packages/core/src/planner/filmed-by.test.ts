@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { lookWithoutDevice, namesFilmingDevice, withoutFilmingDevice } from "./filmed-by.js";
+import { STYLE_PACKS } from "../styles/packs.js";
+import { styleProfile } from "../styles/profile.js";
+import { lookWithoutDevice, namesFilmingDevice, plannedLook, withoutFilmingDevice } from "./filmed-by.js";
 
 describe("a look never names what films it", () => {
   it("the T1 look keeps its framing and feel, and loses the device", () => {
@@ -22,5 +24,21 @@ describe("a look never names what films it", () => {
   });
   it("cleans every field of a look", () => {
     expect(lookWithoutDevice({ palette: "warm", lens: "phone camera wide", light: "", texture: "natural phone footage feel", grade: "" })).toEqual({ palette: "warm", lens: "wide", light: "", texture: "natural handheld footage feel", grade: "" });
+  });
+});
+
+describe("a look the plan wrote, in the film's own style", () => {
+  const look = { palette: "slate greys, one warm accent", lens: "35mm, phone camera feel", light: "storm light", texture: "fine grain", grade: "cool and contrasty" };
+  it("keeps lens, texture and grade for live action, without what films it", () => {
+    expect(plannedLook(look, null)).toMatchObject({ palette: look.palette, light: look.light, texture: "fine grain", grade: "cool and contrasty" });
+    expect(plannedLook(look, null).lens).toContain("35mm");
+    expect(plannedLook(look, null).lens).not.toMatch(/phone/);
+  });
+  it("is only colours and light in every style that finishes a picture its own way", () => {
+    for (const { id } of STYLE_PACKS) {
+      const own = plannedLook(look, id);
+      if (styleProfile(id).lensLooks) expect(own.lens, id).toContain("35mm");
+      else expect(own, id).toEqual({ palette: look.palette, light: look.light, lens: "", texture: "", grade: "" });
+    }
   });
 });

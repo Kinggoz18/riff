@@ -1,7 +1,7 @@
 import { samePerson } from "./people.js";
 import { actionWords } from "./words.js";
 import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
-import { lookWithoutDevice, LOOK_DEVICE_RULE } from "./filmed-by.js";
+import { LOOK_DEVICE_RULE, lookWithoutDevice, plannedLook } from "./filmed-by.js";
 import { FRAMING_TO_TYPE, SHOT_TYPES } from "../harness/spec.js";
 import type { PlannedShot } from "./parse.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
@@ -58,15 +58,15 @@ function firstObject(text: string): Record<string, unknown> | null {
 const str = (v: unknown, max: number) => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), max) : "");
 
 /** What a step before the storyboard knows of its film: what it is held to (`filmFacts`), and what it already has. */
-export type StepFilm = { facts?: readonly string[]; has?: readonly string[] };
+export type StepFilm = { facts?: readonly string[]; has?: readonly string[]; /** Its style sets how a picture is finished, so its look is only colours and light. */ drawn?: boolean };
 const filmBlocks = (brief: string, film: StepFilm) =>
   [...(film.facts?.length ? [`THIS FILM\n${film.facts.map((fact) => `- ${fact}`).join("\n")}`] : []), ...hasBlock(film.has ?? []), briefBlock(brief)].join("\n\n");
 
 export function treatmentPrompt(brief: string, film: StepFilm = {}): string {
   return `Write the treatment for a short film from this brief: what it is about, how it should feel, and the scenes it needs, each with its purpose. Keep it to what a film of this kind and length can show: few places, few people, one thing that changes. ${NOTES_FIRST}
-Also write the look once for the whole short (short phrases a camera can see). ${LOOK_DEVICE_RULE} Write each place's dressing, time of day, weather and what is heard there, what each person without a picture wears (a person from a picture keeps the clothes in it: leave them out of wardrobe unless the brief asks for a change), and any prop that must look the same wherever it appears.
-JSON: {"logline":"","treatment":"","tone":"","scenes":[{"name":"","purpose":""}],"look":{"palette":"","lens":"","light":"","texture":"","grade":""},"places":[{"name":"","dressing":"","time":"","weather":"","sound":""}],"wardrobe":[{"name":"","clothes":""}],"props":[{"name":"","look":""}]}
-Example, for "a courier races a storm to deliver a wedding ring": {"logline":"A bike courier races a breaking storm to get a ring to a wedding.","treatment":"Open on the ring in its box at the depot, then the courier sets off as the sky darkens. The ride gets harder as the rain comes in; she arrives soaked just as the vows begin and hands it over.","tone":"Urgent, then warm.","scenes":[{"name":"Depot","purpose":"Set up the ring and the deadline"},{"name":"The ride","purpose":"Build the race against the storm"},{"name":"The church","purpose":"Pay off with the handover"}],"look":{"palette":"slate greys with one warm brass accent","lens":"35mm on the street, 85mm for faces","light":"storm light outside, warm tungsten inside","texture":"wet surfaces, fine grain","grade":"cool and contrasty, warming at the end"},"places":[{"name":"Depot","dressing":"stacked parcels, a wall clock","time":"late afternoon","weather":"dry, sky darkening","sound":"distant traffic, a ticking clock"}],"wardrobe":[{"name":"Courier","clothes":"yellow rain jacket, black cycling tights"}],"props":[{"name":"Ring box","look":"small navy velvet box with a gold clasp"}]}
+Also write the look once for the whole short (short phrases a camera can see). ${film.drawn ? "The film's style sets how its pictures are drawn and finished: the look is only their colours and their light." : LOOK_DEVICE_RULE} Write each place's dressing, time of day, weather and what is heard there, what each person without a picture wears (a person from a picture keeps the clothes in it: leave them out of wardrobe unless the brief asks for a change), and any prop that must look the same wherever it appears.
+JSON: {"logline":"","treatment":"","tone":"","scenes":[{"name":"","purpose":""}],"look":${film.drawn ? '{"palette":"","light":""}' : '{"palette":"","lens":"","light":"","texture":"","grade":""}'},"places":[{"name":"","dressing":"","time":"","weather":"","sound":""}],"wardrobe":[{"name":"","clothes":""}],"props":[{"name":"","look":""}]}
+Example, for "a courier races a storm to deliver a wedding ring": {"logline":"A bike courier races a breaking storm to get a ring to a wedding.","treatment":"Open on the ring in its box at the depot, then the courier sets off as the sky darkens. The ride gets harder as the rain comes in; she arrives soaked just as the vows begin and hands it over.","tone":"Urgent, then warm.","scenes":[{"name":"Depot","purpose":"Set up the ring and the deadline"},{"name":"The ride","purpose":"Build the race against the storm"},{"name":"The church","purpose":"Pay off with the handover"}],"look":{"palette":"slate greys with one warm brass accent",${film.drawn ? "" : '"lens":"35mm on the street, 85mm for faces",'}"light":"storm light outside, ${film.drawn ? "a warm glow" : "warm tungsten"} inside"${film.drawn ? "" : ',"texture":"wet surfaces, fine grain","grade":"cool and contrasty, warming at the end"'}},"places":[{"name":"Depot","dressing":"stacked parcels, a wall clock","time":"late afternoon","weather":"dry, sky darkening","sound":"distant traffic, a ticking clock"}],"wardrobe":[{"name":"Courier","clothes":"yellow rain jacket, black cycling tights"}],"props":[{"name":"Ring box","look":"small navy velvet box with a gold clasp"}]}
 
 ${filmBlocks(brief, film)}`;
 }
@@ -315,7 +315,7 @@ export function withTreatmentWorld(memory: ProjectMemory, world: TreatmentWorld,
   // The plan's look never names what films it; a look the plan saved earlier is cleaned the same way.
   const saved = memory.look.bible && memory.look.bibleBy === "plan" ? lookWithoutDevice(memory.look.bible) : memory.look.bible;
   const cleaned = saved && JSON.stringify(saved) !== JSON.stringify(memory.look.bible) ? (changed = true, { ...memory.look, bible: saved }) : memory.look;
-  const look = !memory.look.bible && world.look ? (changed = true, { ...memory.look, bible: lookWithoutDevice(world.look), bibleBy: "plan" as const }) : cleaned;
+  const look = !memory.look.bible && world.look ? (changed = true, { ...memory.look, bible: plannedLook(world.look, memory.look.stylePackId), bibleBy: "plan" as const }) : cleaned;
   const known = new Set((memory.places ?? []).map((p) => p.name.toLowerCase()));
   const newPlaces = world.places.filter((p) => !known.has(p.name.toLowerCase()));
   const knownProps = new Set((memory.props ?? []).map((p) => p.name.toLowerCase()));

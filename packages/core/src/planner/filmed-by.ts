@@ -1,3 +1,5 @@
+import { styleProfile } from "../styles/profile.js";
+
 /**
  * A look says how the picture frames and feels, never what films it. A model told "phone camera" or "phone footage"
  * may draw the phone, or a screen with the scene on it. This is the one place the thing that films is taken out of a
@@ -64,6 +66,16 @@ function tidy(text: string): string {
 /** Every text field of a look, without the thing that films it. */
 export function lookWithoutDevice<T extends object>(look: T): T {
   return Object.fromEntries(Object.entries(look).map(([key, value]) => [key, typeof value === "string" ? withoutFilmingDevice(value) : value])) as T;
+}
+
+/**
+ * A look a plan wrote, as this film is sent it: without what films it and, in a style with no lens of its own, only its
+ * colours and its light. How a drawn or modelled picture is finished is the style's to say: "35mm, fine grain" beside clay
+ * asked one picture for two.
+ */
+export function plannedLook<T extends { lens: string; texture: string; grade: string }>(look: T, stylePackId: string | null | undefined): T {
+  const clean = lookWithoutDevice(look);
+  return styleProfile(stylePackId).lensLooks ? clean : { ...clean, lens: "", texture: "", grade: "" };
 }
 
 /** The line the planner is given, so a look is written right the first time. */
