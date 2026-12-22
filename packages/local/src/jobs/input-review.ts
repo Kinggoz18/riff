@@ -3,7 +3,7 @@ import { freezePiecePlan } from "../person-track/cuts.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { styleProfile, recastLengthLimits, recastPick, recastModelName, recastUsesLine, runningProviderNames, outputCapabilities, requireNativeOutput, invalidInput, assertVideoModel, encodeRolePick, recastAspectFromSize, videoInputSecondsBilled, hasPhotorealFace, hasVeoReferenceImages, modelIdKey, resolveVideoModel, pickResolutions, loadRoleModel, resolveRole, videoSettingsForModel, type ProviderKind, type ModelRole, type ReferenceUse, type Repository, type Storage } from "@riff/core";
+import { styleProfile, recastLengthLimits, recastPick, recastModelName, recastUsesLine, runningProviderNames, outputCapabilities, requireNativeOutput, invalidInput, assertVideoModel, encodeRolePick, recastAspectFromSize, videoInputSecondsBilled, hasPhotorealFace, hasVeoReferenceImages, modelIdKey, resolveVideoModel, pickResolutions, loadRoleModel, resolveRole, videoSettingsForModel, rosterModels, type ModelRoster, type ProviderKind, type ModelRole, type ReferenceUse, type Repository, type Storage } from "@riff/core";
 import { clientForRole } from "../provider/for-role.js";
 import { assertRecastSourceLength } from "./recast-length.js";
 import { freezeReferenceUses } from "./library-api.js";
@@ -46,6 +46,8 @@ export async function reviewVideoInputs(opts: {
   dataDir: string;
   ownerId?: string;
   getKey?: (kind: ProviderKind) => string | null;
+  /** The service's own list of models, where it has one: a take its model cannot make moves only to another on it. */
+  roster?: ModelRoster | null;
 }) {
   const input = opts.input;
   const guideId = input.motionGuideAssetId ?? (typeof input.motionGuide === "object" ? input.motionGuide?.clipAssetId : undefined);
@@ -79,7 +81,7 @@ export async function reviewVideoInputs(opts: {
     visual: { identity, hasPhotorealFace: faces, ...(drawnCast ? { drawnCast } : {}), ...(input.framesShowCast ? { framesShowCast: true } : {}), ...(input.startImageAssetId ? { startUrl: "https://input.invalid/start" } : {}), ...(input.lastImageAssetId ? { lastUrl: "https://input.invalid/end" } : {}), ...(input.sourceAssetId && input.recast !== true ? { sourceUrl: "https://input.invalid/source" } : {}), ...(input.recast === true ? { guideUrl: "https://input.invalid/guide" } : {}), ...(guideId && input.recast !== true ? { guideUrl: "https://input.invalid/guide" } : {}) } };
   const route = input.recast
     ? (assertVideoModel(current, initial, need, `${recastUsesLine(runningProviderNames(), initial)}Change the source clip or cast inputs before trying again.`), { pick: initial, model: current, note: recastUsesLine(runningProviderNames(), initial).trim() })
-    : await resolveVideoModel({ client, pick: initial, model: current, need, rejectedIds: input.rejectedFaceModels, fitLength: opts.fitLength === true });
+    : await resolveVideoModel({ client, pick: initial, model: current, need, rejectedIds: input.rejectedFaceModels, fitLength: opts.fitLength === true, offered: rosterModels(opts.roster, role) });
   const fittedSec = "durationSec" in route && opts.fitLength ? route.durationSec : undefined;
   const model = route.model;
   const picks = pickResolutions(model.caps);

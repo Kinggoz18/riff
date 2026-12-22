@@ -41,11 +41,18 @@ export function wouldExceed(opts: {
   return null;
 }
 
-export function budgetError(scope: "job" | "project", kind: CapKind = "call"): RiffError {
+/** What a person can do about a cap: raise it where the caps are theirs to set, else go on without it. */
+export function capHint(scope: "job" | "project", budget: BudgetCaps | "settings" = "settings"): string {
+  if (budget === "settings") return "Raise the cap in Settings, or stop automatic retries.";
+  return scope === "job" ? "Try again, or ask for less in one run." : "Duplicate the project to go on: the copy starts fresh.";
+}
+
+/** `budget`: the deployment's (`Deployment.budget`), so a person is never sent to a setting they do not have. */
+export function budgetError(scope: "job" | "project", kind: CapKind = "call", budget: BudgetCaps | "settings" = "settings"): RiffError {
   const what = kind === "retry" ? "retry cap" : "call cap";
   return new RiffError(
     "budget",
     scope === "job" ? `This job hit the ${what}.` : `This project hit the ${what}.`,
-    "Raise the cap in Settings, or stop automatic retries.",
+    capHint(scope, budget),
   );
 }

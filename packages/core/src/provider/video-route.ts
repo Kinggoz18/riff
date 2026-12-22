@@ -167,8 +167,11 @@ export function assertVideoModel(model: CatalogModel, pick: RolePick, need: Vide
  * clip, real faces), and the length is then fitted to the chosen model's own lengths. Without it a length the first model
  * made and the second does not left no model at all. `reason` says in plain words why the selected model was left;
  * `durationSec` is the length the chosen model will be asked for.
+ *
+ * `offered`: the models a service offers for this step, where it chooses them (`rosterModels`). A request the selected model
+ * cannot take then moves only to one of those, never to a model the service does not offer or has turned off.
  */
-export async function resolveVideoModel(opts: { client: ProviderClient; pick: RolePick; model: CatalogModel; need: VideoNeed; rejectedIds?: readonly string[]; fitLength?: boolean }) {
+export async function resolveVideoModel(opts: { client: ProviderClient; pick: RolePick; model: CatalogModel; need: VideoNeed; rejectedIds?: readonly string[]; fitLength?: boolean; offered?: readonly RolePick[] | null }) {
   const need: VideoNeed = opts.fitLength ? { ...opts.need, durationSec: undefined } : opts.need;
   const lengthOn = (model: CatalogModel) => (opts.fitLength && opts.need.durationSec !== undefined ? fitDurationToModel(opts.need.durationSec, model.caps.output) : opts.need.durationSec);
   const faces = need.visual.hasPhotorealFace || (!need.visual.drawnCast && need.visual.identity.some(slot => slot.role === "identity")) || Boolean(opts.rejectedIds?.length);
@@ -187,7 +190,7 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   if (!faces && !currentProblem) return kept;
   const candidates: Array<{ pick: RolePick; model: CatalogModel; rank: number[] }> = [];
   const problems: string[] = [];
-  const pins = [opts.pick, ...providerPresets().filter(pin => pin.provider === opts.pick.provider && (pin.role === "videoPreview" || pin.role === "videoFinal"))];
+  const pins: RolePick[] = [opts.pick, ...(opts.offered ?? providerPresets().filter(pin => pin.role === "videoPreview" || pin.role === "videoFinal")).filter(pin => pin.provider === opts.pick.provider)];
   const seen = new Set<string>();
   for (const pin of pins) {
     if (seen.has(pin.id) || rejected.has(pin.id) || (faces && realFacesOf(pin.provider, pin.id).value === "no")) continue;
@@ -217,7 +220,10 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   }
   candidates.sort((a, b) => { for (let i = 0; i < a.rank.length; i++) { if (a.rank[i] !== b.rank[i]) return a.rank[i]! - b.rank[i]!; } return a.pick.id.localeCompare(b.pick.id); });
   const hit = candidates[0];
-  if (!hit) throw invalidInput(problems.join(" ") || (faces ? "No model on this key has verified real-face support for these inputs." : "No model on this key accepts these inputs."), "Change the inputs or model in Settings.");
+  if (!hit) {
+    const where = opts.offered ? "here" : "on this key";
+    throw invalidInput(problems.join(" ") || (faces ? `No model ${where} has verified real-face support for these inputs.` : `No model ${where} accepts these inputs.`), opts.offered ? "Choose another model, or change what goes with it." : "Change the inputs or model in Settings.");
+  }
   if (hit.pick.id === opts.pick.id) return { ...kept, pick: hit.pick, model: hit.model };
   // Why the selected model was left, in the words of what it cannot do, so the move is never just "cannot take these inputs".
   const from = shortModelName(opts.pick.id);

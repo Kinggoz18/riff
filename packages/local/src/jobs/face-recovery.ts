@@ -1,4 +1,4 @@
-import { resolveVideoModel, loadRoleModel, modelIdKey, resolveRole, shortModelName, videoRoleForQuality, type Job, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type ModelRole } from "@riff/core";
+import { resolveVideoModel, loadRoleModel, modelIdKey, resolveRole, rosterModels, shortModelName, videoRoleForQuality, type Job, type ModelRoster, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type ModelRole } from "@riff/core";
 import { clientForRole } from "../provider/for-role.js";
 import { prepareReferences } from "../worker/handlers/reference-snapshot.js";
 
@@ -6,6 +6,8 @@ import { prepareReferences } from "../worker/handlers/reference-snapshot.js";
 export async function faceRecoveryForJob(opts: {
   job: Job;
   roles: Record<ModelRole, string>;
+  /** The service's own list of models, where it has one: the next model tried is one of them. */
+  roster?: ModelRoster | null;
   getKey: (kind: string) => string | null;
   repository: Repository;
   storage: Storage;
@@ -32,7 +34,7 @@ export async function faceRecoveryForJob(opts: {
       ...(payload.lastImageAssetId ? { lastUrl: "https://input.invalid/last.png" } : {}),
     };
     const routed = await resolveVideoModel({
-      client, pick, model, rejectedIds: rejected,
+      client, pick, model, rejectedIds: rejected, offered: rosterModels(opts.roster, role),
       need: {
         visual: need,
         quality: payload.quality === "final" ? "final" : "draft",

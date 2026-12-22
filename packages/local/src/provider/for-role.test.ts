@@ -64,6 +64,13 @@ describe("a retired model is replaced by one that does the same job, by its sche
     const result = await capablePick({ pick: gone, role: "videoEdit", getKey: () => "k", client: client(["luma/agent/ray/v3.2/video-to-video"]) });
     expect(result).toEqual({ pick: { provider: "fal", id: "luma/agent/ray/v3.2/video-to-video", version: null }, replaced: gone.id });
   });
+  it("where a service lists the models, only another on its list takes over", async () => {
+    const offered = (...ids: string[]) => ids.map((id) => ({ provider: "fal", id, version: null }) as RolePick);
+    const listed = client(["vendor/delta"]);
+    expect(await capablePick({ pick, role: "sfx", getKey: () => "k", client: listed, offered: offered(pick.id, "vendor/delta") })).toEqual({ pick: { provider: "fal", id: "vendor/delta", version: null }, replaced: pick.id });
+    // Nothing else on its list: the step stays on the model that is gone, and says so when it runs.
+    expect(await capablePick({ pick, role: "sfx", getKey: () => "k", client: listed, offered: offered(pick.id) })).toEqual({ pick, replaced: null });
+  });
   it("with nothing in the catalog that does the job, the pick stands and the step says so when it runs", async () => {
     const none = { getModel: async () => { throw invalidInput("That model is not listed.", "Pick another model in Settings."); }, searchModels: async () => [model("vendor/alpha", "speech")] } as unknown as ProviderClient;
     expect(await capablePick({ pick, role: "sfx", getKey: () => "k", client: none })).toEqual({ pick, replaced: null });

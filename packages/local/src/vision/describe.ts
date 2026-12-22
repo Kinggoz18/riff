@@ -5,6 +5,7 @@ import {
   visionTakesVideo,
   type CatalogModel,
   ensureFaceCapable,
+  rosterModels,
   loadRoleModel,
   predictionText,
   readPaidCheckpoint,
@@ -132,7 +133,7 @@ export async function describeVision(
     identity: stills.map((row) => ({ url: row.url, role: row.role, strength: row.strength })),
     requested: stills.length > 0,
   };
-  const routed = await ensureFaceCapable({ role: opts.role, client, pick, model, need });
+  const routed = await ensureFaceCapable({ role: opts.role, client, pick, model, need, offered: rosterModels(opts.settings.getModelRoster(), opts.role) });
   pick = routed.pick;
   model = routed.model;
   const input = buildVisionInput(model.schema, { prompt, images, videos, modelId: model.versionId });

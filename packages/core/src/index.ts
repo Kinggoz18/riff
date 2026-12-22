@@ -189,7 +189,7 @@ export { nextPollDelay, POLL_FIRST_MS, POLL_THEN_MS } from "./provider/poll.js";
 export { streamUrl } from "./provider/stream.js";
 export { runPaid, readPredictionUrls, readPaidCheckpoint, setPaidOutputMeasure, UNKNOWN_STATUS_POLLS } from "./paid/run.js";
 export type { PaidCtx, PaidCheckpoint, PaidArtifact, PaidResult, PaidLog, PaidOutputMeasure } from "./paid/run.js";
-export { DEFAULT_BUDGET, wouldExceed, budgetError, assertBudgetCaps } from "./paid/budget.js";
+export { DEFAULT_BUDGET, wouldExceed, budgetError, capHint, assertBudgetCaps } from "./paid/budget.js";
 export type { BudgetCaps, CapKind } from "./paid/budget.js";
 export { ArtifactStore } from "./artifacts/store.js";
 export type { Artifact, ArtifactKind, ArtifactPut, ArtifactQuality, ArtifactRef, ArtifactRows, ArtifactRowStore } from "./artifacts/store.js";
@@ -575,7 +575,7 @@ export { TEXT_FONTS, TEXT_STYLES, MAX_MUSIC, MAX_OVERLAYS, MAX_TEXTS, SPEED_MAX,
 export type { ClipCrop, ClipEffects, ClipText, ClipTransition, MusicClip, OverlayClip, TextFont, TextStyle, TransitionKind } from "./editor/effects.js";
 export { WEBHOOK_FIRST_POLL_MS, WEBHOOK_SAFETY_POLL_MS, announceProviderEvent, expectProviderEvent, forgetProviderEvent, providerEventFor, providerWebhook, setProviderWebhook, waitForProviderEvent } from "./provider/events.js";
 export { INCOMING_UPLOADS_PREFIX, INCOMING_UPLOAD_MAX_AGE_MS, incomingUploadKey, isOwnIncomingUpload, isStaleIncomingUpload } from "./incoming-uploads.js";
-export { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterPicks, type ModelRoster } from "./provider/roster.js";
+export { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterModels, rosterPicks, type ModelRoster } from "./provider/roster.js";
 export { CUTOUT_MODELS, MATTE_MODELS, cutoutPickIn, buildMatteInput, matteResultName, matteVideoField, assertCutoutPayload, buildCutoutInput, cutoutIdempotencyKey, cutoutImageField, cutoutModelFor, emptyCutoutPayload } from "./jobs/cutout.js";
 export type { CutoutMedia, CutoutPayload, CutoutResult } from "./jobs/cutout.js";
 

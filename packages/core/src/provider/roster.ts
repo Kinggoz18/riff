@@ -1,5 +1,6 @@
 import { invalidInput } from "../errors.js";
 import { encodeRolePick, parseRolePick, taskTwin, type ProviderKind } from "./models.js";
+import type { RolePick } from "../router/role.js";
 import { MODEL_ROLES, ROLE_LABELS, type ModelRole } from "./roles.js";
 
 /**
@@ -57,6 +58,11 @@ export function parseModelRoster(raw: unknown): ModelRoster | null {
 /** The models a role may use on this roster, default first; null where the roster says nothing of the role. */
 export function rosterPicks(roster: ModelRoster | null | undefined, role: ModelRole): readonly string[] | null {
   return roster?.roles[role] ?? null;
+}
+
+/** The same models as picks a route may move to; null where the roster says nothing of the role, so any may be used. */
+export function rosterModels(roster: ModelRoster | null | undefined, role: ModelRole): RolePick[] | null {
+  return rosterPicks(roster, role)?.flatMap((raw) => { const pick = parseRolePick(raw); return pick ? [{ ...pick, version: null }] : []; }) ?? null;
 }
 
 /** Each role's default on this roster: the first model listed for it. */

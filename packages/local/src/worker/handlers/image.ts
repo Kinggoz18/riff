@@ -19,6 +19,7 @@ import {
   ensureFaceCapable,
   modelIdKey,
   ensureWeightCapable,
+  rosterModels,
   IMAGE_MAX_BYTES,
   IMAGE_PROMPT_MAX,
   IMAGE_PAID_TIMEOUT_MS,
@@ -181,7 +182,8 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       const savedSnapshot = preparedRefs.snapshot;
       const slots = preparedRefs.slots;
       const need = { identity: slots, splitStyle: savedSnapshot?.splitStyle, requested: preparedRefs.references.length > 0 };
-      const routed = await ensureFaceCapable({ role, client, pick, model, need, ...(rejectedIds.length ? { rejectedIds } : {}) });
+      const offered = rosterModels(deps.settings.getModelRoster(), role);
+      const routed = await ensureFaceCapable({ role, client, pick, model, need, offered, ...(rejectedIds.length ? { rejectedIds } : {}) });
       pick = routed.pick;
       model = routed.model;
       // The model that takes over must take the picture to change too; the checks below run against it.
@@ -189,7 +191,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       used.id = pick.id;
       if (routed.note) deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: routed.note } });
       need.identity = slots;
-      const weighted = await ensureWeightCapable({ role, client, pick, model, need });
+      const weighted = await ensureWeightCapable({ role, client, pick, model, need, offered });
       pick = weighted.pick;
       model = weighted.model;
       const semantics = assertReferenceSemantics(model.schema, need.identity);

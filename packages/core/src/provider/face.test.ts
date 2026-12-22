@@ -90,6 +90,24 @@ describe("face routing", () => {
     expect(routed.pick.id).toBe("acme/faces");
   });
 
+  it("looks for a stand-in only among the models a service offers, where it chooses them", async () => {
+    const words = model("acme/words", wrap({ prompt: { type: "string" } }));
+    const faces = model("acme/faces", wrap({ prompt: { type: "string" }, reference_images: { type: "array", items: uri } }));
+    const listed = model("acme/listed", wrap({ prompt: { type: "string" }, reference_images: { type: "array", items: uri } }));
+    for (const row of [words, faces, listed]) row.caps.imageOut = true;
+    const client = {
+      kind: "replicate",
+      listModels: async () => [words, faces, listed],
+      getModel: async (id: string) => [words, faces, listed].find((row) => row.id === id),
+    } as unknown as ProviderClient;
+    const pick: RolePick = { provider: "replicate", id: "acme/words", version: null };
+    const need = { identity: [{ url: "https://files.example/a.png", role: "identity" as const, strength: 1 }] };
+    const offer = (ids: string[]) => ids.map((id): RolePick => ({ provider: "replicate", id, version: null }));
+    expect((await ensureFaceCapable({ role: "image", client, pick, model: words, need, offered: offer(["acme/words", "acme/listed"]) })).pick.id).toBe("acme/listed");
+    // None of its models takes a face: the job is refused in plain words, never moved to one the service turned off.
+    await expect(ensureFaceCapable({ role: "image", client, pick, model: words, need, offered: offer(["acme/words"]) })).rejects.toThrow();
+  });
+
   it("never routes a photoreal face job to Seedance", async () => {
     const client = createFakeProvider({ kind: "fal" });
     const seedance = await client.getModel("bytedance/seedance-2.0/fast/reference-to-video");

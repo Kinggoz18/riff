@@ -1,6 +1,6 @@
 import {
   assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
-  isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, type ProviderKind,
+  isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, rosterModels, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
 import { capablePick } from "../provider/for-role.js";
@@ -87,7 +87,7 @@ export async function enqueueEditJob(opts: {
     if (draft.fixKind === "motion" && !opts.onModel) throw invalidInput("The model this take was made on is not known, so part of it cannot be re-made.", "Use Reshoot to make the clip again.");
     if (!opts.secrets.getText(set.provider)) { const copy = missingProviderMessage(set.provider); throw invalidInput(copy.message, copy.hint); }
     // A model its provider has retired is replaced by one that does the same job, found by what its schema takes and returns.
-    pick = draft.fixKind === "motion" ? (set as RolePick) : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind) })).pick;
+    pick = draft.fixKind === "motion" ? (set as RolePick) : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind), offered: rosterModels(opts.settings.getModelRoster(), role) })).pick;
   }
   const own = async (id: string | null) => {
     if (!id) return null;

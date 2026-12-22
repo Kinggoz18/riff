@@ -23,6 +23,8 @@ import {
   inputProps,
   liveProviderAllowed,
   ensureFaceCapable,
+  rosterModels,
+  capHint,
   loadRoleModel,
   longestClipSec,
   splitModelRef,
@@ -210,7 +212,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       };
       const routed = payload.faceModel
         ? (assertVideoModel(model, pick, { visual: need, quality: payload.quality, durationSec: payload.durationSec, allowSplit: Boolean(payload.piecePlan) }), { pick, model, note: null })
-        : await ensureFaceCapable({ role, client, pick, model, need, rejectedIds: payload.rejectedFaceModels });
+        : await ensureFaceCapable({ role, client, pick, model, need, rejectedIds: payload.rejectedFaceModels, offered: rosterModels(deps.settings.getModelRoster(), role) });
       pick = routed.pick;
       model = routed.model;
       if (payload.faceNote || routed.note) {
@@ -601,7 +603,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         if (blocked.reason?.includes("bound to the draft")) {
           throw new RiffError("invalid_input", "This draft changed. Run a new draft, then try HD again.", "");
         }
-        throw new RiffError("budget", blocked.reason ?? "This job hit the call cap.", "Raise the cap in Settings, or stop automatic retries.");
+        throw new RiffError("budget", blocked.reason ?? "This job hit the call cap.", capHint("job", deps.settings.deployment.budget));
       }
 
       const sha =

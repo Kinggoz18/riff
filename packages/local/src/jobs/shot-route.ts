@@ -118,7 +118,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
     // A layout sets its own length; any other Planner shot is fitted to the routed model.
     fitLength: !ask.layout, inspectMedia: false, strictOutput: ask.strictOutput === true && !ask.layout,
     input: { quality, references, stylePresetId: ask.stylePresetId ?? null, ...(ask.faces ? { hasPhotorealFace: true } : {}), ...(ask.aspectRatio ? { aspectRatio: ask.aspectRatio } : {}), durationSec: ask.layout?.durationSec ?? ask.durationSec, ...(!ask.layout && ask.startFrame ? { startImageAssetId: PLANNED } : {}), ...(!ask.layout && ask.endFrame ? { lastImageAssetId: PLANNED } : {}), ...(!ask.layout && ask.framesShowCast ? { framesShowCast: true } : {}), ...(ask.layout ? { motionGuide: null } : {}) },
-    roles: withModelOverride(roles, quality === "final" ? "videoFinal" : "videoPreview", pick), repository: env.repository, storage: env.storage, dataDir: env.dataDir, ownerId: env.ownerId, getKey: (kind) => env.secrets.getText(kind),
+    roles: withModelOverride(roles, quality === "final" ? "videoFinal" : "videoPreview", pick), repository: env.repository, storage: env.storage, dataDir: env.dataDir, ownerId: env.ownerId, getKey: (kind) => env.secrets.getText(kind), roster: env.settings.getModelRoster(),
   });
   let checked: Awaited<ReturnType<typeof review>>;
   try {
@@ -133,6 +133,9 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
     }
   }
   const requested = override ? encodeRolePick(override.provider, override.id) : roles.videoPreview;
+  // Where the service picks each level's models, leaving one is no news to a person who never chose it: the shot says why
+  // only for a model they picked themselves.
+  const chosen = via === "shot" || env.settings.deployment.settings === "person";
   const model = encodeRolePick(checked.provider as ModelOverride["provider"], checked.model);
   const output = checked.limits.output;
   const madeSec = ask.layout ? ask.layout.durationSec : checked.durationSec;
@@ -150,7 +153,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
     const hdName = shortModelName(hd.model);
     const note = !ask.layout && hdLongest !== null && ask.durationSec > hdLongest ? `HD on ${hdName} makes clips up to ${hdLongest} s; this shot is ${ask.durationSec} s.`
       : !ask.layout && hd.durationSec !== madeSec ? `HD on ${hdName} is made at ${hd.durationSec} s (the draft at ${madeSec} s).`
-      : hd.routeReason ? `HD goes to ${hdName}: ${hd.routeReason}.` : null;
+      : hd.routeReason && chosen ? `HD goes to ${hdName}: ${hd.routeReason}.` : null;
     final = { model: encodeRolePick(hd.provider as ModelOverride["provider"], hd.model), name: hdName, note };
   } catch (error) {
     if (!isRiffError(error) || !["invalid_input", "unsupported", "not_found"].includes(error.code)) throw error;
@@ -158,7 +161,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   }
   return {
     model, name: shortModelName(checked.model), requested, via,
-    reason: checked.routeReason ?? (checked.model !== requested.slice(requested.indexOf(":") + 1) ? `${pinName(requested)} cannot take these inputs` : via === "layout" && settingsPick && checked.model !== settingsPick.id ? layoutReason : null),
+    reason: !chosen ? null : checked.routeReason ?? (checked.model !== requested.slice(requested.indexOf(":") + 1) ? `${pinName(requested)} cannot take these inputs` : via === "layout" && settingsPick && checked.model !== settingsPick.id ? layoutReason : null),
     limits: { min: output.min, max: output.max, durations: output.durations, promptMax: checked.limits.promptMax ?? null, modelId: checked.model },
     durationSec: madeSec,
     problem,

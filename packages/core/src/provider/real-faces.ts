@@ -197,6 +197,7 @@ function pickFallback(opts: {
   role: ModelRole;
   currentId: string;
   rejected: ReadonlySet<string>;
+  offered?: ReadonlyArray<{ provider: ProviderKind; id: string }> | null;
 }): PresetRow | null {
   const roles = videoRoles(opts.role);
   const tier = currentTier(opts.provider, opts.currentId, opts.role);
@@ -205,6 +206,7 @@ function pickFallback(opts: {
     if (pin.provider !== opts.provider) continue;
     if (!roles.includes(pin.role)) continue;
     if (!eligiblePin(pin, opts.rejected)) continue;
+    if (opts.offered && !opts.offered.some((row) => row.provider === pin.provider && (row.id === pin.id || row.id === taskTwin(pin.id)))) continue;
     const score = scorePin(pin, { provider: opts.provider, role: opts.role, currentTier: tier });
     const prev = bestById.get(pin.id);
     if (!prev || better(score, prev.score)) bestById.set(pin.id, { pin, score });
@@ -226,6 +228,8 @@ export function planFaceRoute(opts: {
   role: ModelRole;
   hasPhotorealFace: boolean;
   rejectedIds?: readonly string[];
+  /** The models a service offers for the role (`rosterModels`): the route moves only to one of them. */
+  offered?: ReadonlyArray<{ provider: ProviderKind; id: string }> | null;
 }): FaceRoute {
   const requestedId = modelIdKey(opts.id);
   const version = splitModelRef(opts.id).version;
@@ -246,6 +250,7 @@ export function planFaceRoute(opts: {
     role: opts.role,
     currentId: requestedId,
     rejected: new Set([...rejected, requestedId]),
+    offered: opts.offered,
   });
   if (!hit) {
     const copy = noFaceModelCopy();

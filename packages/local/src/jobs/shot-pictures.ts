@@ -1,5 +1,5 @@
 import { framedLines } from "./framed-lines.js";
-import { cameraStays, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type Repository, type Shot } from "@riff/core";
+import { cameraStays, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -422,9 +422,14 @@ export async function enqueueShotAngle(opts: PictureOpts & { shotId: string; ang
   });
 }
 
-/** The image model that would not be used by default, taken from the quality tiers, for Try 2 models. */
-export function alternateImagePick(current: string | undefined): string | null {
+/**
+ * The image model that would not be used by default, for Try 2 models: another on the service's own list where it has one,
+ * else one taken from the quality tiers.
+ */
+export function alternateImagePick(current: string | undefined, roster: ModelRoster | null = null): string | null {
   const id = (value: string | undefined) => (value ? parseRolePick(value)?.id : undefined);
+  const offered = rosterPicks(roster, "image");
+  if (offered) return offered.find((pick) => id(pick) !== id(current)) ?? null;
   for (const tier of ["low", "medium", "high"] as const) {
     const pick = picksForTier(tier).image;
     if (pick && id(pick) !== id(current)) return pick;
@@ -435,10 +440,10 @@ export function alternateImagePick(current: string | undefined): string | null {
 /** Two pictures for one hard cut, each from a different image model, so the person can pick. Both are takes; neither is used until chosen. */
 export async function enqueueShotPictureModels(opts: PictureOpts & { shotId: string }) {
   const current = opts.settings.getModelRoles().image ?? picksForTier("medium").image;
-  const other = alternateImagePick(current);
+  const other = alternateImagePick(current, opts.settings.getModelRoster());
   const first = current ? parseRolePick(current) : null;
   const second = other ? parseRolePick(other) : null;
-  if (!first || !second) throw invalidInput("No second image model is available.", "Connect another provider in Settings.");
+  if (!first || !second) throw invalidInput("No second image model is available.", opts.settings.deployment.secrets === "saved" ? "Connect another provider in Settings." : "Make another picture instead.");
   const jobs = [];
   for (const pick of [first, second]) jobs.push(await enqueueShotPicture({ ...opts, modelOverride: { provider: pick.provider, id: pick.id } }));
   return jobs;

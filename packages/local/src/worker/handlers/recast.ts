@@ -43,6 +43,7 @@ import {
   buildUpscaleInput,
   ensureFaceCapable,
   ensureWeightCapable,
+  rosterModels,
   inputProps,
   iso,
   liveProviderAllowed,
@@ -355,7 +356,7 @@ export function createRecastHandler(getDeps: () => RecastHandlerDeps): JobHandle
         };
         if (payload.faceModel) assertVideoModel(model, chosen, need, `${recastUsesLine(runningProviderNames(), payload.faceModel)}Change the source clip or cast inputs before trying again.`);
         else {
-          const route = await resolveVideoModel({ client, pick: chosen, model, need, rejectedIds: payload.rejectedFaceModels });
+          const route = await resolveVideoModel({ client, pick: chosen, model, need, rejectedIds: payload.rejectedFaceModels, offered: rosterModels(deps.settings.getModelRoster(), payload.quality === "final" ? "videoFinal" : "videoPreview") });
           payload.faceModel = route.pick;
           payload.faceNote = route.note;
         }
@@ -1367,15 +1368,16 @@ async function paidArtifact(
     need.splitStyle = savedSnapshot?.splitStyle;
   }
   const videoRole = opts.role === "videoPreview" || opts.role === "videoFinal";
+  const offered = rosterModels(deps.settings.getModelRoster(), opts.role);
   const routed = videoRole && payload.faceModel
     ? (assertVideoModel(model, pick, { visual: need, quality: payload.quality === "final" ? "final" : "draft", durationSec: opts.video?.durationSec, allowSplit: Boolean(payload.piecePlan), requireSeed: false }), { pick, model, note: null })
-    : await ensureFaceCapable({ role: opts.role, client, pick, model, need, rejectedIds: payload.rejectedFaceModels });
+    : await ensureFaceCapable({ role: opts.role, client, pick, model, need, rejectedIds: payload.rejectedFaceModels, offered });
   pick = routed.pick;
   model = routed.model;
   if (payload.faceNote || routed.note) {
     deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: payload.faceNote ?? routed.note } });
   }
-  const weighted = videoRole ? { pick, model } : await ensureWeightCapable({ role: opts.role, client, pick, model, need, rejectedIds: payload.rejectedFaceModels });
+  const weighted = videoRole ? { pick, model } : await ensureWeightCapable({ role: opts.role, client, pick, model, need, rejectedIds: payload.rejectedFaceModels, offered });
   pick = weighted.pick;
   model = weighted.model;
   if (opts.role === "videoPreview" || opts.role === "videoFinal") {

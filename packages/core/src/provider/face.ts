@@ -7,7 +7,7 @@ import type { ReferenceRole } from "../types.js";
 export type { ImageSlot };
 import { attachSchema } from "./client.js";
 import type { CatalogModel } from "./models.js";
-import type { RolePick } from "../router/role.js";
+import { loadRoleModel, type RolePick } from "../router/role.js";
 import type { ProviderClient } from "./types.js";
 import { ROLE_LABELS, type ModelRole } from "./roles.js";
 import { planFaceRoute, realFacesOf } from "./real-faces.js";
@@ -332,7 +332,16 @@ async function firstCatalogMatch(opts: {
   client: ProviderClient;
   pick: RolePick;
   match: (model: CatalogModel) => boolean;
+  offered?: readonly RolePick[] | null;
 }): Promise<CatalogModel | null> {
+  if (opts.offered) {
+    for (const row of opts.offered) {
+      if (row.provider !== opts.pick.provider || row.id === opts.pick.id) continue;
+      const model = await loadRoleModel(opts.client, row).catch(() => null);
+      if (model && opts.match(model)) return model;
+    }
+    return null;
+  }
   const listed = await opts.client.listModels();
   let probed = 0;
   for (const hit of listed) {
@@ -366,6 +375,8 @@ export async function ensureFaceCapable(opts: {
   model: CatalogModel;
   need: VisualNeed;
   rejectedIds?: readonly string[];
+  /** The models a service offers for the role (`rosterModels`): nothing else is ever used in their place. */
+  offered?: readonly RolePick[] | null;
 }): Promise<{ pick: RolePick; model: CatalogModel; note: string | null }> {
   if (opts.role === "videoPreview" || opts.role === "videoFinal") return resolveVideoModel({ ...opts, need: { visual: opts.need, quality: opts.role === "videoFinal" ? "final" : "draft" } });
   if (!hasVisualNeed(opts.need) && !opts.rejectedIds?.length) return { pick: opts.pick, model: opts.model, note: null };
@@ -380,6 +391,7 @@ export async function ensureFaceCapable(opts: {
       role: opts.role,
       hasPhotorealFace: true,
       rejectedIds: opts.rejectedIds,
+      offered: opts.offered,
     });
     if (route.blocked) throw invalidInput(route.blocked.message, route.blocked.hint);
     if (route.pick.id !== pick.id) {
@@ -403,6 +415,7 @@ export async function ensureFaceCapable(opts: {
     role: opts.role,
     client: opts.client,
     pick,
+    offered: opts.offered,
     match: (row) =>
       schemaTakesVisuals(row.schema, opts.need) &&
       !(opts.rejectedIds ?? []).includes(row.id) &&
@@ -420,6 +433,8 @@ export async function ensureWeightCapable(opts: {
   model: CatalogModel;
   need: VisualNeed;
   rejectedIds?: readonly string[];
+  /** The models a service offers for the role: one with weights is looked for only among them. */
+  offered?: readonly RolePick[] | null;
 }): Promise<{ pick: RolePick; model: CatalogModel }> {
   const strengths = new Set(opts.need.identity.map((row) => row.strength));
   if (strengths.size <= 1) return { pick: opts.pick, model: opts.model };
@@ -430,6 +445,7 @@ export async function ensureWeightCapable(opts: {
     role: opts.role,
     client: opts.client,
     pick: opts.pick,
+    offered: opts.offered,
     match: (model) => schemaTakesVisuals(model.schema, opts.need) && schemaHasImageWeights(model.schema) && !(opts.rejectedIds ?? []).includes(model.id) && (!(opts.need.hasPhotorealFace || opts.rejectedIds?.length || opts.need.identity.some(row => row.role === "identity")) || realFacesOf(model.provider ?? opts.pick.provider, model.id).value !== "no"),
   });
   if (hit) return { pick: asPick(hit, opts.pick), model: hit };

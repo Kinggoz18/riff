@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertCutoutPayload, cutoutPickIn } from "../jobs/cutout.js";
-import { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterPicks } from "./roster.js";
+import { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterModels, rosterPicks } from "./roster.js";
 
 const roster = parseModelRoster({
   roles: { image: ["fal:alibaba/qwen-image-3/text-to-image", " fal:google/nano-banana-2.1/edit ", "fal:alibaba/qwen-image-3/text-to-image", 7], speech: [] },
@@ -14,6 +14,15 @@ describe("a service's model roster", () => {
     expect(rosterDefaults(roster)).toEqual({ image: "fal:alibaba/qwen-image-3/text-to-image" });
     expect(parseModelRoster(null)).toBeNull();
     expect(parseModelRoster({ roles: [] })).toBeNull();
+  });
+
+  it("gives a role's models as picks a route may move to, and nothing to keep to where it says nothing of the role", () => {
+    expect(rosterModels(roster, "image")).toEqual([
+      { provider: "fal", id: "alibaba/qwen-image-3/text-to-image", version: null },
+      { provider: "fal", id: "google/nano-banana-2.1/edit", version: null },
+    ]);
+    expect(rosterModels(roster, "speech")).toBeNull();
+    expect(rosterModels(null, "image")).toBeNull();
   });
 
   it("lets only its models run for a role it lists, and leaves every other role as Settings name it", () => {

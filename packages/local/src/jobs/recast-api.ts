@@ -102,7 +102,7 @@ export async function enqueueRecastJob(opts: {
       const resumed = await enqueuePieceRedo({ prior, ownerId: opts.ownerId, queue: opts.queue, groupId: opts.body.groupId, gates: opts.gates });
       if (resumed) return resumed as Job<RecastPayload>;
     }
-    const recovery = await faceRecoveryForJob({ job: prior, roles: opts.settings.getModelRoles(), getKey: kind => opts.secrets!.getText(kind), repository: opts.repository, storage: opts.storage });
+    const recovery = await faceRecoveryForJob({ job: prior, roles: opts.settings.getModelRoles(), roster: opts.settings.getModelRoster(), getKey: kind => opts.secrets!.getText(kind), repository: opts.repository, storage: opts.storage });
     if (!recovery) throw invalidInput("No different face model is available.", "Edit the inputs.");
     payload = assertRecastPayload({ ...assertRecastPayload(prior.payload), faceModel: recovery.pick, rejectedFaceModels: recovery.rejectedIds });
   } else if (quality === "final") {

@@ -481,7 +481,7 @@ export async function enqueueVideoJob(opts: {
     const source = opts.body.reshoot ? await opts.queue.get(sourceGen?.jobId ?? opts.body.reshoot) : null;
     retrySourceId = source && source.ownerId === opts.ownerId ? source.id : null;
     if (source?.ownerId === opts.ownerId && source.error?.code === "likeness_rejected" && rejectedFaceModels.length && opts.storage) {
-      const recovery = await faceRecoveryForJob({ job: source, roles, getKey: kind => opts.secrets.getText(kind), repository: opts.repository, storage: opts.storage });
+      const recovery = await faceRecoveryForJob({ job: source, roles, roster: opts.settings.getModelRoster(), getKey: kind => opts.secrets.getText(kind), repository: opts.repository, storage: opts.storage });
       if (!recovery) throw invalidInput("No different face model is available.", "Edit the inputs.");
       pick = recovery.pick;
       model = await loadRoleModel(client, pick);
@@ -508,7 +508,7 @@ export async function enqueueVideoJob(opts: {
     if (opts.body.shotId && !opts.body.layout && !inheritedPayload && !faceNote && opts.storage) {
       try {
         const early = await reviewVideoInputs({ fitLength: true, inspectMedia: false, input: { quality: "draft", stylePresetId: routeStyle, ...(castInFrames ? { framesShowCast: true } : {}), references: parseReferenceUses(opts.body.references ?? []), startImageAssetId: typeof opts.body.startImageAssetId === "string" ? opts.body.startImageAssetId : null, lastImageAssetId: typeof opts.body.lastImageAssetId === "string" ? opts.body.lastImageAssetId : null, rejectedFaceModels },
-          roles, repository: opts.repository, storage: opts.storage, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, getKey: kind => opts.secrets.getText(kind) });
+          roles, repository: opts.repository, storage: opts.storage, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, getKey: kind => opts.secrets.getText(kind), roster: opts.settings.getModelRoster() });
         if (early.model !== pick.id) {
           pick = { provider: early.provider, id: early.model, version: early.version ?? null };
           model = await loadRoleModel(client, pick);
@@ -716,7 +716,7 @@ export async function enqueueVideoJob(opts: {
   }
   try {
     // A Planner shot is routed by its inputs first and its length fitted to the routed model after (the Editor trims the clip).
-    const review = await reviewVideoInputs({ strictOutput: opts.body.strictOutput === true, allowSplit: false, fitLength: fitsLength(payload), input: payload, roles, repository: opts.repository, storage: opts.storage!, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, getKey: kind => opts.secrets.getText(kind) });
+    const review = await reviewVideoInputs({ strictOutput: opts.body.strictOutput === true, allowSplit: false, fitLength: fitsLength(payload), input: payload, roles, repository: opts.repository, storage: opts.storage!, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, getKey: kind => opts.secrets.getText(kind), roster: opts.settings.getModelRoster() });
     payload = assertVideoPayload({ ...payload, durationSec: review.durationSec, resolution: review.resolution, aspectRatio: review.aspectRatio,
       model: review.model, faceModel: { provider: review.provider, id: review.model, version: review.version }, routingError: undefined, faceNote: review.faceNote ?? payload.faceNote, ...(review.routeReason ?? preRouteReason ? { routeReason: review.routeReason ?? preRouteReason } : {}) });
     if (model.id !== review.model) model = await loadRoleModel(client, payload.faceModel!);
@@ -756,7 +756,7 @@ export async function enqueueVideoJob(opts: {
     const caps = opts.settings.getBudget();
     const projectUsed = opts.ledger && payload.projectId ? await opts.ledger.openCount({ projectId: payload.projectId, kind: "call" }) : 0;
     if (wouldExceed({ add: takes, jobUsed: 0, projectUsed, jobCap: Number.MAX_SAFE_INTEGER, projectCap: caps.perProjectCalls })) {
-      throw invalidInput(`${takes} takes of this shot would pass the project's call cap.`, "Raise the cap in Settings, or ask for fewer takes.");
+      throw invalidInput(`${takes} takes of this shot would pass the project's call cap.`, opts.settings.deployment.budget === "settings" ? "Raise the cap in Settings, or ask for fewer takes." : "Ask for fewer takes, or duplicate the project to go on.");
     }
     payload = assertVideoPayload({ ...payload, takeSet: { id: newId("generation", clock).replace(/^[a-z]+_/, "takes_"), index: 1, count: takes } });
   }

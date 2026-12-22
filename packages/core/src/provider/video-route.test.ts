@@ -24,6 +24,21 @@ describe("video input routing", () => {
   it("uses only a real start/end input and accepts model default when 480p cannot fit", async () => {
     for (const field of ["startUrl", "lastUrl"] as const) expect((await route({ ...need, visual: { ...need.visual, [field]: "https://files.example/frame.png" } })).pick.id).toMatch(/kling-video\/o3/);
   });
+  it("moves only to a model the service offers, where the service chooses the models", async () => {
+    const started: VideoNeed = { ...need, visual: { ...need.visual, startUrl: "https://files.example/frame.png" } };
+    const from = async (ids: readonly string[]) => {
+      const client = createFakeProvider({ kind: "fal" });
+      return resolveVideoModel({ client, pick: { provider: "fal", id: wan, version: null }, model: await client.getModel(wan), need: started, offered: ids.map((id) => ({ provider: "fal" as const, id, version: null })) });
+    };
+    // Wan 3.0 takes no start picture. With nothing said, any listed model may take the shot; offered only Wan, none may.
+    expect((await route(started, wan)).pick.id).toBe(kling);
+    expect((await from([wan, kling])).pick.id).toBe(kling);
+    await expect(from([wan])).rejects.toThrow();
+    await expect(from([])).rejects.toThrow();
+    // A model offered on another provider is not one this provider's client can run.
+    const client = createFakeProvider({ kind: "fal" });
+    await expect(resolveVideoModel({ client, pick: { provider: "fal", id: wan, version: null }, model: await client.getModel(wan), need: started, offered: [{ provider: "replicate", id: "kwaivgi/kling-v4.0", version: null }] })).rejects.toThrow();
+  });
   it("keeps Kling O3 when Recast did not require a motion clip", async () => {
     const value = await route(recastNeed, kling);
     expect(value.pick.id).toBe(kling);
