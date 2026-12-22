@@ -134,8 +134,10 @@ function placements(shot: PlannedShot, names: readonly string[], props: readonly
       if (near) {
         const between = lead.slice(near.at + near.name.length);
         const propAfter = prop ? propPattern(prop.name).exec(between) : null;
+        // A side said of two people is neither's place: "Yuki and Shadow enter from frame-left" put Shadow on the wrong side.
+        const shared = names.some((name) => name !== near!.name && new RegExp(`(?<![\\p{L}])${escapeName(name)}\\s*(?:,\\s*)?and\\s+(?:the\\s+)?$`, "u").test(lead.slice(0, near!.at)));
         // "Marco points at the truck frame-right" places the truck; "Marco steps down from the truck frame-left" places both.
-        if (!AIMED.test(propAfter ? between.slice(0, propAfter.index) : between) && between.length <= 70 && !/'s\s*$/.test(between) && !/^'s\s+(?:shoulder|back)/.test(between)) people.push({ name: near.name, ...here });
+        if (!shared && !AIMED.test(propAfter ? between.slice(0, propAfter.index) : between) && between.length <= 70 && !/'s\s*$/.test(between) && !/^'s\s+(?:shoulder|back)/.test(between)) people.push({ name: near.name, ...here });
         if (propAfter) things.push({ name: prop!.name, ...here });
       } else if (prop) things.push({ name: prop.name, ...here });
     }
@@ -277,6 +279,9 @@ const SUBJECT = new RegExp(`${OPENS}(?:the|a|an)\\s+(?:[\\p{L}'’-]+\\s+){1,4}$
 
 /** Someone on their way somewhere: which way they go is the film's, not a look at whoever else is in the frame. */
 const TRAVELS = /\b(?:walk(?:s|ing)?|strid(?:es?|ing)|march(?:es|ing)?|runs?|running|sprint(?:s|ing)?|rac(?:es?|ing)|rid(?:es?|ing)|pedal(?:s|ling|ing)?|cycl(?:es?|ing)|driv(?:es?|ing)|charg(?:es?|ing)|gallop(?:s|ing)?|fl(?:y|ies|ying)|glid(?:es?|ing)|sail(?:s|ing)?|skat(?:es?|ing)|speed(?:s|ing)?|cruis(?:es?|ing)|coast(?:s|ing)?|head(?:s|ing)|hurr(?:y|ies|ying)|swims?|swimming|div(?:es?|ing)|launch(?:es|ing)?|leap(?:s|ing)?|starts?|sets? off)\b/gi;
+/** A look that says for itself where it goes: "looks ahead camera-right", "camera-left toward the harbour window". */
+const LOOKS_ON = /\b(?:ahead|forward|onward|out|off|outward|skyward)\s*$/i;
+const LOOKS_AT = /^\s*,?\s*(?:(?:out |up |down |back )?(?:at|toward|towards|into|through|over|across|past|along|beyond|onto)|to(?= (?:the|a|an|his|her|its|their)\b)|up|down|out)\s+(?!(?:her|him|them|each other|the others?)\b)/i;
 /** Said of everyone at once: two people who both face one way do not face each other. */
 const ALIKE = /\b(?:both|they|each|all (?:three|four|of them)|the (?:two|three|four|pair)|side by side|together)\b/i;
 
@@ -285,7 +290,8 @@ type Look = { field: SpatialField; at: number; length: number; said: Side; want:
 /**
  * Every direction a shot's words give a person a look, a turn or a step in, with the way it should go: toward whoever or
  * whatever the words aim it at, else toward the one other person of the place. A turn away, a step back, a view from behind,
- * a direction two people share or the way someone travels is the shot's own choice and is left alone: read as Sable's look
+ * a look at something the plan does not place, a direction two people share or the way someone travels is the shot's own
+ * choice and is left alone: read as Sable's look
  * at Mina, "Mina and Sable race toward camera-right" was turned round, and a race ran backwards in every other shot.
  */
 function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<string, Side>, props: readonly { name: string; side: Side }[]): Look[] {
@@ -339,6 +345,7 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
           const aimedProp = props.find((prop) => { const found = propPattern(prop.name).exec(tail) ?? propPattern(prop.name).exec(lead); return found !== null && TARGET.test((propPattern(prop.name).exec(tail) ? tail : lead).slice(0, found.index)); });
           const others = placed.filter((name) => !same(name, actor) && sides.get(name) !== sides.get(actor));
           const goes = [...lead.matchAll(TRAVELS)].at(-1)?.index ?? -1;
+          if (!aimedPerson && !aimedProp && (LOOKS_ON.test(lead) || LOOKS_AT.test(tail))) continue;
           if (!aimedPerson && !aimedProp && goes > ([...lead.matchAll(LOOKS)].at(-1)?.index ?? -1)) continue;
           const want = aimedPerson ? sides.get(aimedPerson.name)! : aimedProp ? aimedProp.side : placed.length === 2 && others.length === 1 ? sides.get(others[0]!)! : null;
           // Two on one side of the frame may look either way at each other, and so may someone at a thing beside them.

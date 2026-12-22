@@ -228,6 +228,22 @@ describe("edge cases", () => {
       expect(race("Sable rides hard, looking camera-right.")).toBe("Sable rides hard, looking camera-left.");
       expect(race("Sable rides camera-right toward Mina.")).toBe("Sable rides camera-left toward Mina.");
     });
+    it("a look that says where it goes, and a side two people share, are the shot's own", () => {
+      const pair = (prompt: string) => looksIn(["Ada", "Ben"], [["Ada", "left"], ["Ben", "right"]], { prompt }).prompt;
+      for (const own of [
+        "Ada stands frame-left and looks camera-left toward the harbour window.",
+        "Ada stands frame-left and looks out camera-left over the water.",
+        "Ben stands frame-right, looking ahead camera-right.",
+        "Ada and Ben enter side by side from frame-left.",
+        "Ada and Ben wait frame-right, under the clock.",
+      ]) expect(pair(own)).toBe(own);
+      expect(whale("Elena is frame-left looking camera-right at the Sky Whale frame-right, which looks ahead camera-right.")).toContain("looks ahead camera-right");
+      // Aimed at the other person, by name or by pronoun, or at nothing at all, it is still a look between the two.
+      expect(pair("Ada stands frame-left, looking camera-left at him.")).toBe("Ada stands frame-left, looking camera-right at him.");
+      expect(pair("Ada stands frame-left, looking camera-left at Ben.")).toBe("Ada stands frame-left, looking camera-right at Ben.");
+      expect(pair("Ada stands frame-left, looking camera-left.")).toBe("Ada stands frame-left, looking camera-right.");
+      expect(pair("Ben stands frame-left.")).toBe("Ben stands frame-right.");
+    });
     it("where someone kneels is not who looks, and a thing the plan does not know turns as it is written", () => {
       const kneels = "Elena kneels frame-left on the whale's crowned head, looking camera-right as she opens the lantern.";
       expect(whale(kneels)).toBe(kneels);
