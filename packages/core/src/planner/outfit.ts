@@ -145,6 +145,13 @@ export function ownOutfitLine(who: readonly string[], need: OutfitNeed): string 
   return `${names} ${who.length > 1 ? "wear" : "wears"} ${need.wear} in this shot, not ${who.length > 1 ? "their" : "the"} usual clothes.`;
 }
 
+const OWN_LINE = /(?:^|\s)([^.!?\n]+? wears? (?:swimwear|a towel|sleepwear|sportswear|formal wear) in this shot, not (?:the|their) usual clothes)\./i;
+/** The line `ownOutfitLine` wrote into a shot's words, and where it starts; null in a shot that has none. */
+export function ownOutfitSaid(words: string): { line: string; at: number } | null {
+  const found = OWN_LINE.exec(words);
+  return found ? { line: `${found[1]}.`, at: found.index } : null;
+}
+
 /**
  * A shot's words with its own outfit named where the shot calls for one and names none. Returns the same words for an
  * ordinary shot, for one that already says what is worn, and for one where everybody keeps their own clothes.

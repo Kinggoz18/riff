@@ -303,6 +303,7 @@ export async function enqueueImproveJob(opts: {
   context?: string;
   maxChars?: number | null;
   planner?: boolean;
+  shot?: { id: string; film: string[]; facts: string[] };
   queue: JobQueue;
   settings: SettingsStore;
   secrets: SecretBox;
@@ -316,7 +317,7 @@ export async function enqueueImproveJob(opts: {
   clientForRole({ roles: filledRoles(opts.settings), role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
   const payload = assertPlanPayload({
     ...emptyPlanPayload(), projectId: project.id, short: prompt, mode: "improve",
-    improve: { modelId: opts.modelId, imageToVideo: opts.imageToVideo === true, castNames: opts.castNames ?? [], ...(opts.media === "image" ? { media: "image" } : {}), ...(opts.context ? { context: opts.context } : {}), ...(opts.maxChars ? { maxChars: opts.maxChars } : {}), ...(opts.planner ? { planner: true } : {}) },
+    improve: { modelId: opts.modelId, imageToVideo: opts.imageToVideo === true, castNames: opts.castNames ?? [], ...(opts.media === "image" ? { media: "image" } : {}), ...(opts.context ? { context: opts.context } : {}), ...(opts.maxChars ? { maxChars: opts.maxChars } : {}), ...(opts.planner ? { planner: true } : {}), ...(opts.shot ? { shot: opts.shot } : {}) },
   });
   return opts.queue.enqueue<PlanPayload>({
     ownerId: opts.ownerId, kind: "plan", payload, groupId: opts.groupId,

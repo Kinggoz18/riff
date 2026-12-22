@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadRoleModel, picksForTier, planFieldRoom, PLANNER_OPENING, resolveRole, REVIEW_OPENING, RiffError, shotPromptRoom, type ReferenceUse } from "@riff/core";
+import { IMPROVE_SHOT_OPENING, loadRoleModel, picksForTier, planFieldRoom, PLANNER_OPENING, resolveRole, REVIEW_OPENING, RiffError, shotPromptRoom, type ReferenceUse } from "@riff/core";
 import { fakeStillBytes } from "@riff/core/testing";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
@@ -967,7 +967,7 @@ JUNO: Leave it alone.`;
   });
 
   describe("improve", () => {
-    async function improve(prompt: string, extra: { planner?: boolean; maxChars?: number } = {}, setup?: (s: ReturnType<typeof openLocal>) => Promise<string>) {
+    async function improve(prompt: string, extra: { planner?: boolean; maxChars?: number; shot?: { id: string; film: string[]; facts: string[] } } = {}, setup?: (s: ReturnType<typeof openLocal>) => Promise<string>, reply?: (call: number) => string) {
       const dataDir = tmp();
       const s = openLocal({ dataDir, start: false });
       s.secrets.set("replicate", Buffer.from("fake-token"));
@@ -975,6 +975,10 @@ JUNO: Leave it alone.`;
       s.settings.set("modelRoles", roles);
       const pick = resolveRole(roles, "planner");
       const client = createFakeProvider({ kind: "replicate" });
+      const prompts: string[] = [];
+      const submit = client.submit.bind(client), get = client.getPrediction.bind(client);
+      client.submit = (req, signal) => { prompts.push(String((req.input as { prompt?: unknown }).prompt ?? "")); return submit(req, signal); };
+      if (reply) client.getPrediction = async (...args) => { const pred = await get(...args); return pred.status === "succeeded" ? { ...pred, output: reply(prompts.length), costUsd: prompts.length / 1000 } : pred; };
       const handler = createPlanHandler(() => ({
         sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository,
         usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, clientFor: () => ({ client, pick }),
@@ -985,12 +989,50 @@ JUNO: Leave it alone.`;
       await enqueueImproveJob({ ownerId: "local", projectId: project.id, groupId: "group_IMPROVE0000000000", prompt, modelId: "kwaivgi/kling-v4.0", ...extra, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
       const claimed = await s.jobQueue.claim({ kinds: ["plan"] });
       const ctx = { queue: s.jobQueue, heartbeat: (u?: { progress?: { fraction: number; label: string; etaSec: number | null }; checkpoint?: unknown }) => s.jobQueue.heartbeat(claimed!.id, claimed!.claimToken, u) };
-      const result = (await handler(claimed!, ctx, new AbortController().signal)) as unknown as { improve: { prompt: string; changed: boolean; line: string | null } };
-      return { result, shots: (await s.repository.listShots(project.id)).items, project: (await s.repository.getProject(project.id))! };
+      const result = (await handler(claimed!, ctx, new AbortController().signal)) as unknown as { improve: { prompt: string; changed: boolean; line: string | null }; costMicroUsd: number };
+      return { result, prompts, shots: (await s.repository.listShots(project.id)).items, project: (await s.repository.getProject(project.id))! };
     }
     it("a Planner shot is improved in its description only: how it ends and its cast line stay as written", async () => {
       const { result } = await improve("[improve] Maya waves at the door Ends with: She steps out.\nPeople in frame are limited to Maya (at most one person).", { planner: true });
       expect(result.improve.prompt).toBe("Wide shot. [improve] Maya waves at the door Camera: static. Ends with: She steps out.\nPeople in frame are limited to Maya (at most one person).");
+    });
+    describe("a Planner shot's new words are held to the shot", () => {
+      const WORDS = "Tom stands frame-left at the bench, a green glove in his hand, and turns to Rosa frame-right.";
+      const KEPT = " Motion: Tom holds out the glove. Ends with: Tom holds the glove out to Rosa.";
+      const person = (id: string, name: string, description: string) => ({ id, name, kind: "person" as const, sourceId: null, references: [], sheetAssetId: null, viewAssetIds: [], description, pin: "named" as const, identityAssets: [] });
+      const film = async (s: ReturnType<typeof openLocal>) => {
+        const at = "2026-01-01T00:00:00.000Z";
+        const memory = { revision: 1, cast: [person("c1", "Tom", "man, red coat"), person("c2", "Rosa", "old woman, grey hair"), person("c3", "Ivo", "boy, 9")], look: { photoreal: true, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} };
+        const p = await s.repository.saveProject({ id: "prj_glove", ownerId: "local", title: "Glove", aspectRatio: "16:9", world: { logline: "A lost glove finds its owner.", story: "", scene: null, format: "short-story", shots: [], memory }, createdAt: at, updatedAt: at } as never);
+        await s.repository.insertShot({ id: "sht_glove", projectId: p.id, index: 0, title: "Shot 1", prompt: `${WORDS}${KEPT}`, durationSec: 4, cameraPresetId: "static", stylePresetId: null, startFrom: "blank", startImageAssetId: null, mood: "", lighting: "", framing: "medium", cut: "hard", references: [], latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: at, updatedAt: at,
+          spec: { shotType: "medium", camera: { motion: "static" }, subjects: [{ castId: "c1", label: "Tom", action: "" }, { castId: "c2", label: "Rosa", action: "" }] } } as never);
+        return p.id;
+      };
+      const shot = { id: "sht_glove", film: ["Format: Short story."], facts: ["Size: medium.", "Camera: still."] };
+      const better = "In a pool of lamplight Tom stands frame-left at the wet bench, a small green glove in his hand, and turns to Rosa frame-right.";
+
+      it("it is asked as a director is, with the shot's facts, and a good answer is used after one call", async () => {
+        const { result, prompts } = await improve(`${WORDS}${KEPT}`, { planner: true, shot }, film, () => JSON.stringify({ prompt: better }));
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]!.startsWith(IMPROVE_SHOT_OPENING)).toBe(true);
+        expect(prompts[0]).toContain("- Camera: still.");
+        expect(prompts[0]!.endsWith(`\n---\n${WORDS}\n---`)).toBe(true);
+        expect(result.improve).toEqual({ prompt: `${better}${KEPT}`, changed: true, line: null });
+        expect(result.costMicroUsd).toBe(1000);
+      });
+      it("an answer that brings in somebody else and a second camera is asked for once more, told why, and both calls are counted", async () => {
+        const { result, prompts } = await improve(`${WORDS}${KEPT}`, { planner: true, shot }, film, (n) => JSON.stringify({ prompt: n === 1 ? `${better} Ivo watches. The camera pushes in fast.` : better }));
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1]).toContain("YOUR LAST ANSWER COULD NOT BE USED:\n- Ivo is not in this shot.");
+        expect(result.improve).toEqual({ prompt: `${better}${KEPT}`, changed: true, line: null });
+        // The first call cost $0.001 and the second $0.002.
+        expect(result.costMicroUsd).toBe(3000);
+      });
+      it("a second answer that is no better leaves the shot as it is, and says so", async () => {
+        const { result, prompts } = await improve(`${WORDS}${KEPT}`, { planner: true, shot }, film, () => JSON.stringify({ prompt: `${better} Ivo watches.` }));
+        expect(prompts).toHaveLength(2);
+        expect(result.improve).toEqual({ prompt: `${WORDS}${KEPT}`, changed: false, line: "Improve didn't finish. Your prompt is unchanged." });
+      });
     });
     it("returns an improved prompt, writes no shots", async () => {
       const { result, shots } = await improve("[improve] A fox runs.");

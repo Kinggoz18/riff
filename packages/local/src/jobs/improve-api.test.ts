@@ -200,6 +200,31 @@ describe("improve a prompt", () => {
     expect(improve.castNames).toEqual(expect.arrayContaining(["Maya", "the light blue smartphone"]));
     expect(improve.context).toContain("Keep the light blue smartphone exactly as it is");
   });
+  it("a Planner shot is improved by its film's kind and style and by what the shot already says, as it stands now", async () => {
+    const { s, deps } = await setup();
+    const ask = async (prompt = "Maya holds up the phone Ends with: She smiles.") => enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt, modelId: null, media: "video", shotId: "sht_a" });
+    const first = await ask();
+    const told = (first.payload as PlanPayload).improve!.shot!;
+    expect(told.id).toBe("sht_a");
+    expect(told.film.join(" ")).toContain("Format: UGC ad. Vertical handheld footage");
+    expect(told.facts).toEqual(expect.arrayContaining(["Camera: still.", "Last frame: She smiles."]));
+    expect(told.facts.join(" ")).toMatch(/Length: 4 seconds, time for \d actions?\./);
+    // The same shot asked again is the same job; a longer one is told it holds more, so it is a new one.
+    expect((await ask()).id).toBe(first.id);
+    await s.repository.updateShot("sht_a", { durationSec: 8 });
+    const longer = await ask();
+    expect(longer.id).not.toBe(first.id);
+    expect((longer.payload as PlanPayload).improve!.shot!.facts.join(" ")).toContain("Length: 8 seconds");
+    // A drawn film's shot is told how its style is staged; the ad's hand-held kit is not.
+    const project = (await s.repository.getProject("prj_a"))!;
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: { ...project.world.memory!, look: { ...project.world.memory!.look, stylePackId: "clay" } } } });
+    const clay = (await ask("Maya waves the phone Ends with: She smiles.")).payload as PlanPayload;
+    expect(clay.improve!.shot!.film.join(" ")).toMatch(/clay/i);
+    expect(clay.improve!.shot!.film.join(" ")).not.toContain("handheld footage");
+    // Create has no storyboard: its prompt is improved as it was.
+    const create = (await enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt: "Maya in a park", modelId: null, media: "video" })).payload as PlanPayload;
+    expect(create.improve!.shot).toBeUndefined();
+  });
   it("a Create picture prompt is improved as a picture", async () => {
     const { deps } = await setup();
     const job = await enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt: "Maya in a park", modelId: null, media: "image" });

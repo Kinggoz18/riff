@@ -102,6 +102,11 @@ import {
   type PlanJobResult,
   type ImproveJobResult,
   improveSystem,
+  improveRequest,
+  improveShotSystem,
+  heldToShot,
+  filmFacts,
+  momentsIn,
   tailorSystem,
   parseTailor,
   TAILOR_FAILED_LINE,
@@ -748,17 +753,37 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const split = opts.planner ? improvableWords(payload.short) : { words: payload.short, rejoin: (text: string) => text };
       const kept = payload.short.length - split.words.length;
       const room = typeof opts.maxChars === "number" ? Math.max(120, opts.maxChars - kept - 1) : null;
-      const system = improveSystem(resolveProfile(opts.modelId), { ...opts, maxChars: room });
-      const ask = (extra: string) => `${system}${extra}\nPrompt: ${split.words}`;
-      let attempt = await completeOnce(ask(""));
-      let read = parseImprove(attempt.text, split.words, opts.castNames, room);
-      if (read.error === "unreadable") {
+      const system = opts.shot
+        ? improveShotSystem({ ...opts.shot, context: opts.context, modelId: opts.modelId, maxChars: room })
+        : improveSystem(resolveProfile(opts.modelId), { ...opts, maxChars: room });
+      // A shot's new words go through the checks every planned shot goes through, beside the parts of the shot they are sent with.
+      const saved = opts.shot ? await deps.repository.getShot(opts.shot.id) : null;
+      const shot = saved?.projectId === project.id ? { ...saved, prompt: payload.short } : null;
+      const filmCast = (project.world.memory?.cast ?? []).filter((item) => item.kind !== "product");
+      const inShot = (shot?.spec?.subjects ?? []).filter((row) => filmCast.some((item) => item.id === row.castId)).map((row) => row.label);
+      const readAnswer = (text: string): { answer: ReturnType<typeof parseImprove>; again: string } => {
+        const answer = parseImprove(text, split.words, opts.castNames, room);
+        if (answer.error === "unreadable") return { answer, again: "Previous output was unreadable. Return JSON only." };
+        if (!shot || !answer.changed) return { answer, again: "" };
+        const held = heldToShot(shot, split.words, answer.prompt, inShot, {
+          brief: project.world.script ? "" : project.world.logline ?? "", format: project.world.format, genre: project.world.genre, stylePackId, who: known,
+          people: filmCast.map((item) => ({ name: item.name, look: item.description })), scene: project.world.scene, hasScene: true,
+        });
+        if (held.faults.length) return { answer: { prompt: split.words, changed: false, error: "unfit" }, again: `YOUR LAST ANSWER COULD NOT BE USED:\n${held.faults.map((fault) => `- ${fault}`).join("\n")}\nWrite the words again without that. Return JSON only.` };
+        return { answer: { prompt: held.words, changed: held.words !== split.words }, again: "" };
+      };
+      let attempt = await completeOnce(improveRequest(system, split.words));
+      let cost = attempt.paid.costMicroUsd;
+      const first = readAnswer(attempt.text);
+      let read = first.answer;
+      if (first.again) {
         await beat({ checkpoint: {} });
-        attempt = await completeOnce(ask("\nPrevious output was unreadable. Return JSON only."));
-        read = parseImprove(attempt.text, split.words, opts.castNames, room);
+        attempt = await completeOnce(improveRequest(system, split.words, first.again));
+        cost += attempt.paid.costMicroUsd;
+        read = readAnswer(attempt.text).answer;
       }
       await beat({ progress: { fraction: 1, label: "Improving", etaSec: null } });
-      const done: ImproveJobResult = { improve: { prompt: read.changed ? split.rejoin(read.prompt) : payload.short, changed: read.changed, line: read.error ? IMPROVE_FAILED_LINE : null }, costMicroUsd: attempt.paid.costMicroUsd, costSource: attempt.paid.costSource, providerJobId: attempt.paid.predictionId };
+      const done: ImproveJobResult = { improve: { prompt: read.changed ? split.rejoin(read.prompt) : payload.short, changed: read.changed, line: read.error ? IMPROVE_FAILED_LINE : null }, costMicroUsd: cost, costSource: attempt.paid.costSource, providerJobId: attempt.paid.predictionId };
       return done as unknown as PlanJobResult;
     }
 

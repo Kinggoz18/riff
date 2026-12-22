@@ -425,7 +425,8 @@ export { CAST_LINE } from "./planner/names.js";
 export { parsePlan, plannerSystem, plannerCameraIds, PLANNER_LENSES } from "./planner/parse.js";
 export type { PlannedShot, PlannedCharacter } from "./planner/parse.js";
 export { readScript, scriptParts, scriptLines, partsText, type ScriptPart } from "./planner/script.js";
-export { filmRules, PLANNER_OPENING } from "./planner/storyboard.js";
+export { filmFacts, filmRules, momentsIn, shownRules, PLANNER_OPENING } from "./planner/storyboard.js";
+export { heldToShot, improveShotSystem, shotFacts, IMPROVE_SHOT_OPENING, type ImprovableShot } from "./planner/improve-shot.js";
 export { IDEA_PASSES, SCRIPT_PASSES, REVIEW_OPENING, treatmentPrompt, parseTreatment, beatsPrompt, parseBeats, shotsContext, planLints, reviewPrompt, parseReview, parseReviewScene, parseReviewCharacters, parseReviewLayout, applyPlanEdits, withTreatmentWorld, type ReviewOpts, type TreatmentWorld, type PlanPass, type Treatment, type Beat as PlanBeat, type PlanLint, type PlanEdit } from "./planner/passes.js";
 export { FIRST_MOMENT, stillWords } from "./planner/still.js";
 export { namesOwnPlace } from "./harness/place.js";
@@ -661,7 +662,7 @@ export { voiceTakeOf, voiceMakerOf, madeVoiceId, applyVoices, describedSeconds, 
 export { elementSources } from "./provider/face.js";
 export { filmLength, trackLength, formatLength, statedLength, lengthLine, lengthProblem, fitToLength, fitSeconds, lineBudget, shorterLinesPrompt, withShorterLines, filmLengthLine, DEFAULT_FILM_LENGTH, FORMAT_SHOT_ROOM, type FilmLength } from "./planner/film-length.js";
 export { statedSex, sexInShots, withStatedSex, agreePronouns, agreeBeatPronouns, pronounsDisagree, settlePeople, SEX_RULE, type Sex } from "./planner/person-sex.js";
-export { outfitNeed, outfitOf, namesOwnOutfit, ownOutfitLine, withOwnOutfit, castOutfitApplies, OUTFIT_RULE, type OutfitNeed, type Dressed } from "./planner/outfit.js";
+export { outfitNeed, outfitOf, namesOwnOutfit, ownOutfitLine, ownOutfitSaid, withOwnOutfit, castOutfitApplies, OUTFIT_RULE, type OutfitNeed, type Dressed } from "./planner/outfit.js";
 export { briefSubject, showsSubject, subjectShots, subjectProblem, withSubjectSeen, SUBJECT_RULE, SUBJECT_SHARE } from "./planner/subject.js";
 export { safeDelivery, singlesOutWord, DELIVERY_RULE } from "./harness/delivery.js";
 

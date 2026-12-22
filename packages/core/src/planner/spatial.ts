@@ -182,6 +182,29 @@ function placements(shot: PlannedShot, names: readonly string[], props: readonly
   return { people, props: things, ways };
 }
 
+/** Everything a shot's words say about sides: who and what stands where, and which way people come in, leave or go. */
+type Said = { name: string; how: "at" | Way; side: Side };
+function sidesSaid(shot: PlannedShot, names: readonly string[], props: readonly { name: string; side: Side }[]): Said[] {
+  const all = placements(shot, names, props);
+  return [...[...all.people, ...all.props].map((row): Said => ({ name: row.name, how: "at", side: row.side })), ...all.ways.map((row): Said => ({ name: row.name, how: row.way, side: row.side }))];
+}
+
+/**
+ * Where new words for a shot put someone or something on the other side of the frame from the shot itself, said in plain
+ * words. The shot's own parts are right: its picture is drawn from them, and the shots around it join on them.
+ */
+export function sidesAgainst(shot: PlannedShot, words: string, names: readonly string[]): string[] {
+  const props = propsInWords(spatialPieces(shot).map((field) => pieceText(shot, field)).join(" . "));
+  const held = sidesSaid(shot, names, props);
+  const HOW = { at: "is", in: "comes in from", out: "leaves by", to: "goes to" } as const;
+  return sidesSaid({ prompt: words, durationSec: shot.durationSec, cameraPreset: null, mood: "", lighting: "", cut: "hard", references: [] }, names, props).flatMap((row) => {
+    const own = held.filter((was) => was.name === row.name && was.how === row.how);
+    // Someone the shot has on both sides changes side in it, and either is right.
+    if (!own.length || own.some((was) => was.side === row.side)) return [];
+    return [`${names.includes(row.name) ? row.name : `The ${row.name}`} ${HOW[row.how]} frame-${own[0]!.side} in this shot, not frame-${row.side}.`];
+  });
+}
+
 const MOVES = "(?:walks?|walking|steps?|stepping|strides?|striding|runs?|running|moves?|moving|circles?|circling|crosses|crossing|slips?|slipping|darts?|darting|squeezes?|pushes)";
 const SWAP = /\b(?:swap|swaps|swapping|switch|switches|switching|change|changes|changing|trade|trades|trading) (?:places|sides|positions)\b|\bcross(?:es|ing)? (?:to|over to) (?:the )?(?:other|opposite|far) side\b|\b(?:walks?|steps?|moves?|crosses|circles?) (?:\w+ ){0,3}?to the (?:other|opposite|far) side of\b/i;
 

@@ -4,7 +4,7 @@ import { SHOT_TYPES } from "../harness/spec.js";
 import { styleCameras, styleProfile } from "../styles/profile.js";
 import { BEAT_SEC } from "./beats.js";
 import { directionLines, filmableFields } from "./direct.js";
-import { lengthLine, scriptLengthLine } from "./film-length.js";
+import { lengthLine, scriptLengthLine, trackLength } from "./film-length.js";
 import { fitDurationToModel } from "./fit.js";
 import { genreLine, genreOf } from "./genres.js";
 import { LIGHTING_OPTIONS, MOOD_OPTIONS } from "./mood-lighting.js";
@@ -120,11 +120,42 @@ function film(ask: StoryboardAsk): string {
   ].join("\n");
 }
 
-/** What a finished plan is held to when it is read over: its kind, its style, how it is directed and, where its lines may change, how they sound. */
-export function filmRules(style: PlanStyle, lines: boolean): string[] {
+/**
+ * What a film is held to before it has any shots, a line to a fact: its kind, its style, how long it runs, where its biggest
+ * moment goes and its genre. The steps before the storyboard, and one shot written again after it, are told it in the same words
+ * as the storyboard is, so none of them writes a film the shots cannot be.
+ */
+export function filmFacts(style: PlanStyle, limits: PlanLimits | null): string[] {
+  const { medium, staging, beatSec } = styleProfile(style.stylePackId);
+  const format = planTemplate(style.format);
+  return [
+    format ? formatRulesFor(format, medium === "live") : "",
+    staging,
+    limits?.targetSec ? `The film lasts about ${Math.round(limits.targetSec)} seconds, the length of its track.` : limits?.film ? lengthLine(limits.film, beatSec / BEAT_SEC).trim() : "",
+    shapeRule(style),
+    genreOf(style.genre) || format?.story !== false ? genreLine(style.genre) : "",
+  ].filter(Boolean);
+}
+
+/** How many moments a film of this length has room to show, as shots of its style; null when nothing sets its length. */
+export function momentsIn(style: PlanStyle, limits: PlanLimits | null): [number, number] | null {
+  const film = limits?.targetSec ? trackLength(limits.targetSec) : limits?.film;
+  if (!film) return null;
+  if (film.counted) return film.shots;
+  const pace = styleProfile(style.stylePackId).beatSec / BEAT_SEC;
+  return film.shots.map((n) => Math.max(1, Math.round(n / pace))) as [number, number];
+}
+
+/** What a film's pictures are held to: its kind, its style and how it is directed. A script's own speakers speak, whatever its kind. */
+export function shownRules(style: PlanStyle, script: boolean, oneShot = false): string[] {
   const format = planTemplate(style.format);
   const { staging, medium } = styleProfile(style.stylePackId);
-  return [format ? formatRulesFor(format, medium === "live", !lines) : "", staging, ...directionLines({ format: style.format, stylePackId: style.stylePackId }), lines ? speechRules(style.format, style.tone ?? null).trim() : ""].filter(Boolean);
+  return [format ? formatRulesFor(format, medium === "live", script) : "", staging, ...directionLines({ format: style.format, stylePackId: style.stylePackId }, oneShot)].filter(Boolean);
+}
+
+/** What a finished plan is held to when it is read over: what its pictures are and, where its lines may change, how they sound. */
+export function filmRules(style: PlanStyle, lines: boolean): string[] {
+  return [...shownRules(style, !lines), lines ? speechRules(style.format, style.tone ?? null).trim() : ""].filter(Boolean);
 }
 
 /** A size is only worth saying when it could bind: with room for pages, or for a paragraph on one action, a figure reads as a target. */
@@ -137,6 +168,11 @@ export const PLANNER_LENSES = ["24mm", "35mm", "50mm", "85mm"] as const;
 
 const FILM_SHAPE = '"story":"","scene":{"setting":"","lighting":"","props":""},"characters":[{"name":"","look":"","voice":""}],"places":[{"name":"","setting":"","lighting":""}],"layout":[{"place":"","people":[{"name":"","side":"left","by":""}],"props":[{"name":"","side":"right"}]}],"things":[{"name":"","look":""}]';
 const SHOT_SHAPE = '"durationSec":4,"shotType":"","viewpoint":"","cameraPreset":"static","cameraMotion":"","openState":"","openPeople":[""],"beats":[""],"endState":"","cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
+/** What a shot's own words are for, whoever writes them: the planner, or Improve writing them again. `order` is the model's. */
+export const describedLine = (order: string) => `what is seen, in one to three sentences, in this order: ${order} It stands alone, so name who is in it and where they are. Be concrete: name clothing, objects and actions. Never contradict yourself (bright sun with a dark storm).`;
+/** The order a model reads a shot best in, as the planner is told it. */
+export const describedOrder = (modelId: string | null | undefined) => blockOrderLine(playbookFor(modelId).blockOrder).replace(/^Write each shot prompt in this order: /, "");
+
 /** How a shot says which of the writer's words it shows, by source. */
 const FROM_SHAPE = { idea: '"prompt":""', script: '"from":{"scene":1,"parts":[1]},"visual":""', text: '"start":1,"visual":""' } as const;
 
@@ -144,9 +180,9 @@ function returns(ask: StoryboardAsk): string {
   const { fields } = ask;
   const style = styleProfile(ask.stylePackId);
   const cameras = styleCameras(ask.stylePackId, ask.cameras);
-  const order = blockOrderLine(playbookFor(ask.limits?.modelId).blockOrder).replace(/^Write each shot prompt in this order: /, "");
+  const order = describedOrder(ask.limits?.modelId);
   const words = ask.source === "idea"
-    ? `- prompt: what is seen, in one to three sentences, in this order: ${order} It stands alone, so name who is in it and where they are. Be concrete: name clothing, objects and actions. Never contradict yourself (bright sun with a dark storm).${typeof fields.words === "number" && fields.words <= TIGHT.words ? ` Keep every shot prompt under ${fields.words} characters: the app adds the scene, cast and look after it.` : " The app adds the scene, cast and look after it."}`
+    ? `- prompt: ${describedLine(order)}${typeof fields.words === "number" && fields.words <= TIGHT.words ? ` Keep every shot prompt under ${fields.words} characters: the app adds the scene, cast and look after it.` : " The app adds the scene, cast and look after it."}`
     : ask.source === "script"
     ? `- from: the scene this shot belongs to and the numbers of the parts of it the shot shows, in order. Never copy the words: the app puts them in.\n- visual${under(fields.visual, "state")}: one or two sentences on what a camera sees in this shot, in the present tense. Needed when the parts are only a spoken line, or when the shot shares a part with another shot: then say just the piece of it this shot shows.`
     : `- start: the number of the first part this shot covers; it covers every part up to the next shot's start. Never copy the words: the app puts them in.\n- visual${under(fields.visual, "state")}: one or two sentences a camera can film, in the present tense: who is seen, what they do and where. Turn thoughts, memories and feelings into what a face, a body or a place shows, using only what the parts say or clearly imply.`;

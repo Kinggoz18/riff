@@ -1,4 +1,5 @@
 import { LATEST_LIBRARY } from "../../blocking/library.js";
+import { wordsToImprove } from "../../harness/improve.js";
 import { REVIEW_OPENING } from "../../planner/passes.js";
 import { PLANNER_OPENING } from "../../planner/storyboard.js";
 import type { Prediction, PredictionStatus } from "../models.js";
@@ -75,7 +76,7 @@ export function fakeTextOutput(scenario: FakeScenario, prompt: string): string {
     }
     case "improve-ok":
     case "improve-same": {
-      const original = (prompt.split("\nPrompt: ")[1] ?? "").trim();
+      const original = wordsToImprove(prompt);
       return JSON.stringify({ prompt: scenario === "improve-same" ? original : `Wide shot. ${original} Camera: static.` });
     }
     default:

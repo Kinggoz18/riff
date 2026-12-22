@@ -73,15 +73,15 @@ const RULE = {
 /**
  * What the planner is told about directing this film, line by line, and every line has a check below. A format with a
  * presenter or a track keeps its own framing and pace rules. A medium that draws its faces and its big moves well is not told
- * the limits of footage (`StyleProfile`).
+ * the limits of footage (`StyleProfile`). `oneShot` leaves out what counts a whole film's shots.
  */
-export function directionLines(style: { format?: string | null; stylePackId?: string | null } = {}): string[] {
+export function directionLines(style: { format?: string | null; stylePackId?: string | null } = {}, oneShot = false): string[] {
   const story = STORY_FORMATS.has(style.format ?? "");
   const medium = styleProfile(style.stylePackId);
   return [
     RULE.lead, RULE.feeling, medium.drawnFaces ? "" : RULE.micro, presenterFormat(style.format) ? RULE.lens : "", RULE.clock,
-    story && !medium.drawnFaces ? RULE.portrait : "", style.format !== "music-video" ? RULE.slow : "", RULE.sign, story ? RULE.eyeline : "", RULE.space, RULE.touch,
-    medium.bigMoves ? "" : RULE.stunt, story ? RULE.move : "", RULE.twin,
+    story && !medium.drawnFaces && !oneShot ? RULE.portrait : "", style.format !== "music-video" ? RULE.slow : "", RULE.sign, story ? RULE.eyeline : "", RULE.space, RULE.touch,
+    medium.bigMoves ? "" : RULE.stunt, story && !oneShot ? RULE.move : "", RULE.twin,
   ].filter(Boolean);
 }
 

@@ -50,7 +50,9 @@ export type PlanPayload = {
   /** `tailor` shortens a Recast direction to the room Riff's lines leave, taking out what they already say. Nothing is applied: the person accepts it. */
   tailor?: { riffWords: string; maxChars: number; castNames: string[] };
   /** `scene` drafts a 3D layout scene for a blocked shot from `short`. Nothing is applied: the person reviews it in the blocking view. */
-  improve?: { modelId: string | null; imageToVideo: boolean; castNames: string[]; /** A picture prompt, not a clip's. */ media?: "video" | "image"; /** Who and what is in it, kept true. */ context?: string; /** The model's prompt limit. */ maxChars?: number | null; /** A Planner shot: its labelled lines are kept as written. */ planner?: boolean };
+  improve?: { modelId: string | null; imageToVideo: boolean; castNames: string[]; /** A picture prompt, not a clip's. */ media?: "video" | "image"; /** Who and what is in it, kept true. */ context?: string; /** The model's prompt limit. */ maxChars?: number | null; /** A Planner shot: its labelled lines are kept as written. */ planner?: boolean;
+    /** A Planner shot: which one, what its film is held to and what the storyboard already says about it. Its new words are written to them. */
+    shot?: { id: string; film: string[]; facts: string[] } };
   /** `scene` only: after the draft, look at a few drawn frames and fix what is wrong (up to two vision calls). Off by default. */
   revise?: boolean;
   /** `scene` only: the saved shot this layout is for. The worker saves the drafted scene onto it, so leaving the screen keeps it. */
@@ -156,6 +158,11 @@ function parseImproveOpts(raw: unknown): NonNullable<PlanPayload["improve"]> {
     ...(typeof r.context === "string" && r.context.trim() ? { context: r.context.trim().slice(0, 1500) } : {}),
     ...(typeof r.maxChars === "number" && Number.isFinite(r.maxChars) && r.maxChars > 0 ? { maxChars: Math.floor(r.maxChars) } : {}),
     ...(r.planner === true ? { planner: true } : {}),
+    ...(() => {
+      const shot = r.shot && typeof r.shot === "object" && !Array.isArray(r.shot) ? (r.shot as Record<string, unknown>) : null;
+      const lines = (raw: unknown) => (Array.isArray(raw) ? raw.filter((line): line is string => typeof line === "string" && line.trim() !== "") : []);
+      return shot && typeof shot.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(shot.id) ? { shot: { id: shot.id, film: lines(shot.film), facts: lines(shot.facts) } } : {};
+    })(),
   };
 }
 

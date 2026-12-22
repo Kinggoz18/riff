@@ -1,5 +1,5 @@
 import {
-  FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseRolePick, picksForTier, regionWords, shotPromptRoom, takeContext, withContext,
+  FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseRolePick, picksForTier, regionWords, shotFacts, shotPromptRoom, shownRules, takeContext, withContext,
   type EditRegion, type FixKind, type ProviderKind, type HashFactory, type Job, type JobQueue, type ModelRole, type Repository,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -40,37 +40,44 @@ async function promptModelFor(deps: Deps, role: ModelRole): Promise<{ id: string
  * Who and what a shot or take holds, from its project: the cast looks, the product and the place, and the cast names Improve
  * may use. A take outside a project has none.
  */
-async function projectContext(deps: Deps, ownerId: string, projectId: string | null, shotId: string | null, words: string) {
+async function projectContext(deps: Deps, ownerId: string, projectId: string | null, shotId: string | null, words: string, looks: "kept" | "said" = "kept") {
   const project = projectId ? await deps.repository.getProject(projectId) : null;
-  if (!project || project.ownerId !== ownerId) return { context: "", castNames: [] as string[], shot: null };
+  if (!project || project.ownerId !== ownerId) return { context: "", castNames: [] as string[], shot: null, world: null };
   const shot = shotId ? await deps.repository.getShot(shotId) : null;
   const own = shot && shot.projectId === project.id ? shot : null;
   const cast = project.world.memory?.cast ?? [];
   const subjectIds = (own?.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : []));
   // The project's place is the plan's: a shot of the plan is improved knowing it, a take made in Create is not.
   const setting = own?.spec?.setting ?? /Setting: ([^\n]+?)\.?$/m.exec(words)?.[1] ?? (own ? project.world.memory?.scene?.setting : null) ?? null;
-  return { context: takeContext({ cast, words, subjectIds, setting }), castNames: cast.filter((item) => !item.missing).map((item) => item.name), shot: own };
+  return { context: takeContext({ cast, words, subjectIds, setting, looks: own ? looks : "kept" }), castNames: cast.filter((item) => !item.missing).map((item) => item.name), shot: own, world: project.world };
 }
 
 /**
  * Improve a prompt before anything is made. It knows the shot's people, product and place, whether the clip starts from a
- * picture, and how long the prompt may be for the model it is for. A Planner shot keeps its labelled lines as written.
+ * picture, and how long the prompt may be for the model it is for. A Planner shot keeps its labelled lines as written, and is
+ * improved the way its storyboard was written: by its film's kind and style, with everything the shot already says in view.
  */
 export async function enqueuePromptImprove(opts: Deps & {
   ownerId: string; projectId: string; groupId: string; prompt: string; modelId: string | null; media: "video" | "image";
   shotId?: string | null; imageToVideo?: boolean; castNames?: string[];
 }): Promise<Job> {
-  const known = await projectContext(opts, opts.ownerId, opts.projectId, opts.shotId ?? null, opts.prompt);
+  const known = await projectContext(opts, opts.ownerId, opts.projectId, opts.shotId ?? null, opts.prompt, opts.media === "video" ? "said" : "kept");
   const planner = Boolean(known.shot);
   const target = await promptModelFor(opts, opts.media === "image" ? "image" : "videoPreview");
   const max = target.promptMax;
   // A Planner shot gets the app's scene, cast and look lines after it, in the same room the planner and the screen use; a Create prompt gets camera, look and style.
   const maxChars = planner ? shotPromptRoom(max, target.id) : max ? Math.max(200, max - 300) : null;
+  // A shot's words for its clip. Facts are read from the words as they stand now, which the person may have changed since the plan.
+  const storyboard = known.shot && known.world && opts.media === "video" ? {
+    id: known.shot.id,
+    film: shownRules({ format: known.world.format, stylePackId: known.world.memory?.look.stylePackId }, Boolean(known.world.script), true),
+    facts: shotFacts({ ...known.shot, prompt: opts.prompt }, known.world.memory?.look.stylePackId),
+  } : null;
   return enqueueImproveJob({
     ...opts,
     imageToVideo: opts.imageToVideo === true || Boolean(known.shot?.startImageAssetId) || known.shot?.cut === "continue",
     castNames: [...new Set([...(opts.castNames ?? []), ...known.castNames])],
-    media: opts.media, context: known.context, maxChars, planner,
+    media: opts.media, context: known.context, maxChars, planner, ...(storyboard ? { shot: storyboard } : {}),
   });
 }
 
