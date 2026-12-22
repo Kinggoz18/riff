@@ -1031,13 +1031,13 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const repairedMemory = repairedCast.some((item, i) => item !== baseMemory.cast[i]) ? { ...baseMemory, cast: repairedCast, revision: baseMemory.revision + 1 } : baseMemory;
     const withPeople = planned?.length ? withPlannedCharacters(repairedMemory, planned, () => `cast_${newId("reference", deps.clock)}`) : repairedMemory;
     // The look and the world the treatment wrote, only where the project has nothing written yet.
-    // A script's named things keep one look, as a planned film's do: without it each picture invented its own fortress,
-    // airship and guard machine, and drew the machine as a copy of the robot in the cast.
+    // A film's named things keep one look, whoever wrote it: without it each picture invented its own fortress, airship and
+    // guard machine, and a red sail named in one shot was grey in the next.
     // A thing a cast member already wears, carries or is built with (a shoulder cannon, a blade) is theirs: its look is
     // their picture and their own words, and a second look line for it contradicted both (the cannon moved shoulders).
-    const owned = (name: string) => withPeople.cast.some((item) => `${item.description} ${item.wardrobe ?? ""}`.toLowerCase().includes(name.trim().toLowerCase()));
-    const scriptThings = fromScript && !("error" in reply) ? (reply.things ?? []).filter((thing) => !known.resolve(thing.name) && !owned(thing.name)) : [];
-    const worldMemory = storyWorld ? withTreatmentWorld(withPeople, storyWorld, { lookAsked }) : scriptThings.length ? withTreatmentWorld(withPeople, { places: [], wardrobe: [], props: scriptThings }) : withPeople;
+    const owned = (name: string) => withPeople.cast.some((item) => item.name.trim().toLowerCase() === name.trim().toLowerCase() || `${item.description} ${item.wardrobe ?? ""}`.toLowerCase().includes(name.trim().toLowerCase()));
+    const namedThings = !("error" in reply) ? (reply.things ?? []).filter((thing) => !known.resolve(thing.name) && !owned(thing.name)) : [];
+    const worldMemory = storyWorld ? withTreatmentWorld(withPeople, storyWorld, { lookAsked }) : namedThings.length ? withTreatmentWorld(withPeople, { places: [], wardrobe: [], props: namedThings }) : withPeople;
     // The film's subject is kept like a prop: one look, the same wherever a shot names it.
     const hasSubject = subject ? (worldMemory.props ?? []).some((prop) => showsSubject(prop.name, subject) || showsSubject(subject, prop.name)) : true;
     const memory = subject && !hasSubject ? { ...worldMemory, props: [...(worldMemory.props ?? []), { name: subject, look: `one ${subject}, the same one in every shot it appears in`, by: "plan" as const }], revision: worldMemory.revision + 1 } : worldMemory;

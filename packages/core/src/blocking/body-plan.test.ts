@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyPlanOf, castBodyLine, withCastBodies } from "./body-plan.js";
+import { bodyPlanOf, castBodyLine, notAPerson, standsLikeAPerson, withCastBodies } from "./body-plan.js";
 import { sceneFromShotSpec } from "./camera-paths.js";
 import { layoutCast } from "./describe.js";
 import { findAsset } from "./library.js";
@@ -82,5 +82,18 @@ describe("the body a cast member's stand-in gets", () => {
     expect(line).toContain("Rex goes on four legs");
     expect(line).not.toContain("Ada");
     expect(line).not.toContain("Grim");
+  });
+});
+
+describe("who is drawn on a standing figure's sheet", () => {
+  const cast = (description: string, name = "Reed") => ({ kind: "person", name, description });
+  it("people, and beings whose own name stands on two feet", () => {
+    for (const look of ["woman, 30s, red coat", "person, small, freckles, yellow raincoat", "a baker", "", "woman, 20s, white wings, golden hair", "a towering matte-black combat robot", "creature, an anthropomorphic dog-man, lean, grey fur", "a snowman with a carrot nose"]) expect(standsLikeAPerson(cast(look)), look).toBe(true);
+  });
+  it("never a whale, a heron, a fox, a drone or a teapot", () => {
+    for (const look of ["creature, an immense floating whale with broad winglike fins", "person, grey heron standing on two long legs, slate-grey wings, long beak", "a small red fox in a knitted scarf", "guard drone, black sphere with four rotors", "a talking teapot with a chipped spout"]) {
+      expect(standsLikeAPerson(cast(look)), look).toBe(false);
+      expect(notAPerson(cast(look)), look).toBe(true);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { AVATAR_SHEET_LAYOUT, castBakePrompt, invalidInput, parseWorld, remakeLine, NO_BRAND_LINE, type PictureFault, type ImagePayload, type ImageResult, type Job, type JobQueue, type HashFactory, type Repository, type CastItem, type Clock } from "@riff/core";
+import { AVATAR_SHEET_LAYOUT, castBakePrompt, standsLikeAPerson, invalidInput, parseWorld, remakeLine, NO_BRAND_LINE, type PictureFault, type ImagePayload, type ImageResult, type Job, type JobQueue, type HashFactory, type Repository, type CastItem, type Clock } from "@riff/core";
 import type { SettingsStore } from "../settings/settings-store.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import { enqueueImageJob } from "./image-api.js";
@@ -7,15 +7,19 @@ import { findPlannerProject } from "./plan-api.js";
 /** People and creatures Riff can picture. A product is always the person's own photo. */
 const PICTURED = new Set<CastItem["kind"]>(["person", "creature"]);
 
+/** A plan writes everyone in it as a person; what is written about them says whether they are one. */
+const isBeing = (item: Pick<CastItem, "name" | "description">) => !standsLikeAPerson({ kind: "person", name: item.name, description: item.description });
+
 /**
  * The words for one cast picture: the avatar creator's own sheet (the face close up beside the whole person, on the
- * built-in sheet layout), with this person's look. Every later shot can match both views.
+ * built-in sheet layout), with this person's look. Every later shot can match both views. A creature gets the same two
+ * views of its own body.
  */
 export function castSheetPrompt(item: Pick<CastItem, "name" | "description">): string {
-  return castBakePrompt(item.description);
+  return castBakePrompt(item.description, isBeing(item));
 }
 
-/** The built-in sheet layout every cast picture is drawn on, as avatars are. */
+/** The built-in sheet layout every person's cast picture is drawn on, as avatars are. */
 export const CAST_SHEET_LAYOUT_USE = { source: { type: "reference" as const, id: AVATAR_SHEET_LAYOUT.sourceId }, role: "scene" as const, strength: 1 };
 
 /** Cast items that still need a picture. */
@@ -61,10 +65,10 @@ function sheetJob(opts: SheetOpts, projectId: string, memory: NonNullable<Return
     body: {
       prompt: castSheetPrompt(item),
       rules: [...(again ? [remakeLine(again.priorFaults)] : []), NO_BRAND_LINE],
-      check: { kind: "sheet", people: 1 },
+      check: { kind: "sheet", people: isBeing(item) ? 0 : 1 },
       ...(again ? { replaces: again.replaces, priorFaults: again.priorFaults } : {}),
       useAs: "sheet",
-      references: [CAST_SHEET_LAYOUT_USE],
+      references: isBeing(item) ? [] : [CAST_SHEET_LAYOUT_USE],
       n: 1,
       aspectRatio: "4:3",
       groupId: opts.groupId,

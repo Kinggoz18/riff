@@ -65,6 +65,8 @@ describe("an animal nobody listed is still not a person", () => {
       "Grey heron standing on two long legs, with slate-grey wings, a white neck and a black crest",
       "heron, stands on two long legs with a narrow grey body and a yellow bill",
       "Barn owl, upright, cream feathers, round spectacles and a tweed waistcoat",
+      "creature, a lonely grey sock with a hole in the toe",
+      "A talking teapot with a chipped blue spout",
     ]) expect(settled(look), look).toBe(look);
   });
   it("a person stays one, in a feathered hat or a tailcoat", () => {

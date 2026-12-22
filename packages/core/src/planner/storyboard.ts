@@ -135,7 +135,7 @@ const MOOD_IDS = MOOD_OPTIONS.map((row) => row.id).join(", ");
 const LIGHTING_IDS = LIGHTING_OPTIONS.map((row) => row.id).join(", ");
 export const PLANNER_LENSES = ["24mm", "35mm", "50mm", "85mm"] as const;
 
-const FILM_SHAPE = '"story":"","scene":{"setting":"","lighting":"","props":""},"characters":[{"name":"","look":"","voice":""}],"places":[{"name":"","setting":"","lighting":""}],"layout":[{"place":"","people":[{"name":"","side":"left","by":""}],"props":[{"name":"","side":"right"}]}]';
+const FILM_SHAPE = '"story":"","scene":{"setting":"","lighting":"","props":""},"characters":[{"name":"","look":"","voice":""}],"places":[{"name":"","setting":"","lighting":""}],"layout":[{"place":"","people":[{"name":"","side":"left","by":""}],"props":[{"name":"","side":"right"}]}],"things":[{"name":"","look":""}]';
 const SHOT_SHAPE = '"durationSec":4,"shotType":"","viewpoint":"","cameraPreset":"static","cameraMotion":"","openState":"","openPeople":[""],"beats":[""],"endState":"","cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
 /** How a shot says which of the writer's words it shows, by source. */
 const FROM_SHAPE = { idea: '"prompt":""', script: '"from":{"scene":1,"parts":[1]},"visual":""', text: '"start":1,"visual":""' } as const;
@@ -152,7 +152,7 @@ function returns(ask: StoryboardAsk): string {
     : `- start: the number of the first part this shot covers; it covers every part up to the next shot's start. Never copy the words: the app puts them in.\n- visual${under(fields.visual, "state")}: one or two sentences a camera can film, in the present tense: who is seen, what they do and where. Turn thoughts, memories and feelings into what a face, a body or a place shows, using only what the parts say or clearly imply.`;
   return [
     "WHAT TO RETURN",
-    `JSON only, with nothing before or after it: {${FILM_SHAPE}${ask.source === "script" ? ',"things":[{"name":"","look":""}]' : ""},"shots":[{${FROM_SHAPE[ask.source]},${SHOT_SHAPE}}]}. Leave out any part of a shot that does not apply.`,
+    `JSON only, with nothing before or after it: {${FILM_SHAPE},"shots":[{${FROM_SHAPE[ask.source]},${SHOT_SHAPE}}]}. Leave out any part of a shot that does not apply.`,
     "About the film:",
     "- story: what happens, in two or three sentences.",
     `- characters: everyone seen or heard who is not in the Cast list, however late they come in, each with a look of their own. name: a short first name, used the same way everywhere. look: one line a camera can see, true for the whole film (age, hair, skin tone, build, clothes). ${SEX_RULE} voice: how they sound (pitch, pace, texture).`,
@@ -160,7 +160,7 @@ function returns(ask: StoryboardAsk): string {
       ? "- places: each distinct place the script is set in, once, even when it never moves: a short name, one phrase a camera can see, and its light. Two scenes in the same room share one place; the same room at another time of day is another. Set location on every shot to one of those names."
       : "- scene: when the whole film is in one place, that place in one short phrase, its light, and in props the fixed layout (what stands frame-left, frame-right and behind). The app repeats it in every shot. Leave it empty when the film moves between places or a Scenes list is given.\n- places: each distinct place, when the film moves between two or more: a short name, one phrase a camera can see, and its light. Set location on every shot to one of those names.",
     "- layout: for each place, the side of the frame each person and each fixed prop keeps, left or right (place is empty when there is only one), and in by, the prop a person belongs to. Leave out a prop that sits in the middle.",
-    ...(ask.source === "script" ? ["- things: every object, vehicle, building, machine or creature the scenes name that is not one of the cast, nor something a cast member wears, carries or is built with, and that the action turns on or that is seen in more than one scene. name: the shortest name the scenes call it by. look: one line a camera can see (size, shape, material, colour, what sets it apart from the cast and from the other things)."] : []),
+    `- things: every object, vehicle, building, machine or creature that the action turns on or that is seen in more than one ${ask.source === "idea" ? "shot" : "scene"}, and that is not one of the cast nor already in a cast member's look. name: the shortest name the ${ask.source === "idea" ? "shots" : "scenes"} call it by. look: one line a camera can see (size, shape, material, colour, what sets it apart from the cast and from the other things). Each picture is drawn on its own, so this line is all that keeps it the same from shot to shot.`,
     "About each shot:",
     words,
     `- shotType: one of ${SHOT_TYPES.join(", ")}. viewpoint: where the camera looks from, such as eye level or low angle.`,

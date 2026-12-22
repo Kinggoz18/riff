@@ -97,6 +97,33 @@ describe("formats: cast lock", () => {
   }, 30_000);
 });
 
+describe("a creature's cast picture", () => {
+  it("is of its own body, on no human layout, and the check looks for a person's limbs on it", async () => {
+    const { s, opts, withCast } = setup();
+    const shot = await addPlannerShot({ ownerId: "local", repository: s.repository, prompt: "The Sky Whale drifts past the lighthouse" });
+    await withCast(shot.projectId, [
+      person("cast_whale", "Sky Whale", { description: "creature, an immense floating whale with a deep blue body, broad winglike fins and long white baleen streamers" }),
+      person("cast_heron", "Heron", { description: "person, grey heron standing on two long legs, with slate-grey wings and a long amber beak" }),
+      person("cast_volt", "Volt", { description: "a towering matte-black combat robot, one amber visor slit, a shoulder cannon" }),
+      person("cast_grim", "Grim", { description: "an anthropomorphic dog-man, lean, grey fur, a long black coat" }),
+    ]);
+    const jobs = await enqueueCastSheets({ ...opts, projectId: shot.projectId });
+    const sheet = (id: string) => jobs.map((job) => job.payload as ImagePayload).find((row) => row.castSheet?.castId === id)!;
+    for (const id of ["cast_whale", "cast_heron"]) {
+      expect(sheet(id).references, id).toEqual([]);
+      expect(sheet(id).prompt, id).toMatch(/whole body seen from the side.*no human arms, legs, hands, feet, posture or clothes/);
+      expect(sheet(id).prompt, id).not.toMatch(/arms at sides|The person:|person, grey heron/);
+      expect(sheet(id).check, id).toMatchObject({ kind: "sheet", people: 0 });
+    }
+    // A robot and a dog-man stand like people, so they keep the shape every other sheet has.
+    for (const id of ["cast_volt", "cast_grim"]) {
+      expect(sheet(id).references.map((use) => use.source.id), id).toEqual(["builtin-layout:sheet"]);
+      expect(sheet(id).prompt, id).toContain("full-body standing");
+    }
+    s.db.close();
+  }, 30_000);
+});
+
 describe("formats: retries keep the locked cast", () => {
   it("making the missing pictures and a continue preview both send the person's cast picture and look", async () => {
     const { s, opts, runImage, withCast } = setup();

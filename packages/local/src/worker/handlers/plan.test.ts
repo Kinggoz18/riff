@@ -1141,6 +1141,22 @@ About 30 seconds, 6 shots.`;
       expect(shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []).map((row) => row.who.toLowerCase())).toEqual(["marella", "grim", "volt", "marella"]);
     });
 
+    it("an idea's own objects are asked for and keep one look, and nobody in the cast is one of them", async () => {
+      const plan = JSON.stringify({
+        story: "A keeper takes her light back.",
+        characters: [{ name: "Elena", look: "woman, 50s, navy coat, rust-red scarf", voice: "low" }, { name: "Sky Whale", look: "creature, an immense floating whale, deep blue", voice: "" }],
+        things: [{ name: "sail-wing", look: "a folding glider of rust-red canvas on black iron ribs, as wide as a room" }, { name: "lantern", look: "a brass storm lantern with a round glass" }, { name: "Sky Whale", look: "a whale" }, { name: "scarf", look: "a red scarf" }],
+        shots: [
+          { prompt: "Elena pulls the folded sail-wing from the rail.", durationSec: 4, cameraPreset: "static", cast: ["Elena"], openState: "Elena stands at the rail beside the sail-wing.", beats: ["Elena pulls the sail-wing free"], endState: "Elena holds the sail-wing open." },
+          { prompt: "Elena snaps the lantern shut in front of the Sky Whale.", durationSec: 4, cameraPreset: "static", cast: ["Elena", "Sky Whale"], openState: "Elena holds the open lantern.", beats: ["Elena snaps the lantern shut"], endState: "The lantern glows." },
+        ],
+      });
+      const { project, prompts } = await runPlan("A sky whale steals a lighthouse's light and the keeper goes after it.", undefined, plan);
+      expect(prompts[0]).toContain('"things":[{"name":"","look":""}]');
+      expect(prompts[0]).toContain("that is seen in more than one shot");
+      expect((project.world.memory?.props ?? []).map((row) => [row.name, row.by])).toEqual([["sail-wing", "plan"], ["lantern", "plan"]]);
+    });
+
     it("with the cast attached: who is in each first frame, two people kept off one spot, and the film's things keep one look", async () => {
       // Shot 5's opening as a planner wrote it: Grim and Marella both at frame-left.
       // Shot 1's opening as a planner wrote it: nobody listed for the first frame, three figures in its words.

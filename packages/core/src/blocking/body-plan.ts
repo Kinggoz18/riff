@@ -138,17 +138,29 @@ export function bodyPlanOf(source: BodySource): BodyPlan | null {
  * Whether what is written names a being that is not a person: a robot, an animal, a creature, an animal joined to a person
  * ("dog-man"). The rules written for people (woman or man, swimwear, an adult's voice) do not apply to it.
  */
-export function notAPerson(source: BodySource): boolean {
-  if (source.kind === "product" || source.kind === "object") return true;
-  const plan = bodyPlanOf(source);
+export function notAPerson(written: BodySource): boolean {
+  if (written.kind === "product" || written.kind === "object") return true;
+  if (/^\s*creature\b/i.test(written.description ?? "")) return true;
+  const source = unmarked(written), plan = bodyPlanOf(source);
   if (!plan) return true;
   if (plan.build !== "upright") return true;
   // Nothing here names every animal. One the lists above do not know is told by its body: a beak or wings, and nothing human.
   if (plan.from === "" || STANDS_ONLY.test(plan.from)) return OTHER_BODY.test(source.description ?? "") && !HUMAN_SIGN.test(`${source.name} ${source.description ?? ""}`);
   return plan.from !== "" && !new RegExp(`^(?:${HUMAN})$`, "i").test(plan.from) && !/^(?:superhero(?:es)?|knights?|wizards?|witch(?:es)?|ninjas?|samurai|pirates?|astronauts?|clowns?|toddlers?|el(?:f|ves)|dwar(?:f|ves)|hobbits?)$/i.test(plan.from) && !STANDS_ONLY.test(plan.from);
 }
-/** Parts no person has, and the words that say someone is a person whatever they wear. */
-const OTHER_BODY = /\b(?:beaks?|bills?|feathers?|feathered|plumage|wings?|talons?|claws?|paws?|hoo(?:f|ves)|snouts?|muzzles?|antlers?|fins?|flippers?|tentacles?|whiskers|webbed feet|tail)\b/i;
+/**
+ * Whether a cast member is drawn on a standing figure's sheet: a person, or a being its own name stands on two feet like one
+ * (a robot, a dog-man). A whale, a horse or a heron is drawn in its own body: on a person's sheet a whale grows feet.
+ */
+export function standsLikeAPerson(source: BodySource): boolean {
+  const plan = bodyPlanOf(unmarked(source));
+  if (plan?.build !== "upright") return false;
+  return !notAPerson(source) || (plan.from !== "" && !STANDS_ONLY.test(plan.from));
+}
+/** The description without the word a plan opens it on: "person" is also what Riff writes for someone it could not place. */
+const unmarked = (source: BodySource): BodySource => ({ ...source, description: (source.description ?? "").replace(/^\s*(?:person|creature)\s*,\s*/i, "") });
+/** Parts no person has, an animal's or a living thing's, and the words that say someone is a person whatever they wear. */
+const OTHER_BODY = /\b(?:spout|wick|petals|bark|crust|bristles|hull|rotors?|propellers?|headlights?|antennae?|beaks?|bills?|feathers?|feathered|plumage|wings?|talons?|claws?|paws?|hoo(?:f|ves)|snouts?|muzzles?|antlers?|fins?|flippers?|tentacles?|whiskers|webbed feet|tail)\b/i;
 const HUMAN_SIGN = /\b(?:wom[ae]n|m[ae]n|girls?|boys?|lad(?:y|ies)|gentlem[ae]n|person|people|human|child(?:ren)?|teen\w*|elderly|hair|beard|moustache|stubble|(?:early |mid |late )?\d0s|years? old)\b/i;
 const STANDS_ONLY = /^(?:upright|stands? upright|walks? upright|on two legs|two[- ]legged)$/i;
 

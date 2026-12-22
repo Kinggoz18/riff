@@ -123,4 +123,4 @@ export function settlePeople<P extends { name: string; look: string; fixed?: boo
 }
 
 /** What the planner is told, so a look is written right the first time. */
-export const SEX_RULE = "Start each look with what the person reads as (woman, man, girl, boy, or person when neither), and use the matching pronouns for them in every shot. A character who is not a person (a robot, an animal, a creature) starts with what it is and how its body is built (stands upright, on four legs, floats), not with woman, man or person.";
+export const SEX_RULE = "Start each look with what the person reads as (woman, man, girl, boy, or person when neither), and use the matching pronouns for them in every shot. A character who is not a person (a robot, an animal, a living object) starts with the word creature, then what it is and how its body is built (stands upright, on four legs, floats), never with woman, man or person.";

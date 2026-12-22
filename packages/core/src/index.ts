@@ -621,7 +621,7 @@ export * from "./blocking/sample.js";
 export * from "./blocking/camera-paths.js";
 export * from "./blocking/layout.js";
 export * from "./blocking/describe.js";
-export { bodyPlanOf, castBodyLine, notAPerson, withCastBodies, type BodyBuild, type BodyPlan, type BodySource } from "./blocking/body-plan.js";
+export { bodyPlanOf, castBodyLine, notAPerson, standsLikeAPerson, withCastBodies, type BodyBuild, type BodyPlan, type BodySource } from "./blocking/body-plan.js";
 export * from "./blocking/continuity.js";
 export * from "./blocking/quality.js";
 export * from "./blocking/scene-builder.js";

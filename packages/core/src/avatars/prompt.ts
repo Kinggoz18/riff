@@ -22,13 +22,21 @@ const SHEET_FRAME =
 const CAST_FRAME =
   "Create one character sheet on a plain white background. Left: head-and-shoulders close-up, facing camera, whole head in frame. Right: full-body standing, front view, facing camera with the face and chest toward the viewer, feet together, arms at sides, even studio light. Both panels show the front of the person, never the back or side. Match the layout of the layout reference. Do not copy the grey dummy material.";
 
+/**
+ * The same two views of a being that does not stand like a person: its own body, in the pose its kind holds. It goes with no
+ * layout reference, because that layout is a standing human figure and a model fits the being to it.
+ */
+const BEING_FRAME =
+  "Create one character sheet on a plain white background. Left: close-up of its head, three-quarter view, whole head in frame. Right: its whole body seen from the side, all of it in frame, in the pose its kind naturally holds (swimming, floating, flying, or on its own legs), even studio light. Both panels show the same being, with exactly the body that is described. It is not a person in a costume: no human arms, legs, hands, feet, posture or clothes unless the description names them.";
+
 /** What every still asks for besides its picture: no writing of any kind. */
 export const NO_TEXT_LINE = "No text, captions, speech bubbles, labels or signs with words anywhere in the picture.";
 
-/** The sheet for a cast member without a photo: the avatar frame, then their look. */
-export function castBakePrompt(look: string): string {
-  const line = look.trim().replace(/[.\s]+$/, "");
-  return [CAST_FRAME, ...(line ? [`The person: ${line}.`] : []), NO_TEXT_LINE].join(" ").slice(0, 4000);
+/** The sheet for a cast member without a photo: the avatar frame, or a being's own (`being`), then their look. */
+export function castBakePrompt(look: string, being = false): string {
+  // A look may still open on "person", the word for someone it could not place.
+  const line = look.trim().replace(/[.\s]+$/, "").replace(being ? /^person,\s*/i : /^$/, "");
+  return [being ? BEING_FRAME : CAST_FRAME, ...(line ? [`${being ? "The being" : "The person"}: ${line}.`] : []), NO_TEXT_LINE].join(" ").slice(0, 4000);
 }
 
 const LEGACY_ANGLES: Record<string, string> = {

@@ -13,7 +13,7 @@ export type PictureFault = { id: PictureFaultId; what: string };
 
 export type PictureCheckAsk = {
   kind: PictureCheckKind;
-  /** How many people the picture should hold, when it can be counted. */
+  /** How many people the picture should hold, when it can be counted. A sheet of a creature or a machine holds none. */
   people: number | null;
   /** How many of the pictures after the first are the cast's own pictures, to compare faces against. */
   castPictures: number;
@@ -35,6 +35,7 @@ export function pictureQuestions(ask: PictureCheckAsk): Array<{ id: PictureFault
   const ids: PictureFaultId[] = ask.kind === "sheet" ? ["people", "fused", "text"] : ask.kind === "set" ? ["people", "text", "split"] : ["duplicate", "people", "fused", "structure", "text", "display", ...(ask.castPictures > 0 ? ["identity" as const] : []), "split"];
   return ids.flatMap((id): Array<{ id: PictureFaultId; question: string }> => {
     if (id === "people") {
+      if (ask.kind === "sheet" && ask.people === 0) return [{ id, question: "Is there a person in the picture, or a human body, arms, legs, hands or feet on the creature?" }];
       if (ask.kind === "sheet") return [{ id, question: "Does the sheet show more than one different person (its two views must be the same person)?" }];
       if (ask.kind === "set") return [{ id, question: "Is any person, or part of a person, in the picture (it must be empty of people)?" }];
       if (ask.people === null) return [];
