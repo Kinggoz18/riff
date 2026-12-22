@@ -1,6 +1,7 @@
 import { namesOwnPlace } from "./place.js";
 import type { StyleProfile } from "../styles/profile.js";
 import { safeDelivery } from "./delivery.js";
+import { scriptedLine } from "./dialogue.js";
 import { namesOwnOutfit, outfitNeed, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
@@ -243,27 +244,40 @@ export function compileShot(input: CompileInput): CompileResult {
     candidates.push({ id: "viewpoint", text: `${spec.camera.viewpoint[0]!.toUpperCase()}${spec.camera.viewpoint.slice(1)} view.`, reason: "Viewpoint from your shot settings" });
   }
   // Quoted speech is often drawn as captions by a model that makes sound; the negative field keeps them out of the picture.
+  // How much longer the words are once a script's lines say who speaks and how: that much less is left for the rest.
+  let longer = 0;
   const speechAvoid: string[] = [];
   if (spec.sound?.dialogue?.length) {
     if (profile.nativeAudio) {
       // Whose voice it is rides with each speaker's first line in the shot, in the same words in every shot.
       const voiced = new Set<string>();
       for (const d of spec.sound.dialogue) {
+      const written = text.length;
         const key = d.who.trim().toLowerCase();
+        // A script sets a line its own way ("JUNO: Leave it alone."). It is sent as every other line is, in its own place, with
+        // whose voice it is and how it is said: left as the script has it, the model was told neither.
+        const set = scriptedLine(text, d.line);
         const words = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who);
         voiced.add(key);
         const voice = words ? ` (${words})` : "";
         // A narrator is heard, not seen: said as a voice off screen, or a model that makes sound draws someone talking to camera.
         // How the line is said rides with it, so the voice, the mouth and the body are one performance.
         // The manner of the whole line only: a word singled out in the note is said oddly by a model that makes speech.
-        const manner = safeDelivery(d.delivery);
-        const how = manner ? `, ${manner}` : "";
-        const line = /^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`;
-        if (!text.includes(d.line)) candidates.push({ id: `dialogue-${candidates.length}`, text: line, reason: "Dialogue kept exactly as written" });
+        const manner = [set?.manner, safeDelivery(d.delivery)].filter(Boolean).join(", ");
+        const say = (voice: string, how: string) => (/^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : set?.offScreen ? `${d.who}'s voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`);
+        const line = say(voice, manner ? `, ${manner}` : "");
+        if (set) {
+          // The voice and the manner need room of their own; the line itself is always sent.
+          const fits = line.length - set.length <= input.room - (text.length - written);
+          text = `${text.slice(0, set.at)}${fits ? line : say("", "")}${text.slice(set.at + set.length)}`;
+        } else if (!text.includes(d.line)) candidates.push({ id: `dialogue-${candidates.length}`, text: line, reason: "Dialogue kept exactly as written" });
       }
       speechAvoid.push("subtitles", "captions");
+      longer = text.length - written;
     } else {
       // The voice is added later and lip synced, so the picture still needs the speaker talking, not standing silent.
+      // A script's own lines leave the words: a model that does not speak would draw them.
+      for (const d of spec.sound.dialogue) { const set = scriptedLine(text, d.line); if (set) text = `${text.slice(0, set.at)}${text.slice(set.at + set.length)}`.replace(/[ \t]{2,}/g, " ").replace(/\n{2,}/g, "\n").trim(); }
       const speakers = [...new Set(spec.sound.dialogue.map((d) => d.who.trim()).filter((who) => who && !/^(?:narrator|speaker|voice ?over|vo)$/i.test(who)))];
       // A still has no voice to sync, so it gets no talking cue.
       if (!input.still && speakers.length && !/\b(?:says?|said|speaks?|talks?|tells?|asks?|answers?|replies|whispers?|shouts?)\b/i.test(text)) {
@@ -368,7 +382,7 @@ export function compileShot(input: CompileInput): CompileResult {
   const dropOrder = additionRank;
   let kept = [...candidates];
   const size = (list: Addition[]) => list.reduce((n, a) => n + a.text.length + 1, 0);
-  while (kept.length && size(kept) > Math.max(0, input.room)) {
+  while (kept.length && size(kept) > Math.max(0, input.room - longer)) {
     const idx = kept.reduce((best, a, i) => (dropOrder(a) < dropOrder(kept[best]!) || (dropOrder(a) === dropOrder(kept[best]!) && i > best) ? i : best), 0);
     const [gone] = kept.splice(idx, 1);
     base.dropped.push({ id: gone!.id, reason: `Dropped to fit ${text.length + size(kept)} of the model's characters` });
@@ -376,7 +390,7 @@ export function compileShot(input: CompileInput): CompileResult {
   // Dropping goes a whole line at a time, so space can be left over: put back what still fits, most important first.
   for (const d of base.dropped.slice(repeated).reverse()) {
     const gone = candidates.find((a) => a.id === d.id)!;
-    if (size(kept) + gone.text.length + 1 > Math.max(0, input.room)) continue;
+    if (size(kept) + gone.text.length + 1 > Math.max(0, input.room - longer)) continue;
     kept = candidates.filter((a) => kept.includes(a) || a === gone);
     base.dropped = base.dropped.filter((x) => x !== d);
   }

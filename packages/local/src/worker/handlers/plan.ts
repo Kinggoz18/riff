@@ -315,7 +315,7 @@ export function splitLongLines(shots: readonly PlannedShot[], maxSec: number | n
         else current.push(said(unit));
       }
     }
-    pieces.forEach((dialogue, part) => out.push(part === 0 ? { ...shot, prompt: withoutSpokenLines(shot.prompt), dialogue } : { ...shot, prompt: withoutSpokenLines(shot.prompt), dialogue, cut: "continue", references: [] }));
+    pieces.forEach((dialogue, part) => out.push(part === 0 ? { ...shot, prompt: withoutSpokenLines(shot.prompt, lines), dialogue } : { ...shot, prompt: withoutSpokenLines(shot.prompt, lines), dialogue, cut: "continue", references: [] }));
   }
   return out;
 }

@@ -429,6 +429,12 @@ describe("shot pictures", () => {
       expect(brief.rules[0]).toContain("Exactly 2 people are in this picture");
     });
 
+    it("a line a script writes without quotation marks is not in the picture's words: a picture model draws it", () => {
+      const said = "Calculating. No. Smashing.";
+      const talks = (row: string) => pictureBrief({ ...shot(`Volt squares his fists toward the drone.\n${row} Opens with: Volt stands frame-left.`, []), spec: { subjects: cast.map((item) => ({ castId: item.id, label: item.name, action: "" })), sound: { dialogue: [{ who: "Volt", line: said }] } } } as never, project).words;
+      for (const row of [`VOLT: ${said}`, `VOLT: "${said}"`, `VOLT\n${said}`]) { expect(talks(row), row).not.toContain("Smashing"); expect(talks(row), row).not.toContain("VOLT"); expect(talks(row), row).toContain("Volt squares his fists toward the drone."); }
+    });
+
     it("a shot with nobody marked is pictured as before: everyone it lists, each with their picture", () => {
       const brief = pictureBrief(shot(CORRIDOR, []), project);
       expect(brief.uses).toHaveLength(3);

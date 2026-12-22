@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileShot } from "./compile.js";
+import { emptyMemory, parseMemory } from "./memory.js";
 import { pickVoiceWords } from "./voice-words.js";
 
 describe("compile and sound", () => {
@@ -28,6 +29,28 @@ describe("compile and sound", () => {
     expect(now.negative).toBe("extra people, crowd, bystanders, costume change, new clothing, added accessories");
     const before = compileShot({ userText: "Kai turns.\nAny people shown are only Kai (at most one person); show no one else.", modelId: "kwaivgi/kling-v2.1", features: { negativeField: true }, room: 1000 });
     expect(before.negative).toBe("extra people, crowd, bystanders");
+  });
+  it("a pasted script's line is sent like any other: whose voice, how it is said, and the writer's words in their own place", () => {
+    const LINE = "Bread is just flour, water, salt and time.";
+    const memory = parseMemory({ ...emptyMemory(), cast: [{ id: "c1", name: "Juno", kind: "person", description: "woman, 30s, rust apron", pin: "named", references: [], voice: "warm low pitch, measured pace" }] });
+    const spec = { sound: { dialogue: [{ who: "Juno", line: LINE, delivery: "calm, matter-of-fact" }] } };
+    const sent = (userText: string, over: Partial<Parameters<typeof compileShot>[0]> = {}) => compileShot({ userText, spec, memory, modelId: "kwaivgi/kling-v4.5-preview", features: { audioField: true }, audioOn: true, room: 3000, ...over }).prompt;
+    const said = `Juno (warm low pitch, measured pace) says, calm, matter-of-fact: "${LINE}"`;
+    for (const row of [`JUNO: ${LINE}`, `JUNO: "${LINE}"`, `JUNO\n${LINE}`]) {
+      const prompt = sent(`Juno holds the empty jar.\n${row} Motion: Juno lowers the jar.`);
+      expect(prompt).toContain(`Juno holds the empty jar.\n${said} Motion: Juno lowers the jar.`);
+      expect(prompt.split(LINE)).toHaveLength(2);
+    }
+    // The writer's own note on the line comes first, and a voice off screen is said to be one.
+    expect(sent(`Juno holds the jar.\nJUNO (quietly): ${LINE}`)).toContain(`says, quietly, calm, matter-of-fact: "${LINE}"`);
+    expect(sent(`An empty kitchen.\nJUNO (V.O.): ${LINE}`)).toContain(`Juno's voice (warm low pitch, measured pace), heard off screen, says, calm, matter-of-fact: "${LINE}"`);
+    // With no room for the voice and the manner, the line and its speaker still go.
+    expect(sent(`Juno holds the empty jar.\nJUNO: ${LINE}`, { room: 10 })).toBe(`Juno holds the empty jar.\nJuno says: "${LINE}"`);
+    // A model that does not speak is not shown words it would draw.
+    const silent = compileShot({ userText: `Juno holds the empty jar.\nJUNO: ${LINE}`, spec, memory, modelId: "kwaivgi/kling-v2.1", features: { audioField: false }, room: 3000 });
+    expect(silent.prompt).not.toContain(LINE);
+    expect(silent.prompt).toContain("Juno talks, mouth moving with the words, calm, matter-of-fact.");
+    expect(silent.voiceLines).toEqual([{ who: "Juno", line: LINE }]);
   });
   it("a still gets no talking cue: it has no voice to sync", () => {
     const r = compileShot({ userText: "Mara looks up at the sky.", spec: { sound: { dialogue: [{ who: "Mara", line: "We leave at dawn." }] } }, modelId: "bytedance/seedream-4.5", still: true, room: 1000 });

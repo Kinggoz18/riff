@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractDialogue } from "./dialogue.js";
+import { extractDialogue, scriptedLine } from "./dialogue.js";
 
 describe("dialogue from a script", () => {
   it("reads speaker lines, 'says' lines and bare quotes exactly as written", () => {
@@ -24,5 +24,26 @@ describe("pictures leave spoken lines out", () => {
     expect(withoutSpokenLines('Maya holds the phone up and says "I use it every morning." She smiles.')).toBe("Maya holds the phone up and speaks. She smiles.");
     expect(withoutSpokenLines('MAYA: "Hello there."\nShe waves at the camera.')).toBe("She waves at the camera.");
     expect(withoutSpokenLines("Close on the bottle on the counter.")).toBe("Close on the bottle on the counter.");
+  });
+});
+
+describe("a line as a script sets it", () => {
+  const LINE = "Leave it alone. That's the whole recipe.";
+  const cut = (text: string) => { const set = scriptedLine(text, LINE)!; return [`${text.slice(0, set.at)}|${text.slice(set.at + set.length)}`, set.offScreen, set.manner]; };
+  it("is found with quotation marks or without, on its own row, after the action, or under the name", () => {
+    expect(cut(`Juno covers the bowl.\nJUNO: ${LINE} Opens with: Juno stands frame-left.`)).toEqual(["Juno covers the bowl.\n| Opens with: Juno stands frame-left.", false, ""]);
+    expect(cut(`Juno covers the bowl. JUNO: "${LINE}"`)).toEqual(["Juno covers the bowl. |", false, ""]);
+    expect(cut(`Juno covers the bowl.\nJUNO\n(quietly)\n${LINE}`)).toEqual(["Juno covers the bowl.\n|", false, "quietly"]);
+    expect(cut(`JUNO (V.O.): ${LINE}`)).toEqual(["|", true, ""]);
+    expect(cut(`DR. KANE (CONT'D): “${LINE}”`)).toEqual(["|", false, ""]);
+  });
+  it("is not found where the words say it in a sentence of their own, or do not have it", () => {
+    expect(scriptedLine(`Juno says: "${LINE}"`, LINE)).toBeNull();
+    expect(scriptedLine("Juno covers the bowl.", LINE)).toBeNull();
+    expect(scriptedLine("CAMERA: low and close.", "")).toBeNull();
+  });
+  it("leaves the words for a picture, whichever way the script writes it", () => {
+    const rest = "Juno covers the bowl.";
+    for (const row of [`JUNO: ${LINE}`, `JUNO: "${LINE}"`, `JUNO\n${LINE}`]) expect(withoutSpokenLines(`${rest}\n${row}`, [{ line: LINE }])).toBe(rest);
   });
 });

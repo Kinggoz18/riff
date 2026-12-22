@@ -61,7 +61,7 @@ const PEOPLE = new Set<CastItem["kind"]>(["person", "creature"]);
 function pictureWords(shot: Shot, project: OwnedProject): string {
   const names = (project.world.memory?.cast ?? []).filter((item) => PEOPLE.has(item.kind)).map((item) => item.name);
   const scene = project.world.scene ? { ...project.world.scene, setting: placeOnly(project.world.scene.setting, names), props: placeOnly(project.world.scene.props, names) } : undefined;
-  return stillWords(withoutSpokenLines(withoutShownWords(shotWithContext(shot, sequenceForShot(shot, undefined, scene, project.world.memory?.look.stylePackId), project.world.format))));
+  return stillWords(withoutSpokenLines(withoutShownWords(shotWithContext(shot, sequenceForShot(shot, undefined, scene, project.world.memory?.look.stylePackId), project.world.format)), shot.spec?.sound?.dialogue));
 }
 
 const THING_RULES = new Set([OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE]);
@@ -91,7 +91,7 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   const lateIds = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.enters && subject.castId ? [subject.castId] : [])));
   const peopleListed = cast.filter((item) => PEOPLE.has(item.kind) && listed.has(item.id));
   if (peopleListed.length && peopleListed.every((item) => lateIds.has(item.id))) shot = { ...shot, prompt: withEmptyOpening(shot.prompt) };
-  const said = stillWords(withoutSpokenLines(withoutShownWords(shot.prompt)));
+  const said = stillWords(withoutSpokenLines(withoutShownWords(shot.prompt), shot.spec?.sound?.dialogue));
   let words = pictureWords(shot, project);
   const backs: string[] = [];
   const gone = new Set<string>();
