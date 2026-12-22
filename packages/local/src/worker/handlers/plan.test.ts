@@ -19,8 +19,8 @@ import { voiceLines } from "../../jobs/planner-sound.js";
 import { needsShotPicture } from "../../jobs/shot-pictures.js";
 
 const dirs: string[] = [];
-/** An action after a joining word: "The door" is "the door"; a name keeps its capital. */
-const joined = (beat: string) => beat.replace(/^(?:The|A|An) /, (word) => word.toLowerCase());
+/** An action after a joining word: "The door" is "the door", "Four drones" is "four drones"; a name keeps its capital. */
+const joined = (beat: string) => beat.replace(/^(?:The|A|An|Four) /, (word) => word.toLowerCase());
 afterEach(async () => {
   resetWorkerForTests();
   clearHandlers();
@@ -124,10 +124,11 @@ describe("plan handler", () => {
     let held!: ReturnType<typeof openLocal>;
     const planned = runPlan("[plan] A dancer on a roof.", async (s) => {
       held = s;
-      vi.spyOn(s.getArtifacts(), "put").mockRejectedValue(new RiffError("storage_unavailable", "Storage could not be reached.", ""));
+      vi.spyOn(Object.getPrototypeOf(s.getArtifacts()) as { put: () => Promise<unknown> }, "put").mockRejectedValueOnce(new RiffError("storage_unavailable", "Storage could not be reached.", ""));
       return {};
     });
     await expect(planned).rejects.toThrow("Storage could not be reached.");
+    vi.restoreAllMocks();
     const [job] = (await held.jobQueue.list({ ownerId: "local", kind: ["plan"] })).items;
     const projectId = (job!.payload as { projectId: string }).projectId;
     // Written first, the shots stood with no cast, no story and no script behind them.
@@ -723,7 +724,7 @@ describe("plan handler", () => {
     const script = "Scene 1 (0:00–0:05)\nA kite lifts off a hill. [plan]\nCAMERA: slow tilt up.\nScene 2 (0:05–0:25)\nThe string snaps.\nEND: The kite drifts out of frame.";
     const { shots, project, prompts } = await runPlan(script);
     expect(prompts[0]).toContain("THE SCRIPT, 2 scenes, each in numbered parts");
-    expect(prompts[0]).toContain("Scene 1 (one shot, as the writer made it: find the one view that holds all of it; 5 seconds in all)\n  [1] A kite lifts off a hill. [plan]");
+    expect(prompts[0]).toContain("Scene 1 (one shot, as the writer made it: one view that holds all of it, as close as that allows; 5 seconds in all)\n  [1] A kite lifts off a hill. [plan]");
     expect(prompts[0]).not.toContain("Avatars:");
     expect(shots.map((shot) => shot.prompt)).toEqual(["A kite lifts off a hill. [plan]\nCAMERA: slow tilt up.", "The string snaps. Ends with: The kite drifts out of frame."]);
     expect(shots[0]).toMatchObject({ cut: "hard", mood: "quiet", cameraPresetId: "push-in" });
