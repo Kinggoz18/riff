@@ -46,7 +46,7 @@ export interface StyleProfile {
   beatSec: number;
   /**
    * New drawings, poses or paintings a second. At 24 every frame is new. Below it, a finished clip whose camera is still is held
-   * at this pace (`heldDrawings`): told or not, a video model draws a new picture for every frame.
+   * at this pace (`heldDrawings`), unless the model already drew it that way: most draw a new picture for every frame.
    */
   drawings: number;
   /** The camera picks that suit this kind, which are the ones the planner is offered. Null offers every pick. */

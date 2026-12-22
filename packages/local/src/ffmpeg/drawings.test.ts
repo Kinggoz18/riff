@@ -26,6 +26,13 @@ describe("a drawn clip moves in held drawings", () => {
     expect(movesOnEveryFrame([])).toBe(false);
   });
 
+  it("is not fooled by a shot that waits and then bursts into action", () => {
+    const wait = [0.1, 0.12, 0.11, 0.13, 0.1, 0.12, 0.11, 0.1], burst = [5, 6, 5, 7, 6, 5, 6, 5];
+    expect(movesOnEveryFrame([...wait, ...burst])).toBe(true);
+    // The same shot drawn on threes while it waits and on twos in the burst.
+    expect(movesOnEveryFrame([0.2, 0.13, 0.7, 0.09, 0.14, 0.65, 0.17, 0.11, 0.86, 0.5, 2.4, 0.5, 2.3, 0.4, 2.2, 0.3])).toBe(false);
+  });
+
   it("holds each picture for the style's share of the frames, and keeps the length, the rate and the sound", async () => {
     const input = clip("smooth.mp4"), output = join(dir, "held.mp4");
     const before = await probeMedia(input);

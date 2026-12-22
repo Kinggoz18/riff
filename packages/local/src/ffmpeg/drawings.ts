@@ -11,18 +11,19 @@ function run(args: string[], signal?: AbortSignal): Promise<{ ok: boolean; out: 
   });
 }
 
-/** A frame that changes less than this share of what the clip's busier frames do repeats the one before it. */
-const HELD_UNDER = 0.15;
-/** A clip with at least this share of repeated frames is already animated in held drawings. */
-const HELD_SHARE = 0.3;
+/** A frame that changes less than this share of the larger change beside it repeats the one before it. */
+const HELD_UNDER = 0.35;
+/** A clip with at least this share of repeated frames is already animated in held drawings: on twos it is half of them. */
+const HELD_SHARE = 1 / 3;
 
 /** Whether frame-to-frame changes are those of a clip that moves on every frame, as footage and 3D do, and not one drawn on held pictures. */
 export function movesOnEveryFrame(changes: readonly number[]): boolean {
-  if (changes.length < 4) return false;
-  const busy = [...changes].sort((a, b) => a - b)[Math.floor(changes.length * 0.75)]!;
   // A clip where nothing changes has nothing to hold.
-  if (busy <= 0) return false;
-  return changes.filter((change) => change < busy * HELD_UNDER).length / changes.length < HELD_SHARE;
+  if (changes.length < 4 || Math.max(...changes) <= 0) return false;
+  // Each frame is measured against the ones beside it, not the whole clip: a shot that waits and then bursts into action has
+  // many quiet frames, and none of them is held.
+  const beside = (i: number) => Math.max(0, ...changes.slice(Math.max(0, i - 2), i), ...changes.slice(i + 1, i + 3));
+  return changes.filter((change, i) => change < beside(i) * HELD_UNDER).length / changes.length < HELD_SHARE;
 }
 
 /** How much each frame differs from the one before it, on a small copy of the picture. Empty when the clip cannot be read. */
@@ -34,9 +35,10 @@ export async function frameChanges(input: string, signal?: AbortSignal): Promise
 
 /**
  * A finished clip held at the pace its style is made at: `perSecond` new pictures a second, each kept on screen until the next.
- * A video model draws a new picture for every frame whatever it is told, and a cel or clay film made that way moves like 3D
- * with a drawn surface. The length, the frame rate and the sound stay. Returns false, and writes nothing to use, when the clip
- * already holds its drawings or cannot be read: the clip is then used as it came. Local ffmpeg only; not a paid call.
+ * Most video models draw a new picture for every frame whatever they are told, and a cel or clay film made that way moves like
+ * 3D with a drawn surface. A few do hold their drawings when asked, and theirs are kept: holding them again would jerk. The
+ * length, the frame rate and the sound stay. Returns false, and writes nothing to use, when the clip already holds its drawings
+ * or cannot be read: the clip is then used as it came. Local ffmpeg only; not a paid call.
  */
 export async function holdDrawings(input: string, output: string, perSecond: number, clip: { fps?: number | null; durationSec: number | null }, signal?: AbortSignal): Promise<boolean> {
   const { fps, durationSec } = clip;
