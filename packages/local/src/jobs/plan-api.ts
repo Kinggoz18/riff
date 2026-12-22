@@ -21,6 +21,7 @@ import { arrivingOf, withEmptyOpening,
   adFormat,
   formatBlocker,
   planTemplate,
+  plannedParts,
   isGenreId,
   parseSound,
   AD_FORMATS,
@@ -603,14 +604,15 @@ export async function enqueueVariantSet(opts: {
   if (!format) throw invalidInput("Pick an ad format first.", "");
   const variants: Array<PlanPayload["variant"]> = [
     { setting: "format", value: format.id },
-    { setting: "hook", value: `${format.hook} Open on the product.` },
+    // Another way in, said for this kind of film: a story has no product to open on.
+    { setting: "hook", value: planTemplate(format.id)?.otherOpening ?? `${format.hook} Open on the product.` },
     { setting: "length", value: "6" },
   ];
   const parent = await ensurePlannerProject({ ownerId: opts.ownerId, repository: opts.repository, projectId: opts.projectId, clock: opts.clock });
   const parentShots = await allShots(opts.repository, parent.id);
-  const baseShots = await Promise.all(parentShots.map(async ({ latestGenerationId, prompt, durationSec, cameraPresetId, stylePresetId, mood, lighting, cut, references }) => {
+  const baseShots = await Promise.all(parentShots.map(async ({ latestGenerationId, prompt, durationSec, cameraPresetId, stylePresetId, mood, lighting, cut, references, framing, spec }) => {
     const generation = latestGenerationId ? await opts.repository.getGeneration(latestGenerationId) : null;
-    return { prompt, durationSec, cameraPresetId, stylePresetId, mood, lighting, cut, references: generation?.references.length ? generation.references : references };
+    return { prompt, durationSec, cameraPresetId, stylePresetId, mood, lighting, cut, framing, ...(spec ? { spec: plannedParts(spec) } : {}), references: generation?.references.length ? generation.references : references };
   }));
   const family = new Set((await listPlannerProjects(opts.repository, opts.ownerId)).filter(row => row.world.variantOf === (parent.world.variantOf ?? parent.id)).map(row => row.id));
   const prior: Job<PlanPayload>[] = []; let cursor: string | undefined;

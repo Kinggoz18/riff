@@ -206,11 +206,12 @@ function planExtras(payload: PlanPayload, extras: { cast: string; scene: string;
   if (extras.track) lines.push(extras.track);
   if (payload.storyHelp && !script) lines.push("Write a short story in the story field, then the shot list.");
   if (payload.variant) {
-    if (payload.variant.setting === "length") lines.push(`Make each shot about ${payload.variant.value} seconds.`);
-    else if (payload.variant.setting === "hook") lines.push(`Hook: ${payload.variant.value}`);
-    else lines.push(`Format variant: ${payload.variant.value}`);
+    // One of three alternatives. The plain one is the film as its kind is usually made, which the format's own rules already say.
+    if (payload.variant.setting === "length") lines.push(`This version runs calmer: fewer shots, each about ${payload.variant.value} seconds, held on one thing worth watching.`);
+    else if (payload.variant.setting === "hook") lines.push(`This version opens another way: ${payload.variant.value}`);
+    else if (!planTemplate(payload.variant.value)) lines.push(`Format variant: ${payload.variant.value}`);
   }
-  if (payload.baseShots?.length) lines.push(`Keep this shot list, cast and look. Change only the requested variant setting: ${JSON.stringify(payload.baseShots)}`);
+  if (payload.baseShots?.length) lines.push(`Keep this shot list, cast and look. Change only the requested variant setting: ${JSON.stringify(payload.baseShots.map(({ prompt, durationSec, cut, spec }) => ({ prompt, durationSec, cut, ...(spec?.sound?.dialogue?.length ? { dialogue: spec.sound.dialogue } : {}) })))}`);
   if (extras.variety) lines.push(extras.variety);
   if (extras.scene) lines.push(`Scene: ${extras.scene}`);
   if (extras.cast) lines.push(extras.cast);
@@ -576,17 +577,17 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // Every plan learns the draft model's lengths: a script fits its timing to them, an idea is told them and clamped to them.
     const limits = payload.baseShots?.length ? null : await videoDurationLimits(deps, job.ownerId, payload.references);
     // What the planner is told: the model's lengths, and how long the whole short runs when a track sets it.
-    // The length the film is held to: what the brief states, else its format's own short length. A script, a track, a
-    // re-plan of chosen shots and a length variant set their own.
+    // The length the film is held to: what the brief states, else its format's own short length. A script, a track and a
+    // re-plan of chosen shots set their own. An alternative with longer shots has fewer of them, not a longer film.
     // A script that gives none of its scenes a length, but states the film's ("About 30 seconds"), is held to that like an
     // idea is: its scenes are sized by what happens in them, inside the stated time where their action allows.
     const untimedScript = scenes !== null && scenes.every((scene) => scene.durationSec === null) && Boolean(statedLength(payload.short)?.seconds);
-    const film = (scenes === null || untimedScript) && blocks === null && !payload.baseShots?.length && !trackSec && !payload.replanIndices?.length && payload.variant?.setting !== "length" ? filmLength(payload.format, payload.short) : null;
+    const film = (scenes === null || untimedScript) && blocks === null && !payload.baseShots?.length && !trackSec && !payload.replanIndices?.length ? filmLength(payload.format, payload.short) : null;
     // What the finished plan is held to: that length, or the end of the track it is cut to.
     const held = film ?? (trackSec && !payload.replanIndices?.length ? trackLength(trackSec) : null);
     const planLimits = limits || trackSec || film ? { ...(limits ?? { min: null, max: null }), ...(trackSec ? { targetSec: trackSec } : {}), ...(film ? { film } : {}) } : null;
-    // A length variant is made at a length the model takes, so the list shows what will be rendered.
-    const variantLimits = payload.variant?.setting === "length" ? await videoDurationLimits(deps, job.ownerId, payload.references) : null;
+    // An alternative made from a plan is made at lengths the model takes, so the list shows what will be rendered.
+    const variantLimits = payload.baseShots?.length ? await videoDurationLimits(deps, job.ownerId, payload.references) : null;
 
     async function completeOnce(prompt: string, ask: Parameters<typeof buildPlanInput>[3] = {}) {
       const input = buildPlanInput(model.schema, prompt, model.versionId, ask);
@@ -957,11 +958,17 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       if (timed.over > 0) passNote = [passNote, lengthProblem(timed.shots, held)].filter(Boolean).join(" ");
     }
 
-    const plannedShots: PlannedShot[] = payload.baseShots?.length ? payload.baseShots.map((base, index) => ({
-      prompt: payload.variant?.setting === "hook" && index === 0 ? parsed.shots[0]?.prompt ?? base.prompt : base.prompt,
-      durationSec: payload.variant?.setting === "length" ? (() => { const wanted = Math.max(1, Number(payload.variant.value) || base.durationSec); return variantLimits ? fitDurationToModel(wanted, variantLimits) : wanted; })() : base.durationSec,
-      cameraPreset: base.cameraPresetId, mood: base.mood, lighting: base.lighting, cut: base.cut, references: base.references,
-    })) : !fromScript && !fromText ? splitLongLines(parsed.shots, longestShot(limits), pace) : parsed.shots;
+    const madeLength = (seconds: number) => (variantLimits ? fitDurationToModel(seconds, variantLimits) : seconds);
+    // A new opening is a shot of its own, with its own actions and lines; every other shot is the plan's, lines and all.
+    const newOpening = payload.variant?.setting === "hook" ? parsed.shots[0] : undefined;
+    const alternative = payload.baseShots?.length ? payload.baseShots.flatMap((base, index): Array<{ shot: PlannedShot; base?: typeof base }> => (index === 0 && newOpening
+      ? splitLongLines([{ ...newOpening, durationSec: madeLength(newOpening.durationSec), cut: base.cut, references: base.references }], longestShot(variantLimits), pace).map((shot) => ({ shot }))
+      : [{ base, shot: {
+        prompt: base.prompt, durationSec: payload.variant?.setting === "length" ? madeLength(Math.max(1, Number(payload.variant.value) || base.durationSec)) : base.durationSec,
+        cameraPreset: base.cameraPresetId, mood: base.mood, lighting: base.lighting, cut: base.cut, references: base.references,
+        ...(base.framing ? { framing: base.framing } : {}), ...(base.spec?.sound?.dialogue?.length ? { dialogue: base.spec.sound.dialogue } : {}),
+      } }])) : null;
+    const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : !fromScript && !fromText ? splitLongLines(parsed.shots, longestShot(limits), pace) : parsed.shots;
     // A short that moves between places gives each shot its own setting instead of one place for all.
     const planPlaces = payload.baseShots?.length || "error" in reply ? [] : reply.places ?? [];
     // A music video cuts on the beat of its track: each shot is made at a length the model takes and trimmed to a beat.
@@ -1098,7 +1105,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       if (planned.beats?.length) { const looks = peopleHere.map((row) => ({ name: row.label, look: memory.cast.find((item) => item.id === row.castId)?.description ?? "" })); planned.beats = planned.beats.map((beat) => agreeBeatPronouns(beat, looks, planned.prompt)); }
       // A scene whose length the script itself gives keeps it; one it leaves open is sized like any other shot.
       const ownTiming = Boolean(fromScript && typeof scenes?.[fromScript.sceneOf[i] ?? -1]?.durationSec === "number");
-      const madeSec = cuts?.[i]?.durationSec ?? spokenLength({ ...planned, dialogue }, limits, ownTiming, pace, beatSec);
+      const madeSec = cuts?.[i]?.durationSec ?? spokenLength({ ...planned, dialogue }, limits ?? variantLimits, ownTiming, pace, beatSec);
       const note = [fromScript?.notes[i], crowdedNote(planned.beats, madeSec, beatSec)].filter(Boolean).join(" ");
       if (note) notes[shotId] = note;
       const source = (fromScript ?? fromText)?.sceneOf[i];
@@ -1113,13 +1120,14 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         // A shot with lines lasts at least as long as they take to say, at a length the model makes.
         durationSec: madeSec,
         cameraPresetId: cameraPreset,
-        stylePresetId: payload.baseShots?.[i]?.stylePresetId ?? payload.baseShots?.[0]?.stylePresetId ?? project.world.defaults?.stylePresetId ?? null,
+        stylePresetId: alternative?.[i]?.base?.stylePresetId ?? payload.baseShots?.[0]?.stylePresetId ?? project.world.defaults?.stylePresetId ?? null,
         startFrom: startAsset ? "image" : "blank",
         startImageAssetId: startAsset,
         mood: planned.mood,
         lighting: planned.lighting,
         framing: planned.framing ?? "",
-        spec: { ...plannedChecks(planned), ...(planned.purpose ? { purpose: planned.purpose } : {}), subjects, camera: { motion: planned.cameraMotion ?? "static", lens: planned.lens, viewpoint: planned.viewpoint, ...(cameraPreset ? { presetId: cameraPreset } : {}) }, ...(dialogue.length || planned.sound ? { sound: { ...(dialogue.length ? { dialogue } : {}), ...(planned.sound ? { sfx: [planned.sound] } : {}) } } : {}), ...(place ? { setting: settingWithPlace(place.setting, place), ...(place.lighting ? { light: place.lighting } : {}) } : at.index === null && placed[i] ? { setting: settingWithPlace(placed[i]!.setting, placed[i]!) } : at.index === null && planned.location?.trim() ? { setting: planned.location.trim() } : {}) },
+        // A shot carried from the plan an alternative was made from keeps what that plan says of it.
+        spec: alternative?.[i]?.base?.spec ?? { ...plannedChecks(planned), ...(planned.purpose ? { purpose: planned.purpose } : {}), subjects, camera: { motion: planned.cameraMotion ?? "static", lens: planned.lens, viewpoint: planned.viewpoint, ...(cameraPreset ? { presetId: cameraPreset } : {}) }, ...(dialogue.length || planned.sound ? { sound: { ...(dialogue.length ? { dialogue } : {}), ...(planned.sound ? { sfx: [planned.sound] } : {}) } } : {}), ...(place ? { setting: settingWithPlace(place.setting, place), ...(place.lighting ? { light: place.lighting } : {}) } : at.index === null && placed[i] ? { setting: settingWithPlace(placed[i]!.setting, placed[i]!) } : at.index === null && planned.location?.trim() ? { setting: planned.location.trim() } : {}) },
         cut,
         references: uses,
         latestGenerationId: null,

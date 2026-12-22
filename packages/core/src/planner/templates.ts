@@ -51,6 +51,8 @@ export type PlanTemplate = {
    * Each first string is found in `rules` exactly.
    */
   scriptWords?: ReadonlyArray<readonly [string, string]>;
+  /** How the second of three alternative plans opens instead: a way in that suits this kind of film and is not its usual one. */
+  otherOpening?: string;
   /** Spoken lines appear on screen by default. Social formats are watched with the sound off. */
   captions: boolean;
   /** The format ends on a written line, such as a call to action. */
@@ -70,6 +72,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     id: "ugc-ad", label: "UGC ad", aspect: "9:16", shots: 5, seconds: [15, 35], needs: ["product", "presenter"], moves: false, story: false, talking: "lines", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 1, picture: 3, pictures: 5 }, pictures: "product", clips: null },
     idea: "A short phone-shot ad: a creator shows the product in real life, says what they like about it, and ends on a clear line.",
+    otherOpening: "Open on the product already at work, with the first words over it, before the presenter's face is seen.",
     styledWords: [["Vertical handheld footage, self-filmed at arm's length, natural light.", "Vertical frame, staged as if the presenter holds the camera at arm's length."]],
     rules: "Format: UGC ad. Vertical handheld footage, self-filmed at arm's length, natural light. The first shot is the hook and lands within 2 seconds. One presenter talks straight to camera holding or using the product in most shots, and is heard in most of them. Keep the product exactly as pictured, never redesign it. End on one clear line with the product in frame. Describe the camera only by its framing, distance and movement: whatever films the short is never in the picture.",
   },
@@ -77,6 +80,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     id: "influencer", label: "Influencer", aspect: "9:16", shots: 6, seconds: [20, 45], needs: ["presenter"], moves: true, story: false, talking: "lines", sound: "bed", captions: false, endCard: false,
     media: { suits: { none: 2, picture: 5, pictures: 6 }, pictures: "cast", clips: null },
     idea: "A day-in-the-life clip: the influencer walks and talks through their routine, with quick cuts between places.",
+    otherOpening: "Open in the middle of the day's best moment, mid-sentence, then go back to how it began.",
     styledWords: [["Vertical, walk and talk, handheld.", "Vertical, walk and talk, framed as if held at arm's length."]],
     rules: "Format: Influencer. Vertical, walk and talk, handheld. Quick hard cuts between two to four places. The same presenter in the same outfit in every shot unless the brief says otherwise or the shot calls for other clothes (a swim, a bed, a gym). They talk as they go.",
   },
@@ -84,6 +88,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     id: "explainer", label: "Explainer", aspect: "16:9", shots: 6, seconds: [30, 60], needs: [], moves: true, story: false, talking: "narration", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 3, pictures: 3 }, pictures: "cast", clips: null },
     idea: "A calm explainer: state the problem, show the idea step by step with simple visuals, and finish on the result.",
+    otherOpening: "Open on the result, then go back to the problem it solves.",
     styledWords: [["simple visuals a camera can show", "simple visuals the style can show"]],
     scriptWords: [["A narrator is heard and not seen: put the narration for each shot in dialogue with who set to Narrator. Nobody on screen speaks.", SCRIPT_SPEAKERS]],
     rules: "Format: Explainer. Calm and clear, one idea per shot, simple visuals a camera can show. A narrator is heard and not seen: put the narration for each shot in dialogue with who set to Narrator. Nobody on screen speaks.",
@@ -92,6 +97,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     id: "music-video", label: "Music video", aspect: "16:9", shots: 8, music: true, needs: ["track", "presenter"], moves: true, story: true, talking: "none", sound: "track", captions: false, endCard: false,
     media: { suits: { none: 4, picture: 6 }, pictures: "cast", clips: null },
     idea: "A music video: a performer in a few striking places, cutting on the beat, ending on a held final image.",
+    otherOpening: "Open on a story moment with the performer nowhere in it, and keep them for the first strong beat.",
     scriptWords: [["No spoken lines: the track is the only sound.", `The track is the sound. ${SCRIPT_SPEAKERS}`]],
     rules: "Format: Music video. A performer in a few striking places, performance shots between story moments. No spoken lines: the track is the only sound. Plan shots that fill the track's length, cutting on the beat, and end on a held final image.",
   },
@@ -99,6 +105,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     id: "product-demo", label: "Product demo", aspect: "16:9", shots: 5, seconds: [20, 45], needs: ["product"], moves: false, story: false, talking: "narration", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 5, picture: 2, pictures: 4 }, pictures: "product", clips: null },
     idea: "A product demo: show the item, then each feature in use, then the item again with its name.",
+    otherOpening: "Open close on the most surprising feature in use, then show the whole product.",
     scriptWords: [["A narrator is heard and not seen: put each shot's narration in dialogue with who set to Narrator.", SCRIPT_SPEAKERS]],
     rules: "Format: Product demo. Open on the product as the hero, then one shot per feature in use, then the product again. Keep the product exactly as pictured in every shot, never redesign it. A narrator is heard and not seen: put each shot's narration in dialogue with who set to Narrator.",
   },
@@ -106,6 +113,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     id: "short-story", label: "Short story", aspect: "16:9", shots: 6, seconds: [30, 75], needs: [], moves: true, story: true, talking: "lines", sound: "bed", captions: false, endCard: false,
     media: { suits: { none: 6, picture: 4, pictures: 2 }, pictures: "cast", clips: null },
     idea: "A short story with a beginning, a turning point and an end, told through one character in one place.",
+    otherOpening: "Open in the middle of what goes wrong, with nothing explained yet, then let the story catch up.",
     rules: "Format: Short story. A beginning, a turning point and an end. Inside one scene, cut between angles with hard cuts that keep the same place, light and clothes; use continue only when a shot carries straight on from the last frame with the same camera. Hard cut between scenes. Characters may speak short lines when it helps the story; a conversation cuts between the speakers, one speaker per shot.",
   },
   // Started from what the person brings: offered only once something is brought, so a start from words lists the six above.
@@ -115,12 +123,14 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     // writes each shot without seeing them, so a photo set as some later shot's first frame could fight that shot's words.
     media: { suits: { picture: 1 }, pictures: "start", clips: null },
     idea: "Bring my photo to life: what is in it starts to move, a little more in each shot, and the last shot holds on the moment.",
+    otherOpening: "Open on the photo held quite still, and let the smallest thing in it move first.",
     rules: "Format: Photo to life. The film starts from the attached photo itself: the first shot opens on it exactly as it is and lets what is in it begin to move. Every later shot keeps its people, things, place and light exactly as pictured, never redesigned, and moves a little more, with gentle and believable motion. Nobody speaks. End on a held moment.",
   },
   {
     id: "photo-story", label: "Turn photos into a film", aspect: "16:9", shots: 6, seconds: [20, 45], needs: [], moves: true, story: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { pictures: 1 }, pictures: "cast", clips: null },
     idea: "A short film made from my photos: the people, things and places in them become one small story, told with gentle movement and a calm pace.",
+    otherOpening: "Open close on one detail of a photo, before the place it belongs to is seen.",
     rules: "Format: Photo story. The attached photos are the film's people, things and places: keep each exactly as pictured, never redesign it. Tell one small story through them, one moment per shot, and show every photo's place or subject at least once. Gentle movement and a calm pace. Nobody speaks.",
   },
   {

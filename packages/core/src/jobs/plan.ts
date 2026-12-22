@@ -29,7 +29,8 @@ export function planOutputTokens(shots = 0, thinks = false): number {
 export type PlanPayload = {
   /** Reviewed scene positions; all other authored shots and takes stay untouched. */
   replanIndices?: number[];
-  baseShots?: Array<Pick<Shot, "prompt" | "durationSec" | "cameraPresetId" | "stylePresetId" | "mood" | "lighting" | "cut" | "references">>;
+  /** The plan an alternative is made from. `framing` and `spec` hold what each shot says and does (`plannedParts`). */
+  baseShots?: Array<Pick<Shot, "prompt" | "durationSec" | "cameraPresetId" | "stylePresetId" | "mood" | "lighting" | "cut" | "references"> & Partial<Pick<Shot, "framing" | "spec">>>;
   projectId: string;
   short: string;
   storyHelp: boolean;

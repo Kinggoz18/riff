@@ -130,6 +130,16 @@ export function plannedChecks(shot: Pick<PlannedShot, "shotType" | "framing" | "
   return { ...(type ? { shotType: type } : {}), beats, ...(shot.recipe ? { recipe: shot.recipe } : {}) };
 }
 
+/**
+ * What a plan says about a shot, without what was settled for it afterwards: a picture's note, a layout, the model it goes to.
+ * An alternative made from a plan carries this, so its shots still say their lines and do what the plan has them do.
+ */
+export function plannedParts(spec: Partial<ShotSpec> | undefined): Partial<ShotSpec> | undefined {
+  if (!spec) return undefined;
+  const { shotType, beats, subjects, camera, setting, light, sound, recipe, purpose } = spec;
+  return Object.fromEntries(Object.entries({ shotType, beats, subjects, camera, setting, light, sound, recipe, purpose }).filter(([, value]) => value !== undefined)) as Partial<ShotSpec>;
+}
+
 /** A planner shot becomes a spec. Its prompt is the user's words; framing, lens, blocking and end state map to spec fields. */
 export function specFromPlannedShot(shot: PlannedShot, aspect: AspectRatio, castIds: Record<string, string> = {}): ShotSpec {
   const beats = shot.beats?.length ? [...shot.beats] : [shot.blocking, shot.motion, shot.endState].filter((x): x is string => !!x && x.trim() !== "");

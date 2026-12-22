@@ -99,6 +99,28 @@ describe("Planner alternatives and projects", () => {
     expect(after[0]).toMatchObject({ id: before[0]!.id, prompt: before[0]!.prompt, latestGenerationId: "gen_kept" });
     expect(after[1]).toMatchObject({ id: before[1]!.id, prompt: "Maya smiles.", latestGenerationId: null });
   });
+  it("an alternative keeps what each shot of the plan says and does; only what it changes is new", async () => {
+    const state = setup(); const { s } = state;
+    const original = await planIdea(state, "[plan-long] boat");
+    const before = (await s.repository.listShots(original)).items;
+    const lines = (rows: typeof before) => rows.map((shot) => (shot.spec?.sound?.dialogue ?? []).map((row) => row.line));
+    expect(lines(before).flat().length).toBeGreaterThan(0);
+    const variants = await enqueueVariantSet({ ...options(s), projectId: original, short: "[plan-long] boat", format: "short-story" });
+    for (let i = 0; i < 3; i++) await run(s, "plan", state.plan);
+    const made = await Promise.all(variants.map(async (job) => ({ setting: job.payload.variant!.setting, value: job.payload.variant!.value, rows: (await s.repository.listShots(job.payload.projectId)).items })));
+    const said = (rows: typeof before) => rows.map((shot) => [shot.prompt, shot.spec?.shotType, shot.spec?.beats, shot.spec?.purpose, shot.framing, shot.spec?.sound?.dialogue]);
+    for (const { setting, rows } of made) {
+      // The one that opens another way has an opening of its own, lines and all; every shot after it is the plan's.
+      if (setting === "hook") { expect(lines(rows)[0]!.length).toBeGreaterThan(0); expect(said(rows).slice(-1)).toEqual(said(before).slice(-1)); }
+      else expect(said(rows), setting).toEqual(said(before));
+      // Six seconds each, or as long as the line takes to say.
+      if (setting === "length") expect(rows.map((shot) => shot.durationSec)).toEqual([13, 6]);
+      // What belongs to a picture or a model chosen for the first plan is settled again for this one.
+      expect(rows.every((shot) => !shot.spec?.pictureNote && !shot.spec?.scene), setting).toBe(true);
+    }
+    // Each kind of film opens another way of its own: a story has no product to open on.
+    expect(made.find((row) => row.setting === "hook")!.value).not.toMatch(/product/i);
+  });
   it("retains independent alternatives and revisitable ideas, selecting a set updates Editor explicitly", async () => {
     const state = setup(); const { s } = state;
     const original = await planIdea(state);
