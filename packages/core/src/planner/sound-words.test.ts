@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { directionLints, directionRules, directShots } from "./direct.js";
+import { directionLints, directionLines, directShots } from "./direct.js";
 import { applyPlanEdits, parseReview } from "./passes.js";
 import { parsePlan, plannerSystem, type PlannedShot } from "./parse.js";
 import { briefTone, PLAN_TEMPLATES, presenterFormat, selfFilmedFormat, speechRules, speechSeconds } from "./templates.js";
@@ -14,7 +14,7 @@ const kinds = (shots: readonly PlannedShot[], ctx: Parameters<typeof directionLi
 describe("how much is said comes from the format and the brief's tone", () => {
   it("no format rule fixes one short line a shot", () => {
     for (const format of PLAN_TEMPLATES) expect(format.rules).not.toMatch(/one short (?:spoken )?line|one or two short sentences/i);
-    expect(directionRules({ format: "ugc-ad" })).not.toMatch(/short and plain/);
+    expect(directionLines({ format: "ugc-ad" }).join(" ")).not.toMatch(/short and plain/);
   });
   it("reads the pace the brief asks for from its own words", () => {
     expect(briefTone("A breathless infomercial for a water bottle")).toBe("fast");
@@ -92,8 +92,8 @@ describe("a presenter keeps their delivery; a story keeps its rules", () => {
     expect(shots[0]!.motion).toMatch(/turns to the door/);
   });
   it("the planner of a presenter format is told the exception", () => {
-    expect(directionRules({ format: "ugc-ad" })).toMatch(/speaks to the camera is the exception/);
-    expect(directionRules({ format: "short-story" })).not.toMatch(/speaks to the camera is the exception/);
+    expect(directionLines({ format: "ugc-ad" }).join(" ")).toMatch(/speaks to the camera, say how the line is delivered as a process/);
+    expect(directionLines({ format: "short-story" }).join(" ")).not.toMatch(/speaks to the camera, say how the line/);
   });
 });
 

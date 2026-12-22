@@ -3,9 +3,16 @@ import { planTemplate } from "./templates.js";
 /**
  * How long a film is planned to be. A brief that states a length gets it. A brief that states none gets its
  * format's own short length, never as much as the story could hold: a 9:16 vlog is a short, and each second is paid for.
- * A format cut to a track has no length here: the track sets it.
+ * A format cut to a track is as long as its track (`trackLength`).
  */
-export type FilmLength = { shots: [number, number]; seconds: [number, number]; from: "brief" | "format" };
+export type FilmLength = {
+  /** How many shots a film this long usually takes. A guide for its pace; the time is what is held. */
+  shots: [number, number];
+  seconds: [number, number];
+  from: "brief" | "format" | "track";
+  /** The brief itself says how many shots: that number is the person's, and is held. */
+  counted?: true;
+};
 
 /** The pace a stated length is turned into shots at when no format is chosen. Named so the choice is in one place. */
 export const DEFAULT_FILM_LENGTH = { shots: [4, 8] as [number, number], seconds: [20, 60] as [number, number] };
@@ -31,13 +38,13 @@ export function statedLength(brief: string): { seconds?: number; shots?: number 
   return out.seconds || out.shots ? out : null;
 }
 
-/**
- * How far a plan may stray from its format's shot count. Seconds are what is paid for, so the room is on the long side:
- * a film inside its format's time may use a few more, shorter shots (a recorded UGC ad ran 8 shots in 31 seconds).
- */
+/** About how long a shot stays on screen, in seconds, in a calm short and in a quick one. A pace to plan by, not a limit. */
+const USUAL_SHOT = { calm: 7, quick: 3.5 } as const;
+
+/** How many shots either side of a format's own count its films usually take. */
 export const FORMAT_SHOT_ROOM = { fewer: 1, more: 3 } as const;
 
-/** A format's own short length: its shot count with a little room, and how long that usually runs. */
+/** A format's own short length: about how many shots it usually takes, and how long it runs. */
 export function formatLength(format: string | null | undefined): { shots: [number, number]; seconds: [number, number] } | null {
   const profile = planTemplate(format);
   if (!profile) return null;
@@ -47,7 +54,8 @@ export function formatLength(format: string | null | undefined): { shots: [numbe
 /**
  * The length a plan is held to. Null when a track sets it, and when there is neither a format nor a stated length: such
  * a brief is a story, and takes as many shots as it needs. A stated length is the person's: the plan is given it with
- * a little room either side, and is never cut below what they asked.
+ * a little room either side, and is never cut below what they asked. Seconds are what is watched and paid for, so the time is
+ * the limit: how many shots fill it is the film's own pace, a quick fight taking twice what a quiet talk does.
  */
 export function filmLength(format: string | null | undefined, brief: string): FilmLength | null {
   if (planTemplate(format)?.sound === "track") return null;
@@ -55,51 +63,100 @@ export function filmLength(format: string | null | undefined, brief: string): Fi
   const said = statedLength(brief);
   if (!said) return formatLength(format) ? { ...base, from: "format" } : null;
   const seconds: [number, number] = said.seconds ? [Math.round(said.seconds * 0.85), Math.round(said.seconds * 1.15)] : [base.seconds[0], Math.max(base.seconds[1], Math.round(((said.shots ?? base.shots[1]) * base.seconds[1]) / base.shots[1]))];
-  // A stated time with no shot count: as many shots as that time holds at the format's own pace.
-  const perShot = base.seconds[1] / base.shots[1];
-  const shots: [number, number] = said.shots ? [said.shots, said.shots] : [Math.max(1, Math.floor(seconds[0] / (perShot * 1.5))), Math.max(1, Math.ceil(seconds[1] / (perShot * 0.6)))];
-  return { shots, seconds, from: "brief" };
+  // A stated time with no shot count: as many shots as that time holds at an unhurried cut and at a quick one.
+  const shots: [number, number] = said.shots ? [said.shots, said.shots] : [Math.max(1, Math.round((said.seconds ?? 0) / USUAL_SHOT.calm)), Math.max(1, Math.round((said.seconds ?? 0) / USUAL_SHOT.quick))];
+  return { shots, seconds, from: "brief", ...(said.shots ? { counted: true as const } : {}) };
+}
+
+/** The length of a film cut to a track: it may not run past the track's end, and the planner is told to fill it. */
+export function trackLength(seconds: number): FilmLength {
+  return { shots: [Math.max(1, Math.round(seconds / USUAL_SHOT.calm)), Math.max(1, Math.round(seconds / USUAL_SHOT.quick))], seconds: [Math.round(seconds * 0.85), Math.floor(seconds)], from: "track" };
 }
 
 const clock = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}` : `${Math.round(sec)} seconds`);
 
-/** What the planner is told about the film's length. */
-export function lengthLine(length: FilmLength): string {
-  const shots = length.shots[0] === length.shots[1] ? `${length.shots[0]} shots` : `${length.shots[0]} to ${length.shots[1]} shots`;
-  const why = length.from === "brief" ? "The brief sets the length" : "This format is a short and the brief states no length";
-  return ` ${why}: plan ${shots}, ${clock(length.seconds[0])} to ${clock(length.seconds[1])} in all, lines included. A spoken line sets its shot's length, so keep each line short enough for the whole film to fit. Never plan more.`;
+/**
+ * What the planner is told about the film's length. `pace` is how much longer than live action the film's style holds a picture
+ * (`StyleProfile.beatSec`): a watercolour fills the same time with fewer shots.
+ */
+export function lengthLine(length: FilmLength, pace = 1): string {
+  const time = `${clock(length.seconds[0])} to ${clock(length.seconds[1])}`;
+  const lines = "A spoken line sets its shot's length, so keep each line short enough for the whole film to fit.";
+  if (length.counted) return ` The brief asks for ${length.shots[1]} shot${length.shots[1] === 1 ? "" : "s"}: plan exactly that many, ${time} in all, lines included. ${lines}`;
+  const why = length.from === "brief" ? "the length the brief asks for" : "this kind of film is a short, and the brief states no length";
+  const usual = length.shots.map((n) => Math.max(1, Math.round(n / pace))) as [number, number];
+  return ` The film runs ${time} in all, lines included: ${why}. That time is the limit. Films like this usually take ${usual[0]} to ${usual[1]} shots; take more when the action is quick and fewer when it is calm, as long as the time holds. ${lines}`;
+}
+
+/**
+ * The same for a pasted script. How many shots a scene is, each scene says for itself: told to "plan exactly six" as well, a
+ * planner made one shot of the scene that asks for fast cuts.
+ */
+export function scriptLengthLine(length: FilmLength): string {
+  return `The whole film runs ${clock(length.seconds[0])} to ${clock(length.seconds[1])}, lines included: the length the writer asks for. Share that time between the scenes, and keep to it.`;
+}
+
+/** For a script that states no time: how long its kind of film usually runs, as a sense of pace. Empty for a kind with no length of its own. */
+export function usualLengthLine(format: string | null | undefined): string {
+  const usual = planTemplate(format)?.seconds;
+  return usual ? `Films of this kind usually run ${clock(usual[0])} to ${clock(usual[1])}. Take the time the script needs, and no more: every second is made and paid for.` : "";
 }
 
 /** What is wrong with a plan's length, in plain words; null when it fits. */
 export function lengthProblem(shots: ReadonlyArray<{ durationSec: number }>, length: FilmLength): string | null {
   const total = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
-  const tooMany = shots.length > length.shots[1];
+  const tooMany = length.counted === true && shots.length > length.shots[1];
   const tooLong = total > length.seconds[1];
   if (!tooMany && !tooLong) return null;
-  const held = length.from === "brief" ? "the brief asks for" : "this format is";
-  return `The plan runs ${clock(total)} in ${shots.length} shots; ${held} ${length.shots[0] === length.shots[1] ? length.shots[1] : `${length.shots[0]} to ${length.shots[1]}`} shots and ${clock(length.seconds[0])} to ${clock(length.seconds[1])}.${tooLong && !tooMany ? " Shorten the spoken lines: each line sets its shot's length." : ""}`;
+  const time = `${clock(length.seconds[0])} to ${clock(length.seconds[1])}`;
+  const held = length.counted ? `the brief asks for ${length.shots[1]} shots in ${time}` : length.from === "track" ? `its track runs ${clock(length.seconds[1])}` : length.from === "brief" ? `the brief asks for ${time}` : `this kind of film runs ${time}`;
+  return `The plan runs ${clock(total)} in ${shots.length} shots; ${held}.${tooLong && !tooMany ? " Shorten the spoken lines: each line sets its shot's length." : ""}`;
+}
+
+/** What a shot brings to the film, read from the plan. */
+type Kept = { durationSec?: number; cast?: readonly string[]; dialogue?: ReadonlyArray<{ line: string }>; beats?: readonly string[]; location?: string; shotType?: string; cut?: string };
+
+/**
+ * Which shot between the opening and the ending the film loses least by leaving out: one with no line, nobody and no place
+ * that is seen nowhere else, nothing carrying straight on from it, and little happening. Of equals, the longest, then the
+ * one nearest the middle.
+ */
+function leastNeeded(shots: readonly Kept[]): number {
+  const key = (text: string | undefined) => (text ?? "").trim().toLowerCase();
+  const only = (i: number, has: (shot: Kept) => boolean) => shots.every((shot, k) => k === i || !has(shot));
+  let at = 1, least = Infinity;
+  for (let i = 1; i < shots.length - 1; i += 1) {
+    const shot = shots[i]!, before = shots[i - 1]!;
+    const speaks = shot.dialogue?.some((row) => row.line.trim()) ? 4 : 0;
+    const someone = (shot.cast ?? []).some((name) => only(i, (other) => (other.cast ?? []).some((row) => key(row) === key(name)))) ? 4 : 0;
+    const somewhere = key(shot.location) && only(i, (other) => key(other.location) === key(shot.location)) ? 3 : 0;
+    const carried = shots[i + 1]!.cut === "continue" ? 2 : 0;
+    const happens = Math.min(2, Math.max(0, (shot.beats ?? []).length - 1));
+    const again = key(shot.shotType) && key(shot.shotType) === key(before.shotType) && key((shot.cast ?? []).join()) === key((before.cast ?? []).join()) ? -1 : 0;
+    const middle = Math.abs(i - (shots.length - 1) / 2) / shots.length;
+    const score = speaks + someone + somewhere + carried + happens + again - (shot.durationSec ?? 0) / 100 + middle / 1000;
+    if (score < least) { least = score; at = i; }
+  }
+  return at;
 }
 
 /**
- * A plan that is still longer than its length allows is cut to it: first to the most shots, then, while it runs over
- * the most seconds, shot by shot down to the fewest shots. The opening and the ending stay, and what is dropped comes
- * from the middle, evenly. A plan still over its seconds at the fewest shots is long in its lines, which only its
- * author may shorten: it is left, and `lengthProblem` says so. Returns the same list when it fits. Never used on a
- * script or a track.
+ * A plan with more shots than its film can hold, brought down to what it can: the number the brief asks for, or as many as fit
+ * the time at the shortest clip the video model makes. With `toTime`, shots also go while the film still runs over its time:
+ * the last resort, once no shot has padding left and its lines are as short as they get. The opening and the ending stay,
+ * the least needed go first, and a shot that carried straight on from one left out becomes a hard cut. Returns the same list
+ * when it fits. Never used on a script.
  */
-export function fitToLength<T extends { durationSec?: number }>(shots: readonly T[], length: FilmLength): { shots: T[]; cut: number } {
-  const spread = (count: number): T[] => {
-    if (shots.length <= count) return [...shots];
-    if (count <= 1) return shots.slice(0, 1);
-    const keep = new Set<number>([0, shots.length - 1]);
-    for (let i = 1; i < count - 1; i += 1) keep.add(Math.round((i * (shots.length - 1)) / (count - 1)));
-    for (let i = 1; keep.size < count && i < shots.length - 1; i += 1) keep.add(i);
-    return shots.filter((_shot, i) => keep.has(i));
-  };
-  const seconds = (rows: readonly T[]) => rows.reduce((sum, row) => sum + (row.durationSec ?? 0), 0);
-  let count = Math.min(shots.length, length.shots[1]);
-  while (count > length.shots[0] && seconds(spread(count)) > length.seconds[1]) count -= 1;
-  const kept = spread(count);
+export function fitToLength<T extends Kept>(shots: readonly T[], length: FilmLength, opts: { /** The shortest clip the video model makes, in seconds. */ shortest?: number; toTime?: boolean } = {}): { shots: T[]; cut: number } {
+  const most = length.counted ? length.shots[1] : Math.max(2, Math.floor(length.seconds[1] / Math.max(1, opts.shortest ?? 1)));
+  let kept = [...shots];
+  const over = () => opts.toTime === true && !length.counted && kept.reduce((sum, shot) => sum + (shot.durationSec ?? 0), 0) > length.seconds[1];
+  while (kept.length > 2 && (kept.length > most || over())) {
+    const at = leastNeeded(kept);
+    kept = kept.flatMap((shot, i) => (i === at ? [] : [i === at + 1 && shot.cut === "continue" ? { ...shot, cut: "hard" } : shot]));
+  }
+  // One shot was asked for: the opening is the film.
+  if (length.counted && most < kept.length) kept = kept.slice(0, most);
   return { shots: kept, cut: shots.length - kept.length };
 }
 
@@ -122,8 +179,8 @@ export function fitSeconds<T extends Spoken>(shots: readonly T[], length: FilmLe
   // A shot is never shorter than its lines: the send would stretch it anyway, so the film is judged as it will be made.
   const out = shots.map((shot) => ({ ...shot, durationSec: Math.max(shot.durationSec, fit(Math.max(1, opts.need(shot)))) }));
   const total = () => out.reduce((sum, shot) => sum + shot.durationSec, 0);
-  for (let guard = 0; guard < 400 && total() > length.seconds[1]; guard += 1) {
-    // The shot with the most padding above what it needs gives one step.
+  while (total() > length.seconds[1]) {
+    // The shot with the most padding above what it needs gives one step. Every step makes a shot shorter, so this ends.
     let best = -1, room = 0;
     out.forEach((shot, i) => { const spare = shot.durationSec - fit(Math.max(1, opts.need(shot))); if (spare > room) { room = spare; best = i; } });
     if (best < 0) break;

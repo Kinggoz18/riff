@@ -26,11 +26,11 @@ describe("planner defaults", () => {
     if ("error" in plan) throw new Error("unreadable");
     expect(plan.shots.map((row) => row.cut)).toEqual(["hard", "continue"]);
   });
-  it("an idea plan has no fixed length: it keeps the model's shot lengths and the shot cap, and is told not to fill time", () => {
+  it("an idea plan has no fixed length: it keeps the model's shot lengths, and is told not to fill time", () => {
     const rules = plannerSystem(["static"], { limits: { min: 2, max: 15 } });
     expect(rules).not.toMatch(/30 seconds|under 30|at most \d+ shots\./);
     expect(rules).toContain("makes each shot 2-15 seconds long");
-    expect(rules).toContain("as many shots as the story needs and no more, up to 20");
+    expect(rules).toContain("as many shots as the story needs and no more: never add a shot to fill time");
     // A track still sets the length of a plan that is cut to it.
     expect(plannerSystem(["static"], { limits: { min: 2, max: 15, targetSec: 90 } })).toContain("about 90 seconds");
   });

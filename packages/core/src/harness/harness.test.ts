@@ -86,12 +86,12 @@ describe("planner spec fields", () => {
   const cams = ["static", "dolly-in"];
   const fenced = (obj: unknown) => "```json\n" + JSON.stringify(obj) + "\n```";
   const mediumReply = { story: "s", shots: [{ prompt: "Mara pours tea.", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], shotType: "Medium Close", cameraMotion: "slow push in", viewpoint: "eye level", beats: ["she lifts the pot", "she pours", "she smiles", "steam rises", "extra beat"], dialogue: [{ who: "Mara", line: "Tea?" }, { who: "", line: "  " }] }] };
-  it("reads the new fields from a fenced reply and caps them", () => {
+  it("reads the new fields from a fenced reply, every action included", () => {
     const r = parsePlan(fenced(mediumReply), cams);
     expect("shots" in r).toBe(true);
     const shot = "shots" in r ? r.shots[0]! : null;
     expect(shot).toMatchObject({ shotType: "medium-close", cameraMotion: "slow push in", viewpoint: "eye level", dialogue: [{ who: "Mara", line: "Tea?" }] });
-    expect(shot!.beats).toHaveLength(4);
+    expect(shot!.beats).toHaveLength(5);
     const spec = specFromPlannedShot(shot!, "16:9");
     expect(spec.shotType).toBe("medium-close");
     expect(spec.sound?.dialogue).toEqual([{ who: "Mara", line: "Tea?" }]);

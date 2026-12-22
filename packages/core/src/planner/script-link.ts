@@ -1,6 +1,6 @@
 import { readScript } from "./script.js";
 
-/** One piece of a script the person can point at: a scene, or a paragraph of long text. Each maps to the shot at the same position. */
+/** One piece of a script the person can point at: a scene, or a paragraph of long text. */
 export interface ScriptPiece { index: number; text: string; label: string }
 
 export function scriptPieces(script: string): ScriptPiece[] {
@@ -10,15 +10,35 @@ export function scriptPieces(script: string): ScriptPiece[] {
   return texts.map((text, index) => ({ index, text: text.trim(), label: `${what} ${index + 1}` }));
 }
 
-/** Which shot a piece is, by position. Pieces past the last shot have none. */
-export function shotForPiece(piece: ScriptPiece, shotIds: readonly string[]): string | null {
-  return shotIds[piece.index] ?? null;
+/** A piece beside the shots made from it, by their places in the film. No piece: shots moved away from the rest of theirs. */
+export interface ScriptRow { piece: ScriptPiece | null; shots: number[] }
+
+/**
+ * The script and its shots side by side: each piece once, in the script's order, with the shots made from it, in the film's
+ * order. `madeFrom` says which piece each shot came from; a shot it does not know (added by hand) goes with the one before it.
+ * Without it each shot is the piece at its own place, as in a plan made one shot to a scene.
+ */
+export function scriptRows(pieces: readonly ScriptPiece[], shotIds: readonly string[], madeFrom?: Readonly<Record<string, number>>): ScriptRow[] {
+  if (!madeFrom) return Array.from({ length: Math.max(pieces.length, shotIds.length) }, (_v, i) => ({ piece: pieces[i] ?? null, shots: i < shotIds.length ? [i] : [] }));
+  const rows: ScriptRow[] = [];
+  const shown = new Set<number>();
+  let at = 0;
+  const show = (index: number, shots: number[]) => { rows.push({ piece: shown.has(index) ? null : pieces[index] ?? null, shots }); shown.add(index); };
+  shotIds.forEach((id, i) => {
+    const from = madeFrom[id] ?? at;
+    if (i > 0 && from === at) { rows[rows.length - 1]!.shots.push(i); return; }
+    // A piece no shot was made from keeps its place, with nothing beside it.
+    for (let missed = 0; missed < from; missed += 1) if (!shown.has(missed) && !shotIds.some((other) => madeFrom[other] === missed)) show(missed, []);
+    show(from, [i]);
+    at = from;
+  });
+  pieces.forEach((_piece, i) => { if (!shown.has(i)) show(i, []); });
+  return rows;
 }
 
-/** Which piece a shot came from, or null. */
-export function pieceForShot(shotId: string, shotIds: readonly string[], pieces: readonly ScriptPiece[]): ScriptPiece | null {
-  const i = shotIds.indexOf(shotId);
-  return i >= 0 ? pieces[i] ?? null : null;
+/** Whether every shot is the piece at its own place, so one can be planned again by its number alone. */
+export function oneShotEach(pieces: readonly ScriptPiece[], shotIds: readonly string[], madeFrom?: Readonly<Record<string, number>>): boolean {
+  return pieces.length === shotIds.length && shotIds.every((id, i) => (madeFrom?.[id] ?? i) === i);
 }
 
 /**

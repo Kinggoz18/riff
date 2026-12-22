@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  longestClipSec,
   assertInputFits,
   recastSourceRefusal,
   REPLICATE_CLIP_LIMITS,
@@ -1592,7 +1593,7 @@ async function saveClipAsset(
   assertVideoOutput(probe, {
     contentType: art.contentType,
     durationSec: expectedSec ?? payload.durationSec,
-    maxDurationSec: 30,
+    maxDurationSec: longestClipSec(null, expectedSec ?? payload.durationSec),
   });
   const assetId = reserved?.assetId ?? newId("asset", deps.clock);
   const assetKey = `assets/${job.ownerId.toLowerCase()}/${assetId.toLowerCase()}/original.mp4`;

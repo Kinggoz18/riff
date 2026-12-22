@@ -1,4 +1,5 @@
 import { MOTION_LINE } from "../harness/profiles/index.js";
+import { BEAT_SEC } from "../planner/beats.js";
 import { STYLE_PACKS } from "./packs.js";
 
 /**
@@ -36,92 +37,121 @@ export interface StyleProfile {
    * style over it like a filter: a cel film then reads as 3D motion with a cel surface.
    */
   flatCamera: boolean;
-  /** Told to the planner: how to stage and describe shots in this medium. Empty for live action. */
+  /**
+   * Told to the planner: how this kind of film moves, what it does well, what to plan around, and how to describe its shots.
+   * Empty for live action.
+   */
   staging: string;
+  /** Seconds a viewer needs to read one action in this kind of film: how long a shot with several actions is planned. */
+  beatSec: number;
+  /**
+   * New drawings, poses or paintings a second. At 24 every frame is new. Below it, a finished clip whose camera is still is held
+   * at this pace (`heldDrawings`): told or not, a video model draws a new picture for every frame.
+   */
+  drawings: number;
+  /** The camera picks that suit this kind, which are the ones the planner is offered. Null offers every pick. */
+  cameras: readonly string[] | null;
+  /** A leap, a flip or a fall comes out as itself in this kind. In footage a video model warps it, so it is planned smaller. */
+  bigMoves: boolean;
+  /**
+   * A face in close-up is drawn acting here (a clear change of expression, a tear, a wide eye), so close-ups may follow each
+   * other and may be asked for. In footage small facial moves come out wrong and a row of faces reads as portraits.
+   */
+  drawnFaces: boolean;
   /** What fights this style, added to the avoid list. */
   avoid: readonly string[];
   /** Told to the check: what is the style here and so not a fault. Empty for live action. */
   checks: string;
 }
 
-const LIVE: StyleProfile = { id: "live", medium: "live", photoreal: true, lensLooks: true, realFaces: true, layoutMotion: MOTION_LINE, clipMotion: "", flatCamera: false, staging: "", avoid: [], checks: "" };
+const LIVE: StyleProfile = { id: "live", medium: "live", photoreal: true, lensLooks: true, realFaces: true, layoutMotion: MOTION_LINE, clipMotion: "", flatCamera: false, staging: "", beatSec: BEAT_SEC, drawings: 24, cameras: null, bigMoves: false, drawnFaces: false, avoid: [], checks: "" };
 
 const FLAT_CAMERA = "the camera only holds, pans, tilts or pushes in on the flat artwork: no orbit, crane, fly-through, dolly zoom or handheld shake";
 const NO_LENS = "describe staging, poses and camera moves in plain animation terms, with no lens sizes in mm, film stock, grain or camera brands";
+/** What a held drawing is to the check: the way the style moves, never a stuck clip. */
+const HELD = "A pose that holds still while only hair, cloth or a mouth moves, and visible steps from one drawing to the next, are how it is animated, not a frozen or broken take.";
 
-/** The record for each built-in drawn or rendered pack. Words follow what each style is made of, not a model's name. */
+/** Picks that keep to the surface of flat artwork. */
+const FLAT = ["static", "push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "top-down"] as const;
+
+/**
+ * The record for each built-in drawn or rendered pack. Words follow what each style is made of, not a model's name. The
+ * drawings a second are the practice of each craft: television anime holds a drawing for two or three frames of 24, clay is
+ * posed about twelve times a second, a painted film is about twelve paintings a second, and a sprite plays at eight to twelve.
+ */
 const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks" | "realFaces">> = {
   cel: {
     medium: "drawn",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the drawn style: clear poses and silhouettes, moves that read at a glance, held poses between actions, steady framing; no live-action shake or lens blur.",
-    clipMotion: "Hand-drawn 2D cel animation on flat artwork: characters move in held drawings, snapping between clear key poses, with smear frames on fast moves; flat colour and line stay the same from frame to frame. No smooth 3D in-between motion, no parallax, depth blur or volumetric light. The camera only holds, pans, tilts or pushes in on the artwork.",
-    flatCamera: true,
-    staging: `The film is drawn in a cel style: ${NO_LENS}; ${FLAT_CAMERA}.`,
+    clipMotion: "Hand-drawn 2D cel animation, about twelve drawings a second over a still painted background. Characters hold a clear key pose, then snap to the next with a smear frame; in a hold only hair, cloth or the mouth moves. Flat colour and ink line stay the same from frame to frame. No smooth 3D in-between motion, no parallax, depth blur or volumetric light. The camera only holds, pans, tilts or pushes in on the artwork.",
+    flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 12, bigMoves: true, drawnFaces: true,
+    staging: `The film is drawn cel animation: about twelve drawings a second over still painted backgrounds. It moves in strong poses: a wind-up, a fast smear, the hit, then a held pose while only hair, cloth or a mouth moves. Give a shot one clear change of pose, cut on the hit, and make the first and last pose of each shot easy to read as a silhouette. It is good at leaps, clashes, impacts, speed lines, big reactions and a face in close-up. It is poor at slow turns of a head or body, long walks seen in full, and crowds that all move, so cut around those. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "plastic 3D render", "heavy gradients", "soft airbrushed shading", "3D camera moves", "motion blur"],
-    checks: "This take is drawn: thin even outlines, flat colour and a few clear shadow shapes are the style, not faults. Judge it against the style and the references, not against a photograph.",
+    checks: `This take is drawn: thin even outlines, flat colour and a few clear shadow shapes are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   comic: {
     medium: "drawn",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the comic style: bold poses and silhouettes, moves that read at a glance, held poses between actions; no live-action shake or lens blur.",
-    clipMotion: "Hand-drawn 2D comic animation on flat artwork: characters move in held drawings, snapping between bold key poses; ink and flat colour stay the same from frame to frame. No smooth 3D in-between motion, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the artwork.",
-    flatCamera: true,
-    staging: `The film is drawn in a printed comic style: ${NO_LENS}; ${FLAT_CAMERA}.`,
-    avoid: ["photographic skin", "plastic 3D render", "3D camera moves", "motion blur"],
-    checks: "This take is drawn as a comic: bold ink shapes and flat colour are the style, not faults. Judge it against the style and the references, not against a photograph.",
+    clipMotion: "Hand-drawn 2D comic art in motion: bold poses held like printed panels, with a hard snap from one pose to the next and almost nothing in between. Ink shapes and flat colour stay the same from frame to frame. No smooth 3D in-between motion, no parallax or depth blur, no lettering or speech balloons. The camera only holds, pans, tilts or pushes in on the artwork.",
+    flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 12, bigMoves: true, drawnFaces: true,
+    staging: `The film is a printed comic that moves: bold poses held like panels, with a hard snap from one to the next. Plan each shot as one panel, its action caught at the peak, and cut from panel to panel often. It is good at strong angles, big shapes, silhouettes, impact bursts and a face in close-up. It is poor at long flowing movement and small acting. No lettering, sound words or speech balloons in the picture. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
+    avoid: ["photographic skin", "plastic 3D render", "3D camera moves", "motion blur", "speech balloons"],
+    checks: `This take is drawn as a comic: bold ink shapes and flat colour are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   caricature: {
     medium: "drawn",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the caricature style: big clear poses, exaggerated but readable moves, held poses between actions; no live-action shake or lens blur.",
-    clipMotion: "Hand-drawn 2D caricature animation on flat artwork: big clear poses, exaggerated but readable moves in held drawings. No smooth 3D in-between motion, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the artwork.",
-    flatCamera: true,
-    staging: `The film is drawn as caricature: ${NO_LENS}; ${FLAT_CAMERA}.`,
+    clipMotion: "Hand-drawn 2D cartoon caricature, about twelve drawings a second: a big wind-up, a fast exaggerated move that overshoots, then a held pose. Shapes stretch and squash but keep each character's features. No smooth 3D in-between motion, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the artwork.",
+    flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 12, bigMoves: true, drawnFaces: true,
+    staging: `The film is a broad cartoon caricature, and the joke is in the pose: a big wind-up, a fast move that overshoots, then a held take the audience can enjoy. Give a shot one gag, landing at its end, in a frame wide enough to see all of it. It is good at double takes, falls, squash and stretch, and a face that fills the frame. It is poor at subtle, natural behaviour. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "3D camera moves"],
-    checks: "This take is a caricature: exaggerated features and clean shapes are the style, not faults. Judge likeness by the features the references stress, not against a photograph.",
+    checks: `This take is a caricature: exaggerated features and clean shapes are the style, not faults. ${HELD} Judge likeness by the features the references stress, not against a photograph.`,
   },
   watercolor: {
     medium: "drawn",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the watercolour style: gentle, readable moves and soft held poses; washes stay soft; no live-action shake or lens blur.",
-    clipMotion: "Motion in the watercolour style, on flat painted artwork: gentle, readable moves; the washes stay soft and the paper shows. No parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
-    flatCamera: true,
-    staging: `The film is painted in watercolour: ${NO_LENS}; ${FLAT_CAMERA}.`,
+    clipMotion: "A watercolour painting that moves gently: most of it stays still while one or two things move a little, in unhurried steps with soft held poses. The washes stay soft and the paper grain stays put. No sudden moves, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
+    flatCamera: true, cameras: FLAT, beatSec: 2.5, drawings: 12, bigMoves: false, drawnFaces: false,
+    staging: `The film is painted in watercolour and moves gently: most of the painting stays still while one or two things move a little, such as a hand, a bird, leaves, water or light. Plan fewer, longer shots, each with one unhurried action and a soft held ending, and let weather, light and small details carry the feeling. It is poor at fights, chases, sudden moves, fine faces and busy detail: suggest those by what is seen just before or just after. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "hard digital edges"],
-    checks: "This take is painted in watercolour: soft edges, bleeding washes and paper texture are the style, not faults. Judge it against the style and the references, not against a photograph.",
+    checks: `This take is painted in watercolour: soft edges, bleeding washes and paper texture are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   painterly: {
     medium: "drawn",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the painted style: readable moves and held poses; brush strokes stay visible and steady; no live-action shake or lens blur.",
-    clipMotion: "Motion in the painted style, on flat painted artwork: readable moves; brush strokes stay visible and steady between frames. No parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
-    flatCamera: true,
-    staging: `The film is painted: ${NO_LENS}; ${FLAT_CAMERA}.`,
+    clipMotion: "An oil painting in motion, about twelve paintings a second: shapes and places stay put while the brush strokes on them shift softly. Moves are few, begin gently and read at a glance. No smooth digital motion, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
+    flatCamera: true, cameras: FLAT, beatSec: 2, drawings: 12, bigMoves: false, drawnFaces: false,
+    staging: `The film is painted in oils, about twelve paintings a second, so brush strokes shift softly while shapes stay put. Plan it as paintings that come alive: strong light, large clear shapes, one readable action to a shot and time to look at it. It is good at wide views, a person by a window and slow changes of light. It is poor at quick cutting, fast action and small faces far away. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "plastic 3D render"],
-    checks: "This take is painted: visible brush strokes and painted light are the style, not faults. Judge it against the style and the references, not against a photograph.",
+    checks: `This take is painted: visible brush strokes, strokes that shift a little and painted light are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   pixel: {
     medium: "flat",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it as pixel art: clear moves and silhouette changes, a fixed frame or a simple pan; no orbit, fly-through, depth blur or realistic weight.",
-    clipMotion: "Motion as pixel art: clear moves and silhouette changes, a fixed frame or a simple pan; no orbit, fly-through or depth blur.",
-    flatCamera: true,
-    staging: `The film is pixel art: ${NO_LENS}; depth comes from overlap and size, and the camera holds still or pans.`,
+    clipMotion: "Pixel art animation on a fixed pixel grid, about ten frames a second: each action is a few clear frames, figures step from one silhouette to the next, and small idle loops keep a held shot alive. Every pixel stays the same size throughout. A fixed frame or a flat sideways scroll only: no zoom, push in, orbit, fly-through, rotation or depth blur.",
+    // Moving closer makes the pixels themselves grow, and the picture stops being pixel art.
+    flatCamera: true, cameras: ["static", "pan-left", "pan-right", "tilt-up", "top-down"], beatSec: 1.5, drawings: 10, bigMoves: true, drawnFaces: false,
+    staging: `The film is pixel art, animated like a game sprite: a few frames for each action, about ten a second, on a fixed pixel grid. Plan side-on or slightly raised views with whole figures read by their outline. It is good at jumps and falls, simple cause and effect, weather, and small loops (a bob, a blink, a flickering lamp) that keep a held shot alive. People enter and leave from the sides, and depth comes from overlap and size. It is poor at faces in close-up, fine gestures and anything that turns in space. In all of it, ${NO_LENS}; the camera holds still or scrolls sideways, and never moves closer, because the pixels would change size: cut to a nearer view instead.`,
     avoid: ["depth of field blur", "smooth gradients", "photographic skin"],
-    checks: "This take is pixel art: chunky pixels, a limited palette and no real shading or depth blur are the style, not faults. Judge it against the style and the references.",
+    checks: `This take is pixel art: chunky pixels, a limited palette and no real shading or depth blur are the style, not faults. ${HELD} Judge it against the style and the references.`,
   },
   "realistic-3d": {
     medium: "render",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it as a 3D render: smooth moves with believable weight, clean silhouettes, a camera that follows a real path through the space.",
-    clipMotion: "Motion as a 3D render: smooth moves with believable weight, and a camera that follows a real path through the space.",
-    flatCamera: false,
-    staging: "The film is a 3D render: describe staging and camera moves as moves through a real space, with no film stock, grain or camera brands.",
+    clipMotion: "3D animated film motion: smooth, with believable weight. Bodies prepare, move and settle, feet hold the ground, and hair and cloth follow a moment later. The camera follows one clear path through the space. No floating, sliding or idle swaying.",
+    flatCamera: false, cameras: null, beatSec: 1.5, drawings: 24, bigMoves: true, drawnFaces: true,
+    staging: "The film is a 3D animated feature: full, smooth movement with weight. A body prepares, moves and settles, and hair and cloth follow a moment later. It is good at appealing characters, expressive faces, atmosphere and a camera that travels through the space for a reason. It looks wrong when people float, slide or stand idle, so give everyone in frame something to do. Describe staging and camera moves as moves through a real space, with no film stock, grain or camera brands.",
     avoid: ["photographic skin pores", "waxy shine"],
     checks: "This take is a 3D render: clean modelled surfaces and studio light are the style, not faults. Judge it against the style and the references, not against a photograph.",
   },
   clay: {
     medium: "clay",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it as stop motion: moves in small held steps with a slight stutter, tabletop scale; no smooth digital motion, whip pans or continuous spins.",
-    clipMotion: "Motion as stop motion: small held steps with a slight stutter, tabletop scale; no smooth digital motion, whip pans or continuous spins.",
-    flatCamera: false,
-    staging: `The film is clay stop motion on a tabletop set: ${NO_LENS}; keep camera moves slow and simple.`,
+    clipMotion: "Clay stop motion on a tabletop set, about twelve poses a second: figures move in small steps with a slight stutter, hold completely still between actions, and have real weight. Thumb marks shift a little from pose to pose. The camera is locked or slides slowly. No smooth digital motion, motion blur, whip pans or continuous spins.",
+    flatCamera: false, cameras: FLAT, beatSec: 2, drawings: 12, bigMoves: false, drawnFaces: true,
+    staging: `The film is clay stop motion on a tabletop set: about twelve poses a second, so moves go in small steps with a slight stutter and a hold is completely still. Everything is hand-sized and built. Plan simple, deliberate actions with real weight (pick up, turn, push, squash, look) and let a figure stop before it does the next thing. It is good at faces that change expression in one step, props, and jokes told by a pause. It is poor at fast flowing movement, flips, splashing water, smoke, loose hair and big crowds. In all of it, ${NO_LENS}; the camera is locked, or slides or pushes in slowly.`,
     avoid: ["smooth digital motion", "photographic skin"],
-    checks: "This take is clay stop motion: finger and tool marks, sculpted hair and a slight stutter in the motion are the style, not faults. Judge it against the style and the references.",
+    checks: "This take is clay stop motion: finger and tool marks, sculpted hair, a slight stutter in the motion and figures that hold completely still between moves are the style, not faults. Judge it against the style and the references.",
   },
 };
 
@@ -138,15 +168,34 @@ export function styleProfile(stylePackId: string | null | undefined): StyleProfi
   return row ? { id: stylePackId!, photoreal: false, lensLooks: false, realFaces: false, ...row } : LIVE;
 }
 
-/** The flat move that stands in for a move through depth, by camera pick. A pick not listed is already flat. */
-const FLAT_MOVE: Record<string, string> = { "orbit-left": "pan-left", "orbit-right": "pan-right", "crane-up": "tilt-up", "crane-down": "static", "dolly-zoom": "push-in", handheld: "static", "handheld-subtle": "static", "phone-vertical": "static" };
+/**
+ * How many new pictures a second a finished clip is held at, or null when it stays as the model made it: live action, a render,
+ * and any shot whose camera moves or may move. In drawn and clay film the figures step while the camera glides, and holding
+ * the frames of a pan would make the whole picture stutter.
+ */
+export function heldDrawings(stylePackId: string | null | undefined, cameraPresetId: string | null | undefined): number | null {
+  const { drawings } = styleProfile(stylePackId);
+  return drawings < LIVE.drawings && cameraPresetId === "static" ? drawings : null;
+}
+
+/** What stands in for a camera pick a style cannot take: the nearest move that stays on the picture's surface. */
+const NEAREST_MOVE: Record<string, string> = { "orbit-left": "pan-left", "orbit-right": "pan-right", "crane-up": "tilt-up", "crane-down": "static", "dolly-zoom": "push-in", handheld: "static", "handheld-subtle": "static", "phone-vertical": "static" };
 
 /**
- * The camera pick a film in this style is made with: in a flat style a move through depth becomes the nearest flat one
- * (an orbit a pan, a crane up a tilt up, a dolly zoom a push in, handheld a held frame), so its words never reach the
- * video model. Every other style, and every pick that is already flat, is unchanged.
+ * The camera pick a film in this style is made with. On flat artwork a pick the artwork cannot take becomes the nearest one it
+ * can (an orbit a pan, a crane up a tilt up, a dolly zoom a push in, handheld a held frame; in pixel art a push in is a held
+ * frame too), so its words never reach the video model. Everywhere else a person's pick stands.
  */
 export function styleCamera(stylePackId: string | null | undefined, presetId: string | null | undefined): string | null {
   const id = presetId ?? null;
-  return id && styleProfile(stylePackId).flatCamera ? FLAT_MOVE[id] ?? id : id;
+  const { cameras, flatCamera } = styleProfile(stylePackId);
+  if (!id || !flatCamera || !cameras || cameras.includes(id)) return id;
+  const near = NEAREST_MOVE[id];
+  return near && cameras.includes(near) ? near : "static";
+}
+
+/** The camera picks the planner is offered for a film in this style, from the ones the app has. */
+export function styleCameras(stylePackId: string | null | undefined, ids: readonly string[]): string[] {
+  const { cameras } = styleProfile(stylePackId);
+  return cameras ? ids.filter((id) => cameras.includes(id)) : [...ids];
 }

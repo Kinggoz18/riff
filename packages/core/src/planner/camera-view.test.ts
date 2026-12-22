@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CAMERA_PRESETS } from "../cameras/presets.js";
 import { PLAN_TEMPLATES } from "./templates.js";
-import { directionRules } from "./direct.js";
+import { directionLines } from "./direct.js";
 import { FRAME_LINE, ONE_FRAME } from "./picture-rules.js";
 import { pictureQuestions, remakeLine } from "./picture-check.js";
 
@@ -19,7 +19,7 @@ describe("the camera is never in the picture", () => {
   });
 
   it("the planner is told to say how the camera frames and moves, never what films it, in every format", () => {
-    for (const format of [null, "short-story", "ugc-ad", "music-video", "explainer", "product-demo", "influencer"]) expect(directionRules({ format })).toContain("never what films it");
+    for (const format of [null, "short-story", "ugc-ad", "music-video", "explainer", "product-demo", "influencer"]) expect(directionLines({ format }).join(" ")).toContain("never what films it");
   });
 
   it("every still is told it is the camera's own view; a still with attached pictures is also told not to copy them", () => {

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseWorld, picksForTier, replicateListedRates, resolveRole, falListedRates, type CastItem, type ProviderClient, type ReferenceUse, type VideoPayload } from "@riff/core";
+import { parseWorld, picksForTier, replicateListedRates, REVIEW_OPENING, resolveRole, falListedRates, type CastItem, type ProviderClient, type ReferenceUse, type VideoPayload } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -55,7 +55,7 @@ function setup(pin: (typeof PINS)[number]) {
   const planner: ProviderClient = { ...replicate, getPrediction: async (...args) => {
     const got = await replicate.getPrediction(...args);
     const asked = String(sent.at(-1)?.input.prompt ?? "");
-    return got.status === "succeeded" ? { ...got, output: asked.startsWith("Review this shot list") ? '{"edits":[]}' : PLAN } : got;
+    return got.status === "succeeded" ? { ...got, output: asked.startsWith(REVIEW_OPENING) ? '{"edits":[]}' : PLAN } : got;
   } };
   const deps = () => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, gates: s.gates, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, sleep: async () => undefined,
     clientFor: ({ role, roles }: { role: Parameters<typeof resolveRole>[1]; roles: Parameters<typeof resolveRole>[0] }) => { const pick = resolveRole(roles, role); return { pick, client: role === "planner" ? planner : clients[pick.provider]! }; } });

@@ -4,6 +4,8 @@
  * always draws the same things, so a retried job keeps its plan.
  */
 
+import { planTemplate } from "./templates.js";
+
 /** A small fast seeded generator (mulberry32) over a text seed. */
 export function seededRandom(seed: string): () => number {
   let h = 1779033703 ^ seed.length;
@@ -65,7 +67,23 @@ export type VarietyInput = {
   seed: string;
   /** A presenter already exists (a picture, a Library item or a known person): do not draw another. */
   hasPresenter?: boolean;
+  /** The person's own words. What they already say is not drawn. */
+  brief?: string;
 };
+
+/** The words a brief needs before it holds a story of its own: under this it is a theme ("a sad robot"), and the rest is open. */
+const THEME_WORDS = 8;
+const same = (a: string, b: string) => a.replace(/\W+/g, " ").trim().toLowerCase() === b.replace(/\W+/g, " ").trim().toLowerCase();
+
+/**
+ * Whether the brief leaves the film itself open: it is only a theme, or the format's own example sent as it stands. A brief
+ * that tells what happens gets nothing drawn for it but a name and a look for its main person: a heist planned beside "someone
+ * returns a library book forty years late, in a laundromat" had two stories to follow.
+ */
+const leavesOpen = (format: string | null | undefined, brief: string | undefined) => brief === undefined || brief.trim().split(/\s+/).length < THEME_WORDS || same(brief, planTemplate(format)?.idea ?? "");
+
+/** Formats whose people, places and stories are the person's to choose, so an open brief leaves them to be drawn. */
+const DRAWS = new Set(["ugc-ad", "influencer", "music-video", "short-story"]);
 
 /**
  * One instruction line for the planner with the choices drawn for this plan, or an empty string when the format has
@@ -73,6 +91,12 @@ export type VarietyInput = {
  */
 export function varietyLine(input: VarietyInput): string {
   const rand = seededRandom(`${input.format ?? ""}:${input.seed}`);
+  if (DRAWS.has(input.format ?? "") && !leavesOpen(input.format, input.brief)) {
+    if (input.hasPresenter) return "";
+    // The clothes are the story's to choose, so only who the person is is drawn.
+    const drawn = drawPerson(rand);
+    return `If the brief gives its main person no name or look, and they are a person, use this one: ${drawn.name}, ${drawn.look.split(", ").slice(0, 4).join(", ")}. Otherwise leave this out.`;
+  }
   const keep = " If the brief already states any of this, follow the brief instead.";
   const person = () => { const p = drawPerson(rand); return `${p.name}, ${p.look}`; };
   switch (input.format) {

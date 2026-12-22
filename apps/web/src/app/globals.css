@@ -1111,6 +1111,10 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-script-document li > button:hover, .plan-linked-shots li > button:hover { background: var(--hover); }
 .plan-script-document li[data-selected=true] > button, .plan-linked-shots li[data-selected=true] > button { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--hot); }
 .plan-script-document li > button { display: block; width: 100%; height: 100%; padding: 20px 24px; text-align: left; }
+.plan-scene-body { display: block; }
+/* A scene beside several shots: its words start at the top of the box and stay in view while its shots scroll past. */
+.plan-script-document li[data-many] > button { display: flex; flex-direction: column; justify-content: flex-start; }
+.plan-script-document li[data-many] .plan-scene-body { position: sticky; top: 20px; }
 .plan-scene-line { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; color: var(--muted); font-size: var(--fs-small); }
 .plan-script-words { display: flex; flex-direction: column; gap: 8px; line-height: 1.8; font-size: var(--fs-body); }
 .plan-linked-shots li { padding: 4px 0; }

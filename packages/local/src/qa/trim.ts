@@ -1,5 +1,6 @@
 import { deadTrim, iso, systemClock, type ClipMeasures, type JobQueue, type QaPayload, type QaResult, type Repository } from "@riff/core";
 import type { AgentLog } from "../ledger/agent-log.js";
+import { projectShots } from "../jobs/sequence-api.js";
 
 export type TakeTrim = NonNullable<QaResult["trim"]>;
 
@@ -21,7 +22,7 @@ export async function trimDeadTime(opts: {
 }): Promise<TakeTrim | undefined> {
   const shot = await opts.repository.getShot(opts.shotId);
   if (!shot) return undefined;
-  const shots = (await opts.repository.listShots(shot.projectId, { limit: 200 })).items;
+  const shots = await projectShots(opts.repository, shot.projectId);
   const next = shots.find((row) => row.index === shot.index + 1);
   const proposal = deadTrim(opts.measures, { keepHead: shot.index > 0 && shot.cut === "continue", keepTail: next?.cut === "continue" });
   if (!proposal) return undefined;

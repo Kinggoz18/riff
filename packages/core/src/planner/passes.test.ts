@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyPlanEdits, beatsPrompt, parseBeats, parseReview, parseTreatment, planLints, reviewPrompt, shotsContext, treatmentPrompt } from "./passes.js";
+import { applyPlanEdits, beatsPrompt, parseBeats, parseReview, parseReviewCharacters, parseTreatment, planLints, reviewPrompt, REVIEW_OPENING, shotsContext, treatmentPrompt } from "./passes.js";
+import { SHOT_MAKING } from "./storyboard.js";
 import type { PlannedShot } from "./parse.js";
 import { FAKE_BEATS, FAKE_REVIEW, FAKE_TREATMENT } from "../provider/fake/scenarios.js";
 
@@ -22,6 +23,32 @@ describe("planning in passes", () => {
     expect(ctx).toContain("1. [Street] A child sets the boat on the stream (hope)");
     expect(ctx).toContain("Cover each scene");
     expect(reviewPrompt([shot()], [{ shot: 1, problem: "x" }], { words: 300, motion: 120 })).toContain("Shot 1: x");
+  });
+});
+
+describe("the review reads the storyboard as the planner was told to write it", () => {
+  const ask = (over: Parameters<typeof reviewPrompt>[3] = {}, shots = [shot({ motion: undefined })]) => reviewPrompt(shots, [], { words: 300, motion: 120, blocking: 200 }, over);
+  it("is told how a shot is made in the same words, what to look for, then what to send back, with the storyboard last", () => {
+    const text = ask({ brief: "A boat race.", rules: ["No twins.", "No signs."] });
+    expect(text.startsWith(REVIEW_OPENING)).toBe(true);
+    expect(text).toContain(SHOT_MAKING);
+    const at = ["HOW A SHOT IS MADE", "WHAT TO LOOK FOR", "WHAT THE FILM IS HELD TO\n- No twins.\n- No signs.", "WHAT TO RETURN", "THE BRIEF, whose tone every shot keeps\n---\nA boat race.\n---", "The free checks found no problems.", "THE STORYBOARD"].map((part) => text.indexOf(part));
+    expect(at.every((n) => n > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+  it("never touches a script's words, lengths or lines, and only offers the older fields to a plan that has them", () => {
+    const script = ask({ keepWords: true });
+    expect(script).toContain("The lines are the writer's: never change one.");
+    expect(script).toContain("never change prompt or durationSec");
+    expect(script).not.toContain("durationSec (whole seconds)");
+    expect(ask()).toContain("durationSec (whole seconds)");
+    expect(ask()).not.toMatch(/\bmotion \(under|\bblocking \(under/);
+    expect(ask({}, [shot({ blocking: "Mia frame-left" })])).toMatch(/motion \(under 120 characters\), blocking \(under 200 characters\)/);
+  });
+  it("reads every action, line and person it is sent, each cut at a word", () => {
+    const beats = Array.from({ length: 6 }, (_v, i) => `Action ${i + 1}`);
+    expect(parseReview(JSON.stringify({ edits: [{ shot: 1, beats, purpose: "why ".repeat(60) }] }), 1)![0]).toMatchObject({ beats, purpose: expect.stringMatching(/why$/) });
+    expect(parseReviewCharacters(JSON.stringify({ edits: [], characters: Array.from({ length: 11 }, (_v, i) => ({ name: `P${i}`, look: "tall" })) }))).toHaveLength(11);
   });
 });
 

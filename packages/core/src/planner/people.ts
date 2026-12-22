@@ -1,4 +1,5 @@
 import type { PlannedShot } from "./parse.js";
+import { pieceText, setPiece, settleBeats, wordPieces } from "./words.js";
 
 /**
  * One person, one name; and a person with a picture looks like it.
@@ -65,10 +66,6 @@ export function peopleOf(rows: readonly PlanPerson[]): People {
   };
 }
 
-const WORD_FIELDS = ["prompt", "motion", "blocking", "endState", "visual"] as const;
-type WordField = (typeof WORD_FIELDS)[number];
-type Words = Partial<Record<WordField, string>>;
-
 /** A picture's handle in the words becomes the person it shows. Other names stay as written: they already match. */
 export function sayNames(text: string, people: People): string {
   return text.replace(SLOT_WORD, (handle) => people.resolve(handle) ?? handle);
@@ -89,11 +86,9 @@ export function namedOnce<T extends PlannedShot>(shots: readonly T[], people: Pe
       next.cast = cast;
     }
     if (shot.dialogue) next.dialogue = shot.dialogue.map((row) => ({ ...row, who: people.resolve(row.who) ?? row.who }));
-    const words = next as Words;
-    if (!opts.keepWords) for (const key of WORD_FIELDS) {
-      const text = words[key];
-      if (typeof text === "string") words[key] = sayNames(text, people);
-    }
+    if (shot.openPeople) next.openPeople = shot.openPeople.map((name) => people.resolve(name) ?? name);
+    // A script's own words stay as written; what the planner wrote beside them says each person's one name.
+    for (const piece of wordPieces(next)) if (pieceText(next, piece) && (piece !== "prompt" || !opts.keepWords)) setPiece(next, piece, sayNames(pieceText(next, piece), people));
     return next;
   });
 }
@@ -140,10 +135,10 @@ export function withoutPicturedLooks<T extends PlannedShot>(shot: T, people: Peo
   const mention = mentionPattern(people);
   const opens = new RegExp(`^\\s*(?:(?:the|a|an)\\s+)?(${spellings(people)})\\s+${LOOK_VERB}`, "iu");
   let changed = false;
-  const next = { ...shot } as T & Words;
-  for (const key of WORD_FIELDS) {
-    const text = next[key];
-    if (typeof text !== "string" || !text) continue;
+  const next = { ...shot };
+  for (const piece of wordPieces(next)) {
+    const text = pieceText(next, piece);
+    if (!text) continue;
     // Quoted lines stand apart, so a sentence break inside a line is never cut.
     const parts = text.split(/(["“][^"”\n]*["”])/);
     const out = parts.map((part, n) => {
@@ -163,8 +158,9 @@ export function withoutPicturedLooks<T extends PlannedShot>(shot: T, people: Peo
       }).join("");
     }).join("");
     const clean = tidy(out);
-    if (clean !== text.trim()) { next[key] = clean; changed = true; }
+    if (clean !== text.trim()) { setPiece(next, piece, clean); changed = true; }
   }
+  settleBeats(next);
   return changed ? next : null;
 }
 

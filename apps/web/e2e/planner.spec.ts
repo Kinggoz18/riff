@@ -21,8 +21,9 @@ test("planner empty state", async ({ page }, info) => {
   else { await page.getByRole("button", { name: "Plan tools", exact: true }).click(); await expect(page.getByRole("menuitem", { name: "Plan options" })).toBeVisible(); await page.keyboard.press("Escape"); }
   await expect(page.getByRole("tablist", { name: "Planner views", exact: true })).toBeVisible(); await expect(page.locator(".btn-primary")).toHaveCount(1); await snap(page, dir, info, "empty");
 });
-test("planner shows the kept-twenty line", async ({ page }, info) => {
-  await plannerSetup(page); await page.goto("/planner"); await plan(page, "[over] A paper boat crosses a rainy city."); await page.goto("/planner"); await expect(page.getByText("Kept the first 20 shots.")).toBeVisible(); await page.getByRole("tab", { name: "Board", exact: true }).click(); await expect(page.getByRole("list", { name: "Shot board", exact: true }).locator(".kit-card")).toHaveCount(20); await snap(page, dir, info, "twenty");
+test("a long plan keeps every shot, and one can still be added", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner"); await plan(page, "[over] A paper boat crosses a rainy city."); await page.goto("/planner"); await page.getByRole("tab", { name: "Board", exact: true }).click(); const cards = page.getByRole("list", { name: "Shot board", exact: true }).locator(".kit-card"); await expect(cards).toHaveCount(24); await snap(page, dir, info, "long-plan");
+  await page.getByRole("button", { name: "Add shot", exact: true }).click(); await expect(cards).toHaveCount(25);
 });
 test("paste a script and keep its text and timing", async ({ page }, info) => {
   await plannerSetup(page); await page.goto("/planner"); const script = "Scene 1 (0:00–0:04)\nA paper boat rocks in a gutter. [plan]\nCAMERA: low and close.\nScene 2 (0:04–0:10)\nThe boat slides into a drain.\nEND: Only ripples are left.";

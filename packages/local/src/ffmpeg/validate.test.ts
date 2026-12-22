@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
-import { isRiffError } from "@riff/core";
+import { isRiffError, longestClipSec } from "@riff/core";
 import { fakeClipBytes, fakeStillBytes } from "@riff/core/testing";
 import { resolveFfmpeg } from "./bin.js";
 import { probeMedia } from "./poster.js";
@@ -26,6 +26,16 @@ describe("output validation", () => {
     const image = await probeMedia(still);
     expect(() => assertVideoOutput(video, { contentType: "video/mp4", durationSec: 4, generateAudio: false })).not.toThrow();
     expect(() => assertImageOutput(image, { contentType: "image/png" })).not.toThrow();
+  });
+
+  it("takes a clip as long as its model makes, and one that runs a frame over, never a fixed length", () => {
+    const clip = (seconds: number) => ({ width: 854, height: 480, durationSec: seconds, videoDurationSec: seconds, fps: 24, hasAudio: true }) as Awaited<ReturnType<typeof probeMedia>>;
+    // A model that makes 45 seconds, asked for all of them.
+    expect(() => assertVideoOutput(clip(45.04), { durationSec: 45, maxDurationSec: longestClipSec(45, 45) })).not.toThrow();
+    expect(() => assertVideoOutput(clip(30.04), { durationSec: 30, maxDurationSec: longestClipSec(30, 30) })).not.toThrow();
+    // A model that states no longest: what was asked for is always taken, and something far longer is not.
+    expect(() => assertVideoOutput(clip(60), { maxDurationSec: longestClipSec(null, 60) })).not.toThrow();
+    expect(() => assertVideoOutput(clip(90), { maxDurationSec: longestClipSec(null, 5) })).toThrow();
   });
 
   it("rejects audio-only output", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combineEstimates, estimate, listedRateFromRaw, TOKEN_CALL_BOUND, type EstimateJob, type RateTable } from "./estimate.js";
+import { combineEstimates, estimate, FILM_CALL_BOUND, listedRateFromRaw, TOKEN_CALL_BOUND, type EstimateJob, type RateTable } from "./estimate.js";
 
 const rates: RateTable = {
   "alibaba/wan-3.0/reference-to-video": { model: "alibaba/wan-3.0/reference-to-video", unit: "second", microUsd: 50_000 },
@@ -163,6 +163,19 @@ it("uses individual shot durations and per-second preparation, preserving unknow
 it("includes the enabled schema-repair call in Planner bounds", () => {
  const table: RateTable = { planner: { model: "planner", unit: "run", microUsd: 10 } };
  expect(estimate({ kind: "plan", model: "planner", count: 3, repair: true }, table)).toMatchObject({ oneTake: 30, upTo: 60 });
+});
+it("prices planning a film as the long calls it is, and every other planning call as a short one", () => {
+  const tariffs = { usd_per_million_input_tokens: "2", usd_per_million_output_tokens: "10" };
+  const table: RateTable = { tokens: { ...listedRateFromRaw("tokens", tariffs), tariffs }, flat: { model: "flat", unit: "run", microUsd: 10, tariffs: { usd_per_run: "0.00001" } } };
+  const usd = (bound: { input: number; output: number }) => 2 * bound.input + 10 * bound.output;
+  expect(estimate({ kind: "plan", model: "tokens" }, table).oneTake).toBe(usd(TOKEN_CALL_BOUND));
+  const film = estimate({ kind: "plan", model: "tokens", film: { checks: 1 }, repair: true }, table);
+  expect(film.oneTake).toBe(usd(FILM_CALL_BOUND.write) + usd(FILM_CALL_BOUND.check));
+  expect(film.upTo).toBe(film.oneTake! + usd(FILM_CALL_BOUND.write));
+  // In steps: three writing calls, the review, and one answer that may be asked for again.
+  expect(estimate({ kind: "plan", model: "tokens", count: 3, film: { checks: 1 }, repair: 1 }, table).upTo).toBe(4 * usd(FILM_CALL_BOUND.write) + usd(FILM_CALL_BOUND.check));
+  // A model billed by the run costs what a run costs.
+  expect(estimate({ kind: "plan", model: "flat", film: { checks: 1 } }, table).oneTake).toBe(20);
 });
 it("uses the published resolution tariff and leaves missing HD terms unknown", () => {
   const model = "tiered";

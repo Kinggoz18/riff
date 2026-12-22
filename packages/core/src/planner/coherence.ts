@@ -5,6 +5,7 @@ import { recipeById } from "../blocking/recipes/index.js";
 import { fitDurationToModel } from "./fit.js";
 import { speechSeconds } from "./templates.js";
 import { samePerson } from "./people.js";
+import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { sidesByShot, spatialFaults, spatialRepair, type PlannedLayout } from "./spatial.js";
 
 /**
@@ -56,11 +57,13 @@ const spatialOf = (names: readonly string[], ctx: CoherenceContext) => ({ names,
 const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const unquoted = (text: string) => text.replace(/["“][^"”\n]*["”]/g, " ");
 const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/\s+([.,;!?])/g, "$1").replace(/,(?:\s*,)+/g, ",").replace(/([.!?])\s*[,;]/g, "$1").replace(/,\s*([.!?])/g, "$1").replace(/^[\s,;]+/, "").trim();
-const WORD_FIELDS = ["prompt", "motion", "blocking", "endState", "visual"] as const;
-type WordField = (typeof WORD_FIELDS)[number];
-/** The fields a repair may rewrite: on a script, never the prompt. */
-const editable = (ctx: CoherenceContext): readonly WordField[] => (ctx.keepWords ? WORD_FIELDS.filter((key) => key !== "prompt") : WORD_FIELDS);
-const allWords = (shot: PlannedShot) => WORD_FIELDS.map((key) => unquoted(shot[key] ?? "")).join(" . ");
+/** The pieces a repair may rewrite: on a script, never the prompt. */
+const editable = (shot: PlannedShot, ctx: CoherenceContext): WordPiece[] => wordPieces(shot).filter((piece) => pieceText(shot, piece) && (piece !== "prompt" || !ctx.keepWords));
+/**
+ * What a shot says over its whole length. How it opens is left out: a first frame that is empty, or without someone who comes
+ * in later, says nothing about who the shot shows.
+ */
+const allWords = (shot: PlannedShot) => wordPieces(shot).filter((piece) => piece !== "openState").map((piece) => unquoted(pieceText(shot, piece))).join(" . ");
 const castOf = (shot: PlannedShot) => shot.cast ?? [];
 /** One rule for names everywhere: case, spacing and a leading article do not matter. */
 const same = samePerson;
@@ -194,7 +197,7 @@ export const cameraMoves = (shot: PlannedShot) => moving(shot.cameraPreset) || f
  * contradict (pan left beside "pans right") is cleared, and the words carry the move.
  */
 export function oneCamera(shot: PlannedShot): { cameraPreset: string | null; cameraMotion: string; still: boolean } {
-  const words = unquoted([shot.prompt, shot.motion ?? "", shot.blocking ?? ""].join(" . "));
+  const words = unquoted([shot.prompt, actionWords(shot), shot.blocking ?? ""].join(" . "));
   const said = SAYS_MOVE.exec(words)?.[0]?.trim() ?? "";
   const field = fieldMoves(shot) ? (shot.cameraMotion ?? "").trim() : "";
   const explicitStill = Boolean(shot.cameraMotion?.trim()) && !field;
@@ -314,7 +317,7 @@ export function shotIncoherence(shots: readonly PlannedShot[], ctx: CoherenceCon
       const speaks = missing.filter((name) => speakersOf(shot, names).some((who) => same(who, name)));
       const shown = missing.filter((name) => !speaks.includes(name));
       if (speaks.length) flag("speaker", `${speaks.join(" and ")} ${speaks.length > 1 ? "speak" : "speaks"} in the shot but ${speaks.length > 1 ? "are" : "is"} not in its cast.`);
-      if (shown.length) flag(presence(shot, shown[0]!) === "seen" && unquoted(shot.endState ?? "").includes(shown[0]!) && !unquoted(`${shot.prompt} ${shot.motion ?? ""} ${shot.blocking ?? ""}`).includes(shown[0]!) ? "end" : "cast", `${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} in the shot's words but not in its cast.`);
+      if (shown.length) flag(presence(shot, shown[0]!) === "seen" && unquoted(shot.endState ?? "").includes(shown[0]!) && !unquoted(`${shot.prompt} ${actionWords(shot)} ${shot.blocking ?? ""}`).includes(shown[0]!) ? "end" : "cast", `${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} in the shot's words but not in its cast.`);
     }
     if (ctx.people) {
       const strangers = listed.filter((name) => !names.some((row) => same(row, name)) && !speakersOf(shot, names).some((who) => same(who, name)));
@@ -336,14 +339,14 @@ export function shotIncoherence(shots: readonly PlannedShot[], ctx: CoherenceCon
     const misfit = recipeMisfit(shot);
     if (misfit) flag("recipe", misfit);
 
-    if (contacts(shot.endState ?? "") > Math.max(1, contacts(shot.motion ?? ""))) flag("end", "The end state has more contact than the motion.");
+    if (contacts(shot.endState ?? "") > Math.max(1, contacts(actionWords(shot)))) flag("end", "The end state has more contact than the motion.");
 
     if (!ctx.keepWords && !ctx.keepLengths) {
       const need = lineLength(shot, ctx);
       if (need > shot.durationSec) flag("speaker", `The line takes ${need} seconds and the shot lasts ${shot.durationSec}.`);
       if (ctx.limits && fitDurationToModel(shot.durationSec, ctx.limits) !== shot.durationSec) flag("timing", `${shot.durationSec} seconds is not a length the model makes.`);
     }
-    const said = saidLength(`${ctx.keepWords ? "" : unquoted(shot.prompt)} ${unquoted(shot.motion ?? "")} ${shot.cameraMotion ?? ""}`);
+    const said = saidLength(`${ctx.keepWords ? "" : unquoted(shot.prompt)} ${unquoted(actionWords(shot))} ${shot.cameraMotion ?? ""}`);
     if (said > shot.durationSec) flag("timing", `Something is said to last ${said} seconds in a shot of ${shot.durationSec}.`);
   });
   for (const fault of spatialFaults(shots, spatialOf(names, ctx))) out.push({ shot: fault.shot, invariant: fault.kind, problem: fault.problem });
@@ -362,7 +365,6 @@ export function coherentShots<T extends PlannedShot>(shots: readonly T[], ctx: C
   const placed = ctx.keepWords ? { shots: shots.map((shot) => ({ ...shot })), repairs: [] } : spatialRepair(shots, spatialOf(names, ctx));
   for (const row of placed.repairs) repairs.push({ shot: row.shot, invariant: row.kind, problem: row.problem });
   const next = placed.shots;
-  const fields = editable(ctx);
   next.forEach((shot, i) => {
     const done = (invariant: InvariantId, problem: string) => { repairs.push({ shot: i + 1, invariant, problem }); };
 
@@ -397,14 +399,14 @@ export function coherentShots<T extends PlannedShot>(shots: readonly T[], ctx: C
       shot.cameraPreset = camera.cameraPreset;
       shot.cameraMotion = camera.cameraMotion;
       // A shot that moves does not also say "camera still" (a script's own words are left as written).
-      if (!camera.still) for (const key of fields) if (shot[key] && SAYS_STILL.test(shot[key]!)) shot[key] = tidy(shot[key]!.replace(new RegExp(SAYS_STILL.source, "gi"), ""));
+      if (!camera.still) { for (const piece of editable(shot, ctx)) { const text = pieceText(shot, piece); if (SAYS_STILL.test(text)) setPiece(shot, piece, tidy(text.replace(new RegExp(SAYS_STILL.source, "gi"), ""))); } settleBeats(shot); }
       done("camera", camera.still ? "Made the camera still, as the words say." : `Made the camera one move: ${camera.cameraMotion}.`);
     } else if (!shot.cameraMotion?.trim()) shot.cameraMotion = camera.cameraMotion;
 
     const misfit = recipeMisfit(shot);
     if (misfit) { delete shot.recipe; done("recipe", `Took the recipe off: ${misfit.charAt(0).toLowerCase()}${misfit.slice(1)}`); }
 
-    if (shot.endState && contacts(shot.endState) > Math.max(1, contacts(shot.motion ?? ""))) {
+    if (shot.endState && contacts(shot.endState) > Math.max(1, contacts(actionWords(shot)))) {
       const parts = shot.endState.replace(/[.\s]+$/, "").split(/[,;]\s+|\.\s+/);
       const first = parts.findIndex((part) => contacts(part) > 0);
       shot.endState = `${parts.slice(0, first + 1).join(", ")}.`;
@@ -420,7 +422,7 @@ export function coherentShots<T extends PlannedShot>(shots: readonly T[], ctx: C
     // Something said to last longer than the shot lasts as long as the shot.
     const shorten = (text: string) => text.replace(LASTS, (all, lead: string, count: string) => (secondsOf(count) > shot.durationSec ? `${lead} ${shot.durationSec} seconds` : all));
     let timed = false;
-    for (const key of fields) if (shot[key] && shorten(shot[key]!) !== shot[key]) { shot[key] = shorten(shot[key]!); timed = true; }
+    for (const piece of editable(shot, ctx)) { const text = pieceText(shot, piece); if (shorten(text) !== text) { setPiece(shot, piece, shorten(text)); timed = true; } }
     if (shot.cameraMotion && shorten(shot.cameraMotion) !== shot.cameraMotion) { shot.cameraMotion = shorten(shot.cameraMotion); timed = true; }
     if (timed) done("timing", `Nothing lasts longer than the shot's ${shot.durationSec} seconds.`);
   });

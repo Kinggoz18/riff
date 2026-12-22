@@ -6,6 +6,7 @@ import type { SettingsStore } from "../settings/settings-store.js";
 import { enqueueImageJob } from "./image-api.js";
 import { assertFilmApproved, ensurePlannerProject, sequenceForShot, shotWithContext } from "./plan-api.js";
 import { attachProjectCast, projectInputs } from "./project-inputs.js";
+import { projectShots } from "./sequence-api.js";
 import { castWithoutPictures, enqueueCastSheets } from "./cast-sheets.js";
 import { clientForRole } from "../provider/for-role.js";
 
@@ -31,10 +32,7 @@ async function ownedShot(repository: Repository, ownerId: string, shotId: string
   const shot = await repository.getShot(shotId);
   const project = shot ? await repository.getProject(shot.projectId) : null;
   if (!shot || !project || project.ownerId !== ownerId) throw invalidInput("That shot was not found.", "Reload the page.");
-  const shots: Shot[] = [];
-  let cursor: string | undefined;
-  do { const page = await repository.listShots(project.id, { limit: 200, cursor }); shots.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
-  return { shot, project, shots };
+  return { shot, project, shots: await projectShots(repository, project.id) };
 }
 
 /** One new picture take for a hard cut. The first one becomes the start picture; later ones wait for Use this picture. */
@@ -511,7 +509,7 @@ export async function useShotClip(opts: { ownerId: string; shotId: string; jobId
  */
 export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: string; castFirst?: boolean; placesFirst?: boolean; /** The draft video model takes a last frame. */ endsTakeLastFrame?: boolean }) {
   const project = await ensurePlannerProject({ ownerId: opts.ownerId, projectId: opts.projectId, repository: opts.repository, clock: opts.clock });
-  const shots = (await opts.repository.listShots(project.id, { limit: 200 })).items;
+  const shots = await projectShots(opts.repository, project.id);
   assertFilmApproved(project, shots);
   // A shot whose picture is already being made is not asked for again.
   const going = new Set((await opts.queue.list({ ownerId: opts.ownerId, kind: ["image"], status: ["queued", "running"] }, { limit: 200 })).items.map((row) => (row.payload as import("@riff/core").ImagePayload).shotId).filter(Boolean));

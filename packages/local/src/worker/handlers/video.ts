@@ -24,6 +24,7 @@ import {
   liveProviderAllowed,
   ensureFaceCapable,
   loadRoleModel,
+  longestClipSec,
   splitModelRef,
   newId,
   pickResolutions,
@@ -50,6 +51,7 @@ import {
   type UsageMeter,
   type VideoCheckpoint,
   type VideoResult,
+  heldDrawings,
   styleProfile,
 } from "@riff/core";
 import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
@@ -61,6 +63,7 @@ import type { AgentLog } from "../../ledger/agent-log.js";
 import type { GateStore } from "../../ledger/gates.js";
 import { extractLastFrame, extractPoster, probeMedia, type ProbeInfo } from "../../ffmpeg/poster.js";
 import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
+import { holdDrawings } from "../../ffmpeg/drawings.js";
 import { assertVideoOutput } from "../../ffmpeg/validate.js";
 import { jobTmpDir, putObjectFile, removeDir, writeObjectFile } from "../../ffmpeg/files.js";
 import { enqueueChainedShot } from "../../jobs/chain-api.js";
@@ -605,7 +608,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       const artifact = sha ? await deps.artifacts.get(sha) : null;
       if (!artifact) throw new RiffError("internal", "The clip could not be saved.", "Reshoot.");
 
-      const clipPath = join(tmp, "clip.mp4");
+      let clipPath = join(tmp, "clip.mp4");
       await writeObjectFile(deps.storage, artifact.storageKey, clipPath);
       let probe: ProbeInfo;
       try {
@@ -616,7 +619,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       }
       assertVideoOutput(probe, {
         contentType: artifact.contentType,
-        maxDurationSec: 30,
+        maxDurationSec: longestClipSec(model.caps.durationMax, payload.durationSec),
         durationSec: payload.durationSec,
         aspectRatio: payload.aspectRatio,
         generateAudio: payload.piecePlan ? false : payload.generateAudio,
@@ -626,6 +629,12 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         if (!probe.width || !probe.height || pixels <= sourcePixels) {
           throw new RiffError("invalid_input", "The upscale did not return a larger clip.", "Reshoot.");
         }
+      }
+      // A drawn, painted, pixel or clay clip is finished at its style's own pace. The model's file stays in the job's artifacts as it came.
+      const perSecond = payload.piecePlan || payload.shotGroup ? null : heldDrawings(payload.stylePresetId, payload.cameraPresetId);
+      if (perSecond !== null && await holdDrawings(clipPath, join(tmp, "held.mp4"), perSecond, probe, signal)) {
+        clipPath = join(tmp, "held.mp4");
+        deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", stage: "clip", detail: { message: `Held each drawing: ${perSecond} a second, as this style is animated.` } });
       }
       const outputCheckpoint = (await deps.queue.get(job.id))?.checkpoint as { outputIds?: { assetId: string; generationId: string; lastAssetId: string } } | null;
       const outputIds = payload.piecePlan || payload.sequenceClip ? outputCheckpoint?.outputIds ?? { assetId: newId("asset", deps.clock), generationId: newId("generation", deps.clock), lastAssetId: newId("asset", deps.clock) } : undefined;

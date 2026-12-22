@@ -1,4 +1,6 @@
 import { LATEST_LIBRARY } from "../../blocking/library.js";
+import { REVIEW_OPENING } from "../../planner/passes.js";
+import { PLANNER_OPENING } from "../../planner/storyboard.js";
 import type { Prediction, PredictionStatus } from "../models.js";
 
 export const FAKE_SCENARIOS = ["success", "failure", "slow", "cancelled", "restart-mid-job"] as const;
@@ -45,7 +47,7 @@ export function fakeTextOutput(scenario: FakeScenario, prompt: string): string {
   // Planning in passes: each pass has its own scripted answer, with notes before the JSON as a real model may write.
   if (prompt.startsWith("Write the treatment for a short film")) return prompt.includes("[pass-bad]") ? "no treatment here" : FAKE_TREATMENT;
   if (prompt.startsWith("Break this treatment into beats")) return FAKE_BEATS;
-  if (prompt.startsWith("Review this shot list as an editor")) return FAKE_REVIEW;
+  if (prompt.startsWith(REVIEW_OPENING)) return FAKE_REVIEW;
   if (prompt.includes('{"product":"what it is')) return '{"product":"light blue smartphone","look":"a light blue phone with three round rear cameras in a vertical row and a flat glass screen","use":"held in one hand, tapped and swiped"}';
   switch (scenario) {
     case "invalid-json":
@@ -175,7 +177,7 @@ export function scenarioFromInput(input: Record<string, unknown>): FakeScenario 
   const prompt = typeof input.prompt === "string" ? input.prompt : "";
   if (prompt.includes("[replacement-stop]")) return "success";
   // The planning steps answer with their own scripted replies, whatever tag the brief carries.
-  if (/^(?:Write the treatment for a short film|Break this treatment into beats|Review this shot list as an editor)/.test(prompt)) return "success";
+  if (/^(?:Write the treatment for a short film|Break this treatment into beats)/.test(prompt) || prompt.startsWith(REVIEW_OPENING)) return "success";
   if (prompt.includes("[qa-fail]")) return "success";
   if (prompt.includes("[qa-unreadable]")) return "success";
   if (prompt.includes("[fail]")) return "failure";
@@ -197,7 +199,7 @@ export function scenarioFromInput(input: Record<string, unknown>): FakeScenario 
   if (prompt.includes('"identity":0') && prompt.includes('"style":0')) return "success";
   if (prompt.includes('"tags":["tag"]') || prompt.includes("[tags]")) return "success";
   if (prompt.includes('{"likeness":0}') || prompt.includes('{"pick":1,')) return "success";
-  if (prompt.includes("[plan]") || prompt.includes("Return JSON only")) return "plan-ok";
+  if (prompt.includes("[plan]") || prompt.startsWith(PLANNER_OPENING) || prompt.includes("Return JSON only")) return "plan-ok";
   return "success";
 }
 

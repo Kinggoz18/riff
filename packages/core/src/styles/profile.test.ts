@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compileShot } from "../harness/compile.js";
 import { MOTION_LINE } from "../harness/profiles/index.js";
 import { STYLE_PACKS } from "./packs.js";
-import { photorealWithStyle, styleProfile } from "./profile.js";
+import { heldDrawings, photorealWithStyle, styleProfile } from "./profile.js";
 
 const KLING = "fal-ai/kling-video/o3/standard/reference-to-video";
 
@@ -76,5 +76,54 @@ describe("the format rules follow the style", () => {
   it("gives the action genre the motion gate and no other genre", async () => {
     const { GENRES } = await import("../planner/genres.js");
     expect(GENRES.filter((row) => row.motionGates).map((row) => row.id)).toEqual(["action"]);
+  });
+});
+
+describe("each style moves the way that kind of animation moves", () => {
+  const drawn = STYLE_PACKS.filter((pack) => pack.id !== "realistic").map((pack) => styleProfile(pack.id));
+  it("tells the clip how often a new drawing comes, in the words of its own craft", () => {
+    const steps: Record<string, RegExp> = {
+      cel: /about twelve drawings a second/, caricature: /about twelve drawings a second/, comic: /poses held like printed panels, with a hard snap/, painterly: /about twelve paintings a second/,
+      watercolor: /unhurried steps with soft held poses/, pixel: /about ten frames a second/, clay: /about twelve poses a second/, "realistic-3d": /smooth, with believable weight/,
+    };
+    expect(Object.keys(steps).sort()).toEqual(drawn.map((style) => style.id).sort());
+    for (const style of drawn) expect(style.clipMotion, style.id).toMatch(steps[style.id]!);
+  });
+  it("a drawn clip is told, in so many words, not to move like a 3D film with a drawn surface", () => {
+    for (const id of ["cel", "comic", "caricature"]) expect(styleProfile(id).clipMotion, id).toMatch(/No smooth 3D in-between motion, no parallax/);
+    for (const style of drawn.filter((row) => row.flatCamera)) expect(style.clipMotion, style.id).toMatch(/depth blur/);
+    // The render is the one that should move that way.
+    expect(styleProfile("realistic-3d").clipMotion).not.toMatch(/drawings|held poses|flat/);
+  });
+  it("tells the planner what the style does well and what to plan around, each in its own words", () => {
+    for (const style of drawn) {
+      expect(style.staging, style.id).toMatch(/\bgood at\b|let weather, light and small details carry/);
+      expect(style.staging, style.id).toMatch(/\bpoor at\b|looks wrong when/);
+    }
+    for (const key of ["clipMotion", "staging", "checks"] as const) expect(new Set(drawn.map((style) => style[key])).size, key).toBe(drawn.length);
+  });
+  it("gives gentle styles longer to read an action than quick ones, and live action what it had", () => {
+    const sec = (id: string | null) => styleProfile(id).beatSec;
+    expect([sec(null), sec("cel"), sec("comic"), sec("pixel"), sec("realistic-3d")]).toEqual([1.5, 1.5, 1.5, 1.5, 1.5]);
+    expect(sec("watercolor")).toBeGreaterThan(sec("painterly"));
+    expect(sec("painterly")).toBeGreaterThan(sec(null));
+    expect(sec("clay")).toBeGreaterThan(sec(null));
+  });
+  it("asks for big moves only where the style's own words call them good", () => {
+    for (const style of drawn) {
+      const says = /good at (?:leaps|double takes, falls|strong angles|jumps and falls)|weight\. A body prepares/.test(style.staging);
+      expect(style.bigMoves, style.id).toBe(says);
+    }
+    expect(styleProfile(null)).toMatchObject({ bigMoves: false, drawnFaces: false, cameras: null });
+  });
+  it("holds a finished clip at the style's own pace, for a still camera only", () => {
+    expect(Object.fromEntries(STYLE_PACKS.map((pack) => [pack.id, heldDrawings(pack.id, "static")]))).toEqual({ cel: 12, comic: 12, caricature: 12, watercolor: 12, painterly: 12, pixel: 10, clay: 12, realistic: null, "realistic-3d": null });
+    // Live action is never touched, and neither is a shot whose camera moves or was left open.
+    for (const pack of [null, undefined, "realistic", "my-own-pack"]) expect(heldDrawings(pack, "static")).toBeNull();
+    for (const camera of ["pan-left", "push-in", "tilt-up", null, undefined]) expect(heldDrawings("cel", camera)).toBeNull();
+  });
+  it("tells the check that a held pose is the style and not a frozen take", () => {
+    for (const style of drawn.filter((row) => row.flatCamera)) expect(style.checks, style.id).toMatch(/A pose that holds still .* not a frozen or broken take/);
+    expect(styleProfile("clay").checks).toMatch(/hold completely still between moves are the style, not faults/);
   });
 });

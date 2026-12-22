@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readScript, slugWords } from "./script.js";
+import { partsText, readScript, scriptLines, scriptParts, slugWords } from "./script.js";
 
 const RIVER = `Scene 1 (0:00–0:05)
 OPEN: Fog sits on a wide brown river at dawn. Two fighters face each other on a fallen log.
@@ -169,5 +169,57 @@ describe("script reading", () => {
     ]);
     expect(read.scenes.map((scene) => scene.cut)).toEqual([null, "hard"]);
     expect(slugWords("INT./EXT. CAR - MOVING - DUSK")).toBe("Interior and exterior, car, moving, dusk.");
+  });
+});
+
+describe("a script is read whole, in pieces a shot can show", () => {
+  const HEIST = `Low Tide. A heist played straight. Two thieves rob a sea fort: Rook the old robot and Pike the fox-man.
+1. Night. A fort stands over black waves. Two figures drop onto the wall: Rook lands first and cracks the stone, Pike rolls out of the landing, cloak flaring. PIKE: "Quick now. Don't be late."
+2. The vault. Rook's shoulder cannon fires and the door falls in; Pike grabs the pearl. Fast cuts, speed lines.
+3. Dawn. They leap from the wall.
+About 20 seconds, 3 shots.`;
+  const read = readScript(HEIST);
+  if (read.kind !== "script") throw new Error("not a script");
+
+  it("keeps what the writer says about the whole film, above the scenes and below them", () => {
+    expect(read.note).toBe("Low Tide. A heist played straight. Two thieves rob a sea fort: Rook the old robot and Pike the fox-man.\nAbout 20 seconds, 3 shots.");
+    const plain = readScript("1. A gull lands.\n2. It takes off.");
+    expect(plain.kind === "script" && plain.note).toBe("");
+  });
+  it("a script that counts its shots keeps one for each scene, but not for a scene that asks for cuts", () => {
+    expect(read.scenes.map((scene) => scene.single ?? false)).toEqual([true, false, true]);
+    const open = readScript(HEIST.replace("About 20 seconds, 3 shots.", "About 20 seconds."));
+    expect(open.kind === "script" && open.scenes.some((scene) => scene.single)).toBe(false);
+    const shots = readScript("Shot 1: a bell rings\nShot 2: pigeons scatter");
+    expect(shots.kind === "script" && shots.scenes.every((scene) => scene.single)).toBe(true);
+    const scenes = readScript("Scene 1\nA bell rings.\nScene 2\nPigeons scatter.");
+    expect(scenes.kind === "script" && scenes.scenes.some((scene) => scene.single)).toBe(false);
+  });
+  it("splits a scene at its sentences, and inside one where someone new acts", () => {
+    expect(scriptParts(read.scenes[0]!.text).map((part) => part.text)).toEqual([
+      "Night.", "A fort stands over black waves.", "Two figures drop onto the wall:", "Rook lands first and cracks the stone,", "Pike rolls out of the landing, cloak flaring.", 'PIKE: "Quick now. Don\'t be late."',
+    ]);
+    expect(scriptParts(read.scenes[1]!.text).map((part) => part.text)).toEqual(["The vault.", "Rook's shoulder cannon fires and the door falls in;", "Pike grabs the pearl.", "Fast cuts, speed lines."]);
+  });
+  it("leaves alone what is one thought: a time before a clause, an abbreviation, a list, a quote", () => {
+    for (const text of ["At dawn, Paris wakes.", "Dr. Moss opens the door.", "She packs bread, cheese and a map.", 'Mia says "Stop. Look." and points.', "CAMERA: slow push in. Then hold.", "JUNO: Leave it alone. That's the whole recipe."]) expect(scriptParts(text), text).toHaveLength(1);
+  });
+  it("loses nothing: the pieces put back together are the text", () => {
+    for (const text of [...read.scenes.map((scene) => scene.text), "OPEN: Fog. Two fighters wait.\nCAMERA: low. Handheld.\nJUNO\nLeave it alone. Really."]) {
+      const parts = scriptParts(text);
+      expect(partsText(parts, parts.map((_part, i) => i + 1))).toBe(text);
+    }
+    const parts = scriptParts(read.scenes[0]!.text);
+    expect(partsText(parts, [4])).toBe("Rook lands first and cracks the stone.");
+    expect(partsText(parts, [1, 4, 5])).toBe("Night. Rook lands first and cracks the stone, Pike rolls out of the landing, cloak flaring.");
+  });
+  it("hears a line with or without quotation marks, and under a name alone on its line", () => {
+    expect(scriptLines("Juno covers the bowl.\nJUNO: Leave it alone. That's the whole recipe.")).toEqual([{ who: "JUNO", line: "Leave it alone. That's the whole recipe." }]);
+    expect(scriptLines('JUNO (softly): "Leave it alone." She smiles.')).toEqual([{ who: "JUNO", line: "Leave it alone." }]);
+    expect(scriptLines("NARRATOR (V.O.): The time is the part everyone skips.")).toEqual([{ who: "NARRATOR", line: "The time is the part everyone skips." }]);
+    expect(scriptLines("She turns.\nMARA\n(quietly)\nIs this yours?")).toEqual([{ who: "MARA", line: "Is this yours?" }]);
+    expect(scriptLines(read.scenes[0]!.text)).toEqual([{ who: "PIKE", line: "Quick now. Don't be late." }]);
+    // Labels, titles and headings say how to film, not what is spoken.
+    for (const text of ["CAMERA: slow push in.", "MUSIC: upbeat", "TITLE: The Bakery", "ACTION: One turns and walks away.", "INT. KITCHEN - DAY", "THE BAKERY\nWheat bends in the wind.\nA mill turns."]) expect(scriptLines(text).filter((row) => row.who !== "THE BAKERY"), text).toEqual([]);
   });
 });

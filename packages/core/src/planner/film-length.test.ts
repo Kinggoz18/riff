@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FILM_LENGTH, filmLength, fitSeconds, fitToLength, formatLength, lengthLine, lengthProblem, lineBudget, shorterLinesPrompt, statedLength, withShorterLines } from "./film-length.js";
+import { DEFAULT_FILM_LENGTH, filmLength, fitSeconds, fitToLength, formatLength, lengthLine, lengthProblem, lineBudget, shorterLinesPrompt, statedLength, trackLength, withShorterLines } from "./film-length.js";
 import { plannerSystem } from "./parse.js";
 import { PLAN_TEMPLATES } from "./templates.js";
 
@@ -28,6 +28,8 @@ describe("a film with no stated length is planned to its format's own short leng
       const told = plannerSystem(["static"], { limits: { min: 3, max: 15, film: length }, format: format.id });
       expect(told, format.id).toContain(lengthLine(length!).trim());
       expect(told, format.id).not.toContain("as many shots as the story needs");
+      // The count is a pace to plan by; the time is what is held.
+      expect(told, format.id).toMatch(/That time is the limit\. Films like this usually take \d+ to \d+ shots; take more when the action is quick/);
     }
     // No format and no stated length: a story takes the shots it needs, as before. A stated length still holds.
     expect(filmLength(null, BRIEF)).toBeNull();
@@ -47,36 +49,64 @@ describe("a film with no stated length is planned to its format's own short leng
     expect(lengthProblem(shots(12, 10), two)).toBeNull();
     expect(fitToLength(shots(12, 10), two).cut).toBe(0);
     const twelve = filmLength("ugc-ad", "Plan 12 shots of the bottle around town")!;
-    expect(twelve.shots).toEqual([12, 12]);
+    expect(twelve).toMatchObject({ shots: [12, 12], counted: true });
     expect(fitToLength(shots(12, 4), twelve).cut).toBe(0);
+    // The number is the person's, and is held: no more, and never fewer to save time.
+    expect(lengthLine(twelve)).toMatch(/asks for 12 shots: plan exactly that many/);
+    expect(fitToLength(shots(15, 4), twelve).shots).toHaveLength(12);
+    expect(fitToLength(shots(12, 30), twelve, { toTime: true }).cut).toBe(0);
+    expect(lengthProblem(shots(13, 2), twelve)).toMatch(/runs 26 seconds in 13 shots; the brief asks for 12 shots/);
   });
-  it("two influencer plans: 20 shots at 4:27 is cut to the format's most, opening and ending kept; 6 shots at 1:02 is named as too long", () => {
+  it("a film cut to a track may use as many shots as fill it, and none past its end", () => {
+    const track = trackLength(200);
+    // A four-minute song at a quick cut is far more than twenty shots.
+    expect(fitToLength(shots(60, 3.3), track, { shortest: 3, toTime: true }).cut).toBe(0);
+    const over = fitToLength(shots(70, 3), track, { shortest: 3, toTime: true });
+    expect(over.shots.reduce((n, row) => n + row.durationSec, 0)).toBeLessThanOrEqual(200);
+    expect([over.shots[0]!.id, over.shots.at(-1)!.id]).toEqual([0, 69]);
+    expect(lengthProblem(shots(70, 3), track)).toMatch(/runs 3:30 in 70 shots; its track runs 3:20/);
+    // However much padding there is to take off, all of it comes off.
+    expect(fitSeconds(shots(60, 15), track, { need: () => 3 }).over).toBe(0);
+  });
+  it("a quick film may use many shots and a calm one few: only its time is held", () => {
     const length = filmLength("influencer", BRIEF)!;
-    expect(lengthProblem(shots(20, 13.35), length)).toMatch(/runs 4:27 in 20 shots; this format is 5 to 9 shots and 20 seconds to 45 seconds/);
-    // Twenty shots of 13 s: nine would still run 1:57, so the cut goes on down to the fewest shots.
-    const fitted = fitToLength(shots(20, 13), length);
-    expect(fitted.shots).toHaveLength(5);
-    expect(fitted.cut).toBe(15);
-    expect(fitted.shots[0]!.id).toBe(0);
-    expect(fitted.shots[4]!.id).toBe(19);
-    // Twenty short shots: nine of them fit the time, so nine stay.
-    expect(fitToLength(shots(20, 4), length).shots).toHaveLength(9);
-    expect(fitted.shots.map((row) => row.id)).toEqual([...fitted.shots.map((row) => row.id)].sort((a, b) => a - b));
-    // The second plan: the right number of shots, but long lines made it 62 s.
+    // Fifteen quick shots inside the format's 45 seconds are a pace, not a fault; the old count of nine cut six of them.
+    expect(lengthProblem(shots(15, 3), length)).toBeNull();
+    expect(fitToLength(shots(15, 3), length, { shortest: 3, toTime: true }).cut).toBe(0);
+    expect(lengthProblem(shots(20, 13.35), length)).toMatch(/runs 4:27 in 20 shots; this kind of film runs 20 seconds to 45 seconds/);
     expect(lengthProblem(shots(6, 62 / 6), length)).toMatch(/runs 1:02 in 6 shots.*Shorten the spoken lines/);
     expect(lengthProblem(shots(6, 6), length)).toBeNull();
   });
-  it("for every format and any plan size, the cut plan is inside the format's shot range", () => {
+  it("more shots than the time can hold at the model's shortest clip are cut before anything is made, opening and ending kept", () => {
+    const length = filmLength("influencer", BRIEF)!;
+    const fitted = fitToLength(shots(20, 13), length, { shortest: 3 });
+    expect(fitted.shots).toHaveLength(15);
+    expect(fitted.cut).toBe(5);
+    expect(fitted.shots[0]!.id).toBe(0);
+    expect(fitted.shots.at(-1)!.id).toBe(19);
+    expect(fitted.shots.map((row) => row.id)).toEqual([...fitted.shots.map((row) => row.id)].sort((a, b) => a - b));
+    // Still over once nothing can be trimmed: shots go until the film fits its time.
+    const timed = fitToLength(shots(20, 13), length, { shortest: 3, toTime: true });
+    expect(timed.shots.reduce((n, row) => n + row.durationSec, 0)).toBeLessThanOrEqual(45);
+  });
+  it("what goes is what the film needs least: never the only sight of someone, a place or a line while something else can go", () => {
+    const length = { shots: [3, 4] as [number, number], seconds: [10, 20] as [number, number], from: "format" as const };
+    const row = (id: string, over: object = {}) => ({ id, durationSec: 5, cast: ["Ada"], location: "Kitchen", ...over });
+    const film = [row("open"), row("ben arrives", { cast: ["Ada", "Ben"] }), row("she stirs"), row("the line", { dialogue: [{ line: "You came back." }] }), row("the roof", { location: "Roof" }), row("carried on", { cut: "continue" }), row("end")];
+    expect(fitToLength(film, length, { toTime: true }).shots.map((shot) => shot.id)).toEqual(["open", "the line", "ben arrives", "end"].sort((a, b) => film.findIndex((s) => s.id === a) - film.findIndex((s) => s.id === b)));
+    // A shot that carried on from one left out starts on a cut of its own.
+    const cut = fitToLength([row("open"), row("gone"), row("after", { cut: "continue", cast: ["Ada", "Ben"], dialogue: [{ line: "Hello." }] }), row("end")], { ...length, seconds: [5, 15] }, { toTime: true });
+    expect(cut.shots.map((shot) => [shot.id, (shot as { cut?: string }).cut])).toContainEqual(["after", expect.stringMatching(/hard|continue/)]);
+  });
+  it("for every format and any plan size, the cut plan is inside the format's time with its opening and ending", () => {
     for (const format of PLAN_TEMPLATES) {
       const length = filmLength(format.id, BRIEF);
       if (!length) continue;
-      for (const n of [1, 3, 5, 6, 7, 8, 9, 12, 20]) {
-        const fitted = fitToLength(shots(n, 5), length);
-        expect(fitted.shots.length, `${format.id} ${n}`).toBeLessThanOrEqual(length.shots[1]);
-        expect(fitted.shots.length, `${format.id} ${n}`).toBeGreaterThanOrEqual(Math.min(n, length.shots[0]));
-        // Inside the time too, unless the fewest shots still run over it.
+      for (const n of [1, 3, 5, 6, 7, 8, 9, 12, 20, 40]) {
+        const fitted = fitToLength(shots(n, 5), length, { shortest: 3, toTime: true });
         const total = fitted.shots.reduce((sum, row) => sum + row.durationSec, 0);
-        expect(total <= length.seconds[1] || fitted.shots.length <= length.shots[0], `${format.id} ${n}`).toBe(true);
+        expect(total <= length.seconds[1] || fitted.shots.length <= 2, `${format.id} ${n}`).toBe(true);
+        if (n * 5 <= length.seconds[1]) expect(fitted.cut, `${format.id} ${n}`).toBe(0);
         if (n > 1) { expect(fitted.shots[0]!.id).toBe(0); expect(fitted.shots.at(-1)!.id).toBe(n - 1); }
       }
     }

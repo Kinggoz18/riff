@@ -14,3 +14,12 @@ export const SPEECH_TEXT_MAX = 4000;
 /** Recast's source clip, shortest and longest, for a Recast model that states no length of its own (`recastLengthLimits`). */
 export const RECAST_SOURCE_FALLBACK_MIN_SEC = 3;
 export const RECAST_SOURCE_FALLBACK_MAX_SEC = 30;
+/** The longest clip taken from a video model that states no longest of its own. */
+export const CLIP_SECONDS_FALLBACK = 30;
+/** A finished clip can run a little past the length asked for: the last frame, or a model that rounds up. */
+const CLIP_SECONDS_SLACK = 1.2;
+
+/** The longest clip that is taken as finished: as long as its model makes, and never shorter than what was asked for and paid for. */
+export function longestClipSec(modelMax: number | null | undefined, askedSec: number): number {
+  return Math.max(modelMax ?? CLIP_SECONDS_FALLBACK, askedSec) * CLIP_SECONDS_SLACK;
+}

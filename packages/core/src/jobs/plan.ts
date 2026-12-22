@@ -2,7 +2,7 @@ import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
 import { invalidInput } from "../errors.js";
 import type { PredictionUrls } from "../provider/models.js";
-import { assignSchemaScalar, inputProps, type JsonSchema, type OpenApiSchema } from "../provider/schema.js";
+import { assignSchemaScalar, collectEnum, inputProps, type JsonSchema, type OpenApiSchema } from "../provider/schema.js";
 import type { ReferenceUse, Shot } from "../types.js";
 import { parseReferenceUses } from "../validate.js";
 import { isGenreId } from "../planner/genres.js";
@@ -13,7 +13,18 @@ export const PLAN_JOB_TIMEOUT_MS = 360_000;
 export const SCENE_JOB_TIMEOUT_MS = 900_000;
 export const PLAN_PAID_TIMEOUT_MS = 300_000;
 export const PLAN_MAX_ATTEMPTS = 2;
+/** The least room asked for an answer, on a model that takes a number for it. */
 export const PLAN_OUTPUT_TOKENS = 8192;
+/** About what one fully written shot takes, what a plan holds besides its shots, and room to think on top, in tokens. */
+const SHOT_TOKENS = 600, PLAN_TOKENS = 2500, THINKING_TOKENS = 16_000;
+
+/**
+ * The room asked for an answer: enough for as many shots as the film may have, and for the thinking, where asked for. A fixed
+ * figure held about eighteen full shots, and a longer film came back cut off and unreadable.
+ */
+export function planOutputTokens(shots = 0, thinks = false): number {
+  return Math.max(PLAN_OUTPUT_TOKENS, PLAN_TOKENS + Math.max(0, Math.ceil(shots)) * SHOT_TOKENS) + (thinks ? THINKING_TOKENS : 0);
+}
 
 export type PlanPayload = {
   /** Reviewed scene positions; all other authored shots and takes stay untouched. */
@@ -47,7 +58,6 @@ export type PlanPayload = {
 
 export type PlanResult = {
   shotCount: number;
-  truncated: boolean;
   story: string;
   artifactSha256: string | null;
   costMicroUsd: number;
@@ -121,7 +131,7 @@ export function assertPlanPayload(raw: unknown): PlanPayload {
     variant,
     references: parseReferenceUses(row.references),
     ...(() => { const starts = parseReferenceUses(row.starts); return starts.length ? { starts } : {}; })(),
-    ...(Array.isArray(row.replanIndices) ? { replanIndices: [...new Set(row.replanIndices.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 20))] } : {}),
+    ...(Array.isArray(row.replanIndices) ? { replanIndices: [...new Set(row.replanIndices.filter((n): n is number => Number.isInteger(n) && n >= 0))] } : {}),
     ...(row.mode === "tailor" ? { mode: "tailor" as const, tailor: parseTailorOpts(row.tailor) } : row.mode === "improve" ? { mode: "improve" as const, improve: parseImproveOpts(row.improve) } : row.mode === "scene" ? { mode: "scene" as const, ...(row.revise === true ? { revise: true } : {}), ...(typeof row.sceneShotId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(row.sceneShotId) ? { sceneShotId: row.sceneShotId } : {}) } : {}),
     ...(Array.isArray(row.baseShots) ? { baseShots: row.baseShots as PlanPayload["baseShots"] } : {}),
   };
@@ -183,18 +193,43 @@ function numberMaximum(prop: JsonSchema | undefined): number | undefined {
   return prop?.anyOf?.find((row) => typeof row.maximum === "number")?.maximum;
 }
 
+/**
+ * How much a text model works out before it answers, for a model whose schema lists a setting for it. Those settings default
+ * to none, so a model never told to think writes a whole film straight off, first word to last. `plan` is a film made from
+ * a brief or a script: everything after it is made from it, and it costs cents. `check` reads a finished plan or rewrites a
+ * few lines. A call that names neither leaves the model's own default.
+ */
+export type TextEffort = "plan" | "check";
+const EFFORT: Record<TextEffort, readonly string[]> = { plan: ["medium", "high", "low"], check: ["low", "medium"] };
+/** The names the setting goes by. */
+const EFFORT_KEYS = ["reasoning_effort", "thinking_level"] as const;
+
+/** The model's own word for this much thinking: the first it lists, most wanted first. Empty when it has no such setting. */
+function effortInput(props: Record<string, JsonSchema>, effort: TextEffort | undefined): { [key: string]: Json } {
+  const key = effort && EFFORT_KEYS.find((name) => name in props);
+  if (!key) return {};
+  const listed = collectEnum(props[key]);
+  const word = EFFORT[effort].find((value) => listed.includes(value));
+  return word ? { [key]: word } : {};
+}
+
 /** Map planner text onto the live Input field names. `modelId` is set only when that name is one of the schema's listed models. */
-export function buildPlanInput(schema: OpenApiSchema | null | undefined, prompt: string, modelId?: string | null): Json {
+export function buildPlanInput(schema: OpenApiSchema | null | undefined, prompt: string, modelId?: string | null, opts: { effort?: TextEffort; /** The most shots the answer may hold. */ shots?: number } = {}): Json {
   const props = inputProps(schema);
   const input: { [key: string]: Json } = {};
   if ("prompt" in props || Object.keys(props).length === 0) input.prompt = prompt;
   else if ("messages" in props) input.messages = [{ role: "user", content: prompt }];
   if (modelId) assignSchemaScalar(input, props, "model", modelId);
-  // A 20-shot plan is a long reply; ask for room when the model lists an output budget, within its own maximum.
-  const budgetKey = ["max_tokens", "max_new_tokens", "max_output_tokens"].find((key) => acceptsNumber(props[key]));
+  const effort = effortInput(props, opts.effort);
+  // A plan is a long reply; ask for room when the model lists an output budget, within its own maximum. A budget the model
+  // leaves empty by default (`max_completion_tokens`) is its own full room: it is named only for a call that thinks, whose
+  // cost would otherwise have no end.
+  const thinks = Object.keys(effort).length > 0;
+  const budgetKey = ["max_tokens", "max_new_tokens", "max_output_tokens", ...(thinks ? ["max_completion_tokens"] : [])].find((key) => acceptsNumber(props[key]));
   if (budgetKey) {
     const max = numberMaximum(props[budgetKey]);
-    input[budgetKey] = typeof max === "number" && Number.isFinite(max) ? Math.min(PLAN_OUTPUT_TOKENS, max) : PLAN_OUTPUT_TOKENS;
+    const room = planOutputTokens(opts.shots, thinks);
+    input[budgetKey] = typeof max === "number" && Number.isFinite(max) ? Math.min(room, max) : room;
   }
-  return input;
+  return { ...input, ...effort };
 }

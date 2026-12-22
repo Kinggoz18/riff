@@ -72,7 +72,7 @@ describe("a film about a thing shows the thing", () => {
     expect(fixed.added).toEqual([1, 3, 5]);
     expect(now[1]).toBe(SHOTS[1]);
     expect(now[3]).toBe(SHOTS[3]);
-    expect(now[0]).toBe(`${SHOTS[0]} Oksana has a houseplant with them, clear in the frame.`);
+    expect(now[0]).toBe(`${SHOTS[0]} A houseplant is with Oksana, clear in the frame.`);
     // Seen enough already, or no subject: the same shots come back.
     expect(withSubjectSeen(fixed.shots, "houseplant").added).toEqual([]);
     expect(withSubjectSeen(SHOTS.map((prompt) => ({ prompt })), null).added).toEqual([]);

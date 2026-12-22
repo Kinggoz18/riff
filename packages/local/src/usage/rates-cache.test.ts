@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearProviderCache, FAL_PRICES, falListedRates, providerPresets } from "@riff/core";
-import { loadRates, setRatesKeySource } from "./rates-cache.js";
+import { loadRates, readRatesCache, setRatesKeySource, writeRatesCache } from "./rates-cache.js";
 
 const dirs: string[] = [];
 beforeEach(() => {
@@ -57,4 +57,19 @@ it("keeps the Replicate table and retries soon when the Fal price list call fail
   expect(rates["google/nano-banana-2.1/edit"]).toMatchObject({ unit: "image", microUsd: 180_000 });
   expect(rates["fal-ai/kling-video/o3/standard/video-to-video/edit"]).toBeDefined();
   for (const preset of providerPresets().filter((p) => p.provider === "fal" && !p.id.startsWith("fal-ai/birefnet"))) expect(rates[preset.id], preset.id).toBeDefined();
+});
+
+it("a real run never charges by the prices a demo saved in the same folder", async () => {
+  const dir = tmp();
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network expected"); }));
+  // A demo saves its stand-in's prices; the model bills by the token there and has none.
+  vi.stubEnv("RIFF_FAKE_PROVIDER", "1");
+  writeRatesCache(dir, { "openai/gpt-5.6-sol": { model: "openai/gpt-5.6-sol", unit: "run", microUsd: null } });
+  expect(readRatesCache(dir)?.rates["openai/gpt-5.6-sol"]?.microUsd).toBeNull();
+  // The real app starts next, as another process with nothing in memory.
+  vi.stubEnv("RIFF_FAKE_PROVIDER", "");
+  vi.resetModules();
+  const fresh = await import("./rates-cache.js");
+  expect(fresh.readRatesCache(dir)).toBeNull();
+  expect((await fresh.loadRates(dir))["openai/gpt-5.6-sol"]?.microUsd).toBe(44_000);
 });

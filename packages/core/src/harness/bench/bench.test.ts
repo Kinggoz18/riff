@@ -31,9 +31,9 @@ describe("the bench, offline", () => {
       // Every golden shot names a recipe the library has, so every one is staged from it.
       expect(row.staged, `${row.briefId} ${row.shot}`).toBe(true);
     }
-    // The planner is asked with each model's own room, so a longer limit asks for longer motion lines.
-    const motionRoom = (system: string) => Number(/motion \(under (\d+) characters/.exec(system)?.[1]);
-    expect(motionRoom(asks.find((a) => a.model === "kwaivgi/kling-v4.0")!.system)).toBeGreaterThan(motionRoom(asks.find((a) => a.model === "bytedance/seedance-2.0")!.system));
+    // The planner is asked with each model's own room, so a longer limit leaves room for a longer shot.
+    const wordRoom = (id: string) => Number(/Keep every shot prompt under (\d+) characters/.exec(asks.find((a) => a.model === id)!.system)?.[1]);
+    expect(wordRoom("kwaivgi/kling-v4.0")).toBeGreaterThan(wordRoom("bytedance/seedance-2.0"));
     // A dialogue shot's scene holds both people.
     expect(sends.find((s) => s.briefId === "dialogue-pair" && s.shot === 1)!.scene.subjects.map((s) => s.label)).toEqual(["Ada", "Tomi"]);
   });

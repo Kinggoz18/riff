@@ -238,10 +238,13 @@ export async function estimateFromQuery(opts: {
   const checked = opts.query.hasReferences || (job.kind !== "recast" && opts.settings.getQa().checkEveryDraft);
   if (checked && ["video", "reshoot", "recast"].includes(job.kind)) job.qaModel = job.kind === "recast" && job.quality === "final" ? undefined : roleId(roles, "qaVision");
   if (opts.settings.getAutoTagNewItems() && ["video", "image", "hd", "reshoot"].includes(job.kind)) job.tagModel = roleId(roles, "describe");
-  // Planning in steps makes one call per step (Settings, Quality); a set of alternatives keeps one call each.
-  if (job.kind === "plan" && (job.count ?? 1) === 1 && opts.query.reviseScene !== true && opts.settings.getQa().planInPasses) job.count = IDEA_PASSES.length;
-  // Without steps a Planner plan is still reviewed: the shots, then the review.
-  else if (job.kind === "plan" && (job.count ?? 1) === 1 && opts.query.planReview === true && opts.settings.getQa().planReview) job.count = 2;
+  // A whole film is planned: one call that writes it, or one for each step (Settings, Quality), then the review. A set of
+  // alternatives is one writing call each. Any other planning call (a layout, a direction made shorter) is a short one.
+  if (job.kind === "plan" && opts.query.reviseScene !== true && (opts.query.planReview === true || opts.query.count > 1)) {
+    const qa = opts.settings.getQa(), one = opts.query.count <= 1;
+    job.film = { checks: one && (qa.planInPasses || qa.planReview) ? 1 : 0 };
+    if (one && qa.planInPasses) { job.count = IDEA_PASSES.length - 1; job.repair = 1; }
+  }
   if (job.kind === "plan" && opts.query.reviseScene === true) job.prepare = [...job.prepare ?? [], { label: "Checking the scene", model: roleId(roles, "qaVision"), calls: 2 }];
   if (job.kind === "image" && opts.query.pickBest === true && opts.query.count >= 2) job.prepare = [...job.prepare ?? [], { label: "Choosing", model: roleId(roles, "qaVision"), calls: 1 }];
   // One checking call per Planner picture (Settings, Quality). A remake after a fault is not known ahead and is not priced.

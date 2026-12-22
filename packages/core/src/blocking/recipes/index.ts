@@ -273,9 +273,19 @@ export const PRESET_RECIPE: Readonly<Record<string, string>> = {
   "handheld-subtle": "close-handheld", "phone-vertical": "close-handheld", "dolly-zoom": "lean-in", "top-down": "overhead",
 };
 
-/** The list the planner is given: each recipe's id and one line. */
-export function recipeMenu(): string {
-  return RECIPES.map((row) => `${row.id} (${row.label.toLowerCase()}: ${row.useFor.replace(/\.$/, "").toLowerCase()})`).join("; ");
+/** The camera pick each recipe's move is nearest to, where it has one. A recipe that is not here keeps to a still or a simple frame. */
+const RECIPE_CAMERA: Readonly<Record<string, string>> = {
+  "lean-in": "push-in", "pull-back-reveal": "pull-out", "circle-round": "orbit-left", "rise-up": "crane-up", "come-down": "crane-down", "close-handheld": "handheld", "whip-pan": "pan-left",
+  follow: "handheld", lead: "handheld", "track-alongside": "pan-left", "walk-and-talk": "handheld", "two-shot-push": "push-in", "object-lean-in": "push-in", "object-orbit": "orbit-left", "product-spin": "orbit-left", overhead: "top-down",
+  "chase-track": "pan-left", "crane-into-follow": "crane-down", "orbit-then-push": "orbit-left", "interior-walk-through": "handheld",
+};
+
+/**
+ * The list the planner is given: each recipe's id and one line. A style that cannot take some cameras (`StyleProfile.cameras`) is
+ * offered only the recipes it can make: a menu that lists an orbit beside a rule against orbits asks for both.
+ */
+export function recipeMenu(cameras: readonly string[] | null = null): string {
+  return RECIPES.filter((row) => !cameras || !RECIPE_CAMERA[row.id] || cameras.includes(RECIPE_CAMERA[row.id]!)).map((row) => `${row.id} (${row.useFor.replace(/\.$/, "").toLowerCase()})`).join("; ");
 }
 
 const ROOM_FOR: Record<string, RoomSize> = { "extreme-wide": "large", wide: "large", medium: "medium", "medium-close": "small", close: "small", "extreme-close": "small" };

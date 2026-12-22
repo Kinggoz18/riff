@@ -17,25 +17,29 @@ const shot = {
 describe("parsePlan", () => {
   it("parser strips one fence", () => {
     const text = "```json\n" + JSON.stringify({ shots: [shot] }) + "\n```";
-    expect(parsePlan(text)).toEqual({ shots: [shot], story: "", truncated: false });
+    expect(parsePlan(text)).toEqual({ shots: [shot], story: "" });
   });
 
   it("parser drops an unknown camera", () => {
     const text = JSON.stringify({ shots: [{ ...shot, cameraPreset: "crash-zoom" }] });
     const parsed = parsePlan(text);
-    expect(parsed).toEqual({ shots: [{ ...shot, cameraPreset: null }], story: "", truncated: false });
+    expect(parsed).toEqual({ shots: [{ ...shot, cameraPreset: null }], story: "" });
   });
 
-  it("planner keeps twenty shots", () => {
-    const shots = Array.from({ length: 24 }, (_, i) => ({ ...shot, prompt: `Shot ${i + 1}` }));
-    const parsed = parsePlan(JSON.stringify({ shots }));
-    expect("shots" in parsed).toBe(true);
-    if ("shots" in parsed) {
-      expect(parsed.shots).toHaveLength(20);
-      expect(parsed.shots[0]?.prompt).toBe("Shot 1");
-      expect(parsed.shots[19]?.prompt).toBe("Shot 20");
-      expect(parsed.truncated).toBe(true);
-    }
+  it("reads every shot, action, line, person and place the planner wrote", () => {
+    const row = { ...shot, beats: Array.from({ length: 6 }, (_, i) => `Action ${i + 1}`), dialogue: Array.from({ length: 5 }, (_, i) => ({ who: "Ada", line: `Line ${i + 1} ${"and on ".repeat(60)}`.trim() })) };
+    const parsed = parsePlan(JSON.stringify({ shots: Array.from({ length: 44 }, (_, i) => ({ ...row, prompt: `Shot ${i + 1}` })), characters: Array.from({ length: 11 }, (_, i) => ({ name: `P${i}`, look: "tall" })), places: Array.from({ length: 11 }, (_, i) => ({ name: `Place ${i}`, setting: "a room" })) }));
+    if ("error" in parsed) throw new Error("unreadable");
+    expect(parsed.shots).toHaveLength(44);
+    expect(parsed.shots[43]).toMatchObject({ prompt: "Shot 44", beats: row.beats, dialogue: row.dialogue });
+    expect(parsed.characters).toHaveLength(11);
+    expect(parsed.places).toHaveLength(11);
+  });
+
+  it("a shot of the writer's own text says which parts it shows and copies none of them", () => {
+    const parsed = parsePlan(JSON.stringify({ shots: [{ durationSec: 4, from: { scene: 2, parts: [3, "1", 3, 0, "x"] } }, { durationSec: 4, start: 5 }, { durationSec: 4, from: { scene: 1 } }, { durationSec: 4 }] }));
+    if ("error" in parsed) throw new Error("unreadable");
+    expect(parsed.shots.map((row) => [row.prompt, row.from, row.paragraph])).toEqual([["", { scene: 2, parts: [1, 3] }, undefined], ["", undefined, 5], ["", { scene: 1, parts: [] }, undefined]]);
   });
 
   it("prose returns unreadable", () => {
@@ -44,12 +48,12 @@ describe("parsePlan", () => {
 
   it("reads JSON after surrounding prose", () => {
     const text = "Here is the plan.\n" + JSON.stringify({ shots: [shot], story: "A boat." });
-    expect(parsePlan(text)).toEqual({ shots: [shot], story: "A boat.", truncated: false });
+    expect(parsePlan(text)).toEqual({ shots: [shot], story: "A boat." });
   });
 
   it("reads JSON after a thinking prefix", () => {
     const text = predictionText(["Hmm {scratch}", "</think>", JSON.stringify({ shots: [shot], story: "A boat." })]);
-    expect(parsePlan(text)).toEqual({ shots: [shot], story: "A boat.", truncated: false });
+    expect(parsePlan(text)).toEqual({ shots: [shot], story: "A boat." });
   });
 
   it("drops empty prompts and sub-one durations", () => {
@@ -63,7 +67,6 @@ describe("parsePlan", () => {
     expect(parsePlan(text)).toEqual({
       shots: [{ prompt: "Keep this", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [] }],
       story: "",
-      truncated: false,
     });
   });
 
@@ -75,7 +78,6 @@ describe("parsePlan", () => {
     expect(parsePlan(text)).toEqual({
       shots: [{ ...shot, mood: "quiet", lighting: "neon rain", cut: "hard" }],
       story: "A paper boat finds the sea.",
-      truncated: false,
     });
   });
 
@@ -83,10 +85,12 @@ describe("parsePlan", () => {
     const ids = plannerCameraIds();
     expect(ids).toEqual(CAMERA_PRESETS.map((row) => row.id));
     expect(plannerSystem(ids)).toContain(ids[0]!);
-    expect(plannerSystem(["only-cam"])).toContain("only-cam");
-    expect(plannerSystem(["only-cam"])).not.toContain("push-in");
+    // Only the moves offered are offered, and the example uses no other.
+    expect(plannerSystem(["only-cam"])).toContain("cameraPreset: one of only-cam.");
+    expect(plannerSystem(["only-cam"])).not.toContain('"push-in"');
+    expect(plannerSystem(["static", "push-in"])).toContain('"cameraPreset":"push-in"');
     const parsed = parsePlan(JSON.stringify({ shots: [{ ...shot, cameraPreset: "push-in" }] }), ["only-cam"]);
-    expect(parsed).toEqual({ shots: [{ ...shot, cameraPreset: null }], story: "", truncated: false });
+    expect(parsed).toEqual({ shots: [{ ...shot, cameraPreset: null }], story: "" });
   });
 });
 
@@ -124,8 +128,10 @@ describe("planner motion", () => {
     expect(long.shots[0]!.motion!.endsWith("walks on.")).toBe(true);
   });
 
-  it("asks for motion in the system line", () => {
-    expect(plannerSystem(["static"])).toContain("motion (under");
+  it("asks for what happens as the actions in order, which are the movement the clip plays", () => {
+    expect(plannerSystem(["static"])).toContain("This is all the movement the clip plays. Each takes about 1.5 seconds, so a 5-second shot holds 3 at most");
+    // A gentler style reads fewer in the same time.
+    expect(plannerSystem(["static"], { stylePackId: "watercolor" })).toContain("Each takes about 2.5 seconds, so a 5-second shot holds 2 at most");
   });
 });
 
@@ -153,6 +159,8 @@ describe("planner craft rules and place", () => {
     expect(text).toContain("say how long it lasts");
     expect(text).toContain(`under ${planFieldRoom(shotPromptRoom(1000)).words} characters`);
     expect(plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 4000 } })).toContain(`under ${planFieldRoom(shotPromptRoom(4000)).words} characters`);
+    // A model with room for pages is given no figure: a figure reads as a target.
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 52_000 } })).not.toMatch(/Keep every shot prompt under/);
     // A model that lists no limit gets the named fallback, the same one the send path uses.
     expect(plannerSystem(["static"], { limits: { min: 4, max: 15 } })).toContain(`under ${planFieldRoom(shotPromptRoom(null)).words} characters`);
     expect(shotPromptRoom(100)).toBe(SHOT_ROOM_FLOOR);
@@ -175,9 +183,9 @@ describe("planner craft rules and place", () => {
   it("tells an idea plan the model's shortest shot and the shot rules, and leaves them out of a script plan", () => {
     const idea = plannerSystem(["static"], { limits: { min: 4, max: 15 } });
     expect(idea).toContain("never plan a shot shorter than 4 seconds");
-    expect(idea).toContain("Use cut hard by default");
-    expect(idea).toContain("Keep screen direction fixed");
+    expect(idea).toContain("Use hard by default");
+    expect(idea).toContain("Keep each person on their own side of the frame");
     expect(plannerSystem(["static"], { limits: null })).not.toContain("shorter than");
-    expect(plannerSystem(["static"])).not.toContain("fewest shots");
+    expect(plannerSystem(["static"])).not.toContain("Plan as many shots as the story needs");
   });
 });

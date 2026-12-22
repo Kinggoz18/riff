@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BEAT_SEC, beatSeconds, crowdedNote, orderedMotion } from "./beats.js";
+import { BEAT_SEC, beatSeconds, crowdedNote, motionLine, orderedMotion } from "./beats.js";
 import { castEntries, castForShot } from "./names.js";
 import { applyPlanEdits } from "./passes.js";
 import { readScript } from "./script.js";
@@ -88,5 +88,26 @@ describe("a pasted heist brief is read as written", () => {
     expect(edited[0]).toMatchObject({ beats: ["Volt lands", "Grim rolls", "Marella lands"], openState: "The empty hull at night" });
     expect(edited[1]).toMatchObject({ beats: ["Marella flips", "Grim slices"], openState: "The laser grid, untouched", prompt: read.scenes[1]!.text });
     expect(edited[1]!.motion).toBeUndefined();
+  });
+});
+
+describe("a clip is always told what happens in its shot", () => {
+  const acts = ["Rook lands hard", "Pike rolls out of the landing", "Pike's cloak settles behind him"];
+  it("an action takes the time it takes in the film's own style", () => {
+    expect(beatSeconds(acts, 2.5)).toBe(8);
+    expect(crowdedNote(acts, 6, 2.5)).toMatch(/3 actions, which need about 8 s/);
+    expect(crowdedNote(acts, 6)).toBeNull();
+  });
+  it("a joining word never takes a name's capital, and never leaves one on a plain word", () => {
+    expect(orderedMotion(["The searchlights sweep the sea", "Volt, Grim and Marella drop from the airship", "A plate cracks", "She looks up", "Red alarms flash"])).toBe("First, the searchlights sweep the sea. Then, Volt, Grim and Marella drop from the airship. Then, a plate cracks. Then, she looks up. Finally, Red alarms flash");
+  });
+  it("one action is the motion, and actions too long for the model lose their ends, never the whole line", () => {
+    expect(motionLine(["Rook lands hard"], undefined)).toBe("Rook lands hard");
+    expect(motionLine(["Rook lands hard"], "Rook comes down on one knee.")).toBe("Rook comes down on one knee.");
+    expect(motionLine(acts, undefined)).toBe(orderedMotion(acts));
+    const short = motionLine(acts, undefined, 60)!;
+    expect(short.length).toBeLessThanOrEqual(60);
+    expect(short).toBe("Rook lands hard. Pike rolls out of the landing.");
+    expect(motionLine(undefined, undefined)).toBeNull();
   });
 });

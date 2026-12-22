@@ -81,7 +81,8 @@ function durationChoices(caps: Extract<OutputCapabilities, { status: "ready" }>)
   if (!duration || duration.kind === "model") return [];
   if (duration.kind === "choices") return duration.values;
   const out: number[] = [];
-  for (let seconds = duration.min; seconds <= duration.max && out.length < 30; seconds += duration.step) out.push(seconds);
+  // Every length the model makes, whole seconds at the finest, however long its longest clip is.
+  for (let seconds = duration.min; seconds <= duration.max; seconds += Math.max(1, duration.step)) out.push(seconds);
   return out;
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { planTemplate } from "./templates.js";
 import { drawPerson, seededRandom, varietyLine } from "./variety.js";
 
 describe("variety", () => {
@@ -19,6 +20,18 @@ describe("variety", () => {
     const line = varietyLine({ format: "influencer", seed: "x", hasPresenter: true });
     expect(line).not.toContain("the influencer is");
     expect(line).toContain("routine:");
+  });
+  it("a brief that tells a story gets no second one: only a name and a look for a person it leaves unnamed", () => {
+    const line = varietyLine({ format: "short-story", seed: "x", brief: "An old fisherman teaches a heron to wait with him." });
+    expect(line).not.toMatch(/premise|place:|Drawn for this/);
+    expect(line).toMatch(/^If the brief gives its main person no name or look, and they are a person, use this one: \w+, (?:woman|man), [^.]+\. Otherwise leave this out\.$/);
+    // Their clothes are the story's to choose.
+    expect(line).not.toMatch(/sweater|jacket|hoodie|shirt|turtleneck|top|crewneck/);
+    expect(varietyLine({ format: "short-story", seed: "x", brief: "An old fisherman teaches a heron to wait with him.", hasPresenter: true })).toBe("");
+  });
+  it("a theme, or the format's own example sent as it stands, leaves the film open and is drawn for", () => {
+    for (const brief of ["a sad robot", planTemplate("short-story")!.idea]) expect(varietyLine({ format: "short-story", seed: "x", brief }), brief).toContain("premise:");
+    for (const format of ["explainer", "product-demo", null]) expect(varietyLine({ format, seed: "x", brief: "How bread is made, from the field to the loaf." })).toBe("");
   });
   it("tells the planner to keep what the brief states", () => {
     expect(varietyLine({ format: "short-story", seed: "x" })).toContain("follow the brief");

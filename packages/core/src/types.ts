@@ -52,7 +52,7 @@ export type ProjectWorld = {
   /** Cast and style chosen once for the project; shots copy them and show when they differ. */
   defaults?: { references: ReferenceUse[]; stylePresetId: string | null };
   /** A pasted script kept as written, its length, and per-shot timing notes by shot id. */
-  script?: { text: string; scriptSec: number | null; notes: Record<string, string> };
+  script?: { text: string; scriptSec: number | null; notes: Record<string, string>; /** Which scene or paragraph of the text each shot was made from, by shot id, counted from 0. */ madeFrom?: Record<string, number> };
   /** Continue joins the person chose to keep despite a measured jump, as `shotId:takeId`. */
   keptJoins?: string[];
   sceneNotes?: Record<string, { summary: string; places: Array<{ name: string; what: string }> }>;

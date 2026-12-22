@@ -18,7 +18,14 @@ export function setRatesKeySource(dataDir: string, source: RatesKeySource): void
 
 const memo = new Map<string, CacheFile>();
 const pending = new Map<string, Promise<RateTable>>();
-type CacheFile = { version: 2; fetchedAt: string; rates: RateTable };
+/** `live` says whether the prices came from the real providers or from the stand-ins a demo runs on. A file without it is older. */
+type CacheFile = { version: 2; fetchedAt: string; live?: boolean; rates: RateTable };
+
+/**
+ * Whether saved prices are the ones this run charges by. A demo and a real run can share a data folder: a demo's prices, read
+ * by a real run for the rest of the day, left its paid calls with no price or a wrong one.
+ */
+const fitsThisRun = (saved: { live?: unknown }): boolean => typeof saved.live !== "boolean" || saved.live === liveProviderAllowed();
 
 function cachePath(dataDir: string): string {
   return join(dataDir, "rates-cache.json");
@@ -43,8 +50,8 @@ export function readRatesCache(dataDir: string): CacheFile | null {
   const path = cachePath(dataDir);
   if (!existsSync(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown; fetchedAt?: unknown; rates?: unknown };
-    if (parsed.version !== 2 || typeof parsed.fetchedAt !== "string") return null;
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown; fetchedAt?: unknown; live?: unknown; rates?: unknown };
+    if (parsed.version !== 2 || typeof parsed.fetchedAt !== "string" || !fitsThisRun(parsed)) return null;
     const rates = asTable(parsed.rates);
     if (!rates) return null;
     return { version: 2, fetchedAt: parsed.fetchedAt, rates };
@@ -64,7 +71,7 @@ export function clearRatesCache(dataDir: string): void {
 
 export function writeRatesCache(dataDir: string, rates: RateTable, at = new Date().toISOString()): CacheFile {
   mkdirSync(dataDir, { recursive: true });
-  const stored: CacheFile = { version: 2, fetchedAt: at, rates };
+  const stored: CacheFile = { version: 2, fetchedAt: at, live: liveProviderAllowed(), rates };
   writeFileSync(cachePath(dataDir), `${JSON.stringify(stored)}\n`);
   memo.set(dataDir, stored);
   return stored;
@@ -136,7 +143,7 @@ export async function refreshRatesCache(dataDir: string, clients: ProviderClient
   }
   // An incomplete table is stamped as already old enough to retry in five minutes.
   const fetchedAt = new Date(complete ? Date.now() : Date.now() - DAY_MS + RETRY_MS).toISOString();
-  const stored: CacheFile = { version: 2, fetchedAt, rates };
+  const stored: CacheFile = { version: 2, fetchedAt, live: liveProviderAllowed(), rates };
   await mkdir(dataDir, { recursive: true });
   const temporary = `${cachePath(dataDir)}.${process.pid}.part`;
   await writeFile(temporary, `${JSON.stringify(stored)}\n`); await rename(temporary, cachePath(dataDir));
@@ -150,7 +157,7 @@ export async function loadRates(dataDir: string, clients: ProviderClient[] = [])
     try {
       const parsed = JSON.parse(await readFile(cachePath(dataDir), "utf8")) as CacheFile;
       const rates = asTable(parsed.rates);
-      if (parsed.version === 2 && typeof parsed.fetchedAt === "string" && rates) { cached = { ...parsed, rates }; memo.set(dataDir, cached); }
+      if (parsed.version === 2 && typeof parsed.fetchedAt === "string" && rates && fitsThisRun(parsed)) { cached = { ...parsed, rates }; memo.set(dataDir, cached); }
     } catch { /* No usable cached catalog rates. */ }
   }
   const age = cached ? Date.now() - Date.parse(cached.fetchedAt) : Infinity;

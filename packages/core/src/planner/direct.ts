@@ -6,6 +6,9 @@ import type { ProjectScene } from "./world.js";
 import { fitDurationToModel } from "./fit.js";
 import { briefTone, presenterFormat, speechSeconds, type BriefTone } from "./templates.js";
 import { sidesByShot, spatialFaults, type PlannedLayout } from "./spatial.js";
+import { BEAT_SEC, beatSeconds } from "./beats.js";
+import { styleCameras, styleProfile } from "../styles/profile.js";
+import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { cameraMoves, castByWords, coherentShots, FALL, fillsFrame, KNEES, overShoulderLine, planPeople, presence, speakersOf, withoutOffScreen, withoutStillCamera } from "./coherence.js";
 
 /**
@@ -42,40 +45,51 @@ export type DirectionContext = {
   who?: People;
   /** Words a second the short's own voices speak at, once one is made: a spoken shot is sized to it. */
   pace?: number | null;
+  /** The film's style pack: what its medium draws well, and how long an action takes to read in it. */
+  stylePackId?: string | null;
 };
 
+/**
+ * One line for each thing the checks below hold a plan to, with its reason, so a planner can judge the case in front of it. How
+ * a film is built (a moment to a shot, sizes, cuts, sides, lengths) is told once, in `storyboard.ts`, and not again here.
+ */
 const RULE = {
-  lead: " Direct it like a film a camera can shoot. Say how the camera frames and moves, never what films it: the camera is never in the picture.",
-  feeling: " Actions, not feelings: never name a feeling or a thought (defiant, vulnerable, hopeful, raw emotion, processing the news); show it as one thing done with the body, a prop or the place (she folds the napkin twice and pockets it; he kicks the tyre).",
-  micro: " No small face acting: no tears, trembling, glistening or reddening eyes, twitches, swallows or lists of small facial moves; one clear move per shot that reads from across a room (a head turn, a step, putting something down).",
-  portrait: " Scenes, not portraits: most shots show people doing something in the place, together or with a prop; at most one face close-up in every three shots and never two in a row; nobody just stands and reacts.",
-  pace: " Pace by content: a silent reaction lasts 2 to 3 seconds, an empty establishing shot 3 to 4, a spoken line as long as it takes to say plus a beat, and no shot outlasts its action; vary the lengths. Do not write slow or slowly unless the brief asks for it.",
-  place: " One place: a short set in one place has one fixed layout (what stands frame-left, frame-right and behind), written once in the top-level scene and true in every shot, close shots included.",
-  sign: " Nothing written is shown: no names, signs, logos, labels or lettering on anything, quoted or not; describe the object instead (a red taco truck).",
-  eyeline: " Eyelines: in every shot say where each person looks, from the fixed screen direction: someone frame-right looks camera-left at the person frame-left, also in their close shots; nobody looks into the lens unless they speak to the viewer.",
-  touch: " Touch stays wide and simple: a handshake, a hug or held hands is one contact in a wide or medium shot with a still camera, never the detail of a close shot.",
-  lines: " Spoken lines sound said, not written: plain words, the way this person talks; the picture carries the feeling.",
-  lens: " Someone who speaks to the camera is the exception to both: say how the line is delivered as a process (what sets it off, the body first, the face last and held back) and give them one or two small behaviours, such as a half laugh or a glance at what they hold.",
-  clock: " No clock on a person: write what they do and how, in order; seconds belong to the shot's length and the camera move, never to an action (not: holds it for two seconds). Say where someone is once, not again in motion, blocking and endState.",
-  purpose: " Every shot has a purpose: say it in purpose, and cut a shot that has none.",
-  space: " Keep the line: everyone keeps the side of the frame the layout gives them in every shot of a place, wide or close, and stands on the side of the prop they belong to; people who talk face each other (whoever is frame-left looks, turns and steps camera-right, whoever is frame-right camera-left), also in their own close shots; a shot over someone's shoulder has that shoulder on their own side. Nobody changes side unless a shot shows them walk past the other or swap places, and the new sides then hold.",
-  cast: " Everyone who speaks or is seen is a character: list them in characters with a look of their own and in the cast of every shot they are in, however late they enter. Nobody is an identical twin or a lookalike of someone else: give them a different look.",
-  move: " A still camera suits a gag or a line, but a film of only still shots is a slideshow: in a short of more than six shots, at least one shot in six has one simple camera move that follows an action (an entrance, a walk, a reveal).",
-  stunt: " No whole-body stunts: no full spins, flips or cartwheels, and nobody drops, collapses or falls unless the shot uses the fall recipe; plan a smaller move instead (a half turn, a stagger, kneeling down).",
+  lead: "Say how the camera frames and moves, never what films it: the camera is never in the picture.",
+  feeling: "Show a feeling as something done with the body, a prop or the place (she folds the napkin twice and pockets it; he kicks the tyre), and never name it: a model cannot film defiance or raw emotion.",
+  micro: "In this medium a face is played from across a room: one clear move in a shot (a head turn, a step, putting something down). Tears, trembling, twitches, swallows and lists of small facial moves come out wrong.",
+  portrait: "Most shots show people doing something in the place, together or with a prop. At most one face close-up in every three shots, never two in a row, and nobody just stands and reacts.",
+  slow: "Write slow or slowly only when the film wants slow motion: the video model plays it as slow motion.",
+  sign: "Nothing written is shown, because the models misspell it: describe a sign, label or logo by its shape and colour (a red taco truck).",
+  eyeline: "In every shot say where each person looks. Someone frame-right looks camera-left at the person frame-left, in their close shots too, and nobody looks into the lens unless they speak to the viewer.",
+  touch: "A touch is one contact (a handshake, a hug, held hands) in a wide or medium shot with a still camera, never the detail of a close shot.",
+  lens: "For someone who speaks to the camera, say how the line is delivered as a process (what sets it off, the body first, the face last and held back), with one or two small behaviours, such as a half laugh or a glance at what they hold.",
+  clock: "Seconds belong to the shot's length and the camera move, never to what a person does (not: holds it for two seconds).",
+  space: "People who talk face each other: whoever is frame-left looks, turns and steps camera-right, whoever is frame-right camera-left. A shot over someone's shoulder has that shoulder on their own side. Nobody changes side unless a shot shows them walk past the other or swap places, and the new sides then hold.",
+  twin: "Nobody is an identical twin or a lookalike of someone else.",
+  move: "A still camera suits a gag or a line. In a film of more than six shots, at least one in six has one simple camera move that follows an action (an entrance, a walk, a reveal).",
+  stunt: "A whole-body stunt (a flip, a full spin, a drop to the knees, a collapse) warps in this medium: plan a smaller move, such as a half turn, a stagger or kneeling down, or give the shot the fall recipe.",
 } as const;
 
 /**
- * What the planner is told, and every line has a check below. A format with a presenter, a product or a track keeps its own
- * framing and pace rules, so the lines about portraits, eyelines and pace are left to it.
+ * What the planner is told about directing this film, line by line, and every line has a check below. A format with a
+ * presenter or a track keeps its own framing and pace rules. A medium that draws its faces and its big moves well is not told
+ * the limits of footage (`StyleProfile`).
  */
-export function directionRules(style: { format?: string | null } = {}): string {
+export function directionLines(style: { format?: string | null; stylePackId?: string | null } = {}): string[] {
   const story = STORY_FORMATS.has(style.format ?? "");
-  const paced = style.format !== "music-video";
-  return [RULE.lead, RULE.feeling, RULE.micro, presenterFormat(style.format) ? RULE.lens : "", RULE.clock, story ? RULE.portrait : "", paced ? RULE.pace : "", RULE.place, RULE.sign, story ? RULE.eyeline : "", RULE.space, RULE.touch, RULE.stunt, story ? RULE.move : "", RULE.cast, RULE.lines, RULE.purpose].join("");
+  const medium = styleProfile(style.stylePackId);
+  return [
+    RULE.lead, RULE.feeling, medium.drawnFaces ? "" : RULE.micro, presenterFormat(style.format) ? RULE.lens : "", RULE.clock,
+    story && !medium.drawnFaces ? RULE.portrait : "", style.format !== "music-video" ? RULE.slow : "", RULE.sign, story ? RULE.eyeline : "", RULE.space, RULE.touch,
+    medium.bigMoves ? "" : RULE.stunt, story ? RULE.move : "", RULE.twin,
+  ].filter(Boolean);
 }
 
-/** The same rule for the fields Riff fills in on a pasted script, whose words stay as written. */
-export const FILMABLE_FIELDS = "In the fields you fill, write only what a camera can film: actions, not feelings; no tears, trembling or lists of small facial moves; no words to be shown in the picture.";
+/** The same rules, in a line, for the fields the planner fills beside a pasted script, whose words stay as written. */
+export function filmableFields(stylePackId?: string | null): string {
+  const faces = styleProfile(stylePackId).drawnFaces ? "" : " no tears, trembling or lists of small facial moves;";
+  return `In the fields you fill, write only what a camera can film: actions, not feelings;${faces} no words to be shown in the picture.`;
+}
 
 const STORY_FORMATS = new Set(["", "short-story"]);
 const isStory = (ctx: DirectionContext) => STORY_FORMATS.has(ctx.format ?? "");
@@ -161,7 +175,7 @@ const upperFirst = (text: string) => (text ? text[0]!.toUpperCase() + text.slice
  * forward with barely controlled anger" keeps "eyes fixed forward"); a part that is only a feeling or a small facial move
  * goes whole. Quoted lines are never touched. Returns null when nothing a camera can film would be left.
  */
-function filmable(text: string): string | null {
+function filmable(text: string, opts: { /** A medium that draws its faces keeps what they do. */ faces?: boolean; /** The fewest letters worth keeping. */ least?: number } = {}): string | null {
   const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
   const kept: string[] = [];
   for (const sentence of sentences) {
@@ -175,14 +189,14 @@ function filmable(text: string): string | null {
       clause = clause.trim();
       // A word taken out never leaves a joining word hanging ("warmly and", "with").
       clause = clause.replace(/\s+(?:and|or|but|yet|with|while|as|in|of|to)\s*$/i, "").replace(/^(?:and|or|but|with)\s*$/i, "").replace(/\b(and|or)\s+(?=(?:and|or)\b)/gi, "").trim();
-      if (!clause || FEELING.test(clause) || MICRO.test(clause)) continue;
+      if (!clause || FEELING.test(clause) || (!opts.faces && MICRO.test(clause))) continue;
       good.push(clause);
     }
     // A sentence that opens on "then ..." after its start was cut reads as a fragment: the "then" goes.
     if (good.length) kept.push(`${upperFirst(good.join(", ").replace(/^(?:and |then |and then )/i, ""))}${end}`);
   }
   const out = tidy(kept.join(" "));
-  return out.replace(/[^A-Za-z]/g, "").length >= 12 ? out : null;
+  return out.replace(/[^A-Za-z]/g, "").length >= (opts.least ?? 12) ? out : null;
 }
 
 /** A clock on what a person does: "for two seconds", "after three seconds", "at the 2-second mark". */
@@ -219,14 +233,29 @@ function deliveryFor(shot: PlannedShot, ctx: DirectionContext): string {
 
 const faceParts = (text: string) => new Set([...text.matchAll(every(FACE_PART))].map((m) => m[1]!.toLowerCase().replace(/s$/, ""))).size;
 const unquoted = (text: string) => text.replace(/["“][^"”\n]*["”]/g, " ");
-const WORD_FIELDS = ["prompt", "motion", "blocking", "endState", "visual"] as const;
-type WordField = (typeof WORD_FIELDS)[number];
-/** On a script the prompt is the person's own words. */
-const fieldsOf = (ctx: DirectionContext): readonly WordField[] => (ctx.keepWords ? WORD_FIELDS.filter((key) => key !== "prompt") : WORD_FIELDS);
-const wordsOf = (shot: PlannedShot, ctx: DirectionContext) => fieldsOf(ctx).map((key) => unquoted(shot[key] ?? "")).join(" ");
+/** Every piece of a shot the checks read and may rewrite. On a script the prompt is the person's own words. */
+const piecesOf = (shot: PlannedShot, ctx: DirectionContext): WordPiece[] => wordPieces(shot).filter((piece) => pieceText(shot, piece) && (piece !== "prompt" || !ctx.keepWords));
+const wordsOf = (shot: PlannedShot, ctx: DirectionContext) => piecesOf(shot, ctx).map((piece) => unquoted(pieceText(shot, piece))).join(" ");
+/** Rewrites every piece a fix may touch. True when anything changed. A piece whose rewrite is null is taken out, except the prompt. */
+function rewrite(shot: PlannedShot, ctx: DirectionContext, change: (text: string, piece: WordPiece) => string | null): boolean {
+  let changed = false;
+  for (const piece of piecesOf(shot, ctx)) {
+    const text = pieceText(shot, piece);
+    const next = change(text, piece);
+    if (next === text || (next === null && piece === "prompt")) continue;
+    setPiece(shot, piece, next ?? "");
+    changed = true;
+  }
+  if (changed) settleBeats(shot);
+  return changed;
+}
 
-/** A script asks for what it asks for; a track, a thriller and a brief that says so keep their slow moves. */
-const keepsSlow = (ctx: DirectionContext) => Boolean(ctx.keepWords) || Boolean(ctx.keepLengths) || ctx.format === "music-video" || ctx.genre === "thriller" || ASKS_SLOW.test(ctx.brief);
+/** A script asks for what it asks for; a track, a thriller, a brief that says so and a medium that moves gently keep their slow moves. */
+const keepsSlow = (ctx: DirectionContext) => Boolean(ctx.keepWords) || Boolean(ctx.keepLengths) || ctx.format === "music-video" || ctx.genre === "thriller" || styleProfile(ctx.stylePackId).beatSec > BEAT_SEC || ASKS_SLOW.test(ctx.brief);
+/** A clause where someone moves slowly. A slow camera move is only a camera move, and keeps its pace. */
+const slowClause = (clause: string) => !/["“”]/.test(clause) && !CAMERA_CLAUSE.test(clause) && SLOW.test(clause);
+const saysSlow = (text: string) => text.split(/(?<=[.;!?,])\s+/).some(slowClause);
+const withoutSlow = (text: string) => upperFirst(tidy(text.split(/(?<=[.;!?,])\s+/).map((clause) => (slowClause(clause) ? clause.replace(every(SLOW), "") : clause)).join(" ")));
 
 const LENS_LOOK = /\b(?:facing|faces|looking|looks|stares?|staring)\s+(?:straight |directly )?(?:at |into |to |toward |towards )?(?:the )?(?:camera|lens)\b(?![- ](?:left|right))/i;
 
@@ -248,17 +277,25 @@ function eyelineProblem(shot: PlannedShot, where: Map<string, "left" | "right">)
   return LENS_LOOK.test(text) ? `Looks into the lens; ${people(shot)[0]} should look camera-${line.want}, toward ${line.other}.` : null;
 }
 
-/** The length a shot's content asks for, or null when the checks have no view. Fitted to the model by the caller. */
-function contentLength(shot: PlannedShot, pace?: number | null): number | null {
-  const speech = speechSeconds(shot.dialogue ?? [], pace);
-  if (speech) return speech + 1;
-  if (isFaceClose(shot)) return 3;
-  if (!people(shot).length && shot.cast !== undefined) return shot.shotType && WIDE_TYPES.has(shot.shotType) ? 4 : null;
-  return 5;
+/**
+ * The length a shot's content asks for, or null when the checks have no view. Fitted to the model by the caller. A picture is
+ * held as long as its medium holds one: a watercolour's silent moment is longer than a phone clip's, and a shot with several
+ * actions lasts as long as they take to read.
+ */
+function contentLength(shot: PlannedShot, ctx: DirectionContext): number | null {
+  const beat = styleProfile(ctx.stylePackId).beatSec;
+  const held = (seconds: number) => Math.round((seconds * beat) / BEAT_SEC);
+  const acts = beatSeconds(shot.beats, beat);
+  const speech = speechSeconds(shot.dialogue ?? [], ctx.pace);
+  if (speech) return Math.max(speech + 1, acts);
+  if (isFaceClose(shot)) return Math.max(held(3), acts);
+  if (!people(shot).length && shot.cast !== undefined) return shot.shotType && WIDE_TYPES.has(shot.shotType) ? Math.max(held(4), acts) : null;
+  return Math.max(held(5), acts && acts + 1);
 }
 
+/** A shot longer than what happens in it, brought down to that. A film that is meant to be slow holds its pictures as planned. */
 function pacedLength(shot: PlannedShot, ctx: DirectionContext): number {
-  const wanted = contentLength(shot, ctx.pace);
+  const wanted = keepsSlow(ctx) ? null : contentLength(shot, ctx);
   if (wanted === null || wanted >= shot.durationSec) return shot.durationSec;
   const fitted = ctx.limits ? fitDurationToModel(wanted, ctx.limits) : wanted;
   return Math.min(shot.durationSec, fitted);
@@ -275,11 +312,14 @@ function extraPortraits(shots: readonly PlannedShot[]): number[] {
   return extra;
 }
 
+/**
+ * Of the shots where someone speaks, the ones that show the speaker alone: a conversation filmed one face at a time. A shot
+ * where nobody speaks is no part of it: someone landing, running or fighting alone in frame is how action is shown.
+ */
 function aloneCount(shots: readonly PlannedShot[]): { alone: number[]; withPeople: number; names: Set<string> } {
   const names = new Set(shots.flatMap((shot) => people(shot)));
-  const withPeople = shots.filter((shot) => people(shot).length > 0).length;
-  const alone = shots.flatMap((shot, i) => (people(shot).length === 1 ? [i] : []));
-  return { alone, withPeople, names };
+  const talking = shots.flatMap((shot, i) => (people(shot).length > 0 && shot.dialogue?.some((row) => row.line.trim()) ? [i] : []));
+  return { alone: talking.filter((i) => people(shots[i]!).length === 1), withPeople: talking.length, names };
 }
 
 const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -298,8 +338,9 @@ const TWIN_OF = /\s*,?\s*(?:who (?:is|looks) )?(?:identical to|the spitting imag
 const SPIN = /\b(?:rotat\w+|spins?|spinning|twirls?|turns?|whirls?|pirouettes?)\b[^,.;]*?\b(?:360|full[- ](?:circle|turn|spin|rotation)|complete (?:turn|spin|rotation|circle)|all the way (?:a)?round)\b[^,.;]*/i;
 const FLIP = /\b(?:backflips?|cartwheels?|somersaults?|handstands?|flips? (?:over|through the air))\b/i;
 
-/** A whole-body move a video model warps, or null. A fall staged by the fall recipe is the one way a fall is planned. */
+/** A whole-body move this medium warps, or null. A fall staged by the fall recipe is the one way a fall is planned. */
 function stunt(shot: PlannedShot, ctx: DirectionContext): string | null {
+  if (styleProfile(ctx.stylePackId).bigMoves) return null;
   const text = wordsOf(shot, ctx);
   if (SPIN.test(text)) return "A full spin: plan a half turn instead.";
   if (FLIP.test(text)) return "A flip or cartwheel: plan a smaller move.";
@@ -320,7 +361,7 @@ function stillShort(shots: readonly PlannedShot[], ctx: DirectionContext): numbe
 /** Why a shot is in the film, from its line or its action, when nobody wrote one. */
 function purposeOf(shot: PlannedShot): string {
   const line = shot.dialogue?.[0];
-  const text = (line ? `${line.who}: ${line.line}` : (shot.motion ?? shot.prompt).split(/(?<=[.!?])\s+/)[0] ?? "").replace(/\s+/g, " ").trim();
+  const text = (line ? `${line.who}: ${line.line}` : (actionWords(shot) || shot.prompt).split(/(?<=[.!?])\s+/)[0] ?? "").replace(/\s+/g, " ").trim();
   return clipText(text, 80);
 }
 
@@ -333,30 +374,32 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
   // Who is in each frame is read from the words, so a cast a fix or the planner padded does not change a count.
   const view = shots.map((shot) => ({ ...shot, cast: castByWords(shot, names) }));
   const walk = sidesByShot(view, { names, layout: ctx.layout, scene: ctx.scene });
-  const extra = story ? new Set(extraPortraits(view)) : new Set<number>();
+  const { drawnFaces } = styleProfile(ctx.stylePackId);
+  const extra = story && !drawnFaces ? new Set(extraPortraits(view)) : new Set<number>();
   shots.forEach((shot, i) => {
     const n = i + 1;
     const words = wordsOf(shot, ctx);
+    const action = unquoted(actionWords(shot));
     const lens = toLens(shot, ctx);
     const feeling = lens ? null : FEELING.exec(words) ?? FEELING_WORD.exec(words);
     if (feeling) out.push({ shot: n, kind: "feeling", problem: `Names a feeling ("${feeling[0].trim()}") instead of something done: write one action with the body, a prop or the place.` });
-    const micro = lens ? null : MICRO.exec(words);
-    if (fieldsOf(ctx).some((key) => shot[key] && hasClock(shot[key]!))) out.push({ shot: n, kind: "clock", problem: "Puts a clock on what a person does: say what they do and how, in order; the shot's length carries the timing." });
+    const micro = lens || drawnFaces ? null : MICRO.exec(words);
+    if (piecesOf(shot, ctx).some((piece) => hasClock(pieceText(shot, piece)))) out.push({ shot: n, kind: "clock", problem: "Puts a clock on what a person does: say what they do and how, in order; the shot's length carries the timing." });
     if (shot.dialogue?.some((row) => row.line.trim() && !row.delivery?.trim())) out.push({ shot: n, kind: "delivery", problem: "A spoken line does not say how it is delivered." });
     if (micro) out.push({ shot: n, kind: "micro", problem: `Asks for small face acting ("${micro[0].trim()}"): use one clear move that reads from across a room.` });
-    else if (!lens && faceParts(unquoted(shot.motion ?? "")) >= 3) out.push({ shot: n, kind: "micro", problem: "Lists several small facial moves: keep one clear move." });
+    else if (!lens && !drawnFaces && faceParts(action) >= 3) out.push({ shot: n, kind: "micro", problem: "Lists several small facial moves: keep one clear move." });
     if (!ctx.keepWords && shownWords(shot.prompt).length) out.push({ shot: n, kind: "sign", problem: "Asks for words to be shown in the picture: describe the object instead." });
-    if (!keepsSlow(ctx) && SLOW.test(`${words} ${shot.cameraMotion ?? ""}`)) out.push({ shot: n, kind: "slow", problem: "Says slow or slowly, which the brief did not ask for." });
+    if (!keepsSlow(ctx) && piecesOf(shot, ctx).some((piece) => saysSlow(pieceText(shot, piece)))) out.push({ shot: n, kind: "slow", problem: "Has someone move slowly, which the brief did not ask for: it plays as slow motion." });
     if (extra.has(i)) out.push({ shot: n, kind: "portrait", problem: "Another face close-up: at most one in three shots. Show the person doing something in the place, or both people." });
-    const contacts = [...unquoted(`${shot.prompt} ${shot.motion ?? ""}`).matchAll(every(CONTACT))].length;
-    const moves = [...unquoted(shot.motion ?? "").matchAll(every(CONTACT))].length;
+    const contacts = [...`${unquoted(shot.prompt)} ${action}`.matchAll(every(CONTACT))].length;
+    const moves = [...action.matchAll(every(CONTACT))].length;
     if (contacts && isClose(shot)) out.push({ shot: n, kind: "touch", problem: "People touch in a close shot: stage the contact in a wide or medium shot." });
     else if (moves > 1) out.push({ shot: n, kind: "touch", problem: "Several touches in one shot: keep one simple contact." });
     if (story) { const problem = eyelineProblem(view[i]!, walk[i]!.sides); if (problem) out.push({ shot: n, kind: "eyeline", problem }); }
     const stunted = stunt(shot, ctx);
     if (stunted) out.push({ shot: n, kind: "stunt", problem: stunted });
     if (!ctx.keepWords) {
-      if (TWIN.test(unquoted(`${shot.prompt} ${shot.motion ?? ""}`))) out.push({ shot: n, kind: "twin", problem: "Asks for someone identical to another person, which a model cannot keep: give them a look of their own." });
+      if (TWIN.test(`${unquoted(shot.prompt)} ${action}`)) out.push({ shot: n, kind: "twin", problem: "Asks for someone identical to another person, which a model cannot keep: give them a look of their own." });
       const missing = view[i]!.cast.filter((name) => !people(shot).some((row) => row.toLowerCase() === name.toLowerCase()));
       if (missing.length) out.push({ shot: n, kind: "cast", problem: `${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} in this shot but not in its cast.` });
       const kept = people(shot).filter((name) => !view[i]!.cast.some((row) => row.toLowerCase() === name.toLowerCase()));
@@ -366,9 +409,10 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
   });
   // Where everyone stands, against the place's spatial plan: said to the review in its own words.
   for (const fault of spatialFaults(shots, { names, layout: ctx.layout, scene: ctx.scene })) out.push({ shot: fault.shot, kind: fault.kind === "facing" ? "facing" : "side", problem: fault.problem });
-  if (story) {
+  // Who a script's shots show is the writer's to say.
+  if (story && !ctx.keepWords) {
     const { alone, withPeople, names } = aloneCount(view);
-    if (names.size >= 2 && alone.length > withPeople / 2) out.push({ shot: 0, kind: "alone", problem: `${alone.length} of ${withPeople} shots show one person alone (shots ${alone.map((i) => i + 1).join(", ")}): put the listener in frame from behind, or show both people.` });
+    if (names.size >= 2 && alone.length > withPeople / 2) out.push({ shot: 0, kind: "alone", problem: `${alone.length} of ${withPeople} talking shots show the speaker alone (shots ${alone.map((i) => i + 1).join(", ")}): put the listener in frame from behind, or show both people.` });
   }
   // A format watched in a feed opens on the voice: its first line is in its first shot.
   if (presenterFormat(ctx.format) && !ctx.keepWords && shots.length > 1 && !shots[0]!.dialogue?.some((row) => row.line.trim()) && shots.slice(1).some((shot) => shot.dialogue?.some((row) => row.line.trim()))) out.push({ shot: 1, kind: "hook", problem: "The first shot is silent: the hook is the first spoken line, said in the first shot within its first second." });
@@ -395,17 +439,12 @@ const toMedium = (text: string) => text
 export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: DirectionContext): { shots: T[]; fixes: DirectionLint[]; /** People the plan uses but never listed, each with a look. */ characters: PlannedCharacter[] } {
   const fixes: DirectionLint[] = [];
   const story = isStory(ctx);
-  const fields = fieldsOf(ctx);
+  const { drawnFaces } = styleProfile(ctx.stylePackId);
   const next = shots.map((shot) => ({ ...shot }));
   const note = (i: number, kind: DirectionKind, problem: string) => { fixes.push({ shot: i + 1, kind, problem }); };
 
   next.forEach((shot, i) => {
-    let signs = false;
-    for (const key of fields) {
-      const clean = shot[key] ? withoutShownWords(shot[key]!) : "";
-      if (shot[key] && clean !== shot[key]) { shot[key] = clean; signs = true; }
-    }
-    if (signs) note(i, "sign", "Took out words that were to be shown in the picture.");
+    if (rewrite(shot, ctx, withoutShownWords)) note(i, "sign", "Took out words that were to be shown in the picture.");
     // A person the user gave a picture looks like it: words that dress or restyle them go, unless the brief asked for a
     // change. A script's words are the writer's and stay.
     if (ctx.who && !ctx.keepWords && !asksForLook(ctx.brief)) {
@@ -413,48 +452,25 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
       if (plain) { Object.assign(shot, plain); note(i, "look", "Took out clothes and looks for a person with a picture: the picture sets them."); }
     }
     // A clock on what a person does goes; the camera and the shot keep their seconds.
-    {
-      let timed = false;
-      for (const key of fields) {
-        const text = shot[key];
-        if (!text || !hasClock(text)) continue;
-        const clean = withoutClock(text);
-        if (clean && clean !== text) { shot[key] = upperFirst(clean); timed = true; }
-      }
-      if (timed) note(i, "clock", "Took the seconds off what a person does: the shot's length and the camera carry the timing.");
-    }
+    if (rewrite(shot, ctx, (text) => (hasClock(text) ? upperFirst(withoutClock(text)) || text : text))) note(i, "clock", "Took the seconds off what a person does: the shot's length and the camera carry the timing.");
     // Every spoken line says how it is said. The line itself is never touched.
     if (shot.dialogue?.some((row) => row.line.trim() && !row.delivery?.trim())) {
       shot.dialogue = shot.dialogue.map((row) => (row.line.trim() && !row.delivery?.trim() ? { ...row, delivery: deliveryFor(shot, ctx) } : row));
       note(i, "delivery", "Said how each line is delivered.");
     }
-    for (const key of toLens(shot, ctx) ? [] : fields) {
-      const text = shot[key];
-      if (!text) continue;
-      const bare = unquoted(text);
-      if (!FEELING.test(bare) && !FEELING_WORD.test(bare) && !MICRO.test(bare)) continue;
-      const kind: DirectionKind = MICRO.test(bare) ? "micro" : "feeling";
-      const clean = filmable(text);
-      if (clean) shot[key] = clean;
-      else if (key === "prompt") continue;
-      else delete shot[key];
-      note(i, kind, kind === "micro" ? "Took out small face acting." : "Took out feeling words.");
+    if (!toLens(shot, ctx)) {
+      rewrite(shot, ctx, (text, piece) => {
+        const bare = unquoted(text);
+        const small = !drawnFaces && MICRO.test(bare);
+        if (!small && !FEELING.test(bare) && !FEELING_WORD.test(bare)) return text;
+        const clean = filmable(text, { faces: drawnFaces, ...(piece.startsWith("beat:") ? { least: 6 } : {}) });
+        if (clean !== null || piece !== "prompt") note(i, small ? "micro" : "feeling", small ? "Took out small face acting." : "Took out feeling words.");
+        return clean;
+      });
+      // An action that is a list of small facial moves keeps the first.
+      if (!drawnFaces && rewrite(shot, ctx, (text, piece) => ((piece === "motion" || piece.startsWith("beat:")) && faceParts(unquoted(text)) >= 3 ? `${text.split(/[,;]\s+|\.\s+/)[0]!.replace(/[.\s]+$/, "")}.` : text))) note(i, "micro", "Kept one move in place of several small facial ones.");
     }
-    if (!toLens(shot, ctx) && shot.motion && faceParts(unquoted(shot.motion)) >= 3) {
-      shot.motion = `${shot.motion.split(/[,;]\s+|\.\s+/)[0]!.replace(/[.\s]+$/, "")}.`;
-      note(i, "micro", "Kept one move in place of several small facial ones.");
-    }
-    if (!keepsSlow(ctx)) {
-      let changed = false;
-      for (const key of fields) {
-        const text = shot[key];
-        if (!text || !SLOW.test(unquoted(text))) continue;
-        shot[key] = upperFirst(tidy(text.replace(/(["“][^"”\n]*["”])|\s*\b(?:very |ever so )?slow(?:ly)?\b(?![- ]mo)/gi, (all, quote: string | undefined) => quote ?? "")));
-        changed = true;
-      }
-      if (shot.cameraMotion && SLOW.test(shot.cameraMotion)) { shot.cameraMotion = tidy(shot.cameraMotion.replace(every(SLOW), "")); changed = true; }
-      if (changed) note(i, "slow", "Took out slow and slowly.");
-    }
+    if (!keepsSlow(ctx) && rewrite(shot, ctx, (text) => (saysSlow(text) ? withoutSlow(text) : text))) note(i, "slow", "Took out slow and slowly from what people do.");
   });
 
   // Everyone who speaks or is seen is in the cast, and a person nobody listed becomes a character with a look of their own.
@@ -490,25 +506,23 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
 
   next.forEach((shot, i) => {
     if (!stunt(shot, ctx)) return;
-    let changed = false;
-    for (const key of fields) {
-      const text = shot[key];
-      if (!text) continue;
-      let out = text.replace(every(SPIN), "turns halfway and back");
-      if (shot.recipe !== "fall") out = out.replace(new RegExp(KNEES.source, "giu"), (_all, name: string | undefined, whose: string | undefined) => (name ? `${name} kneels down` : whose ? `${whose === "her" ? "She" : whose === "his" ? "He" : "They"} kneels down`.replace("They kneels", "They kneel") : "kneels down"));
-      if (out !== text) { shot[key] = tidy(out); changed = true; }
-    }
+    let changed = rewrite(shot, ctx, (text) => {
+      const out = text.replace(every(SPIN), "turns halfway and back");
+      if (shot.recipe === "fall") return tidy(out);
+      return tidy(out.replace(new RegExp(KNEES.source, "giu"), (_all, name: string | undefined, whose: string | undefined) => (name ? `${name} kneels down` : whose ? `${whose === "her" ? "She" : whose === "his" ? "He" : "They"} kneels down`.replace("They kneels", "They kneel") : "kneels down")));
+    });
     // What is left is a real fall: the fall recipe is how one is staged.
     if (stunt(shot, ctx) && !shot.recipe && FALL.test(wordsOf(shot, ctx)) && recipeById("fall")) { shot.recipe = "fall"; changed = true; }
     if (changed) note(i, "stunt", "Made a whole-body stunt a smaller move, or staged it as a fall.");
   });
 
-  if (story) {
+  if (story && !drawnFaces) {
     for (const i of extraPortraits(next)) {
       const shot = next[i]!;
       // Words that fill the frame with a face and cannot be rewritten (a script's, or a phrasing the rewrite does not know)
       // leave the shot as it is: a medium shot whose words are a close-up would say two things.
-      const pulled = { ...shot, ...Object.fromEntries(fields.flatMap((key) => (shot[key] ? [[key, toMedium(shot[key]!)]] : []))) };
+      const pulled = { ...shot };
+      rewrite(pulled, ctx, toMedium);
       if (ctx.keepWords || fillsFrame(pulled)) continue;
       Object.assign(shot, pulled, { shotType: "medium", ...(shot.framing ? { framing: "medium" } : {}), ...(shot.lens === "85mm" ? { lens: "50mm" } : {}) });
       note(i, "portrait", "Pulled back from a face close-up to a medium shot.");
@@ -516,9 +530,10 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
   }
 
   next.forEach((shot, i) => {
-    const text = unquoted(`${shot.prompt} ${shot.motion ?? ""}`);
+    const text = unquoted(`${shot.prompt} ${actionWords(shot)}`);
     if (isClose(shot) && CONTACT.test(text) && !ctx.keepWords) {
-      const pulled = { ...shot, ...Object.fromEntries(fields.flatMap((key) => (shot[key] ? [[key, toMedium(shot[key]!)]] : []))) };
+      const pulled = { ...shot };
+      rewrite(pulled, ctx, toMedium);
       if (!fillsFrame(pulled)) {
         Object.assign(shot, pulled, { shotType: "medium", ...(shot.framing ? { framing: "medium" } : {}) });
         note(i, "touch", "Moved the contact out of a close shot.");
@@ -528,6 +543,12 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
       const parts = shot.motion.replace(/[.\s]+$/, "").split(/[,;]\s+|\.\s+/);
       const first = parts.findIndex((part) => CONTACT.test(part));
       shot.motion = `${parts.slice(0, first + 1).join(", ")}.`;
+      note(i, "touch", "Kept one contact in place of several.");
+    }
+    // The same for a shot's actions: the first contact stays, and so does every action that is not another one.
+    if (shot.beats && shot.beats.filter((beat) => CONTACT.test(unquoted(beat))).length > 1) {
+      const first = shot.beats.findIndex((beat) => CONTACT.test(unquoted(beat)));
+      shot.beats = shot.beats.filter((beat, k) => k === first || !CONTACT.test(unquoted(beat)));
       note(i, "touch", "Kept one contact in place of several.");
     }
   });
@@ -545,22 +566,21 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
     });
 
     // A speaker alone in frame, again and again, is a row of portraits: the listener joins from behind, mouth unseen.
+    // In a script who is there is the writer's to say, and its speakers may be anywhere (on the phone, in another room).
     const count = aloneCount(next);
-    if (count.names.size >= 2) {
+    if (count.names.size >= 2 && !ctx.keepWords) {
       let over = count.alone.length - Math.floor(count.withPeople / 2);
-      // Speakers first, every other one so the coverage alternates; then silent shots, when the speakers are not enough.
+      // Every other one first, so the coverage alternates.
       // Never a close shot or one whose words fill the frame with a face: a second person there would contradict the words.
       const fits = (i: number) => !isClose(next[i]!) && !fillsFrame(next[i]!) && !OBJECT_FRAMINGS.has(next[i]!.framing ?? "") && Boolean(eyeline(next[i]!, walk[i]!.sides));
-      const can = count.alone.filter((i) => next[i]!.dialogue?.length && fits(i));
-      const quiet = count.alone.filter((i) => !next[i]!.dialogue?.length && fits(i));
-      const order = [...can.filter((_, k) => k % 2 === 1), ...can.filter((_, k) => k % 2 === 0), ...quiet];
+      const can = count.alone.filter(fits);
+      const order = [...can.filter((_, k) => k % 2 === 1), ...can.filter((_, k) => k % 2 === 0)];
       for (const i of order) {
         if (over <= 0) break;
         const shot = next[i]!;
         const { other, want } = eyeline(shot, walk[i]!.sides)!;
         // The listener is written into the shot, not only listed: the words say where they are, and no longer say off screen.
-        for (const key of fields) if (shot[key]) shot[key] = withoutOffScreen(shot[key]!, other);
-        if (ctx.keepWords && presence(shot, other) === "off") continue;
+        rewrite(shot, ctx, (text) => withoutOffScreen(text, other));
         shot.cast = [...people(shot), other];
         shot.blocking = `${(shot.blocking ?? "").replace(/[.\s]+$/, "")}${shot.blocking ? ". " : ""}${overShoulderLine(other, want, Boolean(shot.dialogue?.length))}`;
         note(i, "alone", `Put ${other} in frame from behind, so the shot is not one person alone.`);
@@ -578,11 +598,12 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
       shot.durationSec = length;
     });
   }
-  // A short of only still shots gets a move where something already travels: silent shots first, spread through the film.
-  let need = stillShort(next, ctx);
+  // A short of only still shots gets a move where something already travels: silent shots first, spread through the film. A
+  // style whose camera cannot go closer (pixel art) is left to the planner, whose sideways move has to follow the travel.
+  let need = styleCameras(ctx.stylePackId, ["push-in"]).length ? stillShort(next, ctx) : 0;
   if (need) {
     // A locked-off recipe is only the planner's note that the camera was still; any other recipe stages the shot and is kept.
-    const can = next.flatMap((shot, i) => (!cameraMoves(shot) && (!shot.recipe || shot.recipe === "locked-off") && !isClose(shot) && !fillsFrame(shot) && ACTION.test(unquoted(`${shot.motion ?? ""} ${shot.prompt}`)) ? [i] : []));
+    const can = next.flatMap((shot, i) => (!cameraMoves(shot) && (!shot.recipe || shot.recipe === "locked-off") && !isClose(shot) && !fillsFrame(shot) && ACTION.test(unquoted(`${actionWords(shot)} ${shot.prompt}`)) ? [i] : []));
     const picked: number[] = next.flatMap((shot, i) => (cameraMoves(shot) ? [i] : []));
     for (const gap of [3, 1]) for (const quiet of [true, false]) for (const i of can) {
       if (need <= 0) break;
@@ -591,7 +612,7 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
       shot.cameraPreset = "push-in";
       shot.cameraMotion = `gentle push in with the action over ${shot.durationSec} seconds`;
       // The shot's own words no longer say the camera is still, and the still recipe goes with them.
-      for (const key of fields) if (shot[key]) shot[key] = withoutStillCamera(shot[key]!);
+      rewrite(shot, ctx, withoutStillCamera);
       if (shot.recipe === "locked-off") delete shot.recipe;
       picked.push(i); need -= 1;
       note(i, "still", "Gave the camera one simple move that follows the action.");

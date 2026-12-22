@@ -72,11 +72,11 @@ export function withSubjectSeen<S extends { prompt: string }>(shots: readonly S[
     shots: shots.map((shot, i) => {
       if (!add.has(i)) return shot;
       const name = who(shot);
-      return { ...shot, prompt: `${shot.prompt.trim()} ${name ? `${name} has ${article(subject)} ${subject} with them, clear in the frame.` : `${article(subject)[0]!.toUpperCase()}${article(subject).slice(1)} ${subject} is clear in the frame.`}` };
+      return { ...shot, prompt: `${shot.prompt.trim()} ${article(subject)[0]!.toUpperCase()}${article(subject).slice(1)} ${subject} is ${name ? `with ${name}, ` : ""}clear in the frame.` };
     }),
     added: [...add].sort((a, b) => a - b).map((i) => i + 1),
   };
 }
 
 /** What the planner is told. */
-export const SUBJECT_RULE = "When the brief is about a thing (a houseplant influencer, a sneaker collector), that thing is the film's subject: give it one look and put it in the frame in most shots, not only in what is said.";
+export const SUBJECT_RULE = "When the brief is about a thing (a houseplant influencer, a sneaker collector), that thing is the film's subject: give it one look, call it by the brief's own word for it (the houseplant), and put it in the frame in most shots, not only in what is said.";

@@ -1,4 +1,6 @@
 import type { ShotCut } from "./world.js";
+import { extractDialogue } from "../harness/dialogue.js";
+import { statedLength } from "./film-length.js";
 
 /** One scene read from a pasted script. `text` is the scene's own wording; nothing here is rewritten. */
 export interface ScriptScene {
@@ -13,10 +15,19 @@ export interface ScriptScene {
   endState: string;
   /** `hard` when the scene says `hard cut` or `cut to`; otherwise the planner decides. */
   cut: ShotCut | null;
+  /**
+   * The writer already made this scene one shot: it is headed "Shot 3", or the script says how many shots it has and that is
+   * its number of scenes. A scene that itself asks for quick cuts is not one shot, whatever the count says. Any other scene is
+   * shot in as many shots as it takes.
+   */
+  single?: boolean;
 }
 
 /** `text` is writing with no scene markers that is long enough to be split into shots, kept paragraph by paragraph. */
-export type ScriptRead = { kind: "brief" } | { kind: "script"; scenes: ScriptScene[]; scriptSec: number | null } | { kind: "text"; blocks: string[] };
+export type ScriptRead =
+  | { kind: "brief" }
+  | { kind: "script"; scenes: ScriptScene[]; scriptSec: number | null; /** What the writer says about the whole film: the text above its first scene, and a closing line on its length. Empty when there is none. */ note: string }
+  | { kind: "text"; blocks: string[] };
 
 const NUM = String.raw`\d{1,2}(?::\d{2}){1,2}(?:\.\d+)?`;
 const SECS = String.raw`\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?`;
@@ -63,7 +74,12 @@ function tidy(line: string): string {
   return line.replace(/\s{2,}/g, " ").replace(/^[\s:.\-–—|*·•]+/, "").replace(/[\s|*]+$/, "").trim();
 }
 
-type Draft = { lines: string[]; camera: string[]; end: string[]; startSec: number | null; endSec: number | null; lengthSec: number | null; title: string; hard: boolean };
+/** A heading that names a shot, not a scene. */
+const SHOT_HEADING = /^\s*(?:#{1,4}\s*)?(?:shot|take|clip|frame|panel)\s*\d+\b/i;
+/** A scene that asks for several cuts inside it. */
+const ASKS_CUTS = /\b(?:fast|quick|rapid|jump|smash|sharp)[- ](?:cuts?|cutting)\b|\bmontage\b|\bintercut\w*\b|\bcut(?:s|ting)? (?:back and forth|between)\b/i;
+
+type Draft = { shot?: boolean; lines: string[]; camera: string[]; end: string[]; startSec: number | null; endSec: number | null; lengthSec: number | null; title: string; hard: boolean };
 
 /**
  * A scene heading (`INT. KITCHEN - NIGHT`) in plain words a video model reads as a place and a time: `Interior, kitchen, night.`
@@ -100,6 +116,7 @@ export function readScript(input: string): ScriptRead {
   if (openings < 2 && labelled < 2) return readBlocks(input);
 
   const drafts: Draft[] = [];
+  const said: string[] = [];
   let current: Draft | null = null;
   const start = (): Draft => {
     const draft: Draft = { lines: [], camera: [], end: [], startSec: null, endSec: null, lengthSec: null, title: "", hard: false };
@@ -115,9 +132,11 @@ export function readScript(input: string): ScriptRead {
     const heading: boolean = opensScene(line) && !timeBelongs;
     const label = LABEL.exec(line);
     const newOpen: boolean = Boolean(!heading && openings < 2 && opens >= 2 && label && /^OPEN/i.test(label[1]!));
-    // Text before the first scene, such as a document title, is not part of any scene.
-    if (!current && !heading && !newOpen && openings >= 2) continue;
+    // Text before the first scene (a title, who the film is about, how it should feel) is no scene's own, and is the writer's
+    // note on the whole film: dropped, a film whose opening line says "Grim the dog-man" was cast with a man.
+    if (!current && !heading && !newOpen && openings >= 2) { if (tidy(line)) said.push(tidy(line)); continue; }
     if (heading || newOpen || !current) current = heading || newOpen ? start() : current ?? start();
+    if (heading && SHOT_HEADING.test(raw)) current.shot = true;
     if (heading) {
       line = line.replace(HEADING, "").replace(NUMBERED, "").replace(/^[\s*]+/, "");
     }
@@ -151,8 +170,9 @@ export function readScript(input: string): ScriptRead {
   // A closing line that only says how long the film is or how many shots it has ("About 30 seconds, 6 shots.") is a note
   // about the film, not part of its last scene: left in, it was sent to the video model as that scene's words.
   const last = drafts.at(-1);
-  while (last && last.lines.length > 1 && FILM_NOTE.test(last.lines.at(-1)!)) last.lines.pop();
-  const scenes = drafts
+  while (last && last.lines.length > 1 && FILM_NOTE.test(last.lines.at(-1)!)) said.push(last.lines.pop()!);
+  const note = said.join("\n").trim();
+  const read = drafts
     .map((draft): ScriptScene => {
       // A title is a label, not something to film. It is dropped when the scene has a body of its own to send.
       const body = draft.lines.some((row) => row !== draft.title && row.split(/\s+/).length >= 6);
@@ -167,14 +187,106 @@ export function readScript(input: string): ScriptRead {
         camera: draft.camera.join(" "),
         endState: draft.end.join(" "),
         cut: draft.hard || /\b(?:hard cut|cut to)\b/i.test(text) ? "hard" : null,
+        ...(draft.shot ? { single: true } : {}),
       };
     })
     .filter((scene) => scene.text || scene.endState);
+  const counted = statedLength(note)?.shots === read.length;
+  const scenes = read.map((scene) => ((scene.single || counted) && !ASKS_CUTS.test(scene.text) ? { ...scene, single: true } : (({ single: _single, ...open }) => open)(scene)));
   if (scenes.length < 2) return readBlocks(input);
   const timed = scenes.filter((scene) => scene.durationSec !== null);
   const lastEnd = scenes.reduce<number | null>((max, scene) => (scene.endSec !== null && (max === null || scene.endSec > max) ? scene.endSec : max), null);
   const scriptSec = lastEnd ?? (timed.length === scenes.length ? timed.reduce((sum, scene) => sum + (scene.durationSec ?? 0), 0) : null);
-  return { kind: "script", scenes, scriptSec };
+  return { kind: "script", scenes, scriptSec, note };
+}
+
+/** One numbered piece of a scene: a sentence, a clause where someone new acts, or a spoken line. The words are the writer's. */
+export type ScriptPart = { text: string; /** What stood between it and the piece after it. */ glue: string };
+
+/** A labelled line that says one thing, however many sentences it takes. */
+const WHOLE_LABEL = /^\s*(?:CAMERA|CAM|SHOT|AUDIO|SOUND|SFX|VO|DIALOGUE|LIGHT(?:ING)?|MOOD)\s*:/i;
+/** What a script writes in capitals before a colon that is not a person speaking. */
+const NOT_A_SPEAKER = /^(?:open(?:ing)?|action|camera|cam|ends?|close|shot|visuals?|audio|sound|sfx|fx|vfx|dialogue|light(?:ing)?|mood|scene|setting|location|place|time|title|super|text|caption|logo|graphic|music|style|look|tone|note|notes|cut to|fade (?:in|out)|smash cut|int|ext|format|length|duration|cast|characters?|props?|colou?rs?|transition|montage|cta|hook)$/i;
+const NAME = String.raw`\p{Lu}[\p{Lu}\d.'’ -]{0,30}?`;
+const AFTER_NAME = String.raw`(?:\s*\([^)\n]*\))?`;
+/** `JUNO: Leave it alone.` A script writes its lines with quotation marks or without them. */
+const SPEAKS_AFTER_COLON = new RegExp(`^\\s*(${NAME})${AFTER_NAME}\\s*:\\s*(\\S.*)$`, "u");
+/** A name alone on its line, as a screenplay sets it, with the words under it. */
+const NAME_ALONE = new RegExp(`^\\s*(${NAME})${AFTER_NAME}\\s*$`, "u");
+const PARENTHETICAL = /^\s*\([^)]*\)\s*$/;
+
+/** Who speaks on this line or, when the line is only their name, on the one under it. Null when nobody does. */
+function spokenAt(lines: readonly string[], i: number): { who: string; line: string; /** How many lines of the text it takes. */ takes: number } | null {
+  const said = SPEAKS_AFTER_COLON.exec(lines[i]!);
+  // A line in quotation marks is its quoted words; anything after them is not said.
+  if (said && !NOT_A_SPEAKER.test(said[1]!.trim())) return { who: said[1]!.trim(), line: /^["“]([^"”]+)["”]/.exec(said[2]!)?.[1]?.trim() ?? said[2]!.trim(), takes: 1 };
+  const name = NAME_ALONE.exec(lines[i]!)?.[1]?.trim();
+  if (!name || name.length < 2 || name.split(/\s+/).length > 3 || NOT_A_SPEAKER.test(name)) return null;
+  let at = i + 1;
+  while (at < lines.length && PARENTHETICAL.test(lines[at]!)) at += 1;
+  const words = lines[at]?.trim() ?? "";
+  // Words under a name are speech only when they read as a sentence: a title in capitals over the scene's first line is not.
+  return words && /\p{Ll}/u.test(words) && !LABEL.test(words) && at - i <= 2 ? { who: name, line: words.replace(/^["“]|["”]$/g, ""), takes: at - i + 1 } : null;
+}
+
+/** Every spoken line of a script's text, word for word, with who says it. */
+export function scriptLines(text: string): Array<{ who: string; line: string }> {
+  const out: Array<{ who: string; line: string }> = [];
+  const lines = text.split("\n");
+  const rest: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const said = spokenAt(lines, i);
+    if (!said) { rest.push(lines[i]!); if (extractDialogue(lines[i]!).length) out.push(...extractDialogue(lines[i]!)); continue; }
+    out.push({ who: said.who, line: said.line });
+    i += said.takes - 1;
+  }
+  return out.filter((row, i) => out.findIndex((other) => other.line === row.line && other.who === row.who) === i);
+}
+/** Someone starts to act: a name, or something of theirs, and a verb. `Grim rolls`, `Volt's shoulder cannon fires`. */
+const ACTS = String.raw`\p{Lu}[\p{L}’'-]*(?:['’]s(?:\s+[\p{Ll}-]+){1,2})?\s+\p{Ll}[\p{L}-]*s\b`;
+const NEXT_ACTS = new RegExp(`^${ACTS}`, "u");
+const ABBREVIATION = /(?:\b(?:Mr|Mrs|Ms|Dr|St|Prof|Sr|Jr|vs|No|INT|EXT|approx)|\b\p{L})\.$/u;
+
+/**
+ * Text in numbered pieces small enough for a shot each: its sentences, and inside a sentence each clause that hands the action
+ * to someone new ("Volt lands first, Grim rolls out of the landing"). A spoken line is never split, nor is anything in quotes.
+ * Put back together with their glue, the pieces are the text as it was.
+ */
+export function scriptParts(text: string): ScriptPart[] {
+  const out: ScriptPart[] = [];
+  const lines = text.split("\n");
+  let spokenTo = -1;
+  lines.forEach((line, i) => {
+    if (i <= spokenTo) return;
+    const said = spokenAt(lines, i);
+    spokenTo = said ? i + said.takes - 1 : i;
+    const end = spokenTo < lines.length - 1 ? "\n" : "";
+    if (said || WHOLE_LABEL.test(line)) { const whole = lines.slice(i, spokenTo + 1).join("\n").trim(); if (whole) out.push({ text: whole, glue: end }); return; }
+    // Quoted words keep their length and lose their stops, so nothing inside them reads as a break.
+    const plainLine = line.replace(/["“][^"”\n]*["”]/g, (quote) => `"${"q".repeat(Math.max(0, quote.length - 2))}"`);
+    let from = 0;
+    const cut = (at: number, next: number) => { const piece = line.slice(from, at).trim(); if (piece) { out.push({ text: piece, glue: " " }); from = next; } };
+    for (const m of plainLine.matchAll(/([.!?…]["”’)]*|[;,:])\s+/g)) {
+      const at = m.index! + m[1]!.length, next = m.index! + m[0].length;
+      const before = plainLine.slice(from, at), after = plainLine.slice(next);
+      if (!after) continue;
+      const mark = m[1]![0]!;
+      if (/[.!?…]/.test(mark) ? !ABBREVIATION.test(before) && /^["“‘(]?[\p{Lu}\d]/u.test(after)
+        // A clause is its own piece only where someone new acts and someone was already acting: "At dawn, Paris wakes" is one.
+        : mark === ";" || (NEXT_ACTS.test(after) && (mark === ":" || NEXT_ACTS.test(before.trimStart())))) cut(at, next);
+    }
+    const rest = line.slice(from).trim();
+    if (rest) out.push({ text: rest, glue: end });
+    else if (out.length) out[out.length - 1]!.glue = end;
+  });
+  if (out.length) out[out.length - 1]!.glue = "";
+  return out;
+}
+
+/** The writer's words for these parts, in order, as they stood. A piece that ended on a comma or a colon ends the shot. */
+export function partsText(parts: readonly ScriptPart[], numbers: readonly number[]): string {
+  const said = numbers.map((n, i) => { const part = parts[n - 1]; return part ? `${part.text}${i === numbers.length - 1 ? "" : numbers[i + 1] === n + 1 ? part.glue || " " : " "}` : ""; }).join("").trim();
+  return said.replace(/\s*[,;:]$/, ".");
 }
 
 /** Paragraphs of unmarked writing, or null when it is short enough to be a brief the model should write from. */

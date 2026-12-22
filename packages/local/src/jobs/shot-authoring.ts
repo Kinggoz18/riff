@@ -1,8 +1,8 @@
-import { parseShotSpec, parseWorld, CAMERA_PRESETS, PLANNER_MAX_SHOTS, invalidInput, isFramingOption, iso, newId, systemClock, type Clock, type ReferenceUse, type Repository, type Shot, type Project } from "@riff/core";
+import { parseShotSpec, parseWorld, CAMERA_PRESETS, invalidInput, isFramingOption, iso, newId, systemClock, type Clock, type ReferenceUse, type Repository, type Shot, type Project } from "@riff/core";
 import { ensurePlannerProject } from "./plan-api.js";
+import { projectShots } from "./sequence-api.js";
 
 type Scope = { ownerId: string; repository: Repository; clock?: Clock };
-const MAX_SHOTS = PLANNER_MAX_SHOTS;
 
 async function ownedShot(opts: Scope & { shotId: string }): Promise<Shot> {
   const shot = await opts.repository.getShot(opts.shotId);
@@ -11,18 +11,11 @@ async function ownedShot(opts: Scope & { shotId: string }): Promise<Shot> {
   return shot;
 }
 
-async function allShots(repository: Repository, projectId: string): Promise<Shot[]> {
-  const shots: Shot[] = []; let cursor: string | undefined;
-  do { const page = await repository.listShots(projectId, { limit: 200, cursor }); shots.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
-  return shots;
-}
-
 /** Manual authoring works without a plan: the project is created on first use and new shots copy project cast and style. */
 export async function addPlannerShot(opts: Scope & { projectId?: string; atIndex?: number; prompt?: string }): Promise<Shot> {
   const clock = opts.clock ?? systemClock;
   const project = await ensurePlannerProject({ ownerId: opts.ownerId, projectId: opts.projectId, repository: opts.repository, clock });
-  const shots = await allShots(opts.repository, project.id);
-  if (shots.length >= MAX_SHOTS) throw invalidInput(`A short holds up to ${MAX_SHOTS} shots.`, "Remove a shot first.");
+  const shots = await projectShots(opts.repository, project.id);
   const index = Math.min(Math.max(Math.trunc(opts.atIndex ?? shots.length), 0), shots.length);
   const defaults = project.world.defaults;
   const now = iso(clock.now());
@@ -37,8 +30,6 @@ export async function addPlannerShot(opts: Scope & { projectId?: string; atIndex
 export async function duplicatePlannerShot(opts: Scope & { shotId: string }): Promise<Shot> {
   const clock = opts.clock ?? systemClock;
   const source = await ownedShot(opts);
-  const count = (await allShots(opts.repository, source.projectId)).length;
-  if (count >= MAX_SHOTS) throw invalidInput(`A short holds up to ${MAX_SHOTS} shots.`, "Remove a shot first.");
   const now = iso(clock.now());
   return opts.repository.insertShot({
     ...source, id: newId("shot", clock), index: source.index + 1, title: `${source.title} copy`, references: source.references.map(row => ({ ...row })),
@@ -54,7 +45,7 @@ export async function removePlannerShot(opts: Scope & { shotId: string }): Promi
 
 export async function movePlannerShot(opts: Scope & { shotId: string; toIndex: number }): Promise<Shot[]> {
   const shot = await ownedShot(opts);
-  const count = (await allShots(opts.repository, shot.projectId)).length;
+  const count = (await projectShots(opts.repository, shot.projectId)).length;
   if (!Number.isInteger(opts.toIndex) || opts.toIndex < 0 || opts.toIndex >= count) throw invalidInput("That position is not in the short.", "Pick a position between the first and last shot.");
   return opts.repository.moveShot(shot.id, opts.toIndex);
 }
@@ -73,7 +64,7 @@ export async function setPlannerDefaults(opts: Scope & { projectId?: string; ref
   const migrated = parseWorld({ ...project.world, memory: undefined, defaults: { references, stylePresetId: opts.stylePresetId || null } });
   const memory = { ...migrated.memory!, ...project.world.memory, cast: migrated.memory!.cast, sceneReferences: migrated.memory!.sceneReferences, look: { ...migrated.memory!.look, ...project.world.memory?.look, stylePackId: opts.stylePresetId || null }, revision: (project.world.memory?.revision ?? 0) + 1 };
   const saved = await opts.repository.saveProject({ ...project, world: { ...project.world, memory, defaults: { references, stylePresetId: opts.stylePresetId || null } }, updatedAt: now });
-  if (opts.apply) for (const shot of await allShots(opts.repository, project.id)) await opts.repository.updateShot(shot.id, { references: references.map(row => ({ ...row })), stylePresetId: opts.stylePresetId || null, updatedAt: now });
+  if (opts.apply) for (const shot of await projectShots(opts.repository, project.id)) await opts.repository.updateShot(shot.id, { references: references.map(row => ({ ...row })), stylePresetId: opts.stylePresetId || null, updatedAt: now });
   return saved;
 }
 
@@ -135,6 +126,6 @@ export async function duplicatePlannerProject(opts: Scope & { projectId: string 
   if (!source || source.ownerId !== opts.ownerId) throw invalidInput("That project was not found.", "Reload the page.");
   const clock = opts.clock ?? systemClock; const now = iso(clock.now());
   const copy = await opts.repository.saveProject({ ...source, id: newId("project", clock), title: `${source.title} copy`, world: copiedWorld(source.world), createdAt: now, updatedAt: now });
-  for (const shot of await allShots(opts.repository, source.id)) await opts.repository.insertShot({ ...shot, id: newId("shot", clock), projectId: copy.id, latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now });
+  for (const shot of await projectShots(opts.repository, source.id)) await opts.repository.insertShot({ ...shot, id: newId("shot", clock), projectId: copy.id, latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now });
   return copy;
 }

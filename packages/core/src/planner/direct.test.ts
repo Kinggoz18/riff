@@ -50,7 +50,9 @@ describe("the direction checks on a real plan", () => {
     const text = shots.map((row) => [row.prompt, row.motion, row.endState, row.blocking].join(" ")).join(" ");
     expect(text).not.toMatch(/Marco's Tacos|Lisa's Kitchen/);
     expect(text).not.toMatch(/\btears?\b|trembl|glisten|vulnerab|defian|raw emotion/i);
-    expect(text).not.toMatch(/\bslow(?:ly)?\b/i);
+    // Nobody moves slowly. The camera may: the last shot still pulls back slowly.
+    expect(shots.map((row) => [row.motion, row.endState, row.blocking].join(" ")).join(" ")).not.toMatch(/\bslow(?:ly)?\b/i);
+    expect(shots.flatMap((row) => row.prompt.match(/(?:\S+ ){2}slow(?:ly)?\b/gi) ?? [])).toEqual(["pulling back slowly"]);
     // Shorter than the 86 seconds it came back with, and no shot was added or dropped.
     expect(shots).toHaveLength(15);
     expect(shots.reduce((sum, row) => sum + row.durationSec, 0)).toBeLessThan(80);

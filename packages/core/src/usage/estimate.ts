@@ -104,7 +104,13 @@ export type EstimateJob = EnabledCalls & (
   | { kind: "matte"; model: string; durationSec: number }
   | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** A voiceover's words, for a voice billed by the character. */ characters?: number; /** Seconds of clip sent, for a model that also bills the clips it is given. */ inputDurationSec?: number; /** Outputs each edit makes, each billed (a sound model's samples). */ outputs?: number }
   | { kind: "style-previews"; packs: number; model: string }
-  | { kind: "plan"; model: string; count?: number; repair?: boolean }
+  | {
+      kind: "plan"; model: string; count?: number;
+      /** A call that may be asked again when its answer cannot be read: each one, or how many of them. */
+      repair?: boolean | number;
+      /** A whole film is planned: each call is a long one, and `checks` more read the finished plan over. */
+      film?: { checks: number };
+    }
   | { kind: "qa"; model: string }
   | { kind: "reshoot"; durationSec: number; previewModel: string }
   | {
@@ -177,10 +183,8 @@ export function listedRateFromRaw(id: string, rates: Record<string, string>, res
   }
   // Billed by the token, and the provider reports no count for a call. One call is priced at a named upper bound of what
   // Riff sends and asks back, so a planner call or a check has a figure, not "no price listed".
-  const tokenIn = Number(rates.usd_per_million_input_tokens), tokenOut = Number(rates.usd_per_million_output_tokens);
-  if (Number.isFinite(tokenIn) && Number.isFinite(tokenOut) && tokenIn + tokenOut > 0) {
-    return { model: id, unit: "run", microUsd: usdToMicros((tokenIn * TOKEN_CALL_BOUND.input + tokenOut * TOKEN_CALL_BOUND.output) / 1_000_000) };
-  }
+  const perCall = tokenCallUsd(rates, TOKEN_CALL_BOUND);
+  if (perCall !== null) return { model: id, unit: "run", microUsd: usdToMicros(perCall) };
   return { model: id, unit: "run", microUsd: null };
 }
 
@@ -190,6 +194,25 @@ export function listedRateFromRaw(id: string, rates: Record<string, string>, res
  * measured count: the bill itself is the provider's.
  */
 export const TOKEN_CALL_BOUND = { input: 12_000, output: 2_000 } as const;
+/**
+ * The same for a call that plans a film. Writing it returns every shot, worked out first (thinking is billed as output);
+ * reading it over returns only what changes.
+ */
+export const FILM_CALL_BOUND = { write: { input: 12_000, output: 14_000 }, check: { input: 12_000, output: 5_000 } } as const;
+
+const tokenCallUsd = (tariffs: Record<string, string> | undefined, bound: { input: number; output: number }): number | null => {
+  const input = Number(tariffs?.usd_per_million_input_tokens), output = Number(tariffs?.usd_per_million_output_tokens);
+  return Number.isFinite(input) && Number.isFinite(output) && input + output > 0 ? (input * bound.input + output * bound.output) / 1_000_000 : null;
+};
+
+/** The table with one model's call priced at another size. A model billed by the run, or not billed at all, is as it was. */
+function sizedCall(rates: RateTable, model: string, bound: { input: number; output: number }): RateTable {
+  const row = rates[model];
+  // A price for each run, where the page lists one, already stands over the tokens.
+  if (!row || row.unit !== "run" || row.microUsd === null) return rates;
+  const usual = tokenCallUsd(row.tariffs, TOKEN_CALL_BOUND), sized = tokenCallUsd(row.tariffs, bound);
+  return usual === null || sized === null || row.microUsd !== usdToMicros(usual) ? rates : { ...rates, [model]: { model: row.model, unit: "run", microUsd: usdToMicros(sized) } };
+}
 
 export function lineCost(rate: ListedRate | undefined, units: number): MicroUsd | null {
   if (!rate || rate.microUsd === null) return null;
@@ -262,9 +285,12 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
     return { oneTake, upTo: oneTake, lines };
   }
   if (job.kind === "plan") {
-    const lines = [runLine("Plan", job.model, Math.max(1, job.count ?? 1), rates)];
+    const calls = Math.max(1, job.count ?? 1);
+    const writing = job.film ? sizedCall(rates, job.model, FILM_CALL_BOUND.write) : rates;
+    const lines = [runLine("Plan", job.model, calls, writing), ...(job.film?.checks ? [runLine("Reading it over", job.model, job.film.checks, sizedCall(rates, job.model, FILM_CALL_BOUND.check))] : [])];
     const oneTake = sumLines(lines);
-    const repair = job.repair ? [runLine("JSON repair if needed", job.model, Math.max(1, job.count ?? 1), rates)] : [];
+    const again = typeof job.repair === "number" ? job.repair : job.repair ? calls : 0;
+    const repair = again ? [runLine("JSON repair if needed", job.model, again, writing)] : [];
     return { oneTake, upTo: sumLines([...lines, ...repair]), lines: [...lines, ...repair] };
   }
   if (job.kind === "qa") {

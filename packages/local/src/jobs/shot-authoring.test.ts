@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openLocal } from "../runtime.js";
 import { addPlannerShot, checkShotPatch, duplicatePlannerShot, duplicatePlannerProject, renamePlannerProject, movePlannerShot, removePlannerShot, setPlannerDefaults } from "./shot-authoring.js";
 import { createEmptyPlannerProject, patchPlannerShot, sequenceForShot } from "./plan-api.js";
+import { projectShots } from "./sequence-api.js";
 import { COPY_SAYS } from "@riff/core";
 
 const dirs: string[] = [];
@@ -136,12 +137,14 @@ describe("manual shot authoring", () => {
     expect(checkShotPatch({ durationSec: 6.4, startFrom: "image", startImageAssetId: "ast_a" })).toMatchObject({ durationSec: 6, startFrom: "image" });
   });
 
-  it("manual add stops at twenty", async () => {
+  it("shots are added by hand past one page of the list, in order", async () => {
     const { repository, ownerId } = setup();
     const first = await addPlannerShot({ ownerId, repository });
-    for (let i = 1; i < 20; i++) await addPlannerShot({ ownerId, repository, projectId: first.projectId });
-    await expect(addPlannerShot({ ownerId, repository, projectId: first.projectId })).rejects.toThrow("A short holds up to 20 shots.");
-    await expect(duplicatePlannerShot({ ownerId, repository, shotId: first.id })).rejects.toThrow("A short holds up to 20 shots.");
+    for (let i = 1; i < 205; i++) await addPlannerShot({ ownerId, repository, projectId: first.projectId });
+    const copy = await duplicatePlannerShot({ ownerId, repository, shotId: first.id });
+    const last = await addPlannerShot({ ownerId, repository, projectId: first.projectId });
+    expect([copy.index, last.index]).toEqual([1, 206]);
+    expect((await projectShots(repository, first.projectId)).map((shot) => shot.index)).toEqual(Array.from({ length: 207 }, (_v, i) => i));
   });
 });
 

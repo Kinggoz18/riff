@@ -14,6 +14,10 @@ describe("shot recipes", () => {
     expect(new Set(RECIPES.map((r) => r.id)).size).toBe(24);
     for (const r of RECIPES) for (const field of [r.label, r.says, r.useFor, r.avoid, r.performance]) expect(field.trim(), r.id).not.toBe("");
     expect(recipeMenu().split("; ")).toHaveLength(24);
+    // A style that takes no orbit, crane or shake is offered none, and still has the moves every style can make.
+    const flat = recipeMenu(["static", "push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "top-down"]);
+    for (const id of ["circle-round", "object-orbit", "orbit-then-push", "come-down", "close-handheld"]) expect(flat, id).not.toContain(id);
+    for (const id of ["locked-off", "lean-in", "over-shoulder", "fight-coverage", "fall"]) expect(flat, id).toContain(id);
   });
 
   const cases = RECIPES.flatMap((r) => (["small", "medium", "large"] as RoomSize[]).flatMap((room) => [...new Set([r.people[0], r.people[1]])].map((n) => ({ r, room, n }))));

@@ -1,7 +1,9 @@
-import { PLANNER_MAX_SHOTS, plannerCameraIds, plannerSystem, type PlannedShot } from "./parse.js";
-import type { PlanFieldRoom } from "./room.js";
+import { plannerCameraIds, type PlanLimits, type PlannedShot, type PlanStyle } from "./parse.js";
+import { planFieldRoom, type PlanFieldRoom } from "./room.js";
 import { fitDurationToModel } from "./fit.js";
-import type { ScriptScene } from "./script.js";
+import { usualLengthLine } from "./film-length.js";
+import { partsText, scriptLines, scriptParts, type ScriptPart, type ScriptScene } from "./script.js";
+import { storyboardSystem } from "./storyboard.js";
 
 export type DurationLimits = { min: number | null; max: number | null; durations: readonly number[] };
 
@@ -27,77 +29,209 @@ export function fitDuration(sec: number, limits: DurationLimits | null): { durat
   return { durationSec: sec, note: null };
 }
 
-function sceneList(scenes: readonly ScriptScene[]): string {
-  return JSON.stringify(scenes.map((scene, i) => ({
-    scene: i + 1,
-    text: scene.text,
-    ...(scene.durationSec !== null ? { durationSec: scene.durationSec } : {}),
-    ...(scene.camera ? { camera: scene.camera } : {}),
-    ...(scene.endState ? { endState: scene.endState } : {}),
-    ...(scene.cut ? { cut: scene.cut } : {}),
-  })));
+/** The shortest clip the video model makes, or null when it lists none. */
+const shortestShot = (limits: DurationLimits | null): number | null => (limits?.durations.length ? Math.min(...limits.durations) : limits?.min ?? null);
+
+/** The most shots a scene can be: one where the writer made it one, as many as its written time holds, else as many as it takes. */
+function mostShots(scene: ScriptScene, limits: DurationLimits | null): number {
+  if (scene.single) return 1;
+  const shortest = shortestShot(limits);
+  return scene.durationSec !== null && shortest ? Math.max(1, Math.floor(scene.durationSec / shortest)) : Number.POSITIVE_INFINITY;
 }
 
-/** The script is already split: the model only fills the fields a scene leaves blank. */
-export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, sizes?: PlanFieldRoom): string {
-  const count = Math.min(scenes.length, PLANNER_MAX_SHOTS);
+/** What the planner is told beside the script itself: the film's kind and style, and the video model it is made with. */
+export type ScriptAsk = PlanStyle & { limits?: PlanLimits | null; sizes?: PlanFieldRoom; /** What the writer says about the whole film, above its first scene. */ note?: string };
+
+const numbered = (parts: readonly ScriptPart[], from = 0) => parts.map((part, i) => `  [${from + i + 1}] ${part.text}`).join("\n");
+
+function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null): string {
+  const most = mostShots(scene, limits);
+  const rules = [
+    most === 1 ? "one shot, as the writer made it: one view that holds all of it, as close as that allows" : Number.isFinite(most) ? `at most ${most} shots` : "",
+    scene.durationSec !== null ? `${scene.durationSec} seconds in all${most === 1 ? "" : ", which its shots add up to"}` : "",
+    scene.cut ? "starts on a hard cut" : "",
+  ].filter(Boolean);
+  return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text)), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
+}
+
+const REPAIR = ["Previous output was unreadable. Return JSON only."];
+
+/**
+ * A pasted script: its words and its order are the writer's, and how it is filmed is the planner's. Each scene is given in
+ * numbered parts, and each shot says which of them it shows, so a shot never copies a word of the script and nothing the
+ * writer wrote is lost.
+ */
+export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, ask: ScriptAsk = {}): string {
+  const limits = ask.limits ? { min: ask.limits.min, max: ask.limits.max, durations: ask.limits.durations ?? [] } : null;
+  const one = scenes.every((scene) => mostShots(scene, limits) === 1);
   return [
-    plannerSystem(cameraIds, undefined, sizes),
-    ...(repair ? ["Previous output was unreadable. Return JSON only."] : []),
-    "",
-    `This is a script already split into ${count} scenes. Return exactly ${count} shots in the same order, one per scene.`,
-    'Do not copy the scene text: set each prompt to just the scene number ("1", "2", ...). The app keeps the original text. Keep any durationSec, endState and cut a scene gives.',
-    "Fill only what a scene leaves out: cameraPreset (from its camera note when it has one), mood, lighting, framing, lens, cut, and durationSec when none is given. Always set motion: one short sentence on what moves and how, in order, from the opening pose to the end, using only what the scene says or clearly implies.",
-    "Always set beats: every separate action the scene describes, in the order it happens, one subject doing one thing per beat, in the scene's own terms. Always set openState: the first frame of the scene before any of those actions has happened: the place and its light as the scene gives them, who is in frame and where, and each one's starting pose; nothing that happens later. Always set openPeople with it: the names of who is in that first frame, an empty array when nobody is in frame yet (people who drop in, walk in or are revealed during the scene are not in it; then openState shows no person, figure or silhouette at all, however small or far). When a scene gives no durationSec, allow about 1.5 seconds for each beat.",
-    "Always fill places, even when the script never moves: each distinct place it is set in, once, with a short name, one setting phrase a camera can see and its light, and set location on every shot to one of those names (never leave location empty). Two scenes set in the same room share one place name; a scene somewhere new, or in the same room at another time of day, gets its own.",
-    'Also return "things":[{"name":"","look":""}]: every object, vehicle, building, machine or creature the scenes name that is not one of the cast, nor something a cast member wears, carries or is built with, and that the action turns on or that is seen in more than one scene. name is the shortest name the scenes call it by (one or two words); look is one line a camera can see (its size, shape, material and colour, and what sets it apart from the cast and from the other things), the same for the whole film. Leave it empty when there is none.',
-    `Scenes: ${sceneList(scenes.slice(0, count))}`,
+    storyboardSystem({ ...ask, source: "script", cameras: cameraIds, fields: ask.sizes ?? planFieldRoom(null), limits: ask.limits ?? null }),
+    ...(repair ? REPAIR : []),
     ...extras,
-  ].join("\n");
+    ...(ask.note?.trim() ? [`WHAT THE WRITER SAYS ABOUT THE FILM\n${ask.note.trim()}`] : []),
+    [
+      `THE SCRIPT, ${scenes.length} scene${scenes.length === 1 ? "" : "s"}, each in numbered parts`,
+      one
+        ? "Return one shot for each scene, in order."
+        : "Shoot the scenes in order. A scene with one moment is one shot. A scene where several things happen, several people act or two people talk is several shots, each with its own part of it. Show every part in at least one shot. Keep any time, cut and ending a scene gives.",
+      ...(ask.limits?.film || scenes.some((scene) => scene.durationSec !== null) ? [] : [usualLengthLine(ask.format)].filter(Boolean)),
+      ...scenes.map((scene, i) => sceneBlock(scene, i, limits)),
+    ].join("\n"),
+  ].join("\n\n");
+}
+
+/** One shot of a scene: the parts it shows and what the planner wrote for it. */
+type Row = { parts: number[]; model?: PlannedShot };
+
+const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** A part that is only someone's line: a shot of it alone still needs a word on what is seen. */
+const onlySpoken = (part: ScriptPart | undefined): boolean => {
+  if (!part) return false;
+  const lines = scriptLines(part.text);
+  return lines.length > 0 && norm(lines.reduce((text, row) => text.replace(row.line, " "), part.text)).split(" ").filter(Boolean).length <= Math.max(1, ...lines.map((row) => norm(row.who).split(" ").length));
+};
+
+/** Two rows the planner wrote as one shot: it opens as the first does, ends as the last does, and everything between happens. */
+function folded(first: Row, second: Row): Row {
+  const a = first.model, b = second.model;
+  const model = a && b ? {
+    ...a, durationSec: a.durationSec + b.durationSec, beats: [...(a.beats ?? []), ...(b.beats ?? [])], cast: [...new Set([...(a.cast ?? []), ...(b.cast ?? [])])],
+    ...(b.endState ? { endState: b.endState } : {}), ...(a.dialogue || b.dialogue ? { dialogue: [...(a.dialogue ?? []), ...(b.dialogue ?? [])] } : {}),
+  } : a ?? b;
+  return { parts: [...new Set([...first.parts, ...second.parts])].sort((x, y) => x - y), ...(model ? { model } : {}) };
 }
 
 /**
- * One shot per scene. The scene's text, timing, end state and written cut always win; the reply only fills blanks.
- * A reply that changed the prompt is ignored for the prompt, and a missing reply still gives one shot per scene.
+ * The shots of one scene, from what the planner returned for it. Every part of the scene is in at least one of them, in the
+ * writer's order, and there are never more than the scene can hold. With nothing returned the scene is one shot.
  */
-export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly PlannedShot[], limits: DurationLimits | null): { shots: PlannedShot[]; notes: (string | null)[]; truncated: boolean } {
-  const kept = scenes.slice(0, PLANNER_MAX_SHOTS);
-  const notes: (string | null)[] = [];
-  const shots = kept.map((scene, i): PlannedShot => {
-    const model = reply[i];
-    const written = scene.durationSec;
-    // A length the scene does not give is the model's guess, made at a length the video model takes.
-    const guess = model?.durationSec ?? 4;
-    const fit = written !== null ? fitDuration(written, limits) : { durationSec: limits ? fitDurationToModel(guess, limits) : guess, note: null };
-    notes.push(fit.note);
-    const endState = scene.endState || model?.endState || "";
-    return {
-      prompt: scene.text,
-      durationSec: fit.durationSec,
-      cameraPreset: model?.cameraPreset ?? null,
-      mood: model?.mood ?? "",
-      lighting: model?.lighting ?? "",
-      // With no answer for a scene the join is a hard cut: a continue starts from the last frame of the scene before, which only
-      // works when the camera carries straight on, and nothing says it does.
-      cut: scene.cut ?? model?.cut ?? "hard",
-      references: model?.references ?? [],
-      ...(model?.framing ? { framing: model.framing } : {}),
-      ...(model?.shotType ? { shotType: model.shotType } : {}),
-      ...(model?.lens ? { lens: model.lens } : {}),
-      ...(model?.blocking ? { blocking: model.blocking } : {}),
-      ...(model?.motion ? { motion: model.motion } : {}),
-      ...(endState ? { endState } : {}),
-      ...(model?.openState ? { openState: model.openState } : {}),
-      ...(model?.openPeople ? { openPeople: model.openPeople } : {}),
-      ...(model?.beats?.length ? { beats: model.beats } : {}),
-      ...(model?.cast?.length ? { cast: model.cast } : {}),
-      ...(model?.scene !== undefined ? { scene: model.scene } : {}),
-      ...(model?.place ? { place: model.place } : {}),
-      // Which of the plan's places the scene is set in, so only scenes of one place are pictured as one place.
-      ...(model?.location ? { location: model.location } : {}),
-    };
+function sceneRows(scene: ScriptScene, count: number, reply: readonly PlannedShot[], limits: DurationLimits | null): Row[] {
+  const all = Array.from({ length: count }, (_v, i) => i + 1);
+  let rows: Row[] = reply.map((model) => ({ model, parts: (model.from?.parts ?? []).filter((n) => n <= count) }));
+  // A shot that names no part has nothing of the writer's to show, unless it is the scene's only one.
+  if (rows.length > 1) rows = rows.filter((row) => row.parts.length);
+  while (rows.length > 1 && rows.length > mostShots(scene, limits)) rows = [...rows.slice(0, -2), folded(rows[rows.length - 2]!, rows[rows.length - 1]!)];
+  if (rows.length <= 1) return [{ parts: all, ...(rows[0]?.model ?? reply[0] ? { model: rows[0]?.model ?? reply[0]! } : {}) }];
+  rows = rows.map((row, i) => ({ row, i })).sort((a, b) => a.row.parts[0]! - b.row.parts[0]! || a.i - b.i).map(({ row }) => row);
+  // A part nobody shows goes with the shot that shows what comes just before it.
+  for (const n of all) if (!rows.some((row) => row.parts.includes(n))) {
+    const at = Math.max(0, rows.reduce((last, row, i) => (row.parts.some((part) => part < n) ? i : last), 0));
+    rows[at] = { ...rows[at]!, parts: [...rows[at]!.parts, n].sort((a, b) => a - b) };
+  }
+  return rows;
+}
+
+/** The words of each of a scene's shots, and the lines spoken in it. */
+function wordsOf(parts: readonly ScriptPart[], rows: readonly Row[]): Array<{ text: string; lines: Array<{ who: string; line: string }> } | null> {
+  const holders = (n: number) => rows.filter((row) => row.parts.includes(n));
+  const view = (row: Row) => row.model?.visual?.trim() ?? "";
+  // A part several shots share: each shows its own piece of it, in the planner's one sentence, and the writer's whole
+  // sentence goes to none of them, or every one would play all of it. Where one has no sentence, it gets the writer's.
+  const owner = new Map<number, Row | null>(parts.map((_part, i) => { const held = holders(i + 1); return [i + 1, held.length > 1 ? held.find((row) => !view(row)) ?? null : held[0] ?? null]; }));
+  const spoken = new Map<Row, Array<{ who: string; line: string }>>();
+  parts.forEach((part, i) => {
+    if (owner.get(i + 1) !== null) return;
+    // A line inside a shared part is said once: in the shot the planner put it in, else in the last that shows the part.
+    for (const row of scriptLines(part.text)) {
+      const held = holders(i + 1);
+      const by = held.find((shot) => shot.model?.dialogue?.some((said) => norm(said.line) === norm(row.line))) ?? held[held.length - 1];
+      if (by) spoken.set(by, [...(spoken.get(by) ?? []), row]);
+    }
   });
-  return { shots, notes, truncated: scenes.length > PLANNER_MAX_SHOTS };
+  return rows.map((row) => {
+    const own = row.parts.filter((n) => owner.get(n) === row);
+    const words = partsText(parts, own);
+    // The planner's sentence stands where the writer's words are only speech, or are shared out: beside the writer's own
+    // sentence it would tell the clip the same thing twice.
+    const seen = view(row) && own.every((n) => onlySpoken(parts[n - 1])) ? view(row) : "";
+    if (!words && !seen) return null;
+    return { text: [seen, words].filter(Boolean).join("\n"), lines: [...scriptLines(words), ...(spoken.get(row) ?? [])] };
+  });
+}
+
+/** What the planner fills in beside a shot's words, whichever text the words came from. */
+function filled(model: PlannedShot | undefined): Partial<PlannedShot> {
+  if (!model) return {};
+  const { framing, shotType, lens, blocking, motion, openState, openPeople, beats, cast, scene, place, location, cameraMotion, viewpoint, sound, purpose, recipe } = model;
+  return {
+    ...(framing ? { framing } : {}), ...(shotType ? { shotType } : {}), ...(lens ? { lens } : {}), ...(blocking ? { blocking } : {}), ...(motion ? { motion } : {}),
+    ...(openState ? { openState } : {}), ...(openPeople ? { openPeople } : {}), ...(beats?.length ? { beats } : {}), ...(cast?.length ? { cast } : {}),
+    ...(scene !== undefined ? { scene } : {}), ...(place ? { place } : {}),
+    // Which of the plan's places the scene is set in, so only scenes of one place are pictured as one place.
+    ...(location ? { location } : {}),
+    ...(cameraMotion ? { cameraMotion } : {}), ...(viewpoint ? { viewpoint } : {}), ...(sound ? { sound } : {}), ...(purpose ? { purpose } : {}), ...(recipe ? { recipe } : {}),
+  };
+}
+
+/** The next length the video model makes, one step shorter or longer, or the same when it makes none that way. */
+function nextLength(sec: number, longer: boolean, limits: DurationLimits | null): number {
+  if (limits?.durations.length) return (longer ? [...limits.durations].sort((a, b) => a - b).find((n) => n > sec) : [...limits.durations].sort((a, b) => b - a).find((n) => n < sec)) ?? sec;
+  const next = sec + (longer ? 1 : -1);
+  return limits ? fitDurationToModel(Math.max(1, next), limits) : Math.max(1, next);
+}
+
+/** Lengths for a scene's shots that add up to the time the scene gives, or as near to it as the lengths the video model makes come. */
+function shareTime(written: number, wanted: readonly number[], limits: DurationLimits | null): number[] {
+  const sum = wanted.reduce((n, sec) => n + sec, 0) || 1;
+  const out = wanted.map((sec) => { const share = Math.max(1, Math.round((sec * written) / sum)); return limits ? fitDurationToModel(share, limits) : share; });
+  // Rounding, and a model that only makes certain lengths, miss the time: the longest shot gives and the shortest takes, while that brings it nearer.
+  for (;;) {
+    const off = out.reduce((n, sec) => n + sec, 0) - written;
+    const steps = out.map((sec, i) => ({ i, sec, next: nextLength(sec, off < 0, limits) })).filter(({ sec, next }) => next !== sec && Math.abs(off - (sec - next)) < Math.abs(off));
+    if (!off || !steps.length) return out;
+    const { i, next } = steps.sort((a, b) => (off > 0 ? b.sec - a.sec : a.sec - b.sec))[0]!;
+    out[i] = next;
+  }
+}
+
+/**
+ * The script as shots. A scene is one shot or several, as the planner split it; its words, timing, end state and written cut
+ * always win, and the reply only says which part each shot shows and fills what the script leaves open. A reply that wrote its
+ * own words for a part is ignored for them, and a scene with no reply is still one shot. `sceneOf` says which scene each shot
+ * came from.
+ */
+export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly PlannedShot[], limits: DurationLimits | null): { shots: PlannedShot[]; notes: (string | null)[]; sceneOf: number[] } {
+  const notes: (string | null)[] = [];
+  const sceneOf: number[] = [];
+  // A reply that names no scene at all is one shot for each, in order.
+  const named = reply.some((shot) => shot.from);
+  const shots = scenes.flatMap((scene, at): PlannedShot[] => {
+    const parts = scriptParts(scene.text);
+    const own = named ? reply.filter((shot) => shot.from?.scene === at + 1) : reply.slice(at, at + 1);
+    const rows = sceneRows(scene, parts.length, own, limits);
+    const said = rows.length > 1 ? wordsOf(parts, rows) : [{ text: scene.text, lines: scriptLines(scene.text) }];
+    const kept = rows.flatMap((row, i) => (said[i] ? [{ row, words: said[i]! }] : []));
+    // A length the scene does not give is the model's guess, made at a length the video model takes.
+    const guess = kept.map(({ row }) => row.model?.durationSec ?? 4);
+    const written = scene.durationSec;
+    const single = written !== null && kept.length === 1 ? fitDuration(written, limits) : null;
+    const seconds = single ? [single.durationSec] : written !== null ? shareTime(written, guess, limits) : guess.map((sec) => (limits ? fitDurationToModel(sec, limits) : sec));
+    const total = seconds.reduce((n, sec) => n + sec, 0);
+    return kept.map(({ row, words }, i): PlannedShot => {
+      const model = row.model;
+      notes.push(i > 0 ? null : single ? single.note : written !== null && total !== written ? `Script asks ${written} s for this scene. Its ${kept.length} shots make ${total} s.` : null);
+      sceneOf.push(at);
+      const last = i === kept.length - 1;
+      const endState = (last && scene.endState) || model?.endState || "";
+      // Every line is the writer's, word for word; how it is said is the planner's.
+      const dialogue = words.lines.map((row) => { const delivery = model?.dialogue?.find((said) => norm(said.line) === norm(row.line))?.delivery; return { ...row, ...(delivery ? { delivery } : {}) }; });
+      return {
+        prompt: words.text,
+        durationSec: seconds[i]!,
+        cameraPreset: model?.cameraPreset ?? null,
+        mood: model?.mood ?? "",
+        lighting: model?.lighting ?? "",
+        // With no answer for a scene the join is a hard cut: a continue starts from the last frame of the scene before, which only
+        // works when the camera carries straight on, and nothing says it does.
+        cut: (i === 0 ? scene.cut : null) ?? model?.cut ?? "hard",
+        references: model?.references ?? [],
+        ...filled(model),
+        ...(endState ? { endState } : {}),
+        ...(dialogue.length && dialogue.every((row) => row.who) ? { dialogue } : {}),
+      };
+    });
+  });
+  return { shots, notes, sceneOf };
 }
 
 /** `0:12`, for the Idea summary. */
@@ -106,38 +240,49 @@ export function clockLabel(sec: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-const BLOCK_PROMPT_MAX = 1500;
+/** Long writing in numbered pieces: its sentences, with the paragraph breaks kept between them, and where each paragraph starts. */
+function textParts(blocks: readonly string[]): { parts: ScriptPart[]; starts: number[] } {
+  const parts: ScriptPart[] = [];
+  const starts: number[] = [];
+  blocks.forEach((block, i) => {
+    starts.push(parts.length + 1);
+    const own = scriptParts(block);
+    parts.push(...own.map((part, k) => (k === own.length - 1 && i < blocks.length - 1 ? { ...part, glue: "\n\n" } : part)));
+  });
+  return { parts, starts };
+}
 
 /** Long writing with no markers: the model only says where each shot starts. The app keeps the wording. */
-export function textPlanPrompt(blocks: readonly string[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false): string {
+export function textPlanPrompt(blocks: readonly string[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, ask: ScriptAsk = {}): string {
+  const { parts, starts } = textParts(blocks);
   return [
-    plannerSystem(cameraIds),
-    ...(repair ? ["Previous output was unreadable. Return JSON only."] : []),
-    "",
-    `This text is already split into ${blocks.length} numbered paragraphs. Group them, in order, into shots: at most ${PLANNER_MAX_SHOTS}, and fewer when paragraphs belong together.`,
-    'For each shot set paragraph to the number of the first paragraph it covers (the first shot starts at 1, numbers only go up) and prompt to just the shot number ("1", "2", ...). Do not copy any text. Fill the other fields from what the paragraphs say, including motion: what moves and how, in order, from the opening pose to the end.',
-    "Also set visual for each shot: one or two sentences a camera can film, in the present tense, saying who is seen, what they do and where. Turn thoughts, memories and feelings into what a face, a body or a place shows; use only what the paragraphs say or clearly imply.",
-    ...blocks.map((block, i) => `[${i + 1}] ${block.length > BLOCK_PROMPT_MAX ? `${block.slice(0, BLOCK_PROMPT_MAX)}…` : block}`),
+    storyboardSystem({ ...ask, source: "text", cameras: cameraIds, fields: ask.sizes ?? planFieldRoom(null), limits: ask.limits ?? null }),
+    ...(repair ? REPAIR : []),
     ...extras,
-  ].join("\n");
+    [
+      `THE TEXT, in ${parts.length} numbered parts`,
+      "Shoot it in order. The first shot starts at part 1, and the numbers only go up. Give a part its own shot when it is a moment of its own, and keep parts together when they are one.",
+      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1)),
+    ].join("\n"),
+  ].join("\n\n");
 }
 
 /**
- * Shots built from the writer's own paragraphs. Each shot takes its paragraph and every one up to the next shot's start, word for word.
- * An unusable reply (no starts, starts that go backwards or past the end) groups the paragraphs evenly instead.
+ * Shots built from the writer's own text. Each shot takes its part and every one up to the next shot's start, word for word.
+ * An unusable reply (no starts, starts that go backwards or past the end) gives each paragraph a shot instead.
  */
-export function mergeTextPlan(blocks: readonly string[], reply: readonly PlannedShot[]): { shots: PlannedShot[]; truncated: boolean; evenSplit: boolean } {
-  const n = blocks.length;
+export function mergeTextPlan(blocks: readonly string[], reply: readonly PlannedShot[]): { shots: PlannedShot[]; evenSplit: boolean; /** The paragraph each shot starts in, counted from 0. */ sceneOf: number[] } {
+  const { parts, starts: paragraphs } = textParts(blocks);
+  const n = parts.length;
   const starts = reply.map((shot) => shot.paragraph);
   const ok = reply.length > 0 && starts[0] === 1 && starts.every((value, i) => typeof value === "number" && value <= n && (i === 0 || value > (starts[i - 1] as number)));
-  const count = ok ? Math.min(reply.length, PLANNER_MAX_SHOTS) : Math.min(n, PLANNER_MAX_SHOTS);
-  const from = ok ? (starts.slice(0, count) as number[]) : Array.from({ length: count }, (_, i) => Math.floor((i * n) / count) + 1);
+  const from = ok ? (starts as number[]) : paragraphs;
   const shots = from.map((first, i): PlannedShot => {
-    const last = i + 1 < from.length ? from[i + 1]! - 1 : n;
+    const end = i + 1 < from.length ? from[i + 1]! - 1 : n;
     const model = ok ? reply[i] : undefined;
     // Prose says what someone remembers or feels; a video model needs what is seen. The filmable line goes first, and the
-    // writer's own paragraphs follow word for word, so nothing they wrote is lost.
-    const words = blocks.slice(first - 1, last).join("\n\n");
+    // writer's own words follow, so nothing they wrote is lost.
+    const words = partsText(parts, Array.from({ length: end - first + 1 }, (_v, k) => first + k));
     return {
       prompt: model?.visual ? `${model.visual}\n${words}` : words,
       durationSec: model?.durationSec ?? 4,
@@ -146,16 +291,9 @@ export function mergeTextPlan(blocks: readonly string[], reply: readonly Planned
       lighting: model?.lighting ?? "",
       cut: model?.cut ?? "hard",
       references: [],
-      ...(model?.framing ? { framing: model.framing } : {}),
-      ...(model?.shotType ? { shotType: model.shotType } : {}),
-      ...(model?.lens ? { lens: model.lens } : {}),
-      ...(model?.blocking ? { blocking: model.blocking } : {}),
-      ...(model?.motion ? { motion: model.motion } : {}),
+      ...filled(model),
       ...(model?.endState ? { endState: model.endState } : {}),
-      ...(model?.cast?.length ? { cast: model.cast } : {}),
-      ...(model?.scene !== undefined ? { scene: model.scene } : {}),
-      ...(model?.place ? { place: model.place } : {}),
     };
   });
-  return { shots, truncated: !ok && n > PLANNER_MAX_SHOTS || ok && reply.length > PLANNER_MAX_SHOTS, evenSplit: !ok };
+  return { shots, evenSplit: !ok, sceneOf: from.map((first) => paragraphs.filter((start) => start <= first).length - 1) };
 }

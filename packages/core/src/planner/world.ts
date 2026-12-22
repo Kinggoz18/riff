@@ -111,7 +111,11 @@ export function parseSound(raw: unknown): ProjectSound | null {
   };
 }
 
-export type ProjectScript = { text: string; scriptSec: number | null; notes: Record<string, string> };
+export type ProjectScript = {
+  text: string; scriptSec: number | null; notes: Record<string, string>;
+  /** Which scene or paragraph of the text each shot was made from, by shot id, counted from 0. Absent on a plan with one shot for each, in order. */
+  madeFrom?: Record<string, number>;
+};
 
 export type PlannedWorldShot = {
   prompt: string;
@@ -259,7 +263,10 @@ function asScript(raw: unknown): ProjectScript | null {
   const notes = rec.notes && typeof rec.notes === "object" && !Array.isArray(rec.notes)
     ? Object.fromEntries(Object.entries(rec.notes as Record<string, unknown>).filter((row): row is [string, string] => typeof row[1] === "string"))
     : {};
-  return { text: rec.text, scriptSec: typeof rec.scriptSec === "number" && Number.isFinite(rec.scriptSec) ? rec.scriptSec : null, notes };
+  const madeFrom = rec.madeFrom && typeof rec.madeFrom === "object" && !Array.isArray(rec.madeFrom)
+    ? Object.fromEntries(Object.entries(rec.madeFrom as Record<string, unknown>).filter((row): row is [string, number] => Number.isInteger(row[1]) && (row[1] as number) >= 0))
+    : {};
+  return { text: rec.text, scriptSec: typeof rec.scriptSec === "number" && Number.isFinite(rec.scriptSec) ? rec.scriptSec : null, notes, ...(Object.keys(madeFrom).length ? { madeFrom } : {}) };
 }
 
 /** The Planner project a job belongs to: its own project, or the one its cast picture or voice line was made for. */

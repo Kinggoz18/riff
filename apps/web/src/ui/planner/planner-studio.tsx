@@ -21,7 +21,6 @@ import { isBlockedShot, layoutPeople, samePerson,
   type ModelRole,
   LIGHTING_OPTIONS,
   MOOD_OPTIONS,
-  PLANNER_MAX_SHOTS,
   filmLength,
   lengthProblem,
   JOIN_JUMP_LIMIT,
@@ -41,7 +40,7 @@ import { isBlockedShot, layoutPeople, samePerson,
 import type { ReferenceUse } from "@riff/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLedgerChange } from "@/ui/usage/usage-events";
-import { changedPieces, scriptPieces, shotPromptRoom } from "@riff/core";
+import { changedPieces, oneShotEach, scriptPieces, scriptRows as rowsOfScript, shotPromptRoom } from "@riff/core";
 import { ShotScene, isSceneUse } from "./scene-stills";
 import { ShotPicture, takesPicture } from "./shot-picture";
 import { ShotBoard, boardLength } from "./shot-board";
@@ -113,7 +112,7 @@ type JobRow = {
   checkpoint?: { faceNote?: string | null } | null;
   payload: { userText?: string; model?: string; compile?: import("@riff/core").FrozenCompile; references?: ReferenceUse[]; faceNote?: string | null; short?: string; prompt?: string; storyHelp?: boolean; shotId?: string | null; quality?: string; shotIds?: string[]; shotPicture?: "first" | "preview" | "end"; castSheet?: { castId: string }; planner?: { use: "voice" | "lipsync" | "effects"; shotId: string }; op?: string; editSource?: { assetId: string; change?: string }; improvedFrom?: { jobId: string; change: string } };
   progress: { fraction: number; label: string; etaSec: number | null } | null;
-  result: { shotCount?: number; truncated?: boolean; story?: string; assetIds?: string[]; assetId?: string; generationId?: string; joins?: Array<{ shotId: string; fromShotId: string; jump: number }>; sound?: { problems: Array<{ id: string; problem: string }> } } | null;
+  result: { shotCount?: number; story?: string; assetIds?: string[]; assetId?: string; generationId?: string; joins?: Array<{ shotId: string; fromShotId: string; jump: number }>; sound?: { problems: Array<{ id: string; problem: string }> } } | null;
   error: { code?: string; message: string; hint: string } | null;
   createdAt: string;
   cancelRequested?: boolean;
@@ -124,7 +123,7 @@ type RecipeRow = { id: string; name: string; format: string };
 
 type PlannerData = {
   projects?: Array<{ id: string; title: string; world: { variantOf?: string; variant?: { setting: string; value: string }; shots: Array<{ prompt?: string }> } }>;
-  project: { id: string; title: string; aspectRatio: string; aspectSource?: "legacy" | "user"; world: { logline: string; story: string; format: string | null; genre?: string; variantOf?: string; sceneNotes?: Record<string, { summary: string; places: Array<{ name: string; what: string }> }>; script?: { text: string; scriptSec: number | null; notes: Record<string, string> }; keptJoins?: string[]; defaults?: { references: ReferenceUse[]; stylePresetId: string | null }; multiShotClips?: boolean } };
+  project: { id: string; title: string; aspectRatio: string; aspectSource?: "legacy" | "user"; world: { logline: string; story: string; format: string | null; genre?: string; variantOf?: string; sceneNotes?: Record<string, { summary: string; places: Array<{ name: string; what: string }> }>; script?: { text: string; scriptSec: number | null; notes: Record<string, string>; madeFrom?: Record<string, number> }; keptJoins?: string[]; defaults?: { references: ReferenceUse[]; stylePresetId: string | null }; multiShotClips?: boolean } };
   shots: Shot[];
   recipes: RecipeRow[];
   jobs: JobRow[];
@@ -525,8 +524,6 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const shots = data?.shots ?? [];
   const selected = shots.find((row) => row.id === selectedId) ?? shots[0] ?? null;
   const linked = data?.jobs.find(job => job.id === reviewJobId && (!job.payload.shotId || job.payload.shotId === selected?.id));
-  const truncated =
-    shots.length >= PLANNER_MAX_SHOTS && data?.jobs.some((job) => job.kind === "plan" && job.status === "succeeded" && job.result?.truncated) === true;
   const shotJob = linked?.kind === "video" ? linked : selected ? videoJobFor(data?.jobs ?? [], selected.id, selected.latestGenerationId) : undefined;
   const stageAsset = shotJob?.status === "succeeded" ? shotJob.result?.assetId : undefined;
   const story = data?.project.world.story ?? "";
@@ -548,7 +545,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   // A pasted script already is the story, so the story output falls back to the shot plan.
   const output: PlanOutput = pasted.kind !== "brief" && planOutput === "story" ? "shots" : planOutput;
   const savedScript = data?.project.world.script;
-  // The script as pieces, each tied to the shot at its position, and the pieces that changed since the shots were planned.
+  // The script as pieces, each beside the shots made from it, and the pieces that changed since the shots were planned.
   const pieces = useMemo(() => scriptPieces(short), [short]);
   const changedNow = useMemo(() => (savedScript?.text && shots.length ? changedPieces(savedScript.text, short) : []), [savedScript?.text, short, shots.length]);
   const [highlightPiece, setHighlightPiece] = useState<number | null>(null);
@@ -665,7 +662,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       title: alternatives ? "Generate 3 alternative plans" : output === "story" ? "Generate a story and shot plan" : "Generate a shot plan",
       detail: `${alternatives ? "Creates three separate AI shot plans, one planning request each. Review and choose a plan before generating media." : output === "story" ? "AI writes a story and shot list. Review them before generating images or video." : "AI turns your brief into shot descriptions. Review them before generating images or video."}${startUses.length && !alternatives ? " Shot 1 starts from your photo as it is, so no picture is made or paid for it." : ""}`,
       // Pictures brought with the brief go into the plan beside the project's own cast and places.
-      body: { ...(replan && !incomingBrief && changedNow.length && pieces.length === shots.length ? { replanIndices: changedNow } : {}), action: alternatives ? "variants" : output === "story" ? "story-help" : "plan", short, format, genre, ...(templateAspect ? { aspectRatio: templateAspect } : {}),
+      body: { ...(replan && !incomingBrief && changedNow.length && oneShotEach(pieces, shots.map(shot => shot.id), savedScript?.madeFrom) ? { replanIndices: changedNow } : {}), action: alternatives ? "variants" : output === "story" ? "story-help" : "plan", short, format, genre, ...(templateAspect ? { aspectRatio: templateAspect } : {}),
         ...(planPictures.length ? { references: [...(data?.project.world.defaults?.references ?? []), ...planPictures.map(row => row.use)] } : {}),
         ...(startUses.length && !alternatives ? { starts: startUses.map(row => row.use) } : {}) },
       estimate: { kind: "plan", count: alternatives ? 3 : 1, ...(alternatives ? {} : { planReview: true }) },
@@ -822,11 +819,12 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const tooLong = held ? lengthProblem(shots, held) : null;
   const filmTotal = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
   const filmClock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
-  const filmOver = held ? { many: shots.length > held.shots[1], long: filmTotal > held.seconds[1] } : null;
+  // How many shots a film takes is its own pace. Only a number the brief itself asks for can be passed.
+  const filmOver = held ? { many: held.counted === true && shots.length > held.shots[1], long: filmTotal > held.seconds[1] } : null;
   const filmRange = held ? { shots: held.shots[0] === held.shots[1] ? `${held.shots[0]}` : `${held.shots[0]}–${held.shots[1]}`, seconds: `${filmClock(held.seconds[0])}–${filmClock(held.seconds[1])}` } : null;
   const filmLine = shots.length && !isPlanning ? <section className="film-brief" data-film-line="" role="status" aria-label="Film summary">
     <dl className="film-brief-stats">
-      <div className="film-stat" data-over={filmOver?.many ? "" : undefined}><dt>Shots</dt><dd>{shots.length}</dd>{filmRange ? <small>{filmOver?.many ? "over " : "of "}{filmRange.shots}</small> : null}</div>
+      <div className="film-stat" data-over={filmOver?.many ? "" : undefined}><dt>Shots</dt><dd>{shots.length}</dd>{filmRange ? <small>{filmOver?.many ? "over " : held?.counted ? "of " : "usually "}{filmRange.shots}</small> : null}</div>
       <div className="film-stat" data-over={filmOver?.long ? "" : undefined}><dt>Length</dt><dd>{filmClock(filmTotal)}</dd>{filmRange ? <small>{filmOver?.long ? "over " : "of "}{filmRange.seconds}</small> : null}</div>
       {clipsReady ? null : <div className="film-stat"><dt>Drafts</dt><dd><PlannerPrice query={videoEstimate(shots)} compact /></dd><small>to finish</small></div>}
       {stitchDone && renderOutput === "hd" ? null : <div className="film-stat"><dt>Then HD</dt><dd><PlannerPrice query={videoEstimate(shots, "hd")} compact /></dd><small>final cut</small></div>}
@@ -842,7 +840,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     : generation?.body.action === "missing-pictures" && !missingPictures.length && endsDue.length ? { id: "end-pictures", action: "set-end-pictures" as const, label: "end pictures", detail: "A shot that ends on a pose gets a picture to land on." } : null;
   const primaryTask = isPlanning ? "Plan the shots" : shouldPicture ? "Make pictures" : voicesDue && clipsReady && !stitchDone && renderOutput === "draft" ? "Make voices" : lipSyncDue && renderOutput === "draft" ? "Lip sync" : clipsReady && !stitchDone ? "Join the cut" : renderOutput === "draft" && stitchDone && !skipPictures ? "Make it HD" : outputWord[renderOutput] ?? "Draft clips";
   const docPieces = pieces.length ? pieces : shots.map((shot, index) => ({ index, text: shot.prompt, label: `Scene ${index + 1}` }));
-  const scriptRows = Array.from({ length: Math.max(docPieces.length, shots.length) }, (_, index) => ({ piece: docPieces[index], shot: shots[index], index }));
+  const scriptRows = rowsOfScript(docPieces, shots.map(shot => shot.id), pieces.length ? savedScript?.madeFrom : undefined);
+  const scriptLines = scriptRows.reduce((sum, row) => sum + Math.max(1, row.shots.length), 0);
   const reviewJob = reviewCut && view === "watch" ? stitchJob : linked ?? shotJob;
   const reviewAsset = reviewJob?.result?.assetId ?? reviewJob?.result?.assetIds?.[0] ?? (reviewCut ? stitchAsset : stageAsset);
   useEffect(() => {
@@ -912,12 +911,11 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     if (!shot || !data?.project) return [];
     const project = data.project;
     const clip = videoJobFor(jobs, shot.id, shot.latestGenerationId);
-    const full = shots.length >= PLANNER_MAX_SHOTS ? `A plan holds ${PLANNER_MAX_SHOTS} shots.` : null;
     const wait = busy || running ? "Wait for the current work." : null;
     return [
       { label: "Shot", items: [
-        { label: "Add a shot after", disabled: full ?? (busy ? "Wait for the current change." : null), onSelect: () => { pendingSelect.current = new Set(shots.map(row => row.id)); void post({ action: "add-shot", atIndex: shot.index + 1 }); } },
-        { label: "Duplicate", disabled: full ?? (busy ? "Wait for the current change." : null), onSelect: () => { pendingSelect.current = new Set(shots.map(row => row.id)); void post({ action: "duplicate-shot", shotId: shot.id }); } },
+        { label: "Add a shot after", disabled: busy ? "Wait for the current change." : null, onSelect: () => { pendingSelect.current = new Set(shots.map(row => row.id)); void post({ action: "add-shot", atIndex: shot.index + 1 }); } },
+        { label: "Duplicate", disabled: busy ? "Wait for the current change." : null, onSelect: () => { pendingSelect.current = new Set(shots.map(row => row.id)); void post({ action: "duplicate-shot", shotId: shot.id }); } },
         { label: "Move earlier", disabled: shot.index === 0 ? "This is the first shot." : null, onSelect: () => void post({ action: "move-shot", shotId: shot.id, toIndex: shot.index - 1 }) },
         { label: "Move later", disabled: shot.index >= shots.length - 1 ? "This is the last shot." : null, onSelect: () => void post({ action: "move-shot", shotId: shot.id, toIndex: shot.index + 1 }) },
       ] },
@@ -970,28 +968,27 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       </div> : <div className="plan-script-stack">
         {filmLine}
         {scriptLine ? <p className="font-mono text-muted">{scriptLine}</p> : null}
-        {truncated ? <p className="text-muted">Kept the first 20 shots.</p> : null}
         {changedNow.length ? <p className="plan-scene-change" data-script-changed="">Scene {changedNow[0]! + 1} changed · <button className="text-link" type="button" onClick={() => setReviewScriptOpen(true)}>Review →</button></p> : null}
         <p className="plan-script-revert"><button type="button" className="btn-quiet" onClick={() => setEditScriptOpen(true)}>Edit brief</button></p>
-        <div className="plan-script-columns" style={{ gridTemplateRows: `repeat(${Math.max(scriptRows.length, 1)}, auto)` }}>
+        <div className="plan-script-columns" style={{ gridTemplateRows: `repeat(${Math.max(scriptLines, 1)}, auto)` }}>
         <article className="plan-script-document" aria-label="Script document" data-script-outline="">
-          <ol>{scriptRows.map(row => row.piece ? <li key={row.piece.index} data-selected={highlightPiece === row.index || selected?.id === row.shot?.id}>
-          <button type="button" aria-label={`${row.piece.label}: ${row.piece.text.replace(/\s+/g, " ").trim()}`} onClick={() => { if (row.shot) openShot(row.shot.id); }}>
-            <span className="plan-scene-line"><span className="label">{row.piece.label}<span className="sr-only">:</span></span><span className="font-mono">{boardLength(shots.slice(0, row.index))}–{boardLength(shots.slice(0, row.index + 1))}</span></span>
-            <span className="plan-script-words">{row.piece.text.split("\n").map((line, i) => <span key={i}>{/^[^:]{1,30}:.*[“"']/.test(line) ? <em>{line}</em> : line}</span>)}</span>
+          <ol>{scriptRows.map((row, n) => row.piece ? <li key={row.piece.index} data-many={row.shots.length > 1 || undefined} style={row.shots.length > 1 ? { gridRow: `span ${row.shots.length}` } : undefined} data-selected={row.shots.some(at => highlightPiece === at || selected?.id === shots[at]?.id)}>
+          <button type="button" aria-label={`${row.piece.label}: ${row.piece.text.replace(/\s+/g, " ").trim()}`} onClick={() => { const first = shots[row.shots[0] ?? -1]; if (first) openShot(first.id); }}>
+            <span className="plan-scene-body"><span className="plan-scene-line"><span className="label">{row.piece.label}<span className="sr-only">:</span></span><span className="font-mono">{boardLength(shots.slice(0, row.shots[0] ?? n))}–{boardLength(shots.slice(0, (row.shots.at(-1) ?? n) + 1))}</span></span>
+            <span className="plan-script-words">{row.piece.text.split("\n").map((line, i) => <span key={i}>{/^[^:]{1,30}:.*[“"']/.test(line) ? <em>{line}</em> : line}</span>)}</span></span>
           </button>
-        </li> : <li key={`scene-empty-${row.index}`} />)}</ol></article>
+        </li> : <li key={`scene-empty-${n}`} style={row.shots.length > 1 ? { gridRow: `span ${row.shots.length}` } : undefined} />)}</ol></article>
         <div className="plan-linked-shots">
-          <ol aria-label="Linked shots">{scriptRows.map(row => { const shot = row.shot; return shot ? <li key={shot.id} data-selected={selected?.id === shot.id}><button type="button" aria-label={`Shot ${row.index + 1}: ${shot.prompt.trim() || "no words yet"}, ${boardLength([shot])}${pictureFor(shot) ? "" : ", no picture"}`} onClick={() => openShot(shot.id)}>
-            <span className="plan-linked-picture">{pictureFor(shot) ? <img src={`/api/media/${pictureFor(shot)}?poster=1`} alt={`Picture for shot ${row.index + 1}`} /> : null}</span><span className="plan-linked-text"><b className="font-mono">{String(row.index + 1).padStart(2, "0")}</b><span>{shot.prompt}</span></span><span className="font-mono">{boardLength([shot])}</span>
-          </button></li> : <li key={`shot-empty-${row.index}`} />; })}</ol>
+          <ol aria-label="Linked shots">{scriptRows.flatMap((row, n) => row.shots.length ? row.shots : [-1 - n]).map(at => { const shot = shots[at]; return shot ? <li key={shot.id} data-selected={selected?.id === shot.id}><button type="button" aria-label={`Shot ${at + 1}: ${shot.prompt.trim() || "no words yet"}, ${boardLength([shot])}${pictureFor(shot) ? "" : ", no picture"}`} onClick={() => openShot(shot.id)}>
+            <span className="plan-linked-picture">{pictureFor(shot) ? <img src={`/api/media/${pictureFor(shot)}?poster=1`} alt={`Picture for shot ${at + 1}`} /> : null}</span><span className="plan-linked-text"><b className="font-mono">{String(at + 1).padStart(2, "0")}</b><span>{shot.prompt}</span></span><span className="font-mono">{boardLength([shot])}</span>
+          </button></li> : <li key={`shot-empty-${at}`} />; })}</ol>
         </div>
       </div>
       </div> : view === "board" ? shots.length ? <><div className="pb-4 pt-3">{filmLine}</div><ShotBoard shots={shots} selectedId={selected?.id ?? null} multi={multi} thumbFor={pictureFor} aspect={data.project.aspectRatio} showCast={showCast} showJoins={showJoins} castFor={shot => (shot.spec?.subjects ?? []).map(subject => projectContext.cast.find(item => item.id === subject.castId)?.name ?? subject.label).join(", ")}
         statusFor={shot => { const take = videoJobFor(jobs, shot.id, shot.latestGenerationId); return { word: take?.qa && ["fail", "held", "capped"].includes(take.qa.status) ? "Needs you" : take?.status === "queued" ? "Queued" : take?.status === "running" ? "Working" : take?.status === "failed" ? "Failed" : take?.status === "succeeded" || pictureFor(shot) ? "Ready" : "", kind: "ready" }; }} disabled={busy}
         onToggle={id => { setMulti(current => current.includes(id) ? current.filter(value => value !== id) : current.length === 0 && selected && selected.id !== id ? [selected.id, id] : [...current, id]); frame.update({ inspector: true, tab: "settings" }); }}
         onSelect={openShot} onMenu={(id, anchor) => { setSelectedId(id); setShotMenuAt({ id, anchor }); }} onMake={id => { setSelectedId(id); setPictureAsk({ title: "Make picture", detail: "Makes one picture from this shot's prompt and cast.", body: { action: "make-picture", shotId: id }, count: 1, hasReferences: defaultRefs.length > 0 }); }}
-        onMove={(shot, toIndex) => void post({ action: "move-shot", shotId: shot.id, toIndex })} onAdd={shots.length < PLANNER_MAX_SHOTS ? () => { pendingSelect.current = new Set(shots.map(shot => shot.id)); void post({ action: "add-shot" }); } : undefined} /></> : <EmptyState action={<><button type="button" className="btn-quiet min-h-11" onClick={() => goStep("idea")}>Write a brief instead</button><button type="button" className="btn-quiet min-h-11" onClick={() => { pendingSelect.current = new Set(); void post({ action: "add-shot" }); }}>Add shot</button></>}>No shots yet.</EmptyState> : <WatchPlayer captions={captionsOn} shots={shots} film={data.film?.gate ? { gate: true, approved: data.film.approved, onApprove: () => { void post({ action: "approve-film" }); } } : undefined} trackAssetId={data.sound?.music?.assetId ?? null} voices={Object.fromEntries(jobs.filter(job => job.kind === "edit" && job.status === "succeeded" && job.payload.planner?.use === "voice").reverse().map(job => [job.payload.planner!.shotId, job.result?.assetId ?? ""]).filter(([, id]) => id))} draftFor={shot => { const take = videoJobFor(jobs, shot.id, shot.latestGenerationId); return take?.status === "succeeded" ? take.result?.assetId : undefined; }} cutAsset={stitchDone ? stitchAsset : undefined} jumps={new Set(jumps.map(row => row.shotId))} busy={busy} onMode={mode => setReviewCut(mode === "cut")} onOpenShot={id => { setSelectedId(id); setReviewCut(false); frame.update({ inspector: true, tab: "review" }); }} onSnap={durations => { const lengths = (next: Array<number | undefined>) => { shots.forEach((shot, i) => { const seconds = next[i]; if (seconds && data.project) edits.enqueue(`${data.project.id}/${shot.id}`, { durationSec: seconds }); }); return edits.flush().then(() => load()); }; const before = shots.map(shot => shot.durationSec); void lengths(durations).then(() => offerUndo("Shots snapped to the beats.", () => lengths(before))); }} />}
+        onMove={(shot, toIndex) => void post({ action: "move-shot", shotId: shot.id, toIndex })} onAdd={() => { pendingSelect.current = new Set(shots.map(shot => shot.id)); void post({ action: "add-shot" }); }} /></> : <EmptyState action={<><button type="button" className="btn-quiet min-h-11" onClick={() => goStep("idea")}>Write a brief instead</button><button type="button" className="btn-quiet min-h-11" onClick={() => { pendingSelect.current = new Set(); void post({ action: "add-shot" }); }}>Add shot</button></>}>No shots yet.</EmptyState> : <WatchPlayer captions={captionsOn} shots={shots} film={data.film?.gate ? { gate: true, approved: data.film.approved, onApprove: () => { void post({ action: "approve-film" }); } } : undefined} trackAssetId={data.sound?.music?.assetId ?? null} voices={Object.fromEntries(jobs.filter(job => job.kind === "edit" && job.status === "succeeded" && job.payload.planner?.use === "voice").reverse().map(job => [job.payload.planner!.shotId, job.result?.assetId ?? ""]).filter(([, id]) => id))} draftFor={shot => { const take = videoJobFor(jobs, shot.id, shot.latestGenerationId); return take?.status === "succeeded" ? take.result?.assetId : undefined; }} cutAsset={stitchDone ? stitchAsset : undefined} jumps={new Set(jumps.map(row => row.shotId))} busy={busy} onMode={mode => setReviewCut(mode === "cut")} onOpenShot={id => { setSelectedId(id); setReviewCut(false); frame.update({ inspector: true, tab: "review" }); }} onSnap={durations => { const lengths = (next: Array<number | undefined>) => { shots.forEach((shot, i) => { const seconds = next[i]; if (seconds && data.project) edits.enqueue(`${data.project.id}/${shot.id}`, { durationSec: seconds }); }); return edits.flush().then(() => load()); }; const before = shots.map(shot => shot.durationSec); void lengths(durations).then(() => offerUndo("Shots snapped to the beats.", () => lengths(before))); }} />}
       {error ? <p role="alert" className="text-blood-text">{error.message} {error.hint}</p> : null}
       {blockingLine ? <p role="status" className="text-muted" data-blocking-progress>{blockingLine}</p> : null}
       {stitchLine ? <p role="status" className="font-mono">{stitchLine}</p> : null}
@@ -1276,7 +1273,6 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         </>}>
           <div className="grid gap-3" data-scope-confirm="">
             <p className="label text-xs" data-render-scope={renderOutput}>{scopeText}</p>
-            {truncated ? <p className="text-muted">Kept the first {PLANNER_MAX_SHOTS} shots.</p> : null}
             {scriptLine ? <p className="text-muted">{scriptLine}</p> : null}
             {weakTakes.length ? <p className="text-muted">{weakTakes.length} takes need review before export.</p> : null}
             <p className="text-muted">{generation.detail}</p>
