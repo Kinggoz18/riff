@@ -46,6 +46,8 @@ describe("compile and sound", () => {
     expect(sent(`An empty kitchen.\nJUNO (V.O.): ${LINE}`)).toContain(`Juno's voice (warm low pitch, measured pace), heard off screen, says, calm, matter-of-fact: "${LINE}"`);
     // With no room for the voice and the manner, the line and its speaker still go.
     expect(sent(`Juno holds the empty jar.\nJUNO: ${LINE}`, { room: 10 })).toBe(`Juno holds the empty jar.\nJuno says: "${LINE}"`);
+    // Words that already fill the model's limit are not made longer.
+    expect(sent(`Juno holds the empty jar.\nJUNO: ${LINE}`, { room: 0 })).toBe(`Juno holds the empty jar.\nJUNO: ${LINE}`);
     // A model that does not speak is not shown words it would draw.
     const silent = compileShot({ userText: `Juno holds the empty jar.\nJUNO: ${LINE}`, spec, memory, modelId: "kwaivgi/kling-v2.1", features: { audioField: false }, room: 3000 });
     expect(silent.prompt).not.toContain(LINE);

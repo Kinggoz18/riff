@@ -267,9 +267,10 @@ export function compileShot(input: CompileInput): CompileResult {
         const say = (voice: string, how: string) => (/^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : set?.offScreen ? `${d.who}'s voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`);
         const line = say(voice, manner ? `, ${manner}` : "");
         if (set) {
-          // The voice and the manner need room of their own; the line itself is always sent.
-          const fits = line.length - set.length <= input.room - (text.length - written);
-          text = `${text.slice(0, set.at)}${fits ? line : say("", "")}${text.slice(set.at + set.length)}`;
+          // The voice and the manner need room of their own, and so does "says": with none left, the line stays as the script has it.
+          const fits = (words: string) => words.length - set.length <= input.room - (text.length - written);
+          const sent = [line, say("", "")].find(fits);
+          if (sent) text = `${text.slice(0, set.at)}${sent}${text.slice(set.at + set.length)}`;
         } else if (!text.includes(d.line)) candidates.push({ id: `dialogue-${candidates.length}`, text: line, reason: "Dialogue kept exactly as written" });
       }
       longer = text.length - written;
