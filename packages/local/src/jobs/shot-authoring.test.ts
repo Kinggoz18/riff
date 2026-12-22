@@ -89,8 +89,17 @@ describe("manual shot authoring", () => {
     expect(shots.map(shot => shot.prompt)).toEqual(["A fox wakes", "The fox runs", "The fox rests"]);
   });
 
+  /** The pictures these films attach, saved as the person's own: a film takes no one else's, and none that is not there. */
+  async function withMedia({ repository, ownerId }: ReturnType<typeof setup>) {
+    const at = { createdAt: "2027-01-01T00:00:00.000Z", updatedAt: "2027-01-01T00:00:00.000Z" };
+    await repository.saveAsset({ id: "ast_scene", ownerId, kind: "image", source: "upload", storageKey: "assets/scene.png", contentType: "image/png", bytes: 1, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: at.createdAt });
+    await repository.saveReference({ id: "ref_a", ownerId, kind: "character", name: "Ada", notes: "", assetIds: ["ast_scene"], ...at });
+    await repository.saveAvatar({ id: "avt_a", ownerId, name: "Ada", look: "A woman with a lantern.", locked: true, views: [{ id: "view_a", label: "Front", assetId: "ast_scene", position: 0 }], ...at });
+    return { repository, ownerId };
+  }
+
   it("new shots and apply-to-all copy project cast and style", async () => {
-    const { repository, ownerId } = setup();
+    const { repository, ownerId } = await withMedia(setup());
     const first = await addPlannerShot({ ownerId, repository });
     await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [ref], stylePresetId: "cel", apply: true });
     expect((await repository.getShot(first.id))?.stylePresetId).toBe("cel");
@@ -100,7 +109,7 @@ describe("manual shot authoring", () => {
   });
 
   it("a scene picture is kept on shots that use an avatar", async () => {
-    const { repository, ownerId } = setup();
+    const { repository, ownerId } = await withMedia(setup());
     const first = await addPlannerShot({ ownerId, repository });
     const scene = { source: { type: "asset", id: "ast_scene" }, role: "scene", strength: 0.8 } as never;
     const avatar = { source: { type: "avatar", id: "avt_a" }, role: "character", strength: 0.8 } as never;

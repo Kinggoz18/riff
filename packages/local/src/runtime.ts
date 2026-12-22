@@ -38,6 +38,7 @@ import { openDatabase, walCheckpoint, type AppDatabase } from "./db/database.js"
 import { migrate } from "./db/migrate.js";
 import { SqliteJobQueue } from "./jobs/sqlite-job-queue.js";
 import { SqliteRepository } from "./repository/sqlite-repository.js";
+import { ownRepository, scopedOwner } from "./own-repository.js";
 import { SqliteUsageMeter } from "./usage/sqlite-usage-meter.js";
 import { loadRates, setRatesKeySource } from "./usage/rates-cache.js";
 import { LocalStorage } from "./storage/local-storage.js";
@@ -237,7 +238,9 @@ export function openRuntime(opts: {
   // Errors raised inside jobs name a provider only where this deployment does (`deployment.providerNames`).
   recordProviderNames(deployment);
   recordPriceUnit(deployment);
-  const { jobQueue, repository, settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
+  const { jobQueue, settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
+  // Inside a job, every row looked up by its id is its owner's; outside one (upkeep) the store is as it is.
+  const repository = ownRepository(opts.stores.repository, scopedOwner);
   bindFakeJobStore(dataDir);
   mkdirSync(join(dataDir, "tmp"), { recursive: true });
   // The hourly upkeep that walks one person's work (poster backfill, Planner reconcile) runs only where there is one person.
@@ -480,6 +483,7 @@ export function openRuntime(opts: {
         });
   const services: RuntimeServices = {
     ...opts.stores,
+    repository,
     dataDir,
     getStorage,
     getArtifacts,
@@ -558,6 +562,7 @@ export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.
 export { SettingsPreferences } from "./settings/preferences.js";
 export { readPersonChoices } from "./settings/person-choices.js";
 export { runWithChoices, scopedChoices, scopedProvider, setActiveProvider, stampChoices, watchActiveProvider } from "./settings/choice-scope.js";
+export { ownRepository, runAsOwner, scopedOwner } from "./own-repository.js";
 export { providerReportsVerifiable, verifyReplicateWebhook, type ProviderEventSecrets } from "./provider/provider-events.js";
 export { buildStorage as buildSettingsStorage };
 export { nodeSha256 } from "./hash.js";

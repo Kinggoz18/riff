@@ -1,5 +1,6 @@
 import { parseShotSpec, parseWorld, CAMERA_PRESETS, invalidInput, isFramingOption, iso, newId, systemClock, type Clock, type ReferenceUse, type Repository, type Shot, type Project } from "@riff/core";
 import { ensurePlannerProject } from "./plan-api.js";
+import { assertOwnMedia } from "./own-media.js";
 import { projectShots } from "./sequence-api.js";
 
 type Scope = { ownerId: string; repository: Repository; clock?: Clock };
@@ -60,6 +61,7 @@ export async function setPlannerDefaults(opts: Scope & { projectId?: string; ref
   const clock = opts.clock ?? systemClock;
   const project = await ensurePlannerProject({ ownerId: opts.ownerId, projectId: opts.projectId, repository: opts.repository, clock });
   const references = cleanReferences(opts.references);
+  await assertOwnMedia({ repository: opts.repository, ownerId: opts.ownerId, uses: references, had: { uses: project.world.defaults?.references } });
   const now = iso(clock.now());
   const migrated = parseWorld({ ...project.world, memory: undefined, defaults: { references, stylePresetId: opts.stylePresetId || null } });
   const memory = { ...migrated.memory!, ...project.world.memory, cast: migrated.memory!.cast, sceneReferences: migrated.memory!.sceneReferences, look: { ...migrated.memory!.look, ...project.world.memory?.look, stylePackId: opts.stylePresetId || null }, revision: (project.world.memory?.revision ?? 0) + 1 };

@@ -62,6 +62,7 @@ import type { SecretBox } from "../secrets/secrets.js";
 import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import { RecipeStore, type RecipeRow } from "./recipes.js";
 import { framedLines } from "./framed-lines.js";
+import { assertOwnMedia } from "./own-media.js";
 import { enqueueVideoJob } from "./video-api.js";
 import { loadRoutingPolicy } from "../settings/routing-policy.js";
 import type { AgentLog } from "../ledger/agent-log.js";
@@ -233,6 +234,9 @@ export async function enqueuePlanJob(opts: {
   if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
   const roles = filledRoles(opts.settings, "film");
   clientForRole({ roles, role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
+  const kept = project.world.memory;
+  await assertOwnMedia({ repository: opts.repository, ownerId: opts.ownerId, uses: [...(opts.body.references ?? []), ...(opts.body.starts ?? [])],
+    had: { uses: [...(project.world.defaults?.references ?? []), ...(kept ? [...kept.cast.flatMap((item) => item.references), ...kept.sceneReferences] : []), ...(opts.body.baseShots ?? []).flatMap((shot) => shot.references)] } });
   // A format that sells something or cuts to a track cannot be planned without it. Checked before any new project is made,
   // so a refused plan never leaves a stray project behind; a new project carries the same cast and sound, so the answer holds.
   if (!opts.body.variant && !opts.body.baseShots?.length && !opts.body.replanIndices?.length) {
@@ -956,6 +960,7 @@ export async function patchPlannerShot(opts: {
   if (!project || project.ownerId !== opts.ownerId) throw invalidInput("That shot was not found.", "Reload the page.");
   // A continue shot starts from the end of the one before it, so it never keeps a start picture of its own.
   const patch: Partial<Shot> = { ...opts.patch };
+  await assertOwnMedia({ repository: opts.repository, ownerId: opts.ownerId, uses: patch.references, assetIds: [patch.startImageAssetId, patch.endImageAssetId], had: { uses: shot.references, assetIds: [shot.startImageAssetId, shot.endImageAssetId] } });
   const continues = shot.index > 0 && (patch.cut ?? shot.cut) === "continue";
   if (continues && typeof patch.startImageAssetId === "string") throw conflict("Use as a hard cut? This shot will start from this picture instead of continuing.", "Confirm to switch it to a hard cut.");
   if (continues && patch.cut === "continue" && shot.startImageAssetId) Object.assign(patch, { startImageAssetId: null, startFrom: "previous" });

@@ -37,7 +37,7 @@ it.each([false, true])("Recast recovery freezes the failed inputs and stops when
   const enqueue = vi.fn(async (request: object) => request);
   const queue = { get: async () => job, enqueue } as unknown as import("@riff/core").JobQueue;
   const request = enqueueRecastJob({ ownerId: "local", body: { reshoot: job.id, sourceAssetId: "changed-source", prompt: "changed prompt" }, queue, hash: nodeSha256,
-    settings: { getModelRoles: () => opts.roles } as unknown as import("../settings/settings-store.js").SettingsStore,
+    settings: { getModelRoles: () => opts.roles, getModelRoster: () => null } as unknown as import("../settings/settings-store.js").SettingsStore,
     secrets: { getText: opts.getKey } as unknown as import("../secrets/secrets.js").SecretBox,
     repository: { ...opts.repository, getAsset: async () => ({ ownerId: "local", durationSec: 4 }) } as unknown as import("@riff/core").Repository, storage: opts.storage,
   });

@@ -26,6 +26,7 @@ import {
   retryInMs,
 } from "./constants.js";
 import { logEvent } from "./log.js";
+import { runAsOwner } from "../own-repository.js";
 import { runWithChoices } from "../settings/choice-scope.js";
 import { storageCause } from "../storage/errors.js";
 import { exclusiveKinds, handlerFor, modelKinds, visionKinds, type JobHandler, type WorkerCtx } from "./registry.js";
@@ -120,7 +121,7 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
     let current = job;
     for (let wait = opts.outageWaitMs ?? OUTAGE_WAIT_MS; ; wait = Math.min(OUTAGE_WAIT_MAX_MS, wait * 2)) {
       try {
-        return await runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal));
+        return await runAsOwner(job.ownerId, () => runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal)));
       } catch (e) {
         if (signal.aborted || !isOutage(e) || Date.now() - started + wait > job.timeoutMs - OUTAGE_MARGIN_MS) throw e;
         log({ event: "job_waiting", jobId: job.id, kind: job.kind, code: "outage" });
