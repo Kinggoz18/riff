@@ -108,11 +108,39 @@ const FRAME_SIDE = /\bframe[- ](left|right)\b/gi;
 const AIMED = /\b(?:at|toward|towards|to face|facing|faces|pointing|points|looks?|looking|gaz\w+|star\w+|aim\w*|past)\b/i;
 
 type Placed = { name: string; side: Side; field: SpatialField; at: number; length: number };
+type Way = "in" | "out" | "to";
 
-/** Where a shot's words put each of the plan's people and props: "Marco frame-left", "the red truck frame-right". */
-function placements(shot: PlannedShot, names: readonly string[], props: readonly { name: string; side: Side }[], fields: readonly SpatialField[] = spatialPieces(shot)): { people: Placed[]; props: Placed[] } {
+/** Getting about, for as long as a shot lasts: walking, riding, flying. */
+const TRAVEL = "walk(?:s|ing)?|strid(?:es?|ing)|march(?:es|ing)?|runs?|running|sprint(?:s|ing)?|rac(?:es?|ing)|rid(?:es?|ing)|pedal(?:s|ling|ing)?|cycl(?:es?|ing)|driv(?:es?|ing)|charg(?:es?|ing)|gallop(?:s|ing)?|fl(?:y|ies|ying)|glid(?:es?|ing)|sail(?:s|ing)?|skat(?:es?|ing)|speed(?:s|ing)?|head(?:s|ing)|hurr(?:y|ies|ying)|swims?|swimming|div(?:es?|ing)|leap(?:s|ing)?";
+/** A move from one spot to another. */
+const SHIFT = "steps?|stepping|cross(?:es|ing)?|mov(?:es?|ing)|slid(?:es?|ing)|slips?|slipping|dart(?:s|ing)?|dash(?:es|ing)?|jump(?:s|ing)?";
+const GOING = new RegExp(`\\b(?:${TRAVEL}|${SHIFT}|comes?|coming|goes|going|bolt(?:s|ing)?|push(?:es|ing|ed)?|pull(?:s|ing|ed)?|drag(?:s|ging|ged)?|sw(?:ings?|inging|ung)|roll(?:s|ing|ed)?|throw(?:s|ing|n)?|hurl(?:s|ing|ed)?|fl(?:ings?|inging|ung)|knock(?:s|ed)?|carr(?:y|ies|ying|ied)|falls?|falling|tumbl(?:es?|ing)|climb(?:s|ing)?|crawl(?:s|ing)?|creep(?:s|ing)?|sneak(?:s|ing)?|stagger(?:s|ing)?|stumbl(?:es?|ing)|drift(?:s|ing)?|float(?:s|ing)?|bursts?|bursting|disappear(?:s|ing)?|vanish(?:es|ing)?|retreat(?:s|ing)?|advanc(?:es?|ing)|circl(?:es?|ing)|return(?:s|ing)?)\\b`, "i");
+const TURNS_TO = /\b(?:turn(?:s|ing)?|pivot(?:s|ing)?|spins?|spinning|lean(?:s|ing)?|reach(?:es|ing)?|gestur(?:es?|ing)|nods?|nodding)\b[^.,;]*\bto(?:\s+the)?\s*$/i;
+/**
+ * The side someone comes in by, leaves by or is sent to is the way they go, not where they stand: "swings in from
+ * frame-right", "exits frame-left", "crosses to frame-right". Read as a place, an entrance was turned round and the shot could
+ * not be filmed. `words` run from the name to the side; null when the side is a place.
+ */
+function wayOf(words: string): Way | "aim" | null {
+  if (/\bfrom(?:\s+the)?\s*$/i.test(words)) return "in";
+  if (/\benter(?:s|ing)?(?:\s+(?:the\s+)?(?:shot|frame|scene|view))?(?:\s+(?:on|by|through|via))?\s*$/i.test(words)) return "in";
+  if (/\b(?:exit(?:s|ing)?|leaves|leaving)(?:\s+(?:the\s+)?(?:shot|frame|scene|view))?(?:\s+(?:on|by|through|via|to))?\s*$/i.test(words)) return "out";
+  if (TURNS_TO.test(words)) return "aim";
+  if (!GOING.test(words)) return null;
+  if (/\b(?:out|off|away)(?:\s+of\s+(?:the\s+)?(?:shot|frame|scene|view))?(?:\s+(?:on|by|to))?\s*$/i.test(words)) return "out";
+  if (/\bin\s*$/i.test(words)) return "in";
+  // "Mina rides frame-left" is where she is as she rides; "Grim steps frame-right" is where he goes.
+  return /\b(?:to|into|over|across|back|through)(?:\s+the)?\s*$/i.test(words) || new RegExp(`\\b(?:${SHIFT})\\s*$`, "i").test(words) ? "to" : null;
+}
+
+/**
+ * Where a shot's words put each of the plan's people and props ("Marco frame-left", "the red truck frame-right"), and apart
+ * from those the sides people come in by, leave by or go to.
+ */
+function placements(shot: PlannedShot, names: readonly string[], props: readonly { name: string; side: Side }[], fields: readonly SpatialField[] = spatialPieces(shot)): { people: Placed[]; props: Placed[]; ways: Array<Placed & { way: Way }> } {
   const people: Placed[] = [];
   const things: Placed[] = [];
+  const ways: Array<Placed & { way: Way }> = [];
   for (const field of fields) {
     const text = unquoted(pieceText(shot, field));
     if (!text.trim()) continue;
@@ -136,13 +164,17 @@ function placements(shot: PlannedShot, names: readonly string[], props: readonly
         const propAfter = prop ? propPattern(prop.name).exec(between) : null;
         // A side said of two people is neither's place: "Yuki and Shadow enter from frame-left" put Shadow on the wrong side.
         const shared = names.some((name) => name !== near!.name && new RegExp(`(?<![\\p{L}])${escapeName(name)}\\s*(?:,\\s*)?and\\s+(?:the\\s+)?$`, "u").test(lead.slice(0, near!.at)));
+        // "Ada waits as the camera slides to frame-right" says nothing of where she is.
+        if (/\bcamera\b(?![- ](?:left|right))/i.test(between)) continue;
+        const way = wayOf(between);
+        if (way) { if (way !== "aim" && !shared && !propAfter && between.length <= 70) ways.push({ name: near.name, ...here, way }); continue; }
         // "Marco points at the truck frame-right" places the truck; "Marco steps down from the truck frame-left" places both.
         if (!shared && !AIMED.test(propAfter ? between.slice(0, propAfter.index) : between) && between.length <= 70 && !/'s\s*$/.test(between) && !/^'s\s+(?:shoulder|back)/.test(between)) people.push({ name: near.name, ...here });
         if (propAfter) things.push({ name: prop!.name, ...here });
-      } else if (prop) things.push({ name: prop.name, ...here });
+      } else if (prop && !wayOf(lead.slice([...lead.matchAll(new RegExp(propPattern(prop.name).source, "gi"))].map((found) => found.index! + found[0].length).pop() ?? 0))) things.push({ name: prop.name, ...here });
     }
   }
-  return { people, props: things };
+  return { people, props: things, ways };
 }
 
 const MOVES = "(?:walks?|walking|steps?|stepping|strides?|striding|runs?|running|moves?|moving|circles?|circling|crosses|crossing|slips?|slipping|darts?|darting|squeezes?|pushes)";
@@ -193,6 +225,8 @@ export function spatialPlans(shots: readonly PlannedShot[], ctx: SpatialContext)
     }
     if (lead && isWide(lead) && !showsCross(lead, ctx.names)) for (const row of placements(lead, ctx.names, props, START).people) set(row.name, row.side, "wide");
     for (const shot of here) { if (showsCross(shot, ctx.names)) break; for (const row of placements(shot, ctx.names, props, START).people) set(row.name, row.side, "first"); }
+    // Someone no words place anywhere stands on the side they first come in by.
+    for (const shot of here) { if (showsCross(shot, ctx.names)) break; for (const row of placements(shot, ctx.names, props, START).ways) if (row.way === "in") set(row.name, row.side, "first"); }
     plans.set(place, { place, sides, from, props });
   }
   return plans;
@@ -215,14 +249,18 @@ export function sidesByShot(shots: readonly PlannedShot[], ctx: SpatialContext):
     const cross = showsCross(shot, ctx.names);
     if (cross) {
       const ends = placements(shot, ctx.names, plan.props, ["endState"]).people;
-      const said = ends.length ? ends : placements(shot, ctx.names, plan.props, START).people.filter((row) => before.get(row.name) && before.get(row.name) !== row.side);
+      const start = placements(shot, ctx.names, plan.props, START);
+      const said = ends.length ? ends : [...start.people, ...start.ways.filter((row) => row.way === "to")].filter((row) => before.get(row.name) && before.get(row.name) !== row.side);
       if (said.length) for (const row of said) now.set(row.name, row.side);
       else {
         const words = unquoted([shot.prompt, actionWords(shot), shot.blocking ?? ""].join(" . "));
         for (const name of ctx.names) if (before.has(name) && new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "u").test(words)) now.set(name, other(before.get(name)!));
       }
     } else {
-      for (const row of placements(shot, ctx.names, plan.props, START).people) if (!now.has(row.name)) { now.set(row.name, row.side); before.set(row.name, row.side); }
+      const start = placements(shot, ctx.names, plan.props, START);
+      for (const row of [...start.people, ...start.ways.filter((way) => way.way === "in")]) if (!now.has(row.name)) { now.set(row.name, row.side); before.set(row.name, row.side); }
+      // Someone who goes over to the other side is wherever the next words put them, not back where they were.
+      for (const row of placements(shot, ctx.names, plan.props).ways) if (row.way === "to" && now.get(row.name) && now.get(row.name) !== row.side) now.delete(row.name);
     }
     // A line needs two things to hold it: with one person and no fixed prop there is no side to keep.
     return { sides: before, props: plan.props, cross, anchors: new Set([...before.keys(), ...plan.props.map((row) => `prop:${row.name}`)]).size };
@@ -278,7 +316,7 @@ function mentions(text: string, names: readonly string[]): Mention[] {
 const SUBJECT = new RegExp(`${OPENS}(?:the|a|an)\\s+(?:[\\p{L}'’-]+\\s+){1,4}$`, "iu");
 
 /** Someone on their way somewhere: which way they go is the film's, not a look at whoever else is in the frame. */
-const TRAVELS = /\b(?:walk(?:s|ing)?|strid(?:es?|ing)|march(?:es|ing)?|runs?|running|sprint(?:s|ing)?|rac(?:es?|ing)|rid(?:es?|ing)|pedal(?:s|ling|ing)?|cycl(?:es?|ing)|driv(?:es?|ing)|charg(?:es?|ing)|gallop(?:s|ing)?|fl(?:y|ies|ying)|glid(?:es?|ing)|sail(?:s|ing)?|skat(?:es?|ing)|speed(?:s|ing)?|cruis(?:es?|ing)|coast(?:s|ing)?|head(?:s|ing)|hurr(?:y|ies|ying)|swims?|swimming|div(?:es?|ing)|launch(?:es|ing)?|leap(?:s|ing)?|starts?|sets? off)\b/gi;
+const TRAVELS = new RegExp(`\\b(?:${TRAVEL}|cruis(?:es?|ing)|coast(?:s|ing)?|launch(?:es|ing)?|starts?|sets? off)\\b`, "gi");
 /** A look that says for itself where it goes: "looks ahead camera-right", "camera-left toward the harbour window". */
 const LOOKS_ON = /\b(?:ahead|forward|onward|out|off|outward|skyward)\s*$/i;
 const LOOKS_AT = /^\s*,?\s*(?:(?:out |up |down |back )?(?:at|toward|towards|into|through|over|across|past|along|beyond|onto)|to(?= (?:the|a|an|his|her|its|their)\b)|up|down|out)\s+(?!(?:her|him|them|each other|the others?)\b)/i;

@@ -142,6 +142,36 @@ describe("edge cases", () => {
     expect(out.shots[2]!.prompt).toContain("looking camera-left at Ada");
   });
 
+  it("the side someone comes in by, leaves by or goes to is the way they go, not where they stand", () => {
+    const pair = (prompt: string, over: Partial<PlannedShot> = {}) => plain([shot({ prompt: "Wide shot: Ada frame-left faces camera-right, Ben frame-right faces camera-left.", shotType: "wide", cast: ["Ada", "Ben"] }), shot({ prompt, cast: ["Ada", "Ben"], ...over })]).shots[1]!;
+    for (const own of [
+      "The gallery is empty. Ada swings in from frame-right on the rope, looking camera-right toward the lantern-room door.",
+      "Ada runs in from frame-right and stops at the rail.",
+      "Ben enters frame-left with a tray.",
+      "Ada walks out of the shot frame-right.",
+      "Ada exits frame-right.",
+      "Ada crosses to frame-right and sits.",
+      "Ada is thrown to frame-right by the blast.",
+      "Ada steps frame-right and draws the blade.",
+      "Ada waits as the camera slides to frame-right.",
+    ]) expect(pair(own).prompt).toBe(own);
+    // What someone does while they stand there is still a place, and is put right.
+    expect(pair("Ada rides frame-right beside the stone wall.").prompt).toBe("Ada rides frame-left beside the stone wall.");
+    expect(pair("Ada stands frame-right.").prompt).toBe("Ada stands frame-left.");
+    expect(pair("Ben walks in and waits frame-left.").prompt).toBe("Ben walks in and waits frame-right.");
+    expect(pair("Ada steps down from the cart frame-right.").prompt).toBe("Ada steps down from the cart frame-left.");
+  });
+  it("someone who goes over to the other side is wherever the next words put them", () => {
+    const out = plain([
+      shot({ prompt: "Wide shot: Ada frame-left faces camera-right, Ben frame-right faces camera-left.", shotType: "wide", cast: ["Ada", "Ben"] }),
+      shot({ prompt: "Medium shot: Ada crosses to frame-right and sits.", cast: ["Ada", "Ben"] }),
+      shot({ prompt: "Close shot of Ada frame-right.", cast: ["Ada"] }),
+      shot({ prompt: "Medium shot of Ada frame-left.", cast: ["Ada"] }),
+    ]);
+    expect(out.shots[2]!.prompt).toBe("Close shot of Ada frame-right.");
+    expect(out.shots[3]!.prompt).toBe("Medium shot of Ada frame-right.");
+  });
+
   it("a one-person short has no line to keep", () => {
     const alone = [shot({ prompt: "Medium shot of Ada frame-left at the window, looking camera-left.", cast: ["Ada"] }), shot({ prompt: "Medium shot of Ada frame-right at the stove.", cast: ["Ada"] })];
     const out = plain(alone, { people: [two[0]!] });
