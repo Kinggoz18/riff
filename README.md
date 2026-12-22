@@ -2,6 +2,8 @@
 
 Riff is an AI video studio that runs on your computer. Write a shot, make stills and clips, reuse your characters, recast a video, then trim and export a cut. You connect your own model providers and pay them directly. Your files stay on your disk, or in an S3-compatible bucket you choose.
 
+[Website](https://riffstudioai.com) · [Get the free app](https://riffstudioai.com/free-app) · [Guide](https://riffstudioai.com/guide) · [AI video MCP server](https://riffstudioai.com/tools/video-mcp-server) · [Riff Online](https://riffstudioai.com/online)
+
 ![Home, with one prompt box and the starting formats](apps/web/public/guide/home.webp)
 ![Editor, with the timeline and its tools](apps/web/public/guide/editor.webp)
 
