@@ -128,7 +128,7 @@ function smallActing(text: string): string | null {
 }
 const FACE_PART = /\b(eyes?|eyebrows?|brows?|mouth|lips?|jaw|nostrils?|throat|cheeks?|chin)\b/i;
 
-const SLOW = /\s*\b(?:very |ever so )?slow(?:ly)?\b(?![- ]mo)/i;
+const SLOW = /\s*\b(?:very |ever so )?slow(?:ly)?\b(?![- ]mo|-[a-z])/i;
 const ASKS_SLOW = /\b(?:slow\w*|calm\w*|gentle|gently|dream\w*|meditat\w*|serene|linger\w*|peaceful|quiet|still|tranquil)\b/i;
 
 const CONTACT = /\b(?:hugs?|hugging|embrac\w+|handshake|shak(?:e|es|ing) hands|hold(?:s|ing)? hands|hands? (?:clasp\w*|meet|join\w*|stack\w*)|clasp\w*|kiss\w*|high[- ]fiv\w+|arms? around|joined hands|(?:rest|place|put|lay)s? (?:a |his |her |their )?hand on|covers? (?:hers|his))\b/i;

@@ -123,6 +123,10 @@ describe("what the checks leave alone", () => {
     expect(directShots([quick], { brief: "x", limits: { min: 5, max: 10, durations: [] } }).shots[0]!.durationSec).toBe(5);
   });
 
+  it("slow goes, and a word made with it stays whole", () => {
+    const stare = [shot({ prompt: "Tomi watches the slow-burning fuse, then slowly sits.", shotType: "medium", cast: ["Tomi"] }), shot({ prompt: "A slow-moving river.", shotType: "wide", cast: [] })];
+    expect(directShots(stare, { brief: "Two rivals argue" }).shots.map((row) => row.prompt)).toEqual(["Tomi watches the slow-burning fuse, then sits.", "A slow-moving river."]);
+  });
   it("slow stays when the brief asks for it", () => {
     const calm = [shot({ prompt: "Fog drifts slowly over the lake.", motion: "The fog drifts slowly.", shotType: "wide", cast: [] })];
     expect(directShots(calm, { brief: "A slow, calm morning on a lake" }).shots[0]!.prompt).toContain("slowly");
