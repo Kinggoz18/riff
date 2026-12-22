@@ -62,7 +62,7 @@ import type { SecretBox } from "../secrets/secrets.js";
 import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import { RecipeStore, type RecipeRow } from "./recipes.js";
 import { framedLines } from "./framed-lines.js";
-import { assertOwnMedia } from "./own-media.js";
+import { assertOwnMedia, ownUses } from "./own-media.js";
 import { enqueueVideoJob } from "./video-api.js";
 import { loadRoutingPolicy } from "../settings/routing-policy.js";
 import type { AgentLog } from "../ledger/agent-log.js";
@@ -234,9 +234,6 @@ export async function enqueuePlanJob(opts: {
   if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
   const roles = filledRoles(opts.settings, "film");
   clientForRole({ roles, role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
-  const kept = project.world.memory;
-  await assertOwnMedia({ repository: opts.repository, ownerId: opts.ownerId, uses: [...(opts.body.references ?? []), ...(opts.body.starts ?? [])],
-    had: { uses: [...(project.world.defaults?.references ?? []), ...(kept ? [...kept.cast.flatMap((item) => item.references), ...kept.sceneReferences] : []), ...(opts.body.baseShots ?? []).flatMap((shot) => shot.references)] } });
   // A format that sells something or cuts to a track cannot be planned without it. Checked before any new project is made,
   // so a refused plan never leaves a stray project behind; a new project carries the same cast and sound, so the answer holds.
   if (!opts.body.variant && !opts.body.baseShots?.length && !opts.body.replanIndices?.length) {
@@ -263,6 +260,7 @@ export async function enqueuePlanJob(opts: {
   if (project.world.logline !== short || (suggested && suggested !== project.aspectRatio) || named) {
     project = await opts.repository.saveProject({ ...project, ...(suggested ? { aspectRatio: suggested } : {}), ...(named ? { title: named } : {}), world: { ...project.world, logline: short } });
   }
+  const starts = await ownUses({ repository: opts.repository, ownerId: opts.ownerId, uses: opts.body.starts ?? [] });
   const payload = assertPlanPayload({
     ...emptyPlanPayload(),
     projectId: project.id,
@@ -275,8 +273,8 @@ export async function enqueuePlanJob(opts: {
     variant: opts.body.variant ?? null,
     ...(opts.body.baseShots ? { baseShots: opts.body.baseShots } : {}),
     // Only what is attached counts: the request's own list, else the project cast chosen on Idea or Shots.
-    references: opts.body.references ?? project.world.defaults?.references ?? [],
-    ...(opts.body.starts?.length ? { starts: opts.body.starts } : {}),
+    references: await ownUses({ repository: opts.repository, ownerId: opts.ownerId, uses: opts.body.references ?? project.world.defaults?.references ?? [] }),
+    ...(starts.length ? { starts } : {}),
   });
   const keyHash = opts.hash();
   const baseKey = planIdempotencyKey(payload, keyHash);

@@ -81,8 +81,9 @@ describe("what a person saves on a film", () => {
     }
     await expect(setPlannerDefaults({ ownerId: "ben", projectId: shot.projectId, references: [theirs], stylePresetId: null, apply: true, repository })).rejects.toThrow("That picture was not found.");
     const plan = (body: object) => enqueuePlanJob({ ownerId: "ben", body: { short: "A boat.", groupId: "group_ben", projectId: shot.projectId, replace: true, ...body }, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository, hash: nodeSha256 });
-    await expect(plan({ references: [theirs] })).rejects.toThrow("That picture was not found.");
-    await expect(plan({ starts: [theirs] })).rejects.toThrow("That picture was not found.");
+    // A plan goes on with what is theirs: a picture that is not, like one deleted since, is left out of the request.
+    const planned = (await plan({ references: [theirs, own], starts: [theirs] })).payload as { references: ReferenceUse[]; starts?: ReferenceUse[] };
+    expect([planned.references, planned.starts]).toEqual([[own], undefined]);
     expect((await s.repository.getShot(shot.id))?.references).toEqual([]);
     expect((await patch({ startFrom: "image", startImageAssetId: "ast_ben", references: [own] })).startImageAssetId).toBe("ast_ben");
     expect((await plan({ references: [own] })).kind).toBe("plan");
