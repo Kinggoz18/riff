@@ -33,7 +33,9 @@ export type SpatialContext = {
 export type SpatialFault = { shot: number; kind: "side" | "facing" | "shoulder"; problem: string };
 
 const escapeName = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const unquoted = (text: string) => text.replace(/["“][^"”\n]*["”]/g, (all) => " ".repeat(all.length));
+/** One character for one, so a place in what is read is the same place in the text: some planners write "whale’s" and "frame‑left". */
+const plainMarks = (text: string) => text.replace(/[\u2019\u02bc]/g, "'").replace(/[\u2010\u2011]/g, "-").replace(/[\u00a0\u202f]/g, " ");
+const unquoted = (text: string) => plainMarks(text).replace(/["“][^"”\n]*["”]/g, (all) => " ".repeat(all.length));
 const other = (side: Side): Side => (side === "left" ? "right" : "left");
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const placeOfShot = (shot: PlannedShot) => (shot.location ?? shot.scene ?? shot.place ?? "").trim().toLowerCase();
@@ -133,6 +135,9 @@ function wayOf(words: string): Way | "aim" | null {
   return /\b(?:to|into|over|across|back|through)(?:\s+the)?\s*$/i.test(words) || new RegExp(`\\b(?:${SHIFT})\\s*$`, "i").test(words) ? "to" : null;
 }
 
+/** A part of someone, which says little of where they stand: "drops onto the whale's back frame-left" is not the whale's place. */
+const PART_OF = /^'s\s+(?:[\w-]+\s+){0,2}?(?:shoulders?|back|head|neck|brow|jaw|snout|side|flank|fins?|tail|wings?|arms?|hands?|palms?)\b/i;
+
 /**
  * Where a shot's words put each of the plan's people and props ("Marco frame-left", "the red truck frame-right"), and apart
  * from those the sides people come in by, leave by or go to.
@@ -169,7 +174,7 @@ function placements(shot: PlannedShot, names: readonly string[], props: readonly
         const way = wayOf(between);
         if (way) { if (way !== "aim" && !shared && !propAfter && between.length <= 70) ways.push({ name: near.name, ...here, way }); continue; }
         // "Marco points at the truck frame-right" places the truck; "Marco steps down from the truck frame-left" places both.
-        if (!shared && !AIMED.test(propAfter ? between.slice(0, propAfter.index) : between) && between.length <= 70 && !/'s\s*$/.test(between) && !/^'s\s+(?:shoulder|back)/.test(between)) people.push({ name: near.name, ...here });
+        if (!shared && !AIMED.test(propAfter ? between.slice(0, propAfter.index) : between) && between.length <= 70 && !/'s\s*$/.test(between) && !PART_OF.test(between)) people.push({ name: near.name, ...here });
         if (propAfter) things.push({ name: prop!.name, ...here });
       } else if (prop && !wayOf(lead.slice([...lead.matchAll(new RegExp(propPattern(prop.name).source, "gi"))].map((found) => found.index! + found[0].length).pop() ?? 0))) things.push({ name: prop.name, ...here });
     }
@@ -287,9 +292,11 @@ const DIRECTION = /\b(camera|screen)[- ](left|right)\b|\b(?:fac(?:es|ing|e)|look
 const OPENS = "(?:^\\s*|[,;.]\\s*|\\b(?:and|while|as|when|then|but|until|before|after)\\s+)";
 /** What someone looks with is that person looking: "the whale's amber eye watches"; not where they are: "on the whale's head". */
 const LOOKS_WITH = /^['’]s\s+(?:[\w-]+\s+){0,3}?(?:eyes?|gaze|stare|glance|face|head|body)\b/i;
+/** Someone named only for being near: "hangs beside the Whale", "between herself and Marco". They are not the one looking. */
+const NEAR = /\b(?:beside|behind|near|past|above|below|under|beneath|against|alongside|around|from|opposite|next to|in front of|across from)\s+(?:the\s+)?$|\bbetween\s+(?:[^,;.]*\band\s+)?(?:the\s+)?$/i;
 const AT_START = new RegExp(`${OPENS}(?:the\\s+)?$`, "i");
 /** The people a text names, in order, each as someone acting, someone aimed at ("at Mira") or only the owner of a thing ("Mira's shoulder"). */
-type Mention = { name: string; at: number; end: number; aimed: boolean; owns: boolean };
+type Mention = { name: string; at: number; end: number; aimed: boolean; owns: boolean; near: boolean };
 
 /**
  * A person is named in full, or by the last word of a longer name after "the": "the whale" is the Sky Whale. Read by the full
@@ -303,7 +310,7 @@ function mentions(text: string, names: readonly string[]): Mention[] {
     const short = words.length > 1 && names.filter((row) => last(row) === last(name)).length === 1 ? `|(?<=\\b[Tt]he )${escapeName(last(name))}` : "";
     for (const m of text.matchAll(new RegExp(`(?<![\\p{L}])(?:${escapeName(name)}${short})(?![\\p{L}])`, "gu"))) {
       const end = m.index! + m[0].length;
-      if (!out.some((row) => row.at <= m.index! && row.end >= end)) out.push({ name, at: m.index!, end, aimed: TARGET.test(text.slice(0, m.index!)), owns: /^['’]s\b/.test(text.slice(end)) && !(LOOKS_WITH.test(text.slice(end)) && AT_START.test(text.slice(0, m.index!))) });
+      if (!out.some((row) => row.at <= m.index! && row.end >= end)) out.push({ name, at: m.index!, end, aimed: TARGET.test(text.slice(0, m.index!)), near: NEAR.test(text.slice(0, m.index!)), owns: /^['’]s\b/.test(text.slice(end)) && !(LOOKS_WITH.test(text.slice(end)) && AT_START.test(text.slice(0, m.index!))) });
     }
   }
   return out.sort((a, b) => a.at - b.at);
@@ -354,10 +361,10 @@ function looks(shot: PlannedShot, names: readonly string[], sides: ReadonlyMap<s
       for (const clause of sentence.split(/(?<=,)/)) {
         const start = base + offset;
         offset += clause.length;
-        // People in the clause, in order. Whoever only owns something in it ("Mira's shoulder at the edge") is not who acts.
+        // People in the clause, in order. Whoever only owns something in it ("Mira's shoulder at the edge") or is only near is not who acts.
         const named = mentions(clause, placed);
         if (/^\s*(?:which|who|that)\b/i.test(clause) && lastNamed) subject = lastNamed;
-        const acting = named.filter((row) => !row.aimed && !row.owns);
+        const acting = named.filter((row) => !row.aimed && !row.owns && !row.near);
         for (const m of clause.matchAll(DIRECTION)) {
           const at = m.index! + (m[3] ? m[0].length - `${m[3]}-${m[4]}`.length : 0);
           const said = (m[2] ?? m[4])!.toLowerCase() as Side;
@@ -449,7 +456,7 @@ const dedupe = (rows: SpatialFault[]) => rows.filter((row, i) => rows.findIndex(
 /** A text with every screen direction turned round: left for right, clockwise for counterclockwise. */
 export function mirrored(text: string): string {
   return text
-    .replace(/\b(frame|camera|screen)([- ])(left|right)\b/gi, (_all, lead: string, join: string, side: string) => `${lead}${join}${swapWord(side)}`)
+    .replace(/\b(frame|camera|screen)([- \u2010\u2011\u00a0\u202f])(left|right)\b/gi, (_all, lead: string, join: string, side: string) => `${lead}${join}${swapWord(side)}`)
     .replace(/\b(over (?:his|her|their|\p{Lu}[\p{L}'-]*?'s) )(left|right)( shoulder)\b/gu, (_all, lead: string, side: string, tail: string) => `${lead}${swapWord(side)}${tail}`)
     .replace(/\b(counter-?clockwise|anti-?clockwise|clockwise)\b/gi, (word) => (/^clock/i.test(word) ? "counterclockwise" : "clockwise"));
 }

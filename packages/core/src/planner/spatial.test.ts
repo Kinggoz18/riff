@@ -161,6 +161,23 @@ describe("edge cases", () => {
     expect(pair("Ben walks in and waits frame-left.").prompt).toBe("Ben walks in and waits frame-right.");
     expect(pair("Ada steps down from the cart frame-right.").prompt).toBe("Ada steps down from the cart frame-left.");
   });
+  it("someone who is only near is not the one looking, and a part of someone is not their place", () => {
+    const pair = (prompt: string) => plain([shot({ prompt: "Wide shot: Ada frame-left faces camera-right, Ben frame-right faces camera-left.", shotType: "wide", cast: ["Ada", "Ben"] }), shot({ prompt, cast: ["Ada", "Ben"] })]).shots[1]!.prompt;
+    for (const own of [
+      "Ada holds the card upright between herself and Ben, looking camera-right at him.",
+      "Ada hangs beside Ben, legs tucked under her, looking camera-right.",
+      "Ada drops onto Ben's broad back frame-left.",
+      "Ada drops onto Ben\u2019s back frame-left.",
+    ]) expect(pair(own)).toBe(own);
+    // The same words are put right when they are wrong.
+    expect(pair("Ada holds the card between herself and Ben, looking camera-left at him.")).toBe("Ada holds the card between herself and Ben, looking camera-right at him.");
+    expect(pair("Ben waits beside Ada, looking camera-right.")).toBe("Ben waits beside Ada, looking camera-left.");
+  });
+  it("reads a side however its hyphen is written, and changes only the side", () => {
+    const pair = (prompt: string) => plain([shot({ prompt: "Wide shot: Ada frame-left faces camera-right, Ben frame-right faces camera-left.", shotType: "wide", cast: ["Ada", "Ben"] }), shot({ prompt, cast: ["Ada", "Ben"] })]).shots[1]!.prompt;
+    expect(pair("Ada stands frame\u2011left, Ben waits frame\u2011left.")).toBe("Ada stands frame\u2011left, Ben waits frame\u2011right.");
+    expect(pair("Ada stands frame\u2011right, looking camera\u2011left at Ben.")).toBe("Ada stands frame\u2011left, looking camera\u2011right at Ben.");
+  });
   it("someone who goes over to the other side is wherever the next words put them", () => {
     const out = plain([
       shot({ prompt: "Wide shot: Ada frame-left faces camera-right, Ben frame-right faces camera-left.", shotType: "wide", cast: ["Ada", "Ben"] }),
