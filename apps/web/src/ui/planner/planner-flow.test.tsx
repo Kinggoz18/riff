@@ -292,6 +292,10 @@ it("hands over a finished film, with nothing more to pay", async () => {
   finishedFilm(); await mount(); await click("Board");
   expect(film()[0]!.props.href).toBe("/api/media/film-hd?download=1");
   expect(text(view.root)).not.toContain("Make it HD"); expect(text(view.root)).not.toContain("Then HD");
+  // Nothing in it waits to be approved, or to be made in HD.
+  Object.assign(data.jobs[0]!, { approved: false }); await act(async () => view.unmount());
+  await mount(); await click("Watch"); await click("Review");
+  expect(buttons("Use this take")).toEqual([]); expect(buttons("Make it HD")).toEqual([]); await click("Board");
   // Asking for HD again pays for nothing: it says the film has it. New drafts are still there for someone who asks for them.
   await generationOption("HD clips"); expect(film()).toEqual([]); expect(waits()).toBe("Every clip in this film is in HD already. Download the film.");
   await generationOption("Draft clips"); expect(film()).toEqual([]); expect(waits()).toBeNull(); expect(dock()).toContain("Draft clips");
