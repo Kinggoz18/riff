@@ -35,7 +35,9 @@ export async function getServices() {
  * was priced. In the free app the settings are the person's own already, and nothing changes.
  */
 async function servicesFor(user: Pick<User, "id">): Promise<Awaited<ReturnType<typeof getServices>>> {
-  const s = await getServices();
+  const shared = await getServices();
+  // Where people sign in, whatever a request names by its id is looked up as the person who sent it.
+  const s = deployment.identity === "accounts" ? { ...shared, repository: (await runtime()).ownRepository(shared.repository, () => user.id) } : shared;
   if (deployment.settings !== "service") return s;
   const rt = await runtime();
   const choices = await rt.readPersonChoices(s.prefs, s.settings, user.id);
@@ -577,7 +579,9 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
       if (unmakeable.has(id) || (drafts && shot.spec?.route?.joined)) continue;
       const generation = shot.latestGenerationId ? await s.repository.getGeneration(shot.latestGenerationId) : null;
       const route = drafts && !ownPick ? shot.spec?.route : undefined;
-      const routed = route?.model ? parseRolePick(route.model) : null;
+      // HD of a shot with no draft yet is priced on the model its HD goes to; once there is a draft, on what that draft froze.
+      const hdModel = query.kind === "hd" && !ownPick && !generation ? shot.spec?.route?.final?.model : undefined;
+      const routed = route?.model ? parseRolePick(route.model) : hdModel ? parseRolePick(hdModel) : null;
       quotes.push(await readJobEstimate({ ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec: route?.madeSec || shot.durationSec, references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
         startImageAssetId: shot.startImageAssetId, jobId: query.kind === "hd" ? generation?.jobId : undefined }));
@@ -1193,7 +1197,7 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
   return { project, projects, shots, routing, recipes, sound: planSound, jobs: await Promise.all(jobs.items.map(async job => { const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256; return { ...job, approved: !!sha && await s.qa.takeApproved(job.id, sha) }; })), modelRoles: snap.modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"), budget: { ...snap.budget, projectCallsUsed: await s.ledger.openCount({ projectId: project.id, kind: "call" }) }, spent: await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: listed.items.map(job => job.id) }), lastAssetId, film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) } };
 }
 
-const PLANNER_STARTS = new Set(["plan", "story-help", "variants", "render", "reshoot", "resume", "stitch", "hd", "make-picture", "make-angle", "make-picture-models", "make-preview", "missing-pictures", "delete-project", "clear-script", "cast-pictures", "voices", "lip-sync", "music"]);
+const PLANNER_STARTS = new Set(["plan", "story-help", "variants", "render", "reshoot", "resume", "stitch", "hd", "make-picture", "make-angle", "make-picture-models", "make-preview", "missing-pictures", "delete-project", "clear-script", "cast-pictures", "end-picture", "voices", "lip-sync", "music", "effects"]);
 
 type PlannerBody = Parameters<typeof runPlannerStep>[0];
 
@@ -2920,7 +2924,7 @@ export async function mcpHttpRequest(req: Request, meta: { ip: string }): Promis
   const handle = rt.createMcpHandler({
     ownerId: caller.userId,
     dataDir: s.dataDir,
-    repository: s.repository,
+    repository: own.repository,
     queue: own.jobQueue,
     settings: own.settings,
     deployment: s.deployment,

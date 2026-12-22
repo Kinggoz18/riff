@@ -8,7 +8,7 @@ test("planner keeps shot outcomes on Board and its Watch canvas clear", async ({
 });
 test("a new take warns about the shots that continue from it and offers to redo them", async ({ page }) => {
   await plannerSetup(page); const state = await seedPlan(page); await page.goto("/planner?view=watch"); await draftOption(page); await rip(page); await expect.poll(async () => (await plannerState(page)).jobs.some((j: { kind: string; status: string; payload: { shotId?: string } }) => j.kind === "video" && j.status === "succeeded" && j.payload.shotId === state.shots[1].id), { timeout: 120_000 }).toBe(true);
-  await generationOptions(page, /^new take for the selected shot$/i); await page.getByRole("button", { name: /^Let it rip/ }).click(); const confirm = page.getByRole("dialog", { name: "Confirm generation", exact: true }); await expect(confirm).toContainText(/shot 2 continue from this shot/i); await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await generationOptions(page, /^new take for the selected shot$/i); await page.getByRole("button", { name: /^Let it rip/ }).click(); const confirm = page.getByRole("dialog", { name: "Confirm generation", exact: true }); await expect(confirm).toContainText("Shot 2 continues from shot 1 and keeps its take until you redo it."); await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
   await generationOptions(page, /^redo from the selected shot$/i); await page.getByRole("button", { name: /^Let it rip/ }).click(); await expect(confirm.locator("[data-render-scope]")).toContainText(/shot 1/i); await expect(confirm.getByRole("button", { name: "Let it rip", exact: true })).toBeEnabled();
 });
 test("planner shows stopped because shot 1 failed", async ({ page }, info) => {

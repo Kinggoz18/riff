@@ -77,10 +77,41 @@ describe("a guest", () => {
     now.visitor = true;
     await mount();
     expect(reads.filter(url => url.startsWith("/api/planner"))).toEqual([]);
-    expect(page()).not.toMatch(/sign in|Sign in/);
+    expect(page()).not.toMatch(/sign in|Sign in|Saved/);
     const primaryButton = view.root.findAllByType("button").find(button => String(button.props.className).includes("plan-dock-primary"))!;
     if (primaryButton.props.disabled !== true) { await press(primaryButton); expect(now.asked).toBe(1); }
     expect(posts).toEqual([]);
+  });
+});
+
+describe("a guest's brief", () => {
+  const kept = new Map<string, string>();
+  beforeEach(() => {
+    kept.clear();
+    vi.stubGlobal("sessionStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } });
+  });
+  const box = () => view.root.findAllByType("textarea").find(node => node.props.id === "short")!;
+  const write = async (value: string) => act(async () => { box().props.onChange({ target: { value }, currentTarget: { value } }); await vi.advanceTimersByTimeAsync(0); });
+
+  it("is there when they come back signed in, and is not offered twice", async () => {
+    data.shots = []; data.project.world.logline = ""; now.visitor = true;
+    await mount(); await write("A paper boat crosses a rainy city.");
+    // Google leaves the page and comes back to a fresh one, signed in.
+    await act(async () => view.unmount()); now.visitor = false; await mount();
+    expect(box().props.value).toBe("A paper boat crosses a rainy city.");
+    expect([...kept.keys()].filter(key => key.startsWith("riff.planner"))).toEqual([]);
+  });
+
+  it("stays in the box when they sign in without leaving, and one they cleared is forgotten", async () => {
+    data.shots = []; data.project.world.logline = ""; now.visitor = true;
+    await mount(); await write("A paper boat.");
+    now.visitor = false;
+    await act(async () => { view.update(<AppFrame tool="planner" defaults={{ inspector: true }} project={<p>Project</p>}><PlannerStudio initialStep="idea" /></AppFrame>); await vi.advanceTimersByTimeAsync(0); });
+    expect(box().props.value).toBe("A paper boat.");
+    expect([...kept.keys()].filter(key => key.startsWith("riff.planner"))).toEqual([]);
+    await act(async () => view.unmount()); now.visitor = true;
+    await mount(); await write("Another idea."); await write("");
+    expect([...kept.keys()].filter(key => key.startsWith("riff.planner"))).toEqual([]);
   });
 });
 
@@ -138,11 +169,16 @@ describe("work that fails", () => {
     data.shots = []; data.jobs = [plan("running")];
     await mount();
     expect(view.root.findAll(node => node.props["data-job-wait"] !== undefined).length).toBeGreaterThan(0);
+    // The Board waits with it, instead of saying there are no shots.
+    await click("Board");
+    expect(view.root.findAll(node => node.props["data-job-wait"] !== undefined).length).toBeGreaterThan(0);
+    expect(page()).not.toContain("No shots yet");
     data.jobs = [plan("failed", { error: { code: "provider_rejected", message: "The plan could not be read.", hint: "Try again." } })];
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(page()).toContain("The plan could not be read.");
     expect(view.root.findAll(node => node.props["data-report"] === "job-plan").length).toBeGreaterThan(0);
     expect(view.root.findAll(node => node.props["data-job-wait"] !== undefined)).toEqual([]);
+    expect(page()).toContain("No shots yet");
   });
 
   it("says why a shot's clip failed in its Review, as the other tools do", async () => {

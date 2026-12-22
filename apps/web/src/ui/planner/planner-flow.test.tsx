@@ -259,3 +259,11 @@ it("offers one model for the whole film only where the shots are not on it alrea
   expect(text(view.root)).toContain("Length & join");
   expect(buttons("Use it for every shot")).toEqual([]);
 });
+
+it("says which later shots keep their takes only when the run leaves them out", async () => {
+  Object.assign(data.shots[1]!, { cut: "continue" });
+  await mount(); await generationOption("New take for the selected shot"); await primary();
+  expect(text(view.root)).toContain("Shot 2 continues from shot 1 and keeps its take until you redo it.");
+  await click("Cancel"); await generationOption("Redo from the selected shot"); await primary();
+  expect(text(view.root)).not.toContain("keeps its take");
+});

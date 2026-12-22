@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { deployment } from "@/brand";
 
 /** Loaded only when a job is running in a deployment that shows the toy, so the free app never downloads it. */
@@ -78,9 +78,11 @@ export function JobElapsed({ status, startedAt }: { status: string; startedAt: n
 
 /**
  * The toy with its line of words, for a screen that has nothing else to show while a job runs (a film's first plan). It
- * shows only where the deployment asks for the playful loader; elsewhere the screen stays as it was.
+ * shows only where the deployment asks for the playful loader; elsewhere the screen stays as it was. `otherwise`: what that
+ * place shows with no such job, where the toy stands in for it; it then takes the middle of the canvas.
  */
-export function JobWait({ job }: { job: (LoaderJob & { words: string }) | null }) {
-  if (!job || !playful(job.status)) return null;
-  return <div className="job-wait" data-job-wait=""><Toy job={job} /><p role="status">{job.words}<Elapsed startedAt={job.startedAt} /></p></div>;
+export function JobWait({ job, otherwise }: { job: (LoaderJob & { words: string }) | null; otherwise?: ReactNode }) {
+  if (!job || !playful(job.status)) return <>{otherwise}</>;
+  const wait = <div className="job-wait" data-job-wait=""><Toy job={job} /><p role="status">{job.words}<Elapsed startedAt={job.startedAt} /></p></div>;
+  return otherwise === undefined ? wait : <div className="kit-empty">{wait}</div>;
 }
