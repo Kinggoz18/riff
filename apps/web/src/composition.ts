@@ -1,5 +1,5 @@
 import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, SignUpChoices, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { endPicturesDue, readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
+import { endPicturesDue, isBlockedShot, readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { recastPick, recastLengthIssue, RECAST_TRIM_IN_EDITOR_HINT } from "@riff/core";
@@ -486,6 +486,8 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   /** Create: the take is tied to the project (its place pictures and pinned cast go too). */
   useProject?: boolean;
   photoreal?: boolean;
+  /** A Planner draft: the model its HD goes to (`spec.route.final`), as `provider:id`. */
+  finalModel?: string;
   /** This job's own model pick; the quote follows it. */
   modelOverride?: unknown;
   imageTask?: string;
@@ -550,7 +552,9 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     ownPick = planned.override; layoutNote = planned.note;
   }
   const imageRole = query.imageTask === "edit" ? "imageEdit" : "image";
-  const roles = withModelOverride(settingsRoles, video ? role : imageRole, ownPick);
+  const picked = withModelOverride(settingsRoles, video ? role : imageRole, ownPick);
+  // A Planner draft's "up to" counts its HD on the model the shot is finished on, not the default one.
+  const roles = role === "videoPreview" && query.finalModel ? { ...picked, videoFinal: query.finalModel } : picked;
   if (!video || !roles[role]) {
     if (query.kind === "image") {
       const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? (imageRole === "imageEdit" ? { imageEditPick: roles.imageEdit } : { imagePick: roles.image }) : {}) });
@@ -584,7 +588,10 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
       const routed = route?.model ? parseRolePick(route.model) : hdModel ? parseRolePick(hdModel) : null;
       quotes.push(await readJobEstimate({ ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec: route?.madeSec || shot.durationSec, references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
-        startImageAssetId: shot.startImageAssetId, jobId: query.kind === "hd" ? generation?.jobId : undefined }));
+        startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) ? rt.PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
+        // The route has already settled what this shot is made on. Asked again without its frames, a model that takes no pictures
+        // of people was passed over for its cast, and the shot was priced on another model than the one it was made on.
+        ...(routed && !isBlockedShot(shot) ? { framesShowCast: true } : {}), ...(route?.final?.model ? { finalModel: route.final.model } : {}) }));
     }
     const lines = routing ? rt.routeLines(routing) : [];
     return { ...combineEstimates(quotes), ...(lines.length ? { routeLines: lines } : {}), ...(refused ? { reviewError: `${refused.message} ${refused.fix}` } : {}) };

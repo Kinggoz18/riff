@@ -702,7 +702,7 @@ export { faceRecoveryForJob } from "./jobs/face-recovery.js";
 
 export { reviewVideoInputs, reviewVideoPiecePlan, bindQueuedVideoPieces, type VideoInputReview } from "./jobs/input-review.js";
 export { routedRuns } from "./jobs/plan-api.js";
-export { routeShot, refreshShotRoutes, routeLines, routeRefusal, routeNote, forgetRoutes, type ShotRoute, type RouteAsk, type RouteSummary } from "./jobs/shot-route.js";
+export { routeShot, refreshShotRoutes, PLANNED_PICTURE, routeLines, routeRefusal, routeNote, forgetRoutes, type ShotRoute, type RouteAsk, type RouteSummary } from "./jobs/shot-route.js";
 export { plannedPiecesFrom, pieceTimeoutMultiplier, stableJobSeed } from "./person-track/freeze.js";
 
 export { ensureEditorSequence, editEditorSequence, includeEditorShot, ownedSequenceTake } from "./jobs/sequence-api.js";

@@ -117,6 +117,12 @@ test("a shot that carries on from the one before can have an end picture, and th
   const kling = { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" };
   for (const at of [0, 1, 2]) await patch(at, { spec: { ...(await plannerState(page)).shots[at].spec, model: kling, ...(at === 1 ? { subjects: [{ label: "The musician", action: "", enters: true }] } : {}) }, ...(at === 1 ? { endImageAssetId: null } : {}) });
   const ready = await plannerState(page); expect(ready.sound.endPicturesDue).toContain(shots[1]!.id); expect(ready.shots.map((row: { spec: { route: { model: string } } }) => row.spec.route.model)).toEqual(shots.map(() => `${kling.provider}:${kling.id}`));
+  // With its cast attached, a shot is priced on the model it is made on: Kling 4.5 takes no pictures of people, and was passed
+  // over in the price alone because of them.
+  const cast = { source: { type: "asset", id: ready.shots[2].startImageAssetId }, role: "identity", strength: 1, character: "The musician" };
+  await patch(2, { references: [cast] });
+  const priced = await (await page.request.get(`/api/usage/estimate?kind=video&shots=1&shotIds=${shots[2]!.id}&durationSec=4`)).json() as { lines: Array<{ label: string; model: string }> };
+  expect(priced.lines.find(row => row.label.startsWith("Draft"))?.model).toBe(kling.id);
   // After a camera that moves, only the clip shows where it came to.
   await patch(0, { cameraPresetId: "push-in" }); await patch(1, { endImageAssetId: null }); extras = await open(1);
   await expect(make()).toBeDisabled(); await expect(line()).toHaveText("Make shot 1's clip first. This shot carries on from it."); await line().scrollIntoViewIfNeeded(); await snap(page, dir, info, "end-picture-waits");

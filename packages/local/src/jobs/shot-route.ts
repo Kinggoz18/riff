@@ -67,7 +67,8 @@ export type RouteAsk = {
 export type RouteEnv = { settings: SettingsStore; secrets: SecretBox; repository: Repository; storage: Storage; dataDir: string; ownerId: string };
 
 /** A stand-in for a picture that does not exist yet: the route needs to know there will be one, not which. */
-const PLANNED = "planned";
+export const PLANNED_PICTURE = "planned";
+const PLANNED = PLANNED_PICTURE;
 /** How a model with no place for a person's picture is turned down (`videoModelProblem`). */
 const NO_CAST_PICTURES = /takes no reference pictures$/;
 
