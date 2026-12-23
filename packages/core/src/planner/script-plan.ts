@@ -1,6 +1,7 @@
 import { plannerCameraIds, type PlanLimits, type PlannedShot, type PlanStyle } from "./parse.js";
 import { planFieldRoom, type PlanFieldRoom } from "./room.js";
 import { fitDurationToModel } from "./fit.js";
+import { scriptLineSeconds, type LineTiming } from "./line-time.js";
 import { usualLengthLine } from "./film-length.js";
 import { partsText, scriptLines, scriptParts, type ScriptPart, type ScriptScene } from "./script.js";
 import { storyboardSystem } from "./storyboard.js";
@@ -163,6 +164,11 @@ function filled(model: PlannedShot | undefined): Partial<PlannedShot> {
   };
 }
 
+/** What a script's scene is told when its own time is too short for its words: the line comes first, and the choice stays the writer's. */
+export function lineTimeNote(asks: number, madeSec: number): string {
+  return `Script asks ${asks} s. Its lines need ${madeSec} s to be heard to the end, so it is set to ${madeSec} s. Carry on, or change the scene yourself.`;
+}
+
 /** The next length the video model makes, one step shorter or longer, or the same when it makes none that way. */
 function nextLength(sec: number, longer: boolean, limits: DurationLimits | null): number {
   if (limits?.durations.length) return (longer ? [...limits.durations].sort((a, b) => a - b).find((n) => n > sec) : [...limits.durations].sort((a, b) => b - a).find((n) => n < sec)) ?? sec;
@@ -170,14 +176,17 @@ function nextLength(sec: number, longer: boolean, limits: DurationLimits | null)
   return limits ? fitDurationToModel(Math.max(1, next), limits) : Math.max(1, next);
 }
 
-/** Lengths for a scene's shots that add up to the time the scene gives, or as near to it as the lengths the video model makes come. */
-function shareTime(written: number, wanted: readonly number[], limits: DurationLimits | null): number[] {
+/**
+ * Lengths for a scene's shots that add up to the time the scene gives, or as near to it as the lengths the video model makes
+ * come. A shot where someone speaks is never shorter than its lines need (`least`): the scene's other shots give it the time.
+ */
+function shareTime(written: number, wanted: readonly number[], limits: DurationLimits | null, least: readonly number[]): number[] {
   const sum = wanted.reduce((n, sec) => n + sec, 0) || 1;
-  const out = wanted.map((sec) => { const share = Math.max(1, Math.round((sec * written) / sum)); return limits ? fitDurationToModel(share, limits) : share; });
+  const out = wanted.map((sec, i) => { const share = Math.max(1, Math.round((sec * written) / sum), least[i]!); return limits ? fitDurationToModel(share, limits) : share; });
   // Rounding, and a model that only makes certain lengths, miss the time: the longest shot gives and the shortest takes, while that brings it nearer.
   for (;;) {
     const off = out.reduce((n, sec) => n + sec, 0) - written;
-    const steps = out.map((sec, i) => ({ i, sec, next: nextLength(sec, off < 0, limits) })).filter(({ sec, next }) => next !== sec && Math.abs(off - (sec - next)) < Math.abs(off));
+    const steps = out.map((sec, i) => ({ i, sec, next: nextLength(sec, off < 0, limits) })).filter(({ i, sec, next }) => next !== sec && next >= Math.min(sec, least[i]!) && Math.abs(off - (sec - next)) < Math.abs(off));
     if (!off || !steps.length) return out;
     const { i, next } = steps.sort((a, b) => (off > 0 ? b.sec - a.sec : a.sec - b.sec))[0]!;
     out[i] = next;
@@ -188,9 +197,9 @@ function shareTime(written: number, wanted: readonly number[], limits: DurationL
  * The script as shots. A scene is one shot or several, as the planner split it; its words, timing, end state and written cut
  * always win, and the reply only says which part each shot shows and fills what the script leaves open. A reply that wrote its
  * own words for a part is ignored for them, and a scene with no reply is still one shot. `sceneOf` says which scene each shot
- * came from.
+ * came from. The one thing that stretches a written time is a line it would cut off (`scriptLineSeconds`), and the note says so.
  */
-export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly PlannedShot[], limits: DurationLimits | null): { shots: PlannedShot[]; notes: (string | null)[]; sceneOf: number[] } {
+export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly PlannedShot[], limits: DurationLimits | null, timing: LineTiming = {}): { shots: PlannedShot[]; notes: (string | null)[]; sceneOf: number[] } {
   const notes: (string | null)[] = [];
   const sceneOf: number[] = [];
   // A reply that names no scene at all is one shot for each, in order.
@@ -201,23 +210,17 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
     const rows = sceneRows(scene, parts.length, own, limits);
     const said = rows.length > 1 ? wordsOf(parts, rows) : [{ text: scene.text, lines: scriptLines(scene.text) }];
     const kept = rows.flatMap((row, i) => (said[i] ? [{ row, words: said[i]! }] : []));
-    // A length the scene does not give is the model's guess, made at a length the video model takes.
-    const guess = kept.map(({ row }) => row.model?.durationSec ?? 4);
-    const written = scene.durationSec;
-    const single = written !== null && kept.length === 1 ? fitDuration(written, limits) : null;
-    const seconds = single ? [single.durationSec] : written !== null ? shareTime(written, guess, limits) : guess.map((sec) => (limits ? fitDurationToModel(sec, limits) : sec));
-    const total = seconds.reduce((n, sec) => n + sec, 0);
-    return kept.map(({ row, words }, i): PlannedShot => {
+    const fit = (sec: number) => (limits ? fitDurationToModel(sec, limits) : sec);
+    const made = kept.map(({ row, words }, i): PlannedShot => {
       const model = row.model;
-      notes.push(i > 0 ? null : single ? single.note : written !== null && total !== written ? `Script asks ${written} s for this scene. Its ${kept.length} shots make ${total} s.` : null);
-      sceneOf.push(at);
       const last = i === kept.length - 1;
       const endState = (last && scene.endState) || model?.endState || "";
       // Every line is the writer's, word for word; how it is said is the planner's.
       const dialogue = words.lines.map((row) => { const delivery = model?.dialogue?.find((said) => norm(said.line) === norm(row.line))?.delivery; return { ...row, ...(delivery ? { delivery } : {}) }; });
       return {
         prompt: words.text,
-        durationSec: seconds[i]!,
+        // A length the scene does not give is the model's guess, made at a length the video model takes.
+        durationSec: model?.durationSec ?? 4,
         cameraPreset: model?.cameraPreset ?? null,
         mood: model?.mood ?? "",
         lighting: model?.lighting ?? "",
@@ -229,6 +232,21 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
         ...(endState ? { endState } : {}),
         ...(dialogue.length && dialogue.every((row) => row.who) ? { dialogue } : {}),
       };
+    });
+    const guess = made.map((shot) => shot.durationSec);
+    const lines = made.map((shot) => scriptLineSeconds(shot, timing));
+    const least = lines.map((sec) => (sec ? fit(sec) : 0));
+    const written = scene.durationSec;
+    const single = written !== null && made.length === 1 ? fitDuration(written, limits) : null;
+    const seconds = single ? [Math.max(single.durationSec, least[0]!)] : written !== null ? shareTime(written, guess, limits, least) : guess.map((sec, i) => Math.max(fit(sec), least[i]!));
+    const total = seconds.reduce((n, sec) => n + sec, 0);
+    // The lines are why a scene runs over only where they alone ask for more than it was given.
+    const spoken = written !== null && least.some((sec, i) => sec === seconds[i] && sec > (single ? single.durationSec : fit(1)));
+    return made.map((shot, i) => {
+      notes.push(i > 0 || written === null ? null : single ? (total > single.durationSec ? lineTimeNote(written, total) : single.note)
+        : total === written ? null : `Script asks ${written} s for this scene. Its ${made.length} shots make ${total} s${spoken && total > written ? ", so every line is heard to its end" : ""}.`);
+      sceneOf.push(at);
+      return { ...shot, durationSec: seconds[i]! };
     });
   });
   return { shots, notes, sceneOf };

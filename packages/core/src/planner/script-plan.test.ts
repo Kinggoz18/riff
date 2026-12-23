@@ -134,6 +134,33 @@ describe("script planning", () => {
       const listed = words([from(1, [1, 2]), from(1, [3, 4])], timed, { min: null, max: null, durations: [4, 8] });
       expect(listed.notes[0]).toBe("Script asks 10 s for this scene. Its 2 shots make 12 s.");
     });
+    describe("a line is always heard to its end", () => {
+      const KLING = { min: 3, max: 15, durations: [] };
+      const loaf: (typeof scenes)[number] = { ...open, text: "Mara lifts a loaf out of the oven, as hard as a brick, and raps on it. It sounds like wood.\nMARA: I baked it a whole hour.", durationSec: 6, endState: "" };
+      const plan = (scene: typeof loaf, reply: PlannedShot[], limits: Parameters<typeof mergeScriptPlan>[2] = KLING) => mergeScriptPlan([scene], reply, limits, { beatSec: 2 });
+      it("a scene made as one shot takes the time its line needs, and says so", () => {
+        const merged = plan(loaf, [from(1, [1, 2, 3], { beats: ["Mara lifts out the loaf", "Mara raps on it"], durationSec: 6 })]);
+        expect(merged.shots.map((shot) => shot.durationSec)).toEqual([7]);
+        expect(merged.notes).toEqual(["Script asks 6 s. Its lines need 7 s to be heard to the end, so it is set to 7 s. Carry on, or change the scene yourself."]);
+      });
+      it("where the scene is several shots, the time comes from the others first", () => {
+        const roomy = plan({ ...loaf, durationSec: 9 }, [from(1, [1], { beats: ["Mara lifts out the loaf"], durationSec: 6 }), from(1, [2, 3], { beats: ["Mara raps on it"], durationSec: 3 })]);
+        expect(roomy.shots.map((shot) => shot.durationSec)).toEqual([4, 5]);
+        expect(roomy.notes).toEqual([null, null]);
+        // Split at the model's shortest clip there is nothing left to take: the scene runs over, and says why.
+        const tight = plan(loaf, [from(1, [1], { beats: ["Mara lifts out the loaf"], durationSec: 3 }), from(1, [2, 3], { beats: ["Mara raps on it"], durationSec: 3 })]);
+        expect(tight.shots.map((shot) => shot.durationSec)).toEqual([3, 5]);
+        expect(tight.notes).toEqual(["Script asks 6 s for this scene. Its 2 shots make 8 s, so every line is heard to its end.", null]);
+      });
+      it("a scene with room for its line keeps the writer's time, and so does one where nobody speaks", () => {
+        expect(plan({ ...loaf, durationSec: 8 }, [from(1, [1, 2, 3], { beats: ["a", "b"] })])).toMatchObject({ shots: [{ durationSec: 8 }], notes: [null] });
+        const silent = { ...loaf, text: "Pip climbs up. Pip slips. Pip climbs up again.", durationSec: 4 };
+        expect(plan(silent, [from(1, [1, 2, 3], { beats: ["a", "b", "c"] })])).toMatchObject({ shots: [{ durationSec: 4 }], notes: [null] });
+      });
+      it("is made at a length the model has", () => {
+        expect(plan(loaf, [from(1, [1, 2, 3], { beats: ["a", "b"] })], { min: null, max: null, durations: [5, 10] }).shots.map((shot) => shot.durationSec)).toEqual([10]);
+      });
+    });
     it("a reply that names no scene is still one shot for each, in order", () => {
       const merged = mergeScriptPlan(scenes, [reply(), reply()], null);
       expect(merged.sceneOf).toEqual([0, 1]);

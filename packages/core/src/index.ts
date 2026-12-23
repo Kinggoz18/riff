@@ -443,7 +443,8 @@ export type { PlanStyle } from "./planner/parse.js";
 export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
 export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";
 export type { ScriptScene, ScriptRead } from "./planner/script.js";
-export { fitDuration, mergeScriptPlan, scriptPlanPrompt, textPlanPrompt, mergeTextPlan, clockLabel } from "./planner/script-plan.js";
+export { scriptLineSeconds, CLIP_VOICE_PACE, type LineTiming } from "./planner/line-time.js";
+export { fitDuration, lineTimeNote, mergeScriptPlan, scriptPlanPrompt, textPlanPrompt, mergeTextPlan, clockLabel } from "./planner/script-plan.js";
 export type { DurationLimits } from "./planner/script-plan.js";
 export {
   MOOD_OPTIONS,

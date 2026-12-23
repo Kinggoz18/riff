@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -329,10 +329,14 @@ function parseMemoryOf(world: import("@riff/core").Project["world"]): import("@r
   return world.memory ?? parseWorld(world).memory!;
 }
 
-/** A script keeps its own timing; any other shot with spoken lines lasts at least as long as the lines take to say. */
-function spokenLength(planned: PlannedShot, limits: DurationLimits | null, script: boolean, pace?: number | null, beatSec?: number): number {
+/**
+ * How long a shot is made: as planned, or as long as its lines and its actions take when that is more. Where a script gives a
+ * scene its own time (`timed`), only a line that would be cut off stretches it. A script or text the person wrote (`written`)
+ * is timed in its own order, what is written before a line first; an idea's lines are planned over their shot's action.
+ */
+function spokenLength(planned: PlannedShot, limits: DurationLimits | null, opts: LineTiming & { written: boolean; timed: boolean }): number {
   // A shot is also as long as its beats need: three actions in four seconds is what a model drops or freezes.
-  const needed = script ? 0 : Math.max(speechSeconds(planned.dialogue ?? [], pace), beatSeconds(planned.beats, beatSec));
+  const needed = Math.max(opts.written ? scriptLineSeconds(planned, opts) : 0, opts.timed ? 0 : speechSeconds(planned.dialogue ?? [], opts.pace), opts.timed ? 0 : beatSeconds(planned.beats, opts.beatSec));
   if (needed <= planned.durationSec) return planned.durationSec;
   return limits ? fitDurationToModel(needed, limits) : needed;
 }
@@ -872,7 +876,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     if ("error" in reply && !scenes && !blocks) {
       throw new RiffError("provider_rejected", "The plan could not be read.", "Plan again.");
     }
-    const fromScript = scenes ? mergeScriptPlan(scenes, "error" in reply ? [] : reply.shots, limits) : null;
+    const lineTiming = { pace, beatSec, held: untimedScript };
+    const fromScript = scenes ? mergeScriptPlan(scenes, "error" in reply ? [] : reply.shots, limits, lineTiming) : null;
     const fromText = blocks ? mergeTextPlan(blocks, "error" in reply ? [] : reply.shots) : null;
     // A script or long text keeps its words, but like an idea a continue join the camera cannot carry is made a hard cut,
     // and long text is made at lengths the video model takes (a script's written lengths are fitted with a note).
@@ -963,7 +968,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // its time asks the planner once to shorten its own lines to a word budget, then comes down again. A pasted script
     // and a stated length the plan already meets are left alone; lines the person wrote are never shortened.
     if (held && (isIdea || untimedScript) && !("error" in parsed)) {
-      const need = (shot: PlannedShot) => Math.max(limits?.min ?? 2, speechSeconds(shot.dialogue ?? [], pace), beatSeconds(shot.beats, beatSec));
+      const need = (shot: PlannedShot) => Math.max(limits?.min ?? 2, speechSeconds(shot.dialogue ?? [], pace), beatSeconds(shot.beats, beatSec), untimedScript ? scriptLineSeconds(shot, lineTiming) : 0);
       const fit = (seconds: number) => (limits ? fitDurationToModel(seconds, limits) : seconds);
       let timed = fitSeconds(parsed.shots, held, { need, fit });
       const linesLeft = deps.settings.getBudget().perJobCalls - await deps.ledger.openCount({ jobId: job.id, kind: "call" });
@@ -995,7 +1000,14 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         cameraPreset: base.cameraPresetId, mood: base.mood, lighting: base.lighting, cut: base.cut, references: base.references,
         ...(base.framing ? { framing: base.framing } : {}), ...(base.spec?.sound?.dialogue?.length ? { dialogue: base.spec.sound.dialogue } : {}),
       } }])) : null;
-    const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : !fromScript && !fromText ? splitLongLines(parsed.shots, longestShot(limits), pace) : parsed.shots;
+    // A line longer than the longest clip is shared by two shots, whoever wrote it. The parts of a script's or a text's shot
+    // keep the scene it came from, and its note stays on the first. A re-plan of chosen shots keeps their number.
+    const written = fromScript ?? fromText;
+    const shared = written ? parsed.shots.flatMap((shot, at) => {
+      const rows = payload.replanIndices?.length ? [shot] : splitLongLines([shot], longestShot(limits), pace ?? CLIP_VOICE_PACE);
+      return rows.map((part, n) => ({ at, first: n === 0, shot: rows.length > 1 ? { ...part, durationSec: spokenLength({ ...part, durationSec: limits?.min ?? 2 }, limits, { written: true, timed: true, ...lineTiming }) } : part }));
+    }) : [];
+    const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : written ? shared.map((row) => row.shot) : splitLongLines(parsed.shots, longestShot(limits), pace);
     // A short that moves between places gives each shot its own setting instead of one place for all.
     const planPlaces = payload.baseShots?.length || "error" in reply ? [] : reply.places ?? [];
     // A music video cuts on the beat of its track: each shot is made at a length the model takes and trimmed to a beat.
@@ -1131,11 +1143,15 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // Each action line speaks of its subject with the pronouns that person's own look gives.
       if (planned.beats?.length) { const looks = peopleHere.map((row) => ({ name: row.label, look: memory.cast.find((item) => item.id === row.castId)?.description ?? "" })); planned.beats = planned.beats.map((beat) => agreeBeatPronouns(beat, looks, planned.prompt)); }
       // A scene whose length the script itself gives keeps it; one it leaves open is sized like any other shot.
-      const ownTiming = Boolean(fromScript && typeof scenes?.[fromScript.sceneOf[i] ?? -1]?.durationSec === "number");
-      const madeSec = cuts?.[i]?.durationSec ?? spokenLength({ ...planned, dialogue }, limits ?? variantLimits, ownTiming, pace, beatSec);
-      const note = [fromScript?.notes[i], crowdedNote(planned.beats, madeSec, beatSec)].filter(Boolean).join(" ");
+      const from = shared[i];
+      const source = written && from ? written.sceneOf[from.at] : undefined;
+      const asked = fromScript && source !== undefined ? scenes?.[source]?.durationSec ?? null : null;
+      const madeSec = cuts?.[i]?.durationSec ?? spokenLength({ ...planned, dialogue }, limits ?? variantLimits, { written: Boolean(written), timed: asked !== null, ...lineTiming });
+      const sceneNote = !fromScript || !from?.first ? null
+        // The review may have given a scene more to do before its line than it was timed for: the note says the time it has now.
+        : asked !== null && madeSec > planned.durationSec && fromScript.sceneOf.filter((at) => at === source).length === 1 ? lineTimeNote(asked, madeSec) : fromScript.notes[from.at];
+      const note = [sceneNote, crowdedNote(planned.beats, madeSec, beatSec)].filter(Boolean).join(" ");
       if (note) notes[shotId] = note;
-      const source = (fromScript ?? fromText)?.sceneOf[i];
       if (source !== undefined) madeFrom[shotId] = source;
       const authored: import("@riff/core").Shot = {
         id: shotId,

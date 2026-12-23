@@ -1144,6 +1144,31 @@ About 30 seconds, 6 shots.`;
     });
   });
 
+  describe("a pasted script's lines are heard to the end", () => {
+    const LOAF = `INT. BAKERY - MORNING (5s)
+Mara opens the flour bin, then lifts it and tips it over the bowl. Nothing comes out.
+NARRATOR: This morning, Mara ran out of flour.
+
+INT. BAKERY, BY THE OVEN - MORNING (6s)
+Mara lifts a loaf out of the oven, as hard as a brick, and raps on it. It sounds like wood.
+MARA: I baked it the whole long night.`;
+    const shot = (scene: number, parts: number[], beats: string[], durationSec: number) => ({ from: { scene, parts }, durationSec, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], beats, cast: ["Mara"], endState: "Mara stands still" });
+    const made = async (shots: unknown[], script = LOAF) => { const out = await runPlan(script, undefined, (prompt) => prompt.startsWith(REVIEW_OPENING) ? JSON.stringify({ edits: [] }) : JSON.stringify({ shots })); return { seconds: out.shots.map((row) => row.durationSec), notes: out.shots.map((row) => out.project.world.script?.notes?.[row.id] ?? ""), lines: out.shots.map((row) => row.spec?.sound?.dialogue?.map((said) => said.line) ?? []) }; };
+    const first = shot(1, [1, 2, 3], ["Mara tips the bin", "Mara looks into it"], 5);
+    it("a line said after the action gets its own time, a narrator's runs over the picture, and the scene says why it is longer", async () => {
+      const out = await made([first, shot(2, [1, 2, 3], ["Mara lifts out the loaf", "Mara raps on it"], 5)], LOAF.replace("(6s)", "(5s)"));
+      // Two actions and seven words do not fit in five seconds; the narrator's seven words do, over the first scene's actions.
+      expect(out.seconds).toEqual([5, 6]);
+      expect(out.notes).toEqual(["", "Script asks 5 s. Its lines need 6 s to be heard to the end, so it is set to 6 s. Carry on, or change the scene yourself."]);
+      expect(out.lines).toEqual([["This morning, Mara ran out of flour."], ["I baked it the whole long night."]]);
+    });
+    it("a scene split in two gives the shot that speaks what it needs", async () => {
+      const out = await made([first, shot(2, [1], ["Mara lifts out the loaf"], 3), shot(2, [2, 3], ["Mara raps on it"], 3)]);
+      expect(out.seconds).toEqual([5, 3, 5]);
+      expect(out.notes[1]).toBe("Script asks 6 s for this scene. Its 2 shots make 8 s, so every line is heard to its end.");
+    });
+  });
+
   describe("a pasted heist script on a model with room", () => {
     const HEIST = `Tidebreak. A high-intensity heist told as a cel-shaded 2D action animation, played straight.
 1. Storm sea, night. A sky-fortress hangs over black waves, searchlights sweeping. Three figures drop onto its hull from an airship: Volt lands first and cracks the plating, Grim rolls out of the landing, Marella lands lightly, crests flaring. MARELLA: "Ninety seconds before the tide turns. Don't be late."
