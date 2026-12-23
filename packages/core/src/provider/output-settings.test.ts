@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { buildImageInput, emptyImagePayload } from "../jobs/image.js";
 import { outputCapabilities, defaultNativeOutput, outputForModel, outputIssue } from "./output-settings.js";
+import { REPLICATE_SCHEMA_SNAPSHOT } from "./replicate/snapshot.js";
 import type { OpenApiSchema } from "./schema.js";
 const pick = { provider: "replicate" as const, id: "example/model", version: null };
 const schema: OpenApiSchema = { components: { schemas: { Input: { properties: { aspect_ratio: { type: "string", enum: ["16:9", "9:16", "1:1", "4:5"] }, duration: { type: "string", enum: ["4", "6", "8"] }, resolution: { type: "string", enum: ["720p", "1080p"] } } } } } };
@@ -58,4 +59,26 @@ it("a form whose model changes keeps its shape where the new model makes it, and
   for (const caps of [wide, words]) expect(outputIssue(caps, outputForModel(caps, { aspectRatio: "9:16", resolution: "2K" }))).toBeNull();
   expect(outputForModel(wide, { aspectRatio: "9:16", resolution: "2K" }).aspectRatio).toBe("16:9");
   expect(outputForModel(undefined, { aspectRatio: "9:16", resolution: "2K" })).toEqual(defaultNativeOutput(undefined));
+});
+
+/** A recorded form as Replicate's own API gives it: each list of choices is a named part that its field links to. */
+function asLive(recorded: OpenApiSchema): OpenApiSchema {
+ const live = structuredClone(recorded), schemas = live.components!.schemas!, props = schemas.Input!.properties!;
+ for (const [key, field] of Object.entries(props)) {
+  if (!field.enum) continue;
+  const { enum: values, type, ...rest } = field;
+  schemas[key] = { enum: values, type, description: "An enumeration." };
+  props[key] = { ...rest, allOf: [{ $ref: `#/components/schemas/${key}` }] };
+ }
+ return live;
+}
+it("offers each shape, size and length once, in the form a model's lists come in live", () => {
+ const live = structuredClone(REPLICATE_SCHEMA_SNAPSHOT["google/nano-banana-pro"]!);
+ expect(outputCapabilities(asLive(live), pick, "still")).toMatchObject({ aspect: { kind: "choices", values: ["1:1", "3:4", "4:3", "4:5", "9:16", "16:9", "21:9"] } });
+ for (const [id, recorded] of Object.entries(REPLICATE_SCHEMA_SNAPSHOT)) for (const kind of ["still", "video"] as const) {
+  const model = { ...pick, id }, caps = outputCapabilities(asLive(recorded), model, kind);
+  expect(caps, `${id}, ${kind}`).toEqual(outputCapabilities(recorded, model, kind));
+  if (caps.status !== "ready") continue;
+  for (const list of [caps.aspect.kind === "choices" ? caps.aspect.values : [], caps.resolutions, caps.duration?.kind === "choices" ? caps.duration.values : []]) expect(new Set<unknown>(list).size, `${id}, ${kind}: ${list.join(", ")}`).toBe(list.length);
+ }
 });

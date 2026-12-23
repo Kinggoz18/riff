@@ -358,12 +358,8 @@ function collectResolutions(props: Record<string, JsonSchema>): string[] {
 
 export function collectEnum(schema: JsonSchema | undefined): unknown[] {
   if (!schema) return [];
-  const out: unknown[] = [];
-  if (schema.enum) out.push(...schema.enum);
-  for (const alt of [...(schema.anyOf ?? []), ...(schema.oneOf ?? []), ...(schema.allOf ?? [])]) {
-    out.push(...collectEnum(alt));
-  }
-  return out;
+  // A field that links to its list holds it twice once unpacked (`inputProps`): on itself, and in the part it came from.
+  return [...new Set([...(schema.enum ?? []), ...[...(schema.anyOf ?? []), ...(schema.oneOf ?? []), ...(schema.allOf ?? [])].flatMap(collectEnum)])];
 }
 
 function enumNumbers(schema: JsonSchema | undefined): number[] {
