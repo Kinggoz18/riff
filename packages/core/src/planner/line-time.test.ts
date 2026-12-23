@@ -23,6 +23,7 @@ describe("the time a script's line needs", () => {
     // Someone the shot does not show is heard too.
     expect(scriptLineSeconds(shot(`${words}\nNEIGHBOUR: Mara, are you there?`, 3, ["Mara"]), CLAY)).toBe(2);
     expect(scriptLineSeconds(shot(`${words}\nNEIGHBOUR: Mara, are you there?`, 3, ["Mara", "Neighbour"]), CLAY)).toBe(6);
+    expect(scriptLineSeconds(shot(`${words}\nNEIGHBOUR: Mara, are you there?`, 3, ["Mara", "The old Neighbour"]), CLAY)).toBe(6);
   });
 
   it("in a film whose whole length the writer gave, a line waits for one action and the others play under it", () => {

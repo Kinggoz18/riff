@@ -1,6 +1,7 @@
 import { scriptedLine } from "../harness/dialogue.js";
 import { BEAT_SEC } from "./beats.js";
 import type { PlannedShot } from "./parse.js";
+import { personKey } from "./people.js";
 import { scriptLines, scriptParts } from "./script.js";
 
 /**
@@ -29,7 +30,10 @@ export type LineTiming = {
 function saidInView(shot: Spoken, row: { who: string; line: string }): boolean {
   const who = row.who.trim();
   if (VOICE_ONLY.test(who) || scriptedLine(shot.prompt, row.line)?.offScreen) return false;
-  return UNNAMED.test(who) || !shot.cast?.length || shot.cast.some((name) => name.trim().toLowerCase() === who.toLowerCase());
+  // "MOTHER" is the plan's "The Mother", and "NEIGHBOUR" its "Old Neighbour".
+  const key = personKey(who).split(" ");
+  const shown = (name: string) => { const words = personKey(name).split(" "); return key.every((word) => words.includes(word)) || words.every((word) => key.includes(word)); };
+  return UNNAMED.test(who) || !shot.cast?.length || shot.cast.some(shown);
 }
 
 /**
