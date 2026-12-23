@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
-import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, overrideRoleValue, planTemplate, readScript, templatesForMedia, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
+import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, overrideRoleValue, planTemplate, readScript, templatesForMedia, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputForModel, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
@@ -134,17 +134,25 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   const ownPick = picks[pickRole] ?? null;
   const [pickedOutputs, setPickedOutputs] = useState<StudioOutputCapabilities | null>(null);
   const pickKey = ownPick ? `${pickRole}=${overrideRoleValue(ownPick)}` : "";
+  const pickedFor = useRef<OverrideRole | null>(null);
   useEffect(() => {
-    if (!pickKey) { setPickedOutputs(null); return; }
+    // Another model starts from its own size and length, in the shape already chosen where it makes that shape.
+    const fit = (role: OverrideRole, caps: OutputCapabilities) => setFormats(current => role === "videoPreview" ? { ...current, video: outputForModel(caps, current.video) } : { ...current, still: outputForModel(caps, current.still) });
+    if (!pickKey) {
+      setPickedOutputs(null);
+      if (pickedFor.current === pickRole) fit(pickRole, pickRole === "videoPreview" ? baseVideo : baseImage);
+      pickedFor.current = null;
+      return;
+    }
     const [role, value] = pickKey.split("=") as [OverrideRole, string];
+    pickedFor.current = role;
     const controller = new AbortController();
     const param = role === "videoPreview" ? "video" : role;
     void getJson<{ outputs?: StudioOutputCapabilities }>(`/api/generate/caps?${new URLSearchParams({ [param]: value })}`, { signal: controller.signal }).then((got) => {
       if (controller.signal.aborted || !got.ok || !got.data.outputs) return;
       const outputs = got.data.outputs;
       setPickedOutputs(outputs);
-      // A model's own shapes and lengths: the choice starts from its defaults.
-      setFormats(current => role === "videoPreview" ? { ...current, video: defaultNativeOutput(outputs.video) } : { ...current, still: defaultNativeOutput(role === "imageEdit" ? outputs.imageEdit : outputs.image) });
+      fit(role, role === "videoPreview" ? outputs.video : role === "imageEdit" ? outputs.imageEdit : outputs.image);
     }).catch(() => undefined);
     return () => controller.abort();
   }, [pickKey]);

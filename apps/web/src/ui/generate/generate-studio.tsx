@@ -13,6 +13,7 @@ import {
   pictureFaultNote,
   parseMemory,
   defaultNativeOutput,
+  outputForModel,
   outputIssue,
   referenceRoomLine,
   type NativeOutput,
@@ -266,7 +267,8 @@ export function GenerateStudio({
   const [picks, setPicks] = useState<Partial<Record<OverrideRole, ModelOverride>>>({});
   const [pickedCaps, setPickedCaps] = useState<GenerateCapsView | null>(null);
   const [pickCapsError, setPickCapsError] = useState<string | null>(null);
-  const resetFormats = useRef(false);
+  // The role whose model was just changed here: its size and length start from the new model's own, and its shape stays.
+  const changedRole = useRef<OverrideRole | null>(null);
   const videoReferenceMax = pickedCaps?.videoReferenceMax ?? baseVideoReferenceMax;
   const imageReferenceMax = pickedCaps?.imageReferenceMax ?? baseImageReferenceMax;
   const imageCountMax = pickedCaps?.imageCountMax ?? baseImageCountMax;
@@ -278,7 +280,14 @@ export function GenerateStudio({
   const pickKey = JSON.stringify([picks.videoPreview ?? null, picks.image ?? null, picks.imageEdit ?? null]);
   useEffect(() => {
     const own = JSON.parse(pickKey) as Array<ModelOverride | null>;
-    if (!own.some(Boolean)) { setPickedCaps(null); setPickCapsError(null); return; }
+    const fitFormats = (outputs?: StudioOutputCapabilities) => {
+      const role = changedRole.current;
+      changedRole.current = null;
+      if (!role) return;
+      setFormats((current) => role === "videoPreview" ? { ...current, video: outputForModel(outputs?.video, current.video) }
+        : { ...current, still: outputForModel(role === "imageEdit" ? outputs?.imageEdit : outputs?.image, current.still) });
+    };
+    if (!own.some(Boolean)) { setPickedCaps(null); setPickCapsError(null); fitFormats(baseOutputs); return; }
     const controller = new AbortController();
     const params = new URLSearchParams();
     if (own[0]) params.set("video", overrideRoleValue(own[0]));
@@ -289,13 +298,7 @@ export function GenerateStudio({
       if (!got.ok) { setPickCapsError(got.message ?? "That model could not be checked."); return; }
       setPickCapsError(null);
       setPickedCaps(got.data);
-      if (resetFormats.current) {
-        resetFormats.current = false;
-        setFormats((current) => ({
-          video: own[0] ? defaultNativeOutput(got.data.outputs?.video) : current.video,
-          still: own[1] || own[2] ? defaultNativeOutput(own[2] && !own[1] ? got.data.outputs?.imageEdit : got.data.outputs?.image) : current.still,
-        }));
-      }
+      fitFormats(got.data.outputs);
     }).catch(() => undefined);
     return () => controller.abort();
   }, [pickKey]);
@@ -370,7 +373,7 @@ export function GenerateStudio({
   const overrideRole: OverrideRole = output === "video" ? "videoPreview" : useAs === "edit" ? "imageEdit" : "image";
   const ownPick = picks[overrideRole] ?? null;
   const setOwnPick = (next: ModelOverride | null) => {
-    resetFormats.current = true;
+    changedRole.current = overrideRole;
     setPicks((current) => {
       const copy = { ...current };
       if (next) copy[overrideRole] = next;

@@ -92,3 +92,13 @@ export function defaultNativeOutput(caps?: OutputCapabilities): NativeOutput {
     : caps.duration?.kind === "range" ? Math.min(caps.duration.max, caps.duration.min + Math.max(0, Math.round((4 - caps.duration.min) / caps.duration.step)) * caps.duration.step) : 4;
   return { aspectRatio, resolution: caps.defaultResolution, durationSec };
 }
+
+/**
+ * A form's output when its model changes: the new model's own defaults, in the shape already chosen where that model makes it.
+ * A size or a length belongs to the model it was chosen on; a shape is what the person wants of the picture.
+ */
+export function outputForModel(caps: OutputCapabilities | undefined, current: NativeOutput): NativeOutput {
+  const next = defaultNativeOutput(caps);
+  const listed = caps?.status === "ready" && caps.aspect.kind === "choices" && caps.aspect.values.some((value) => value === current.aspectRatio);
+  return listed ? { ...next, aspectRatio: current.aspectRatio } : next;
+}

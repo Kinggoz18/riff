@@ -162,6 +162,27 @@ test("a picture with the cast attached is made at High on Fal, where the model h
   }
 });
 
+test("changing Quality keeps the shape, and going back to the default leaves nothing to fix", async ({ page }) => {
+  await page.request.put("/api/settings", { data: { replicateKey: "fake-token", falKey: "fake-token", modelRoles: { ...MEDIUM_ROLES, image: "fal:google/nano-banana-2.1/edit", imageEdit: "fal:google/nano-banana-2.1/edit" } } });
+  try {
+    await page.goto("/generate?output=still");
+    await closeCreateInspector(page);
+    await page.getByLabel(/^prompt$/i).fill(`a jar on a table ${nonce()}`);
+    const rip = page.getByRole("button", { name: /^let it rip$/i });
+    const sheet = await createOutput(page);
+    const tall = sheet.locator(".aspect-tile", { hasText: "9:16" });
+    await tall.click();
+    for (const level of [/^high/i, /^low/i, /^medium/i]) {
+      await pickSelect(page, /^quality$/i, level);
+      await expect(tall).toHaveAttribute("aria-checked", "true");
+      await expect(sheet.getByRole("alert")).toHaveCount(0);
+    }
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.locator(".create-notice")).toHaveCount(0);
+    await expect(rip).toBeEnabled({ timeout: 20_000 });
+  } finally { await seedKeys(page); }
+});
+
 test("repeating a finished picture's prompt offers it back before it spends", async ({ page }, info) => {
   test.setTimeout(120_000);
   await seedKeys(page);
