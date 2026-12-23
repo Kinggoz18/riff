@@ -1,4 +1,5 @@
 import type { ReferenceUse } from "../types.js";
+import { scriptedLine } from "../harness/dialogue.js";
 import { stylePhrase } from "../styles/packs.js";
 import { PICTURED_LOOK_RULE } from "./people.js";
 
@@ -202,13 +203,29 @@ function spellings(name: string): string[] {
   return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 ? [first] : [])])].filter(Boolean);
 }
 
+/** Quotation marks round someone's words or lettering. An inch mark after a number opens nothing. */
+const QUOTED = /(?<![\p{L}\p{N}])["“](?=\S)[^"”\n]*["”]/gu;
+/** Where a prompt holds words that are said or shown exactly as they are: whatever is quoted, and the lines a script sets without quotation marks. */
+function literalSpans(text: string, lines: readonly string[]): Array<[number, number]> {
+  const spans = [...text.matchAll(QUOTED)].map((found): [number, number] => [found.index, found.index + found[0].length]);
+  for (const line of lines) {
+    const set = scriptedLine(text, line);
+    // The speaker's name before the line is still a name.
+    if (set) { const from = text.lastIndexOf(line.trim(), set.at + set.length); spans.push([from, from + line.trim().length]); }
+  }
+  return spans;
+}
+
 /**
  * Takes a person's name out of a prompt for the video or image model. A name with a picture in this request becomes that
  * picture's own label (`Image 1`, `<<<image_1>>>`); any other name becomes "the first character", "the second character".
  * Models refuse or redraw names they know (a famous character), and the picture already says who it is.
+ * Words someone says, or that are written in the picture, are never changed: a model that makes sound reads them out, and said
+ * "the first character ran out of flour". Anything in quotation marks is such words, and so is each of the shot's own lines
+ * (`lines`) where a script sets it without them.
  * Nothing changes for text that names no one, and a prompt already cleaned stays as it is.
  */
-export function hideCastNames(text: string, handles: ReadonlyMap<string, string>, otherNames: readonly string[] = []): string {
+export function hideCastNames(text: string, handles: ReadonlyMap<string, string>, otherNames: readonly string[] = [], lines: readonly string[] = []): string {
   const target = new Map<string, string>();
   for (const [name, handle] of handles) for (const word of spellings(name)) target.set(word.toLowerCase(), handle);
   let n = 0;
@@ -220,5 +237,6 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   }
   if (!target.size) return text;
   const pattern = [...target.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
-  return text.replace(new RegExp(`(?<![\\w])@?(${pattern})(?![\\w])`, "gi"), (_all, word: string) => target.get(word.toLowerCase()) ?? word);
+  const kept = literalSpans(text, lines);
+  return text.replace(new RegExp(`(?<![\\w])@?(${pattern})(?![\\w])`, "gi"), (all: string, word: string, at: number) => (kept.some(([from, to]) => at >= from && at < to) ? all : target.get(word.toLowerCase()) ?? word));
 }

@@ -130,6 +130,8 @@ describe.each(PINS)("a film on Kling 4.5 ($provider)", (pin) => {
     expect(projectSound(film.world).talking).toBe("native");
 
     // Drafted from the shots chosen, as the Planner drafts them: on the model, at each shot's length and the model's smallest size.
+    // A narrator's line names someone, as a storyteller's does.
+    await s.repository.updateShot(shots[1]!.id, { spec: { ...(await s.repository.getShot(shots[1]!.id))!.spec, sound: { dialogue: [{ who: "NARRATOR", line: "That night, Bolt came home to Ines." }] } } as never });
     sent.length = 0;
     await enqueueRenderScope({ ...common, projectId, scope: { kind: "shots", shotIds: shots.map((shot) => shot.id) }, joinAfter: false });
     const rates = (pin.provider === "replicate" ? replicateListedRates(pin.id) : falListedRates(pin.id))!;
@@ -147,7 +149,9 @@ describe.each(PINS)("a film on Kling 4.5 ($provider)", (pin) => {
       expect(String(input[pin.start])).toMatch(/^https:/);
       // No picture of anyone is sent, so none is spoken of, no one is called by name, and whoever comes in is known by the last frame.
       const words = String(input.prompt);
-      expect(words).not.toMatch(/@image_|attached picture|\bInes\b|\bBolt\b/);
+      expect(words.replace(/"[^"]*"/g, "")).not.toMatch(/@image_|attached picture|\bInes\b|\bBolt\b/);
+      // The model reads a spoken line out loud, so it is sent word for word, the names in it too.
+      if (i === 1) expect(words).toContain('says: "That night, Bolt came home to Ines."');
       expect(words).toContain("a small round robot with one green eye");
       if (i === 1) expect(words).toContain("exactly as in the last frame"); else expect(words).toContain("exactly as in the first frame");
       if (i === 2) expect(words).toContain("Is it coming back?");

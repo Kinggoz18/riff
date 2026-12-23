@@ -189,4 +189,21 @@ describe("hideCastNames", () => {
     const once = hideCastNames("Naruto runs.", new Map([["naruto", "Image 1"]]));
     expect(hideCastNames(once, new Map([["naruto", "Image 1"]]))).toBe(once);
   });
+
+  // A model that makes sound says what is in the quotation marks: with the name swapped there, a narrator said "the first
+  // character ran out of flour" out loud.
+  it("never changes a line someone says, whoever says it and whatever the name stands for in the rest of the words", () => {
+    const none = new Map<string, string>(), pictured = new Map([["mara", "<<<image_1>>>"]]);
+    const told = `Mara tips the bin. A narrator's voice, heard off screen, says: "This morning, Mara ran out of flour." Mara sighs.`;
+    expect(hideCastNames(told, none, ["Mara"])).toBe(`the first character tips the bin. A narrator's voice, heard off screen, says: "This morning, Mara ran out of flour." the first character sighs.`);
+    expect(hideCastNames(told, pictured, ["Mara"])).toBe(`<<<image_1>>> tips the bin. A narrator's voice, heard off screen, says: "This morning, Mara ran out of flour." <<<image_1>>> sighs.`);
+    expect(hideCastNames("Mara (a warm voice) says, gently: “Pip, tell Mara.” Pip nods.", none, ["Mara", "Pip"])).toBe("the first character (a warm voice) says, gently: “Pip, tell Mara.” the second character nods.");
+  });
+
+  it("keeps a script's line without quotation marks too, when it is given the shot's lines", () => {
+    const lines = ["Mara, is that you?", "Yes."];
+    expect(hideCastNames("Pip looks at Mara.\nPIP: Mara, is that you?\nMara nods.", new Map(), ["Mara", "Pip"], lines)).toBe("the second character looks at the first character.\nthe second character: Mara, is that you?\nthe first character nods.");
+    // A one-word line that is also in the action does not shield the action.
+    expect(hideCastNames(`Mara waves. Pip says: "Mara"`, new Map(), ["Mara", "Pip"], ["Mara"])).toBe(`the first character waves. the second character says: "Mara"`);
+  });
 });

@@ -72,13 +72,15 @@ async function castNamesFor(repository: Repository, uses: readonly ReferenceUse[
 
 /**
  * The prompt a video or image model gets, with people's names taken out: a name with a picture here becomes that picture's label,
- * any other becomes "the first character". The model sees the picture, not a character it may know or refuse.
+ * any other becomes "the first character". The model sees the picture, not a character it may know or refuse. What someone
+ * says keeps every name in it: the model reads it out.
  */
 export async function hideNamesIn(opts: { repository: Repository; uses: readonly ReferenceUse[]; shotId?: string | null; model: CatalogModel; slots: ImageSlot[]; prompt: string; /** Pictures the model counts before these: the frames this request sends. */ before?: number }): Promise<string> {
   const shot = opts.shotId ? await opts.repository.getShot(opts.shotId) : null;
   const names = await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]);
   if (!names.length) return opts.prompt;
-  return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id, opts.before ?? 0), names);
+  return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id, opts.before ?? 0), names,
+    (shot?.spec?.sound?.dialogue ?? []).map((row) => row.line));
 }
 
 /** Covers can only use space on the selected model, after the real references. */
