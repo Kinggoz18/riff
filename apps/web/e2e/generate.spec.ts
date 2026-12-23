@@ -754,7 +754,7 @@ test("guided still navigation keeps the prompt and skips motion", async ({ page 
   await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
 });
 
-test("a take's picture that did not arrive is asked for again, and is never shown broken", async ({ page }) => {
+test("a take's picture that did not arrive shows an icon, and is asked for again", async ({ page }) => {
   test.setTimeout(120_000);
   await seedKeys(page);
   let dropped = 0;
@@ -767,9 +767,9 @@ test("a take's picture that did not arrive is asked for again, and is never show
   await page.getByLabel(/^prompt$/i).fill(`a lantern on a pier ${nonce()}`);
   await page.getByRole("button", { name: /^let it rip$/i }).click();
   const picture = page.locator("[data-take] img").first();
-  await expect(picture).toHaveAttribute("data-waiting", "", { timeout: 60_000 });
-  await expect(picture).toBeHidden();
-  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0);
-  await expect(picture).toBeVisible();
+  await expect(picture).toHaveAttribute("data-not-here", "", { timeout: 60_000 });
+  expect(await picture.evaluate((img: HTMLImageElement) => img.src.startsWith("data:image/svg") && img.naturalWidth > 0)).toBe(true);
+  await expect(picture).not.toHaveAttribute("data-not-here", "", { timeout: 30_000 });
+  await expect(picture).toHaveAttribute("src", /\/api\/media\//);
   expect(dropped).toBe(2);
 });
