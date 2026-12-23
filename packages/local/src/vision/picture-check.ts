@@ -56,11 +56,13 @@ export async function checkPicture(opts: {
     );
     // A call the provider turned away for now is asked again after a pause, a longer one each time; several pictures are
     // checked at once. The last refusal is thrown and the picture is then kept unchecked, with a note that says so.
-    let text = "";
+    let text = "", neverStarted = 0;
     for (let attempt = 0; ; attempt += 1) {
       try { text = (await look(pictureCheckPrompt(ask), attempt === 0 ? "check" : attempt === 1 ? "check-retry" : `check-retry-${attempt}`)).text; break; } catch (error) {
         const wait = CHECK_RETRY_WAITS_MS[attempt];
         if (opts.signal.aborted || !isRiffError(error) || !refusedForNow(error.code) || wait === undefined) throw error;
+        // A call that did not start in all its time is asked once more, not after every wait: each of those tries is as long.
+        if (error.code === "timeout" && (neverStarted += 1) > 1) throw error;
         noted("refused", { code: error.code, attempt: attempt + 1 });
         await opts.sleep(wait, opts.signal);
       }

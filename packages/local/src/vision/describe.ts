@@ -44,7 +44,9 @@ export type DescribeVisionOpts = {
   frameLabels?: string[];
   referenceUrls?: string[];
   referenceSlots?: ImageSlot[];
+  /** How long this call may take to start, from when it is made. */
   timeoutMs: number;
+  /** When the job began: what its progress bar counts from. */
   startedAt: number;
   queue: JobQueue;
   settings: SettingsStore;
@@ -142,7 +144,9 @@ export async function describeVision(
     { jobId: opts.jobId, projectId: opts.projectId, role: opts.role, inputs: input },
     {
       timeoutMs: opts.timeoutMs,
-      startedAt: opts.startedAt,
+      // The limit is the call's own. A check comes after the picture or clip it looks at, so counted from the job's start it
+      // had already run out, before the call was sent, whenever that took longer than the check may.
+      startedAt: opts.clock.now(),
       now: () => opts.clock.now(),
       sleep: opts.sleep,
       submit: (requestId) =>

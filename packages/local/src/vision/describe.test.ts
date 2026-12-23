@@ -26,7 +26,7 @@ function tmp(): string {
   return dir;
 }
 
-async function runVision(tier: QualityTier, duplicateNames = false, referenceCount = 0) {
+async function runVision(tier: QualityTier, duplicateNames = false, referenceCount = 0, jobRanMs = 0) {
   const dataDir = tmp();
   const s = openLocal({ dataDir, start: false });
   s.secrets.set("replicate", Buffer.from("fake-token"));
@@ -64,7 +64,7 @@ async function runVision(tier: QualityTier, duplicateNames = false, referenceCou
     referenceUrls: Array.from({ length: referenceCount }, (_, i) => `https://files.example/ref-${i}.png`),
     keepAllImages: referenceCount > 0,
     timeoutMs: 30_000,
-    startedAt: Date.now(),
+    startedAt: Date.now() - jobRanMs,
     queue: s.jobQueue,
     settings: s.settings,
     secrets: s.secrets,
@@ -87,6 +87,10 @@ async function runVision(tier: QualityTier, duplicateNames = false, referenceCou
 describe("describeVision", () => {
   it("rejects a replacement check that cannot fit all stills instead of dropping them", async () => {
     await expect(runVision("medium", false, 13)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+  it("gives a call made late in its job the whole of its own time", async () => {
+    const late = await runVision("medium", false, 0, 10 * 60_000);
+    expect(late.captured).toHaveLength(1);
   });
   it("keeps source and generated samples with identical filenames distinct", async () => {
     const result = await runVision("medium", true);

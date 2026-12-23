@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { missingProviderMessage, JSON_ONLY_LINE, RiffError, DISPLAY_LINE, LOOK_LOCK_LINE, NO_BRAND_LINE, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, PICTURE_CHECK_SKIPPED, PLAN_TEMPLATES, STILL_OBJECT_USE, backOnlyLine, invalidInput, parseWorld, picksForTier, resolveRole, type CastItem, type ImagePayload, type ImageResult, type Job, type ProviderClient } from "@riff/core";
+import { missingProviderMessage, JSON_ONLY_LINE, RiffError, DISPLAY_LINE, LOOK_LOCK_LINE, NO_BRAND_LINE, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, PICTURE_CHECK_SKIPPED, PLAN_TEMPLATES, QA_PAID_TIMEOUT_MS, STILL_OBJECT_USE, backOnlyLine, invalidInput, parseWorld, picksForTier, resolveRole, type CastItem, type ImagePayload, type ImageResult, type Job, type ProviderClient } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -34,7 +34,16 @@ function setup() {
   const script: string[] = [];
   /** Every request sent, as the provider got it. */
   const sent: Array<{ prompt: string; images: number }> = [];
-  const state = { visionKey: true, refuse: 0 };
+  const state = {
+    visionKey: true, refuse: 0,
+    /** How far the clock has moved on: every wait moves it, so a call that is waited for too long runs out of time as it would for a person. */
+    waited: 0,
+    /** How long each picture takes to make, beyond its waits. */
+    pictureMs: 0,
+    /** The checking model takes calls and never starts one. */
+    checkerAsleep: false,
+  };
+  const neverStarts = new Set<string>();
   const wrap = (base: ProviderClient): ProviderClient => ({
     ...base,
     submit: async (body, signal) => {
@@ -44,11 +53,15 @@ function setup() {
       // A provider under load turns a call away with a rate limit; its message even mentions a key.
       if (prompt.startsWith(CHECK) && state.refuse > 0) { state.refuse -= 1; throw new RiffError("provider_rate_limited", "The provider is busy for this key.", "Try again in a moment.", { retryable: true }); }
       if (prompt.startsWith(CHECK)) { const found = script.shift(); if (found) input.prompt = `${prompt}\n[${found}]`; }
-      return base.submit({ ...body, input: input as never }, signal);
+      const made = await base.submit({ ...body, input: input as never }, signal);
+      if (!prompt.startsWith(CHECK)) state.waited += state.pictureMs;
+      else if (state.checkerAsleep) neverStarts.add(made.id);
+      return made;
     },
+    getPrediction: async (id, signal, urls) => neverStarts.has(id) ? { id, status: "starting", output: null, error: null } as never : base.getPrediction(id, signal, urls),
   });
   const clients = { fal: wrap(createFakeProvider({ kind: "fal" })), replicate: wrap(createFakeProvider({ kind: "replicate" })) };
-  const image = createImageHandler(() => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, sleep: async () => undefined,
+  const image = createImageHandler(() => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() + state.waited }, hash: nodeSha256, sleep: async (ms) => { state.waited += ms; },
     clientFor: ({ role, roles }) => {
       if (role === "qaVision" && !state.visionKey) { const copy = missingProviderMessage("replicate"); throw invalidInput(copy.message, copy.hint); }
       const pick = resolveRole(roles, role); return { pick, client: (clients as Record<string, ProviderClient>)[pick.provider]! };
@@ -402,6 +415,28 @@ describe("a picture is looked at before it is used", () => {
     expect((twice.result as ImageResult).check).toEqual({ faults: [], note: PICTURE_CHECK_SKIPPED.refused });
     expect(PICTURE_CHECK_SKIPPED.refused).not.toMatch(/key/i);
     u.s.db.close();
+  }, 30_000);
+
+  it("a picture that took longer to make than a check may take is still checked, once", async () => {
+    const t = setup();
+    await oneShot(t);
+    t.state.pictureMs = QA_PAID_TIMEOUT_MS + 30_000;
+    const done = await t.runImage();
+    expect((done.result as ImageResult).check).toEqual({ faults: [] });
+    expect(checks(t)).toHaveLength(1);
+    t.s.db.close();
+  }, 30_000);
+
+  it("a checking model that never starts is asked twice, and the picture is kept without a longer wait", async () => {
+    const t = setup();
+    await oneShot(t);
+    t.state.checkerAsleep = true;
+    const done = await t.runImage();
+    expect((done.result as ImageResult).check).toEqual({ faults: [], note: PICTURE_CHECK_SKIPPED.refused });
+    expect(checks(t)).toHaveLength(2);
+    // Two whole calls, the short wait between them, and the making of the picture itself.
+    expect(t.state.waited).toBeLessThan(2 * QA_PAID_TIMEOUT_MS + 60_000);
+    t.s.db.close();
   }, 30_000);
 
   it("a reply unreadable twice is neither a clean picture nor a faulty one", async () => {
