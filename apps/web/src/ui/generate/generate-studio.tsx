@@ -1069,6 +1069,7 @@ export function GenerateStudio({
       if (output === "still") {
         await enqueue({
           output: "still",
+          askSame: true,
           useAs,
           viewAngleId: sentViewAngleId,
           ...(pickBest && useAs !== "sheet" ? { pickBest: true } : {}),
@@ -1169,7 +1170,7 @@ export function GenerateStudio({
   }, []);
   // Turning blocking on shows the layout; turning it off shows the takes.
   useEffect(() => { setCanvasView(output === "video" && blocking.mode !== "off" ? "layout" : "takes"); }, [blocking.mode, output]);
-  useEffect(() => { setSameTake(null); }, [prompt, refs, formats, mode, output, cameraPresetId, stylePresetId, motionClip, startFile]);
+  useEffect(() => { setSameTake(null); }, [prompt, refs, formats, mode, output, useAs, viewAngleId, pickBest, ownPick, cameraPresetId, stylePresetId, motionClip, startFile]);
   const sameTakeView = sameTake
     ? (() => {
         const at = jobs.findIndex((row) => row.id === sameTake.job.id);

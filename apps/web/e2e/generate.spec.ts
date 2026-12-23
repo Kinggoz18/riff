@@ -134,6 +134,27 @@ test("repeating a finished prompt offers the take back before it spends", async 
   await expect(page.locator("[data-take]")).toHaveCount(2, { timeout: 15_000 });
 });
 
+test("repeating a finished picture's prompt offers it back before it spends", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await seedKeys(page);
+  await page.goto("/generate?output=still");
+  await closeCreateInspector(page);
+  await page.getByLabel(/^prompt$/i).fill(`same picture ${nonce()}`);
+  const rip = page.getByRole("button", { name: /^let it rip$/i });
+  await rip.click();
+  await expect(page.getByText("Ready")).toBeVisible({ timeout: 60_000 });
+  await expect(rip).toBeEnabled({ timeout: 60_000 });
+  await rip.click();
+  await expect(page.getByText(/Same inputs as take 1\. Reuse it or make a new take\./)).toBeVisible();
+  await snap(page, dir, info, "same-picture");
+  await page.getByRole("button", { name: /^reuse it$/i }).click();
+  await expect(page.getByText(/Same inputs as/)).toHaveCount(0);
+  await expect(page.locator("[data-take]")).toHaveCount(1);
+  await rip.click();
+  await page.getByRole("button", { name: /^let it rip · make a new take$/i }).click();
+  await expect(page.locator("[data-take]")).toHaveCount(2, { timeout: 15_000 });
+});
+
 test("Quality and Model change this job only", async ({ page }) => {
   test.setTimeout(120_000);
   await seedKeys(page);

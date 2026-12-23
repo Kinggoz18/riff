@@ -1,3 +1,4 @@
+import { SameInputsError } from "./same-inputs.js";
 import { saveSceneMoves } from "../blocking/moves-store.js";
 import { productCheck, projectInputs, attachProjectCast, pictureStandsForCast } from "./project-inputs.js";
 import { enqueuePieceRedo } from "./piece-redo.js";
@@ -294,13 +295,6 @@ export async function chooseHdMode(opts: {
   } catch { stuck = null; }
   if (stuck) return fallback(`${shortModelName(upscale.pick.id)} ${stuck}.`, "Re-render in HD, or choose another upscale model in Settings.");
   return "upscale-draft";
-}
-
-/** Thrown instead of enqueuing when the same inputs already produced a clip and the user has not asked for a new take. */
-export class SameInputsError extends Error {
-  constructor(readonly job: Job<VideoPayload>) {
-    super("These inputs already produced a take.");
-  }
 }
 
 async function findIdenticalTake(opts: { ownerId: string; payload: VideoPayload; seedSet: boolean; queue: JobQueue; repository: Repository; hash: HashFactory }): Promise<Job<VideoPayload> | null> {

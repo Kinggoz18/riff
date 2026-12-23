@@ -9,7 +9,8 @@ import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
 import { createVideoHandler } from "../worker/handlers/video.js";
 import { writeRatesCache } from "../usage/rates-cache.js";
-import { chooseHdMode, enqueueVideoJob, SameInputsError } from "./video-api.js";
+import { SameInputsError } from "./same-inputs.js";
+import { chooseHdMode, enqueueVideoJob } from "./video-api.js";
 
 const dirs: string[] = [];
 afterEach(() => {

@@ -42,6 +42,7 @@ import { referenceRoomLine,
   type Clock,
   type HashFactory,
   type ImagePayload,
+  type ImageResult,
   type ImageUseAs,
   type Job,
   type JobQueue,
@@ -52,6 +53,7 @@ import { clientForRole } from "../provider/for-role.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import { countReferenceImages, freezeReferenceUses } from "./library-api.js";
+import { SameInputsError } from "./same-inputs.js";
 import { matchingReferenceSnapshot, resolveStylePhrase, resolveStylePresetId } from "./style-api.js";
 
 export type EnqueueImageBody = {
@@ -59,6 +61,10 @@ export type EnqueueImageBody = {
   pickBest?: boolean;
   /** Replays with the same key return the same job. Used by callers outside the app. */
   idempotencyKey?: string;
+  /** Create: when these inputs already made a picture that is still here, say so (`SameInputsError`) instead of handing it back. */
+  askSame?: boolean;
+  /** Make another picture from the same inputs. */
+  newTake?: boolean;
   /** This job only: a model other than the Settings pick. */
   modelOverride?: unknown;
   strictOutput?: boolean;
@@ -291,17 +297,28 @@ export async function enqueueImageJob(opts: {
     viewAngleId,
   });
   if (opts.body.strictOutput) requireNativeOutput(outputCapabilities(model.schema, pick, "still"), payload);
-  return opts.queue.enqueue<ImagePayload>({
+  const ownKey = typeof opts.body.idempotencyKey === "string" && opts.body.idempotencyKey ? opts.body.idempotencyKey : null;
+  const sameKey = imageIdempotencyKey(payload, opts.hash());
+  const make = (idempotencyKey: string) => opts.queue.enqueue<ImagePayload>({
     ownerId: opts.ownerId,
     kind: "image",
     payload,
     groupId,
-    idempotencyKey: typeof opts.body.idempotencyKey === "string" && opts.body.idempotencyKey ? opts.body.idempotencyKey : imageIdempotencyKey(payload, opts.hash()),
+    idempotencyKey,
     // Making the same picture again after it failed must try again, not show the old failure.
-    freshIfDead: typeof opts.body.idempotencyKey !== "string" || !opts.body.idempotencyKey,
+    freshIfDead: !ownKey,
     timeoutMs: IMAGE_JOB_TIMEOUT_MS,
     maxAttempts: 3,
   });
+  const another = () => make(`${sameKey}:new:${newId("job", clock)}`);
+  if (ownKey) return make(ownKey);
+  if (opts.body.newTake) return another();
+  const job = await make(sameKey);
+  // The key gives back the job these inputs already ran as. One still being made is that same press again; a finished one is
+  // the person's to reuse or make again, and one whose pictures were all deleted since is simply made again.
+  if (!opts.body.askSame || job.status !== "succeeded") return job;
+  for (const id of (job.result as ImageResult | null)?.assetIds ?? []) if (await opts.repository.getAsset(id)) throw new SameInputsError(job);
+  return another();
 }
 
 /**
