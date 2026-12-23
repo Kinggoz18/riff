@@ -42,6 +42,12 @@ export function trackedLinks(root = process.cwd(), ref = "HEAD") {
   return git(["ls-tree", "-r", ref], root).split("\n").filter((line) => line.startsWith("120000 ")).map((line) => line.split("\t")[1]);
 }
 
+/** The commit an earlier release of this version is tagged on. Null when the number is free, or HEAD is that release. */
+export function versionTaken(version, root = process.cwd()) {
+  const tagged = spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`], { cwd: root, encoding: "utf8" }).stdout.trim();
+  return !tagged || tagged === git(["rev-parse", "HEAD"], root).trim() ? null : tagged.slice(0, 7);
+}
+
 /** Archives `ref` (never the working tree) under `riff/`, in each format, and writes SHA256SUMS beside them. */
 export async function archiveRelease({ root = process.cwd(), out = join(root, "release"), ref = "HEAD" } = {}) {
   const links = trackedLinks(root, ref);
@@ -73,11 +79,17 @@ async function main() {
     console.error("Fix: remove them from Git, commit, then run npm run release again.");
     process.exit(1);
   }
+  const { version } = JSON.parse(await readFile("package.json", "utf8"));
+  const taken = versionTaken(version);
+  if (taken) {
+    console.error(`Problem: package.json says ${version}, and that version was released from ${taken}.`);
+    console.error("Fix: set the next version (npm version <number> --no-git-tag-version), commit, then run npm run release again.");
+    process.exit(1);
+  }
   await buildForPackage();
   const out = join(process.cwd(), "release");
   const entries = await archiveRelease({ out });
   const commit = git(["rev-parse", "--short", "HEAD"]).trim();
-  const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const mb = (size) => `${(size / 1024 / 1024).toFixed(1)} MB`;
   console.log(`Riff ${version}, commit ${commit}, in ${relative(process.cwd(), out)}/:`);
   for (const entry of entries) console.log(`  ${entry.name}  ${mb(entry.size)}  sha256 ${entry.sha256}`);

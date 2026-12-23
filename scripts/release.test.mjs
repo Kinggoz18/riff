@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { archiveRelease, sumsText, uncommittedChanges } from "./release.mjs";
+import { archiveRelease, sumsText, uncommittedChanges, versionTaken } from "./release.mjs";
 
 const dirs = [];
 afterEach(() => {
@@ -57,6 +57,18 @@ it("refuses a commit that holds a symbolic link, before writing anything", async
   expect(spawnSync("git", ["-c", "user.name=Riff", "-c", "user.email=riff@localhost", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "link"], { cwd: root }).status).toBe(0);
   await expect(archiveRelease({ root, out: join(root, "release") })).rejects.toThrow("A release cannot hold symbolic links, and HEAD has outside.");
   expect(existsSync(join(root, "release"))).toBe(false);
+});
+
+it("takes a version once: its own commit can be built again, a later one needs the next number", () => {
+  const root = repo();
+  const git = (...args) => spawnSync("git", ["-c", "user.name=Riff", "-c", "user.email=riff@localhost", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8" });
+  expect(versionTaken("1.2.3", root)).toBeNull();
+  expect(git("tag", "-a", "v1.2.3", "-m", "Riff 1.2.3").status).toBe(0);
+  expect(versionTaken("1.2.3", root)).toBeNull();
+  const released = git("rev-parse", "HEAD").stdout.slice(0, 7);
+  expect(git("commit", "-q", "--allow-empty", "-m", "later").status).toBe(0);
+  expect(versionTaken("1.2.3", root)).toBe(released);
+  expect(versionTaken("1.2.4", root)).toBeNull();
 });
 
 it("writes sums in the two-space format shasum and sha256sum check", () => {

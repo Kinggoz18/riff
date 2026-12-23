@@ -50,6 +50,8 @@ it("rejects a no-op build instead of reusing its previous fixture marker", async
 it.each(["check-package.mjs", "release.mjs"])("%s refuses a rebuilt fixture artifact before copying or archiving", async script => {
   const { root, next } = await fixtureBuild();
   // A release is made from a Git commit, so its fixture is a repository with one commit and nothing changed, and the release can run git.
+  // Its package.json says which version the release is.
+  await writeFile(join(root, "package.json"), '{ "version": "1.0.0" }\n');
   expect(spawnSync("git", ["init", "-q"], { cwd: root }).status).toBe(0);
   expect(spawnSync("git", ["-c", "user.name=Riff", "-c", "user.email=riff@localhost", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "fixture"], { cwd: root }).status).toBe(0);
   const bin = join(root, "bin");
