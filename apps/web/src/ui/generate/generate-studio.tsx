@@ -38,6 +38,7 @@ import {
   stylePhrase,
   type Estimate,
   type BudgetCaps,
+  modelName,
   type ModelOverride,
   type StudioOutputCapabilities,
   type ImageUseAs,
@@ -1341,7 +1342,7 @@ export function GenerateStudio({
         <TipLine tipKey="plan-free-used" className="eng-create-note" />
         <Dock variant="composer"><Composer prompt={prompt} cap={promptLimit} capFrom={promptCaps?.status === "ready" ? promptCaps.promptFrom : "riff"} output={output} busy={locked} onPrompt={setPrompt} onOpenRefs={openRefs} cast={projectData.cast}
           improve={<ImproveButton prompt={prompt} model={previewParsed.id || null} media={output === "still" ? "image" : "video"} projectId={projectData.project?.id ?? null} onAccept={setPrompt} groupId={groupRef.current ?? "group_improve"} disabled={locked} />}
-          chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", keepPictureShape ? "Picture's shape" : format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? "Own model" : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
+          chip={<span ref={outputChip} className="contents"><SummaryChip label="Output settings" summary={[output === "video" ? "Video" : "Image", keepPictureShape ? "Picture's shape" : format.aspectRatio, output === "video" && format.durationSec ? `${format.durationSec} s` : null, ownPick ? modelName(deployment, ownPick) : "Auto"].filter(Boolean).join(" · ")} onOpen={() => setSummaryOpen(true)} /></span>}
           line={<p data-harness-line><button type="button" className="text-link" onClick={() => { setSentPreview(true); frame.update({ inspector: true, tab: "sent" }); replaceQuery({ sent: true }); }}>See what's sent</button></p>}
           blocking={output === "video" && CAN_BLOCK ? <BlockingSwitch part="toggle" state={blocking} onChange={setBlocking} disabled={locked} /> : undefined}
           action={<>{spent && spent.microUsd > 0 ? <span className="font-mono text-xs text-muted" data-create-spent="" title="What the takes listed here have cost, their checks included.">Spent so far in Create: ${(spent.microUsd / 1_000_000).toFixed(2)}{spent.estimated ? " (estimated)" : ""}</span> : null}{needsCredit ? <span className="price-line font-mono text-xs text-muted" data-needs-credit="">{output === "video" ? "Videos need credit" : largerNeedsCredit ? "Larger sizes need credit" : "No free generations left"} · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></span> : <PriceLine estimate={shownEstimate} compact freeLeft={freeLeft} />}<button type="button" className="btn-primary cut label min-h-11 px-6" disabled={!enabled || Boolean(uploading)} onClick={() => void submit()}>{drafting ? "Blocking…" : locked ? "Working…" : "Let it rip"}</button></>} />

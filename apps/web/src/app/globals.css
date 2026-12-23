@@ -968,7 +968,7 @@ body:has(.kit-frame) { overflow: hidden; }
 .kit-plan-chip:focus-visible { outline: 2px solid var(--hot); outline-offset: -2px; }
 .kit-plan-chip > svg { display: inline-block; vertical-align: -2px; margin-left: 6px; color: var(--muted); }
 .kit-summary-chip > summary > svg { color: var(--muted); }
-.home-controls .kit-plan-chip { min-height: 44px; padding-inline: 14px; background: var(--hover); }
+.home-controls .kit-plan-chip { min-width: 0; min-height: 44px; max-width: 100%; padding-inline: 14px; overflow: hidden; text-overflow: ellipsis; background: var(--hover); }
 .home-controls .kit-plan-chip:hover:not(:disabled) { background: var(--press); }
 
 /* Assets keeps filters, search and upload on the shared header line. */

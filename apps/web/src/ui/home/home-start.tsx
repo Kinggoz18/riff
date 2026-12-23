@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
-import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, overrideRoleValue, planTemplate, readScript, templatesForMedia, type HomeBackdropId, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputForModel, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
+import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, modelName, overrideRoleValue, planTemplate, readScript, templatesForMedia, type HomeBackdropId, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputForModel, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
@@ -246,7 +246,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
     output === "video" ? "Video" : "Still",
     format.aspectRatio,
     output === "video" && format.durationSec ? `${format.durationSec} s` : null,
-    blocking ? "Blocked" : "Auto",
+    blocking ? "Blocked" : ownPick ? modelName(deployment, ownPick) : "Auto",
   ].filter(Boolean).join(" · ");
   // What was brought, in the person's words and in order: the kinds of film it suits, and how the one in view uses it.
   const brought = { pictures: refs.length, clips: clips.length };

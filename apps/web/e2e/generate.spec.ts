@@ -215,6 +215,8 @@ test("Quality and Model change this job only", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: /^model$/i })).toContainText(/seedance/i);
   await closeCreateInspector(page);
   const outputDialog = page.getByRole("dialog", { name: "Output settings", exact: true }); if (await outputDialog.isVisible()) await outputDialog.getByRole("button", { name: "Done", exact: true }).click();
+  // The button says which model was chosen, and "Auto" again once none is.
+  await expect(page.getByRole("button", { name: /^Output settings/ })).toContainText(/Seedance 2\.0 Fast/i);
   await closeCreateInspector(page);
   const [request] = await Promise.all([
     page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST"),
@@ -230,6 +232,8 @@ test("Quality and Model change this job only", async ({ page }) => {
   await pickSelect(page, /^quality$/i, /^medium$/i);
   await pickSelect(page, /^model$/i, /^settings default$/i);
   await expect(page.getByRole("combobox", { name: /^model$/i })).toContainText(/settings default/i);
+  await page.getByRole("dialog", { name: "Output settings", exact: true }).getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Output settings/ })).toContainText("Auto");
 });
 
 test("a Look adds lens, light and texture words and is sent with the job", async ({ page }) => {

@@ -169,6 +169,10 @@ test("Home's output options choose Quality, then a model of that quality, for th
   expect(names.length).toBeGreaterThan(0);
   for (const name of names) expect(name).toMatch(/Qwen Image 3|Settings default/);
   await expect(dialog.getByRole("combobox", { name: "Quality", exact: true })).toContainText("Low");
+  // The button on Home then names the model chosen.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Output options/ })).toContainText("Qwen Image 3");
 });
 
 /** A portrait photo kept as a Library reference, so the Picker lists it by name. */
