@@ -99,7 +99,8 @@ export function usageFromPaid(opts: {
   unit?: NewUsageEntry["unit"];
   estimateMicroUsd?: NewUsageEntry["estimateMicroUsd"];
 }): NewUsageEntry {
-  const model = opts.pick.version ? `${opts.pick.id}:${opts.pick.version}` : opts.pick.id;
+  // Some providers give a model's own name as its version: that is one model, filed under one name.
+  const model = opts.pick.version && opts.pick.version !== opts.pick.id ? `${opts.pick.id}:${opts.pick.version}` : opts.pick.id;
   return {
     userId: opts.userId,
     entryKey: `${opts.jobId}:${opts.role}:${opts.result.predictionId}`,
