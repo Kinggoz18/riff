@@ -74,7 +74,8 @@ test("create avatar enqueues a sheet job", async ({ page }, info) => {
   await page.getByRole("button", { name: /^new cast member$/i }).click();
   await page.getByLabel(/^name$/i).fill("Skipper");
   await page.locator('input[type="file"]').first().setInputFiles("apps/web/public/styles/realistic.webp");
-  await expect(page.getByRole("button", { name: /^remove$/i })).toBeVisible();
+  // The photo is there once its upload is done: the first one after the server starts can take longer than a page change.
+  await expect(page.getByRole("button", { name: /^remove$/i })).toBeVisible({ timeout: 30_000 });
   await page.getByRole("tab", { name: /^style$/i }).click();
   await page.getByRole("button", { name: /^cel$/i }).click();
   await page.getByRole("tab", { name: /^body$/i }).click();
