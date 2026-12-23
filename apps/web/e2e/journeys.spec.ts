@@ -102,6 +102,8 @@ test("Home clip becomes an HD take and an Editor download", async ({ page }) => 
   expect((await settled(page, id)).payload.projectId).toBe(projectId);
   await expect(page.locator(`[data-take='${id}'] button[aria-pressed=true]`)).toBeVisible();
   const review = await createReview(page);
+  // Every draft is checked after it is made; it can be used once that check is done.
+  await expect(review.getByRole("button", { name: "Use this take", exact: true })).toBeVisible({ timeout: 60_000 });
   await review.getByRole("button", { name: "Use this take", exact: true }).click();
   await review.getByRole("button", { name: "Make it HD", exact: true }).click();
   await confirmCreate(page);
