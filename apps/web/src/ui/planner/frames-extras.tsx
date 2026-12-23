@@ -1,39 +1,47 @@
 "use client";
 
-import { ANGLE_AZIMUTHS, ANGLE_ELEVATIONS, ANGLE_ZOOMS, type CameraAngle, type Shot } from "@riff/core";
+import { ANGLE_AZIMUTHS, ANGLE_ELEVATIONS, ANGLE_ZOOMS, endPictureWait, type CameraAngle, type LastFrames, type Shot } from "@riff/core";
 import { useState } from "react";
 import { FieldLabel } from "@/ui/fields";
+import { keyLine } from "@/ui/key-line";
 import { Select } from "@/ui/select";
 import { takesPicture } from "./shot-picture";
 
 /**
  * More ways to get the frames of one shot: a picture it ends on, another angle on a place already pictured, and two pictures from two models.
- * Making pictures spends, so each one asks first through `onAsk`; the end picture only picks one that already exists.
+ * Making pictures spends, so each one asks first through `onAsk` with its price.
  */
-export function FramesExtras({ shot, next, canImage, disabled, onEnd, onAsk, onMakeEnd }: {
+export function FramesExtras({ shot, shots, lastFrames, canImage, running, disabled, onEnd, onAsk, onMakeEnd }: {
   shot: Shot;
-  next: Shot | null;
+  /** Every shot of the film, in order: a shot that carries on from the one before opens where that one ends. */
+  shots: readonly Shot[];
+  lastFrames: LastFrames;
   canImage: boolean;
+  /** Something of this film is being made: nothing here can start until it is done. */
+  running: boolean;
   disabled: boolean;
   onEnd: (assetId: string | null) => void;
   onAsk: (ask: { title: string; detail: string; body: Record<string, unknown>; count: number }) => void;
-  /** Make an end picture from the start picture. Asks first, with its price. */
-  onMakeEnd?: () => void;
+  /** Make an end picture from the frame the shot opens on. Asks first, with its price. */
+  onMakeEnd: () => void;
 }) {
   const [angle, setAngle] = useState<CameraAngle>({ azimuth: "three-quarter-left", elevation: "eye", zoom: "same" });
   const hard = takesPicture(shot);
-  const nextPicture = next?.startImageAssetId ?? null;
+  const next = shots.find((row) => row.index === shot.index + 1) ?? null;
+  // What the button waits for, said under it: a reason shown only on hover left it dead, with nothing to do about it.
+  const wait = endPictureWait(shot, shots, lastFrames);
+  const waits = running ? "These wait until what is being made now is done." : !canImage ? keyLine("Add an image key in Settings to make pictures.") : wait;
   return (
     <div className="frames-extras" data-frames-extras="">
       <section aria-label="Ends on">
         <p className="label text-xs text-muted">Ends on</p>
         {shot.endImageAssetId ? <img src={`/api/media/${shot.endImageAssetId}?poster=1`} alt="End picture" className="aspect-video w-full max-w-xs border border-line object-cover" /> : <p className="text-sm text-muted">No end picture. The shot ends where the model takes it.</p>}
         <div className="harness-actions">
-          <button type="button" className="btn-outline cut-sm label min-h-11 px-4 text-xs" disabled={disabled || !nextPicture} onClick={() => onEnd(nextPicture)}>{`Use shot ${shot.index + 2}'s picture`}</button>
-          {onMakeEnd ? <button type="button" className="btn-outline cut-sm label min-h-11 px-4 text-xs" disabled={disabled || !canImage || !shot.startImageAssetId || Boolean(shot.spec?.blocking)} title={shot.spec?.blocking ? "A blocked shot ends where its layout ends." : !shot.startImageAssetId ? "Make the shot's picture first." : undefined} onClick={onMakeEnd}>Make one from the start picture</button> : null}
-          <button type="button" className="btn-quiet" disabled={disabled || !shot.endImageAssetId} onClick={() => onEnd(null)}>Clear end picture</button>
+          <button type="button" className="btn-outline cut-sm label min-h-11 px-4 text-xs" disabled={disabled || !canImage || Boolean(wait)} aria-describedby={waits ? "end-picture-waits" : undefined} onClick={onMakeEnd}>Make an end picture</button>
+          {next?.startImageAssetId ? <button type="button" className="btn-outline cut-sm label min-h-11 px-4 text-xs" disabled={disabled} onClick={() => onEnd(next.startImageAssetId)}>{`Use shot ${next.index + 1}'s picture`}</button> : null}
+          {shot.endImageAssetId ? <button type="button" className="btn-quiet" disabled={disabled} onClick={() => onEnd(null)}>Clear end picture</button> : null}
         </div>
-        <p className="text-sm text-muted">A model that takes a last frame ends here. One that cannot keeps chaining from the last frame, and the shot says so before anything is spent.</p>
+        <p id="end-picture-waits" className="text-sm text-muted" data-end-picture-line="">{waits ?? "A model that takes a last frame ends here. One that cannot keeps chaining from the last frame, and the shot says so before anything is spent."}</p>
       </section>
       {hard ? (
         <section aria-label="Another angle">

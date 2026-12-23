@@ -636,7 +636,8 @@ export {
   formatInputs,
 } from "./jobs/plan-api.js";
 export { addPlannerShot, duplicatePlannerProject, renamePlannerProject, duplicatePlannerShot, removePlannerShot, movePlannerShot, setPlannerDefaults, checkShotPatch } from "./jobs/shot-authoring.js";
-export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, endPicturesDue, draftTakesLastFrame, setEndPictures } from "./jobs/shot-pictures.js";
+export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, draftTakesLastFrame, setEndPictures } from "./jobs/shot-pictures.js";
+export { framesOnlyShots } from "./jobs/end-pictures.js";
 export { cutShortChains, enqueueChainedShot, enqueueResumeShot, type WaitingShot } from "./jobs/chain-api.js";
 export { stopPlannerWork } from "./jobs/stop-work.js";
 export { enqueueStitchJob, enqueuePlannerHd, enqueueFinalStitch, reconcilePlannerFinals } from "./jobs/stitch-api.js";

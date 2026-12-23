@@ -1,5 +1,5 @@
 import { expect, test } from "./test";
-import { addShots, editBrief, plannerSetup, plannerState } from "./planner-fixture";
+import { addShots, editBrief, plannerSetup, plannerState, seedPlannerPictures } from "./planner-fixture";
 import { closeInspector, openInspector, openPlanTools, openShotSection, pickSelect, pickSelectValue, rip, shotDir, snap } from "./shot";
 const dir = shotDir("planner-board");
 test.setTimeout(120_000);
@@ -95,11 +95,27 @@ test("Watch plays with shot boundaries and join dots; cast moves to Board", asyn
 });
 test("Frames offers an end picture, another angle and two models, and each picture asks before it spends", async ({ page }, info) => {
   await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2); await closeInspector(page); await page.getByRole("button", { name: /^Shot 1:/ }).click(); await openInspector(page); await page.getByLabel("Shot prompt", { exact: true }).fill("A lighthouse at dusk"); await openShotSection(page, "More pictures");
-  const extras = page.locator("[data-frames-extras]"); await expect(extras.getByRole("region", { name: "Ends on" })).toBeVisible(); await expect(extras.getByRole("button", { name: /use shot 2's picture/i })).toBeDisabled(); await expect(extras.getByRole("region", { name: "Another angle" })).toBeVisible(); await snap(page, dir, info, "frames");
+  const extras = page.locator("[data-frames-extras]"); await expect(extras.getByRole("region", { name: "Ends on" })).toBeVisible(); // What cannot be used yet is left out, or says in one line what it waits for.
+  await expect(extras.getByRole("button", { name: /use shot 2's picture/i })).toHaveCount(0); await expect(extras.getByRole("button", { name: "Make an end picture", exact: true })).toBeDisabled(); await expect(extras.locator("[data-end-picture-line]")).toHaveText("Make the shot's picture first."); await expect(extras.getByRole("region", { name: "Another angle" })).toBeVisible(); await snap(page, dir, info, "frames");
   const count = async () => (await plannerState(page)).jobs.filter((j: { kind: string; payload: { shotPicture?: string } }) => j.kind === "image" && j.payload.shotPicture === "first").length;
   const before = await count(); await extras.getByRole("button", { name: /^try 2 models$/i }).click(); const dialog = page.getByRole("dialog", { name: /try 2 models/i }); await expect(dialog.locator("[data-price-line]").first()).toBeVisible(); expect(await count()).toBe(before); await dialog.getByRole("button", { name: "Let it rip", exact: true }).click(); await expect.poll(count, { timeout: 30_000 }).toBe(before + 2);
 });
 
+test("a shot that carries on from the one before can have an end picture, and the button says what it waits for when it cannot", async ({ page }, info) => {
+  await seedPlannerPictures(page, "ends"); const { shots } = await plannerState(page) as { shots: Array<{ id: string }> };
+  const patch = async (at: number, change: Record<string, unknown>) => { const got = await page.request.post("/api/planner", { data: { action: "patch-shot", shotId: shots[at]!.id, patch: change } }); expect(got.ok()).toBe(true); };
+  await patch(0, { cameraPresetId: "static" }); await patch(1, { cut: "continue", cameraPresetId: "static", prompt: "The musician plays a quiet phrase. Ends with: The musician lowers the guitar." });
+  const open = async (at: number) => { await page.goto("/planner?view=board"); await closeInspector(page); await page.getByRole("button", { name: new RegExp(`^Shot ${at + 1}:`) }).click(); await openInspector(page); await openShotSection(page, "More pictures"); return page.locator("[data-frames-extras]"); };
+  let extras = await open(1);
+  const make = () => extras.getByRole("button", { name: "Make an end picture", exact: true }); const line = () => extras.locator("[data-end-picture-line]");
+  await expect(make()).toBeEnabled(); await line().scrollIntoViewIfNeeded(); await snap(page, dir, info, "end-picture-continue");
+  await make().click(); const dialog = page.getByRole("dialog", { name: "Make an end picture" }); await expect(dialog.locator("[data-price-line]").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Let it rip", exact: true }).click();
+  await expect(extras.getByRole("img", { name: "End picture" })).toBeVisible({ timeout: 30_000 }); await expect(extras.getByRole("button", { name: "Clear end picture" })).toBeVisible();
+  // After a camera that moves, only the clip shows where it came to.
+  await patch(0, { cameraPresetId: "push-in" }); await patch(1, { endImageAssetId: null }); extras = await open(1);
+  await expect(make()).toBeDisabled(); await expect(line()).toHaveText("Make shot 1's clip first. This shot carries on from it."); await line().scrollIntoViewIfNeeded(); await snap(page, dir, info, "end-picture-waits");
+});
 test("with Approve the film on, Watch plays the short free and nothing is made until it is approved", async ({ page }, info) => {
   await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2); await closeInspector(page);
   const { project, shots } = await plannerState(page);

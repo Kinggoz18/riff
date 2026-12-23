@@ -1,8 +1,9 @@
-import { framesShowCast, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { comesInPartway, endPicturesDue, framesShowCast, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SecretBox } from "../secrets/secrets.js";
+import { framesOnlyShots } from "./end-pictures.js";
 import { mediaHaveFaces } from "../face-track/inputs.js";
 import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import { reviewVideoInputs } from "./input-review.js";
@@ -67,6 +68,8 @@ export type RouteEnv = { settings: SettingsStore; secrets: SecretBox; repository
 
 /** A stand-in for a picture that does not exist yet: the route needs to know there will be one, not which. */
 const PLANNED = "planned";
+/** How a model with no place for a person's picture is turned down (`videoModelProblem`). */
+const NO_CAST_PICTURES = /takes no reference pictures$/;
 
 function filledRoles(settings: SettingsStore): ModelRoles {
   const roles = settings.getModelRoles();
@@ -137,6 +140,9 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   // only for a model they picked themselves.
   const chosen = via === "shot" || env.settings.deployment.settings === "person";
   const model = encodeRolePick(checked.provider as ModelOverride["provider"], checked.model);
+  // Someone who comes in partway is in no first frame, so the shot goes where their picture can be sent. That is Riff doing its
+  // job, and it is said as that: "takes no reference pictures" read as a fault someone had to put right.
+  const why = (reason: string | null | undefined, name: string) => (reason && ask.startFrame && !ask.layout && !ask.framesShowCast && NO_CAST_PICTURES.test(reason) ? `someone comes in partway, and ${name} can be shown their picture` : reason ?? null);
   const output = checked.limits.output;
   const madeSec = ask.layout ? ask.layout.durationSec : checked.durationSec;
   // A clip can be trimmed down to its shot, never stretched up to it.
@@ -154,7 +160,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
     const hdName = shortModelName(hd.model);
     const note = !ask.layout && hdLongest !== null && ask.durationSec > hdLongest ? `HD on ${hdName} makes clips up to ${hdLongest} s; this shot is ${ask.durationSec} s.`
       : !ask.layout && hd.durationSec !== madeSec ? `HD on ${hdName} is made at ${hd.durationSec} s (the draft at ${madeSec} s).`
-      : hd.routeReason && chosen ? `HD goes to ${hdName}: ${hd.routeReason}.` : null;
+      : hd.routeReason && chosen ? `HD goes to ${hdName}: ${why(hd.routeReason, hdName)}.` : null;
     final = { model: encodeRolePick(hd.provider as ModelOverride["provider"], hd.model), name: hdName, note };
   } catch (error) {
     if (!isRiffError(error) || !["invalid_input", "unsupported", "not_found"].includes(error.code)) throw error;
@@ -162,7 +168,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   }
   return {
     model, name: shortModelName(checked.model), requested, via,
-    reason: !chosen ? null : checked.routeReason ?? (checked.model !== requested.slice(requested.indexOf(":") + 1) ? `${pinName(requested)} cannot take these inputs` : via === "layout" && settingsPick && checked.model !== settingsPick.id ? layoutReason : null),
+    reason: !chosen ? null : why(checked.routeReason, shortModelName(checked.model)) ?? (checked.model !== requested.slice(requested.indexOf(":") + 1) ? `${pinName(requested)} cannot take these inputs` : via === "layout" && settingsPick && checked.model !== settingsPick.id ? layoutReason : null),
     limits: { min: output.min, max: output.max, durations: output.durations, promptMax: checked.limits.promptMax ?? null, modelId: checked.model },
     durationSec: madeSec,
     problem,
@@ -171,8 +177,11 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   };
 }
 
-/** What a shot will send, read the way the send reads it: its own attachments plus the project cast it names or lists. */
-async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project: import("@riff/core").Project): Promise<RouteAsk | null> {
+/**
+ * What a shot will send, read the way the send reads it: its own attachments plus the project cast it names or lists.
+ * `endComing` is a shot whose end picture Make pictures has still to make.
+ */
+async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project: Project, endComing: boolean): Promise<RouteAsk | null> {
   const world = project.world;
   const blocked = isBlockedShot(shot);
   // A blocked shot with no layout yet has nothing to route: drafting the layout comes first.
@@ -182,13 +191,14 @@ async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project
   const references = attachProjectCast(data.memory ?? emptyMemory(), shot.prompt, data.references, Number.MAX_SAFE_INTEGER, castIds).references;
   const scene = shot.spec?.scene;
   const talking = world.sound?.talking;
+  const endFrame = !blocked && (Boolean(shot.endImageAssetId) || endComing);
   return {
     layout: blocked && scene ? { durationSec: scene.durationSec, cuts: (scene as { cuts?: readonly number[] }).cuts ?? [] } : null,
     // Every Planner shot starts from a picture: its own, or the last frame of the shot it continues. One with no picture yet
     // is routed as it will be sent once Make pictures has run.
     startFrame: !blocked && (Boolean(sentStartPicture(shot)) || shot.index === 0 || shot.cut === "hard" || shots[shot.index - 1] !== undefined),
-    endFrame: !blocked && Boolean(shot.endImageAssetId),
-    ...(!blocked && framesShowCast(shot.spec?.subjects, Boolean(shot.endImageAssetId)) ? { framesShowCast: true } : {}),
+    endFrame,
+    ...(!blocked && framesShowCast(shot.spec?.subjects, endFrame) ? { framesShowCast: true } : {}),
     references,
     durationSec: shot.durationSec,
     cut: shot.cut,
@@ -202,6 +212,20 @@ async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project
     strictOutput: project.aspectSource === "user",
     ...(shot.spec?.model ? { model: shot.spec.model } : {}),
   };
+}
+
+/**
+ * Shots someone comes into partway whose end picture shows them, on a model that takes no pictures of people, before that
+ * picture exists. Like a start picture not made yet, it is counted: a shot shown on another model until Make pictures had run
+ * looked like a fault in the plan. A shot that already has a clip is shown as that clip was made.
+ */
+async function endPicturesComing(env: RouteEnv, project: Project, shots: readonly Shot[]): Promise<Shot[]> {
+  if (project.world.endPictures === false || !shots.some((shot) => comesInPartway(shot) && !shot.endImageAssetId)) return [];
+  const framesOnly = await framesOnlyShots(env, shots);
+  // In film order, each with the pictures the shots before it will have by then: one that carries on may open on an end picture.
+  const pictured = shots.map((shot) => (!shot.startImageAssetId && !shot.spec?.blocking && (shot.index === 0 || shot.cut === "hard") ? { ...shot, startImageAssetId: PLANNED } : shot));
+  for (const [i, shot] of pictured.entries()) if (endPicturesDue(pictured, { framesOnly }).includes(shot)) pictured[i] = { ...shot, endImageAssetId: PLANNED };
+  return shots.filter((shot, i) => pictured[i]!.endImageAssetId === PLANNED && comesInPartway(shot) && framesOnly(shot) && !shot.latestGenerationId);
 }
 
 /** The words shown on a shot about its route. Empty when it goes to the model asked for at its own length. */
@@ -228,7 +252,7 @@ export type RouteSummary = {
  * always on the shot before anything is sent: after planning, and again whenever the plan is read, which covers a change of
  * Settings model, keys, blocking, length or picture. A shot that moved says so ("Now goes to ...").
  */
-export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clock?: Clock; only?: readonly string[]; /** Runs of blocked shots that are sent as one clip, in shot order (see `groupedRuns`). */ runs?: ReadonlyArray<{ shotIds: readonly string[]; durationSec: number; cuts: readonly number[] }> }): Promise<RouteSummary & { shots: Shot[] }> {
+export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clock?: Clock; only?: readonly string[]; /** The clips are about to be made or priced, so only pictures that exist count. */ sending?: boolean; /** Runs of blocked shots that are sent as one clip, in shot order (see `groupedRuns`). */ runs?: ReadonlyArray<{ shotIds: readonly string[]; durationSec: number; cuts: readonly number[] }> }): Promise<RouteSummary & { shots: Shot[] }> {
   const project = await env.repository.getProject(env.projectId);
   const shots: Shot[] = [];
   if (!project || project.ownerId !== env.ownerId) return { routes: [], problems: [], shots };
@@ -249,10 +273,11 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
   // Several blocked shots sent as one clip are one request: the run is routed once, at its joined length, and its later
   // shots are marked as made inside it. A run no route takes falls back to its shots one by one, as the send does.
   const inRun = new Map<string, { head: string; route: ShotRoute }>();
+  const coming = new Set(env.sending ? [] : (await endPicturesComing(env, project, shots)).map((shot) => shot.id));
   for (const run of env.runs ?? []) {
     const head = shots.find((row) => row.id === run.shotIds[0]);
     if (!head) continue;
-    const ask = await askFor(env, head, shots, project);
+    const ask = await askFor(env, head, shots, project, false);
     if (!ask) continue;
     const route = await routeShot(env, { ...ask, layout: { durationSec: run.durationSec, cuts: run.cuts }, durationSec: run.durationSec }, env.clock);
     if (!route.problem) for (const id of run.shotIds) inRun.set(id, { head: head.id, route });
@@ -267,7 +292,7 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
       if (faces !== null) { await save(i, { pictureFaces: { assetId: start, faces } }); shot = shots[i]!; }
     }
     const run = inRun.get(shot.id);
-    const ask = run ? null : await askFor(env, shot, shots, project);
+    const ask = run ? null : await askFor(env, shot, shots, project, coming.has(shot.id));
     if (!run && !ask) continue;
     const route = run ? run.route : await routeShot(env, ask!, env.clock);
     const before = shot.spec?.route;

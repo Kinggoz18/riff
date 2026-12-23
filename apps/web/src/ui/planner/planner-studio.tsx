@@ -1270,8 +1270,10 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
               </div></InspectorSection> : null}
         <InspectorSection label="More pictures" summary={selected.endImageAssetId ? "End picture set" : "End picture, another angle, two models"}><FramesExtras
               shot={selected}
-              next={shots[selected.index + 1] ?? null}
+              shots={shots}
+              lastFrames={data?.lastAssetId ?? {}}
               canImage={data?.canImage === true}
+              running={running}
               disabled={busy || running}
               onEnd={assetId => {
                 const shotId = selected.id;
@@ -1281,7 +1283,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
                 if (!assetId && before) offerUndo("End picture cleared.", () => write(before));
               }}
               onAsk={ask => setPictureAsk({ ...ask, hasReferences: selected.references.length > 0 })}
-              onMakeEnd={() => setPictureAsk({ title: "Make an end picture", detail: "Made from the shot's start picture: the same people, place and light, at how the shot ends. A model that takes a last frame ends on it.", body: { action: "end-picture", shotId: selected.id }, count: 1, hasReferences: true })}
+              onMakeEnd={() => setPictureAsk({ title: "Make an end picture", detail: "Made from the frame the shot opens on: the same people, place and light, at how the shot ends. A model that takes a last frame ends on it.", body: { action: "end-picture", shotId: selected.id }, count: 1, hasReferences: true })}
             /></InspectorSection>
         <InspectorSection label="Length & join" summary={`${selected.durationSec} s · ${selected.cut === "hard" ? "Hard cut" : "Continue"}`}><div className="mt-4">
                 {/* The model this shot's drafts are made on: the Settings model (or the layout route for a blocked shot) unless one is picked here. */}

@@ -523,7 +523,7 @@ async function assertShotRoutes(opts: ShotRunOpts, projectId: string, shotIds?: 
   // A talking shot about to be made for the first time is as long as its voice, when that voice exists.
   const owned = await opts.repository.getProject(projectId);
   if (owned) await fitShotsToVoices({ ownerId: opts.ownerId, project: owned, shots: await allShots(opts.repository, projectId), queue: opts.queue, repository: opts.repository, clock: opts.clock });
-  const summary = await refreshShotRoutes({ settings: opts.settings, secrets: opts.secrets, repository: opts.repository, storage: opts.storage, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, projectId, clock: opts.clock, runs: await routedRuns(opts.repository, projectId, opts.dataDir), ...(shotIds ? { only: shotIds } : {}) });
+  const summary = await refreshShotRoutes({ sending: true, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, storage: opts.storage, dataDir: opts.dataDir ?? "", ownerId: opts.ownerId, projectId, clock: opts.clock, runs: await routedRuns(opts.repository, projectId, opts.dataDir), ...(shotIds ? { only: shotIds } : {}) });
   const refused = routeRefusal(summary, shotIds);
   if (refused) throw invalidInput(refused.message, refused.fix);
 }

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseWorld, picksForTier, replicateListedRates, REVIEW_OPENING, resolveRole, falListedRates, type CastItem, type ProviderClient, type ReferenceUse, type VideoPayload } from "@riff/core";
+import { parseWorld, picksForTier, replicateListedRates, REVIEW_OPENING, resolveRole, falListedRates, type CastItem, type ImagePayload, type ProviderClient, type ReferenceUse, type VideoPayload } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -14,6 +14,7 @@ import { createPlanHandler } from "../worker/handlers/plan.js";
 import { estimateFromQuery } from "../usage/estimate-job.js";
 import { decideFilmSpeech, projectSound } from "./planner-sound.js";
 import { enqueuePlanJob, enqueueRenderScope } from "./plan-api.js";
+import { enqueueMissingPictures } from "./shot-pictures.js";
 import { forgetRoutes, refreshShotRoutes, routeLines, routeRefusal } from "./shot-route.js";
 
 /**
@@ -108,20 +109,39 @@ describe.each(PINS)("a film on Kling 4.5 ($provider)", (pin) => {
     for (const [i, shot] of planned.entries()) await s.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: await picture(`ast_START${i}`), references: (shot.spec?.subjects ?? []).map((row) => uses.get(row.label)!) });
     const shots = (await s.repository.listShots(projectId, { limit: 50 })).items;
 
-    // Routed: the two shots whose first picture shows everyone stay on it; the one Bolt comes into has no picture of him yet.
-    forgetRoutes();
-    const before = await refreshShotRoutes({ ...env, projectId, only: shots.map((shot) => shot.id) });
-    expect(before.problems).toEqual([]);
+    // Routed: all three stay on it. Bolt comes into the second partway, and the end picture Make pictures has still to make will
+    // show him, so there is nothing to say and nothing to do.
+    const only = shots.map((shot) => shot.id);
     const own = `${pin.provider}:${pin.id}`;
-    const routeOf = (list: typeof before.shots, i: number) => list.find((shot) => shot.id === shots[i]!.id)!.spec!.route!;
-    for (const i of [0, 2]) expect(routeOf(before.shots, i)).toMatchObject({ model: own, name: "Kling 4.5", speaks: true, madeSec: shots[i]!.durationSec });
-    expect(routeOf(before.shots, 1).model).not.toBe(own);
-    expect(routeOf(before.shots, 1).note).toMatch(/Kling 4\.5 takes no reference pictures/);
-    expect(routeLines(before).join(" ")).toMatch(/2 shots go to Kling 4\.5\./);
-    // With an end picture that shows him, the frames carry him and the shot stays.
-    await s.repository.updateShot(shots[1]!.id, { endImageAssetId: await picture("ast_END1") });
-    forgetRoutes();
-    const after = await refreshShotRoutes({ ...env, projectId, only: shots.map((shot) => shot.id) });
+    const routes = async (sending = false) => { forgetRoutes(); return refreshShotRoutes({ ...env, projectId, only, ...(sending ? { sending } : {}) }); };
+    const routeOf = (list: Awaited<ReturnType<typeof routes>>["shots"], i: number) => list.find((shot) => shot.id === shots[i]!.id)!.spec!.route!;
+    const before = await routes();
+    expect(before.problems).toEqual([]);
+    for (const i of [0, 1, 2]) expect(routeOf(before.shots, i)).toMatchObject({ model: own, name: "Kling 4.5", speaks: true, madeSec: shots[i]!.durationSec });
+    expect(routeLines(before)).toEqual([]);
+    // Sent without that picture (pictures skipped, or end pictures off) it goes where Bolt's own picture can be sent, said as that.
+    for (const how of ["skipped", "off"] as const) {
+      const at = (await s.repository.getProject(projectId))!;
+      if (how === "off") await s.repository.saveProject({ ...at, world: { ...at.world, endPictures: false } });
+      const moved = await routes(how === "skipped");
+      expect(routeOf(moved.shots, 1).model, how).not.toBe(own);
+      expect(routeLines(moved)).toEqual(["2 shots go to Kling 4.5.", `1 shot goes to ${routeOf(moved.shots, 1).name}: someone comes in partway, and ${routeOf(moved.shots, 1).name} can be shown their picture.`]);
+      await s.repository.saveProject(at);
+    }
+    // A shot that carries on from the one before has no picture of its own. While that one's camera holds still it opens on
+    // the same view, so its end picture is made from there.
+    const pictures = { ownerId: "local", groupId: "kling45", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256, projectId, endsTakeLastFrame: true };
+    const [lead, enters] = [shots[0]!, (await s.repository.getShot(shots[1]!.id))!];
+    await s.repository.updateShot(enters.id, { cut: "continue", startFrom: "previous", startImageAssetId: null });
+    expect(routeOf((await routes()).shots, 1).model).toBe(own);
+    const ends = await enqueueMissingPictures({ ...pictures, shotIds: [enters.id] });
+    expect(ends.map((row) => (row.payload as ImagePayload).shotPicture)).toEqual(["end"]);
+    expect((ends[0]!.payload as ImagePayload).references.map((use) => `${use.role}:${use.source.id}`).sort()).toEqual(["identity:ast_BOLT", `scene:${lead.startImageAssetId}`]);
+    await s.jobQueue.cancel(ends[0]!.id);
+    await s.repository.updateShot(enters.id, { cut: "hard", startFrom: "image", startImageAssetId: enters.startImageAssetId });
+    // With the end picture made, the frames carry him.
+    await s.repository.updateShot(enters.id, { endImageAssetId: await picture("ast_END1") });
+    const after = await routes(true);
     expect(routeOf(after.shots, 1)).toMatchObject({ model: own, name: "Kling 4.5" });
     expect(routeRefusal(after)).toBeNull();
 

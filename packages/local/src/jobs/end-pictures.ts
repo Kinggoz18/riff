@@ -1,0 +1,32 @@
+import { comesInPartway, encodeRolePick, endpointForInputs, END_FRAME_KEYS, inputProps, loadRoleModel, videoReferenceRoom, type Shot } from "@riff/core";
+import { clientForRole } from "../provider/for-role.js";
+import type { SecretBox } from "../secrets/secrets.js";
+import type { SettingsStore } from "../settings/settings-store.js";
+
+type Env = { settings: SettingsStore; secrets: SecretBox };
+
+/** Whether a video model takes a first and a last frame and no pictures of people, so its frames alone show who is in a clip. */
+async function takesFramesOnly(env: Env, key: string): Promise<boolean> {
+  try {
+    const { client, pick } = clientForRole({ roles: { ...env.settings.getModelRoles(), videoPreview: key }, role: "videoPreview", getKey: (kind) => env.secrets.getText(kind) });
+    // A clip that starts from a picture is made on the model's own endpoint for one, where a provider keeps two.
+    const twin = endpointForInputs(pick.id, { startUrl: "https://input.invalid/start" });
+    const model = await loadRoleModel(client, twin ? { ...pick, id: twin } : pick);
+    const props = inputProps(model.schema);
+    return END_FRAME_KEYS.some((name) => name in props) && videoReferenceRoom(model, false) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Which shots are asked for on a model that takes frames only: the shot's own model, else the one chosen for the film. No model
+ * is looked up for a film where nobody comes into a shot partway.
+ */
+export async function framesOnlyShots(env: Env, shots: readonly Shot[]): Promise<(shot: Shot) => boolean> {
+  const film = env.settings.getModelRoles().videoPreview ?? "";
+  const keyOf = (shot: Shot) => (shot.spec?.model ? encodeRolePick(shot.spec.model.provider, shot.spec.model.id) : film);
+  const keys = [...new Set(shots.filter(comesInPartway).map(keyOf))].filter(Boolean);
+  const alone = new Set((await Promise.all(keys.map(async (key) => ((await takesFramesOnly(env, key)) ? key : "")))).filter(Boolean));
+  return (shot) => alone.has(keyOf(shot));
+}

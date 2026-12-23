@@ -1,5 +1,6 @@
 import { framedLines } from "./framed-lines.js";
-import { cameraStays, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { framesOnlyShots } from "./end-pictures.js";
+import { cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -525,7 +526,8 @@ export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: s
   const missing = shots.filter((shot) => chosen(shot) && needsShotPicture(shot) && !going.has(shot.id));
   // With end pictures on, once every start picture is made, the shots that land on a pose get theirs.
   if (!missing.length && project.world.endPictures !== false && opts.endsTakeLastFrame) {
-    const ends = endPicturesDue(shots).filter(chosen);
+    const lastFrames = Object.assign({}, ...await Promise.all(shots.filter(comesInPartway).map((shot) => lastFrameBefore(opts.repository, shot, shots)))) as LastFrames;
+    const ends = endPicturesDue(shots, { framesOnly: await framesOnlyShots(opts, shots), lastFrames }).filter((shot) => chosen(shot) && !going.has(shot.id));
     if (ends.length) { const jobs = []; for (const shot of ends) jobs.push(await enqueueEndPicture({ ...opts, shotId: shot.id })); return jobs; }
   }
   if (!missing.length) throw invalidInput(only ? "Every chosen shot has its picture." : "Every hard cut has a picture.", "");
@@ -591,32 +593,26 @@ export async function continueAfterCastSheets(opts: PictureOpts & { job: import(
   } catch { return false; } finally { continuing.delete(tag.projectId); }
 }
 
-/** How a shot ends, from its "Ends with" line or its last beat. Empty when it says nothing about how it ends. */
-export function endStateOf(shot: Shot): string {
-  const line = /(?:^|\s)Ends with:\s*([^\n]+?)\.?(?:\n|$)/.exec(shot.prompt)?.[1]?.trim();
-  return (line || (shot.spec?.beats?.at(-1) ?? "")).replace(/[.\s]+$/, "");
-}
-
-/**
- * Shots that land on a pose and can be given an end picture: they have a start picture, no end picture and no layout, and
- * their camera ends where it began. The end picture is the start picture changed, so it shows the same view; a clip that was
- * told to pan after someone and to end on that view kept them where they stood.
- */
-export function endPicturesDue(shots: readonly Shot[]): Shot[] {
-  return shots.filter((shot) => shot.startImageAssetId && !shot.endImageAssetId && !shot.spec?.blocking && endStateOf(shot) && cameraStays(shot.cameraPresetId, shot.spec?.camera?.motion));
-}
-
 export const END_PICTURE_LINE = "Keep every person, the place, the light and the camera exactly as in the picture; change only their pose and positions to how the shot ends.";
 /** The same for an end picture someone asks for on a shot whose camera moves. */
 const endAfterMove = (motion: string) => `Keep every person, the place and the light exactly as in the picture; change their pose and positions to how the shot ends, seen from where the camera has come to by then${motion ? ` (${motion})` : ""}.`;
 
-/** An end picture made from the shot's start picture: the same moment, at its end. It is only ever used as a last frame. */
+/** The last frame of the clip a shot carries on from, once that clip is made. */
+async function lastFrameBefore(repository: Repository, shot: Shot, shots: readonly Shot[]): Promise<LastFrames> {
+  const before = takesPicture(shot) ? undefined : shots.find((row) => row.index === shot.index - 1);
+  const made = before?.latestGenerationId ? await repository.getGeneration(before.latestGenerationId) : null;
+  const last = (made?.params as { lastAssetId?: unknown } | undefined)?.lastAssetId;
+  return before && typeof last === "string" && last ? { [before.id]: last } : {};
+}
+
+/** An end picture made from the frame the shot opens on: the same moment, at its end. It is only ever used as a last frame. */
 export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) {
-  const { shot, project } = await ownedShot(opts.repository, opts.ownerId, opts.shotId);
-  if (shot.spec?.blocking) throw invalidInput("A blocked shot ends where its layout ends.", "Turn blocking off to give it an end picture.");
-  if (!shot.startImageAssetId) throw invalidInput("Make the shot's picture first.", "The end picture is made from it.");
+  const { shot, project, shots } = await ownedShot(opts.repository, opts.ownerId, opts.shotId);
+  const lastFrames = await lastFrameBefore(opts.repository, shot, shots);
+  const wait = endPictureWait(shot, shots, lastFrames);
+  const first = firstFrameOf(shot, shots, lastFrames);
+  if (wait || !("assetId" in first)) throw invalidInput(wait ?? "Make the shot's picture first.", shot.spec?.blocking ? "Turn blocking off to give it an end picture." : "The end picture is made from the frame the shot opens on.");
   const end = endStateOf(shot);
-  if (!end) throw invalidInput("This shot does not say how it ends.", "Add an Ends with line or a last beat.");
   // People who come into frame during the shot are not in the picture this one is made from, so it is sent their own
   // pictures: made from the start picture alone, the end of a shot three people drop into had three strangers in it,
   // and its clip had nothing that said who arrives or how many (it drew a fourth figure, and one person twice).
@@ -641,7 +637,7 @@ export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) 
       rules: [...(late.length ? [headCountLine(people), ...(there > 1 ? [PEOPLE_APART_LINE] : []), LOOK_LOCK_LINE] : []), ...pictureBrief(shot, project).rules.filter((line) => THING_RULES.has(line))], check: { kind: "shot", people },
       useAs: "edit", shotPicture: "end", n: 1, aspectRatio: project.aspectRatio,
       ...(project.aspectSource === "user" ? { strictOutput: true } : {}),
-      projectId: project.id, shotId: shot.id, references: [{ source: { type: "asset", id: shot.startImageAssetId }, role: "scene", strength: 1 }, ...arrived], retry: true, groupId: opts.groupId,
+      projectId: project.id, shotId: shot.id, references: [{ source: { type: "asset", id: first.assetId }, role: "scene", strength: 1 }, ...arrived], retry: true, groupId: opts.groupId,
     },
     queue: opts.queue, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, hash: opts.hash, clock: opts.clock,
   });
