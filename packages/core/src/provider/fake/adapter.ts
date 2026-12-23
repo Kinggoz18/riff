@@ -178,7 +178,8 @@ export function createFakeProvider(opts: { kind?: ProviderKind; store?: FakeJobS
       const scenario = scenarioFromInput(body.input ?? {});
       seq += 1;
       const route = body.route ?? "standard";
-      const id = `fake:${route}:${scenario}:${seq}`;
+      // Each provider numbers its own, and a hold is matched to its call by this id: two stand-ins side by side must not share one.
+      const id = `fake:${route}:${scenario}:${kind === "replicate" ? "" : `${kind}-`}${seq}`;
       const imageOut = Boolean(listed?.caps.imageOut && !listed.caps.videoOut && listed.description !== "video-matte");
       const textOut = Boolean(listed?.caps.textOut && !listed.caps.imageOut && !listed.caps.videoOut);
       const nRaw = body.input?.n;

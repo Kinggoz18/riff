@@ -15,6 +15,15 @@ providerContract(runner, "replicate", async () => ({ impl: createFakeProvider({ 
 providerContract(runner, "fal", async () => ({ impl: createFakeProvider({ kind: "fal" }) }));
 
 describe("fake fixtures", () => {
+  it("numbers each provider's jobs apart, so two side by side never share one", async () => {
+    const ids = await Promise.all((["fal", "replicate"] as const).map(async (kind) => {
+      const client = createFakeProvider({ kind });
+      const model = (await client.listModels()).find((row) => row.caps.imageOut && !row.caps.videoOut)!;
+      return (await client.submit({ model: model.id, input: { prompt: "A paper boat" } } as never)).id;
+    }));
+    expect(new Set(ids).size).toBe(2);
+  });
+
   it("replays success, failure, slow, cancelled, and restart-mid-job", async () => {
     const client = createFakeProvider({ kind: "replicate" });
 
