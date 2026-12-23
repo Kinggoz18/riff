@@ -667,7 +667,7 @@ export async function setFilmModels(opts: { ownerId: string; projectId?: string;
   if (models?.clips) assertRosterAllows(roster, "videoPreview", overrideRoleValue(models.clips));
   if (models?.pictures) assertRosterAllows(roster, "image", overrideRoleValue(models.pictures));
   const now = iso((opts.clock ?? systemClock).now());
-  if (opts.everyShot) for (const shot of await projectShots(opts.repository, project.id)) if (shot.spec?.model) { const { model: _own, ...spec } = shot.spec; await opts.repository.updateShot(shot.id, { spec: spec as never, updatedAt: now }); }
+  if (opts.everyShot) for (const shot of await projectShots(opts.repository, project.id)) if (shot.spec?.model) await opts.repository.updateShot(shot.id, { specPart: { model: null }, updatedAt: now });
   const { models: _was, ...rest } = project.world;
   return opts.repository.saveProject({ ...project, world: { ...rest, ...(models ? { models } : {}) }, updatedAt: now });
 }

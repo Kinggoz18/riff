@@ -180,6 +180,16 @@ export function repositoryContract(t: Runner, make: (ctx: ContractContext) => Pr
       await assertRejects(r().updateShot("missing", { prompt: "x" }), "not_found", "patch unknown shot");
     });
 
+    t.it("changes part of a shot's settings on the shot as it is then, so two changes at once are both kept", async () => {
+      await r().saveProject(project("p1"));
+      await r().insertShot(shot("a", "p1", 0));
+      await r().updateShot("a", { specPart: { model: { provider: "fal", id: "owner/one" }, durationSec: 4 } });
+      await Promise.all([r().updateShot("a", { specPart: { model: null } }), r().updateShot("a", { specPart: { durationSec: 6 }, prompt: "rain" }), r().updateShot("a", { specPart: { aspect: "16:9" } })]);
+      const s = await r().getShot("a");
+      assertEqual([s?.spec?.model ?? null, s?.spec?.durationSec, s?.spec?.aspect, s?.prompt], [null, 6, "16:9", "rain"], "each part lands and none is undone");
+      assert(!("specPart" in (s as object)), "the part itself is not stored");
+    });
+
     t.it("trim out before in is invalid", async () => {
       await r().saveProject(project("p1"));
       await r().insertShot(shot("a", "p1", 0));

@@ -39,6 +39,7 @@ import {
   type ReferenceKind,
   type Repository,
   type Shot,
+  patchedShot,
   type ShotPatch,
   type User,
 } from "@riff/core";
@@ -367,7 +368,7 @@ export class SqliteRepository implements Repository {
       const row = this.db.prepare("SELECT * FROM shots WHERE id = ?").get(id) as ShotRow | undefined;
       if (!row) throw notFound("The shot");
       const cur = toShot(row);
-      const next: Shot = { ...cur, ...patch, id: cur.id, projectId: cur.projectId, index: cur.index, createdAt: cur.createdAt };
+      const next = patchedShot(cur, patch);
       validateShot(next);
       const state = next.latestGenerationId && next.latestGenerationId !== cur.latestGenerationId ? this.sequenceHistory(cur.projectId) : null;
       if (state && next.latestGenerationId && next.latestGenerationId !== cur.latestGenerationId) {

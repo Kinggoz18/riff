@@ -270,8 +270,7 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
   // Asking the models takes a moment, and the person may have changed the shot meanwhile: what was worked out is added to the
   // shot as it is now, never to the copy read at the start.
   const save = async (i: number, found: Record<string, unknown>) => {
-    const shot = (await env.repository.getShot(shots[i]!.id)) ?? shots[i]!;
-    shots[i] = await env.repository.updateShot(shot.id, { spec: { ...shot.spec, ...found } as never, updatedAt: now() });
+    shots[i] = await env.repository.updateShot(shots[i]!.id, { specPart: found, updatedAt: now() });
   };
   const count = (route: ShotRoute, shot: Shot) => {
     const row = summary.routes.find((item) => item.model === route.model && item.reason === route.reason);

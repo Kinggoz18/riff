@@ -523,15 +523,13 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
         else if (shot && payload.shotPicture === "end") await deps.repository.updateShot(shot.id, { endImageAssetId: firstAsset, updatedAt: iso(deps.clock.now()) });
         // A blocked shot's set picture (the empty place) replaces whatever picture it had, and is remembered as its set picture:
         // only that one goes beside the layout.
-        else if (shot && payload.shotPicture === "set") await deps.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: firstAsset, spec: { ...((shot.spec ?? {}) as Record<string, unknown>), setPicture: firstAsset } as never, updatedAt: iso(deps.clock.now()) });
+        else if (shot && payload.shotPicture === "set") await deps.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: firstAsset, specPart: { setPicture: firstAsset }, updatedAt: iso(deps.clock.now()) });
         else if (shot && (shot.index === 0 || shot.cut === "hard") && (!shot.startImageAssetId || (payload.editSource && shot.startImageAssetId === payload.editSource.assetId) || (payload.replaces && shot.startImageAssetId === payload.replaces))) {
           // An improvement replaces the picture it was made from, while the shot still uses that one. Earlier versions stay in the shot's list.
           // The picture the shot ends up with carries a note while it still has faults: the remake's, or the earlier one's when that was kept.
           const used = keptEarlier ? payload.replaces! : firstAsset;
           const left = keptEarlier ? payload.priorFaults! : faults;
-          const { pictureNote: _old, ...rest } = (shot.spec ?? {}) as Record<string, unknown>;
-          const spec = left.length ? { ...rest, pictureNote: { assetId: used, note: pictureFaultNote(left) } } : rest;
-          await deps.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: used, ...(left.length || _old ? { spec: spec as never } : {}), updatedAt: iso(deps.clock.now()) });
+          await deps.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: used, specPart: { pictureNote: left.length ? { assetId: used, note: pictureFaultNote(left) } : null }, updatedAt: iso(deps.clock.now()) });
         }
       } else if (payload.shotId && payload.useAs === "first" && firstAsset) {
         const shot = await deps.repository.getShot(payload.shotId);

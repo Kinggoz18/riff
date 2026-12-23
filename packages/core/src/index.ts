@@ -1,5 +1,5 @@
 export type * from "./types.js";
-export type { Repository, ShotPatch } from "./repository.js";
+export { patchedShot, type Repository, type ShotPatch } from "./repository.js";
 export type { JobQueue, EnqueueInput, ClaimOptions, HeartbeatUpdate, JobFilter } from "./job-queue.js";
 export { JOB_CONCURRENCY, JOB_DEFAULTS, assertClaimOptions, assertEnqueue, assertHeartbeat, assertResult } from "./job-queue.js";
 export type { Storage, ByteStream, ObjectInfo, ObjectBody, StorageTestResult } from "./storage.js";

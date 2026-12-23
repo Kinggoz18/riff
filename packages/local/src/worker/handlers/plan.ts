@@ -722,7 +722,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         if (shot && shot.projectId === payload.projectId) spec = await withContinuity(deps.repository, shot, spec);
         const shotSpec = (shot?.spec ?? {}) as Record<string, unknown>;
         if (shot && shot.projectId === payload.projectId && shotSpec.blocking === "model" && !shotSpec.scene) {
-          await deps.repository.updateShot(shot.id, { spec: { ...shotSpec, scene: spec } as Shot["spec"], ...(spec.durationSec !== shot.durationSec ? { durationSec: spec.durationSec } : {}) });
+          await deps.repository.updateShot(shot.id, { specPart: { scene: spec }, ...(spec.durationSec !== shot.durationSec ? { durationSec: spec.durationSec } : {}) });
         }
       }
       const paid = lastPaid as Awaited<ReturnType<typeof completeOnce>>["paid"] | null;

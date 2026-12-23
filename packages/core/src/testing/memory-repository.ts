@@ -3,7 +3,7 @@ import { conflict, notFound } from "../errors.js";
 import { parseWorld, worldToJson } from "../planner/world.js";
 import { applyMemoryPatch, type MemoryPatch } from "../harness/memory.js";
 import { compareKeys, pageSorted } from "../page.js";
-import type { Repository, ShotPatch } from "../repository.js";
+import { patchedShot, type Repository, type ShotPatch } from "../repository.js";
 import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "../types.js";
 import { validateAsset, validateAvatar, validateGeneration, validateProject, validateReference, validateShot, validateUser } from "../validate.js";
 
@@ -83,7 +83,7 @@ export class MemoryRepository implements Repository {
   async updateShot(id: Id, patch: ShotPatch) {
     const cur = this.shots.get(id);
     if (!cur) throw notFound("The shot");
-    const next: Shot = { ...cur, ...clone(patch), id: cur.id, projectId: cur.projectId, index: cur.index, createdAt: cur.createdAt };
+    const next = patchedShot(cur, clone(patch));
     validateShot(next);
     const state = this.sequences.get(cur.projectId);
     const gen = next.latestGenerationId ? this.generations.get(next.latestGenerationId) : null;

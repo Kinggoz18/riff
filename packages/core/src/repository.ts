@@ -2,7 +2,23 @@ import type { Sequence, SequenceClip, SequenceEdit } from "./editor/sequence.js"
 import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "./types.js";
 
 /** Fields a caller may change on an existing shot. Position changes go through `moveShot`. */
-export type ShotPatch = Partial<Omit<Shot, "id" | "projectId" | "index" | "createdAt">>;
+export type ShotPatch = Partial<Omit<Shot, "id" | "projectId" | "index" | "createdAt">> & {
+  /**
+   * Parts of `spec` to set, or to take out with null, on the shot as it is stored when the patch lands. `spec` replaces the whole,
+   * so what is worked out from a shot read earlier goes here: otherwise a change made meanwhile is undone.
+   */
+  specPart?: Record<string, unknown>;
+};
+
+/** A stored shot with a patch on it. Every implementation uses this, inside the transaction that read the shot. */
+export function patchedShot(stored: Shot, patch: ShotPatch): Shot {
+  const { specPart, ...rest } = patch;
+  const next: Shot = { ...stored, ...rest, id: stored.id, projectId: stored.projectId, index: stored.index, createdAt: stored.createdAt };
+  if (!specPart) return next;
+  const spec: Record<string, unknown> = { ...next.spec };
+  for (const [key, value] of Object.entries(specPart)) if (value === null || value === undefined) delete spec[key]; else spec[key] = value;
+  return next.spec || Object.keys(spec).length ? { ...next, spec: spec as Shot["spec"] } : next;
+}
 
 /**
  * All data access goes through Repository. Records are plain data; the caller sets ids and timestamps.

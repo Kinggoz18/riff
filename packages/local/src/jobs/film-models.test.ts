@@ -59,6 +59,26 @@ describe("a film made on its own models", () => {
     t.s.db.close();
   }, 60_000);
 
+  it("stays on them when a shot's route is being saved at the same moment", async () => {
+    const t = await film();
+    const [first] = t.shots;
+    await t.s.repository.updateShot(first!.id, { spec: { ...(await t.s.repository.getShot(first!.id))!.spec, model: OMNI } as never });
+    // The Planner is read while the whole film is put on one model: the choice lands after the shot was read for its route, and
+    // before that route is saved.
+    let chosen = false;
+    const repository = new Proxy(t.s.repository, { get: (target, key) => {
+      const own = Reflect.get(target, key) as unknown;
+      if (key !== "updateShot" || typeof own !== "function") return typeof own === "function" ? own.bind(target) : own;
+      return async (...args: unknown[]) => { if (!chosen) { chosen = true; await t.choose({ clips: KLING }, true); } return own.apply(target, args); };
+    } });
+    forgetRoutes();
+    await refreshShotRoutes({ settings: t.s.settings, secrets: t.s.secrets, repository, storage: t.s.getStorage(), dataDir: t.dataDir, ownerId: "local", projectId: t.projectId });
+    expect(chosen).toBe(true);
+    expect((await t.s.repository.getShot(first!.id))!.spec?.model).toBeUndefined();
+    expect(await t.routes()).toEqual([`replicate:${KLING.id}`, `replicate:${KLING.id}`]);
+    t.s.db.close();
+  }, 60_000);
+
   it("makes and changes its pictures on its picture model, and Try 2 models compares with that one", async () => {
     const t = await film();
     const model = async (job: Promise<{ payload: unknown }>) => { const payload = (await job).payload as ImagePayload; return payload.model; };
