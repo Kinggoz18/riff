@@ -38,6 +38,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         stillReferenceMax={caps.imageEditReferenceMax}
         projects={projects}
         focusPrompt={q.welcome === "1"}
+        backdrop={snap.homeBackdrop}
       />
     </AppShell>
   );

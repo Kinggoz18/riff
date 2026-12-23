@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { beam } from "./beam";
-import { IDLE_MS, run, STILL_AT, type Input, type Scene } from "./runner";
+import { FRAME_MS, IDLE_MS, run, scaleFor, STILL_AT, type Input, type Scene, type Stage } from "./runner";
+import { iris } from "./iris";
+import { silk } from "./silk";
+import { strings } from "./strings";
 
 // A small stand-in for the browser: frames run only when a test steps them, and observers are kept so a test can call them.
-function browser({ reduced = false, light = false } = {}) {
+function browser({ reduced = false, light = false, ratio = 1 } = {}) {
   const frames = new Map<number, FrameRequestCallback>();
   let nextFrame = 1, clock = 0;
   const listeners = new Map<string, Set<(event: unknown) => void>>();
-  const observers: { intersect?: (entries: Array<{ isIntersecting: boolean }>) => void; mutate: Array<() => void>; scheme?: () => void } = { mutate: [] };
+  const observers: { intersect?: (entries: Array<{ isIntersecting: boolean }>) => void; mutate: Array<() => void>; scheme?: () => void; resize?: () => void; watched: unknown[] } = { mutate: [], watched: [] };
   const doc = {
     hidden: false,
     documentElement: {},
@@ -18,6 +21,7 @@ function browser({ reduced = false, light = false } = {}) {
   let scheme = light ? "light" : "dark";
   vi.stubGlobal("document", Object.assign(doc, { body: {} }));
   vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+  vi.stubGlobal("window", { devicePixelRatio: ratio });
   vi.stubGlobal("performance", { now: () => clock });
   vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { frames.set(nextFrame, fn); return nextFrame++; });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
@@ -26,16 +30,19 @@ function browser({ reduced = false, light = false } = {}) {
     addEventListener: (_: string, fn: () => void) => { if (query.includes("color-scheme")) observers.scheme = fn; },
     removeEventListener: () => {},
   }));
-  vi.stubGlobal("getComputedStyle", (el: unknown) => el === doc.documentElement
-    ? { colorScheme: scheme }
-    : { getPropertyValue: (name: string) => ({ "--hot": scheme === "light" ? "#C2117A" : "#FF3FA4" } as Record<string, string>)[name] ?? "" });
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("getComputedStyle", () => ({ colorScheme: scheme, getPropertyValue: (name: string) => ({ "--hot": scheme === "light" ? "#C2117A" : "#FF3FA4" } as Record<string, string>)[name] ?? "" }));
+  vi.stubGlobal("ResizeObserver", class { constructor(fn: () => void) { observers.resize = fn; } observe(el: unknown) { observers.watched.push(el); } disconnect() {} });
   vi.stubGlobal("IntersectionObserver", class { constructor(fn: (entries: Array<{ isIntersecting: boolean }>) => void) { observers.intersect = fn; } observe() {} disconnect() {} });
   vi.stubGlobal("MutationObserver", class { constructor(fn: () => void) { observers.mutate.push(fn); } observe() {} disconnect() {} });
   // Home's canvas sits 100 px in and 50 px down the page, and draws at half its size on the page.
-  const canvas = { width: 0, height: 0, dataset: {} as Record<string, string>, getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 500 }), getContext: () => null } as unknown as HTMLCanvasElement;
+  const page = { left: 100, top: 50, width: 800, height: 500 };
+  const canvas = { width: 0, height: 0, dataset: {} as Record<string, string>, getBoundingClientRect: () => ({ ...page }), getContext: () => null } as unknown as HTMLCanvasElement;
   return {
     canvas,
+    page,
+    /** The page is laid out again: the canvas or the words over it changed size. */
+    laidOut: () => observers.resize?.(),
+    watched: observers.watched,
     pending: () => frames.size,
     /** Moves time on and runs the frames waiting for it. */
     step(ms: number) { clock += ms; const due = [...frames.values()]; frames.clear(); for (const fn of due) fn(clock); },
@@ -58,9 +65,9 @@ function scene() {
   const drawn: number[] = [];
   const inputs: Input[] = [];
   const themes: boolean[] = [];
-  const sizes: Array<[number, number]> = [];
-  const made: Scene = { resize: (w, h) => { sizes.push([w, h]); }, draw: (t, input) => { drawn.push(t); inputs.push(input); }, theme: (p) => { themes.push(p.light); } };
-  return { factory: () => made, drawn, inputs, themes, sizes };
+  const sizes: Stage[] = [];
+  const made: Scene = { resize: (stage) => { sizes.push(stage); }, draw: (t, input) => { drawn.push(t); inputs.push(input); }, theme: (p) => { themes.push(p.light); } };
+  return { factory: { start: () => made, sharp: false }, made, drawn, inputs, themes, sizes };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -221,14 +228,77 @@ describe("Home backdrop loop", () => {
     Object.assign(b.canvas, { width: 400, height: 250 });
     const s = scene();
     const running = run(b.canvas, s.factory)!;
-    expect(s.sizes).toEqual([[400, 250]]);
+    expect(s.sizes).toEqual([{ width: 400, height: 250, scale: 0.5, words: { x: 200, y: 125, w: 0, h: 0 } }]);
     expect(s.drawn).toEqual([0]);
     running.stop();
   });
 
-  it("does not start without WebGL, so Home shows the still picture instead", () => {
+  it("fits the scene to the words it sits behind, and again when they or the screen change, drawing at once so nothing blinks", () => {
     const b = browser();
-    expect(run(b.canvas, beam)).toBeNull();
-    expect(b.pending()).toBe(0);
+    const s = scene();
+    const text = { left: 300, top: 150, width: 400, height: 200 };
+    const column = {};
+    const words = { getBoundingClientRect: () => ({ ...text }), parentElement: column } as unknown as Element;
+    const running = run(b.canvas, s.factory, words)!;
+    expect(b.watched).toEqual([b.canvas, words, column]);
+    // Their middle is (500, 250) on the page, so (400, 200) on the canvas, which draws at half size.
+    expect(s.sizes).toEqual([{ width: 400, height: 250, scale: 0.5, words: { x: 200, y: 100, w: 200, h: 100 } }]);
+    b.laidOut();
+    expect(s.sizes).toHaveLength(1);
+    // The composer grows under a long prompt.
+    text.height = 280;
+    const drawn = s.drawn.length;
+    b.laidOut();
+    expect(s.sizes.at(-1)!.words).toEqual({ x: 200, y: 120, w: 200, h: 140 });
+    expect(s.drawn).toHaveLength(drawn + 1);
+    expect(s.inputs.at(-1)!.dt).toBe(0);
+    // Something added below the composer moves it up, without changing its size.
+    text.top = 110;
+    b.laidOut();
+    expect(s.sizes.at(-1)!.words).toEqual({ x: 200, y: 100, w: 200, h: 140 });
+    // A phone turned on its side.
+    Object.assign(b.page, { width: 500, height: 800 });
+    b.laidOut();
+    expect(s.sizes.at(-1)).toMatchObject({ width: 250, height: 400 });
+    expect([b.canvas.width, b.canvas.height]).toEqual([250, 400]);
+    running.stop();
+  });
+
+  it("draws every frame the screen shows only while something moves quickly", () => {
+    const b = browser();
+    const s = scene();
+    let quick = true;
+    s.made.quick = () => quick;
+    const running = run(b.canvas, s.factory)!;
+    const drawnIn = (ms: number) => { const from = s.drawn.length; for (let at = 0; at < ms; at += 1000 / 60) b.step(1000 / 60); return s.drawn.length - from; };
+    expect(drawnIn(1000)).toBeGreaterThan(55);
+    quick = false;
+    expect(drawnIn(1000)).toBeLessThanOrEqual(Math.ceil(1000 / FRAME_MS) + 1);
+    running.stop();
+  });
+
+  it("does not start without WebGL, so Home shows the still picture instead", () => {
+    for (const backdrop of [iris, strings, silk, beam]) {
+      const b = browser();
+      expect(run(b.canvas, backdrop)).toBeNull();
+      expect(b.pending()).toBe(0);
+    }
+  });
+});
+
+describe("how finely a background is drawn", () => {
+  it("draws soft light at half the page's resolution or less, whatever the screen", () => {
+    expect(scaleFor(false, false, 1360, 840, 2)).toBe(0.5);
+    expect(scaleFor(false, true, 390, 790, 3)).toBe(0.35);
+  });
+
+  it("draws fine edges at the screen's own resolution where it is affordable, and never more than its budget", () => {
+    expect(scaleFor(true, false, 1360, 840, 1)).toBe(1);
+    // A phone's sharp screen gets more than a pixel for each of the page's, so edges are clean on it.
+    expect(scaleFor(true, true, 390, 790, 3)).toBeGreaterThan(1.5);
+    for (const [w, h] of [[1360, 840], [1840, 1020], [2480, 1380], [3760, 2060]] as const) {
+      const scale = scaleFor(true, false, w, h, 2);
+      if (scale > 0.5) expect(w * h * scale * scale).toBeLessThanOrEqual(2_000_001);
+    }
   });
 });

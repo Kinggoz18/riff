@@ -1,6 +1,6 @@
-import { NOISE, rgb, shader } from "./gl";
+import { NOISE, READABLE, rgb, shader } from "./gl";
 import { aimAt, follow, lightLimit, spring, stir } from "./math";
-import type { Input, SceneFactory } from "./runner";
+import type { Backdrop, Input, SceneFactory } from "./runner";
 
 // A projector beam: a wide cone of light from a lens up behind the top left, as from the back of a dark room, with slow haze drifting
 // through it, streaks of light from the lens, a little projector flicker, dust lit only where it crosses the light, and fine film
@@ -14,23 +14,7 @@ import type { Input, SceneFactory } from "./runner";
 const MAX = 40;
 const FRAGMENT = `uniform vec2 r,o,ax,sp;uniform vec4 k,pg,bc;uniform vec3 hot,vt,tx,am,pc;uniform vec4 m[${MAX}];
 ${NOISE}
-// Relative luminance as WCAG measures it (the sRGB curve; a plain 2.2 power reads dark colours as up to a quarter too dark).
-float lum(vec3 c){return dot(pow((clamp(c,0.,1.)+.055)/1.055,vec3(2.4)),vec3(.2126,.7152,.0722));}
-// A soft shoulder: unchanged up to 60% of the room, then easing toward the room and never past it.
-float knee(float x,float room){float a=room*.6;return x<a?x:a+(room-a)*(1.-exp(-(x-a)/max(room-a,1e-4)));}
-// Eases premultiplied light (c, a) over bg off where it would move the luminance past the limit: up toward it on a dark page (dir 1),
-// down toward it on a light one (dir -1). p is a first guess at how steeply the luminance grows with the light's strength (2.2 for
-// light added to a dark page, about 1 for a tint over a pale one); one correcting step then uses the steepness actually measured
-// between the full light and that guess.
-vec4 tame(vec3 c,float a,vec3 bg,float lb,float limit,float dir,float p){
-  float room=max(0.,(limit-lb)*dir),moved=(lum(c+bg*(1.-a))-lb)*dir;
-  if(moved<=room*.6)return vec4(c,a);
-  float want=knee(moved,room),f=pow(want/moved,1./p);
-  float m=max((lum(c*f+bg*(1.-a*f))-lb)*dir,1e-6);
-  float q=clamp(log(m/moved)/log(min(f,.999)),.5,3.);
-  f*=pow(want/m,1./q);
-  return vec4(c*f,a*f);
-}
+${READABLE}
 void main(){
   float t=k.x,fl=k.y,cnt=k.z,lt=k.w;
   vec2 px=vec2(gl_FragCoord.x,r.y-gl_FragCoord.y);
@@ -68,13 +52,13 @@ void main(){
     float core=exp(-off*off*4.);
     vec3 sun=mix(mix(pc,am,.45),mix(pc,hot,.35),.55-.45*core),speck=mix(hot,pc,.45);
     float a=clamp(light*.55+dz,0.,1.),ab=clamp(blur*.6,0.,1.);
-    o4=tame(sun*a*(1.-ab)+speck*ab,a+ab*(1.-a),bg,lb,bc.a,-1.,1.);
+    o4=readable(sun*a*(1.-ab)+speck*ab,a+ab*(1.-a),bg,lb,bc.a,-1.,1.);
     float ad=clamp(dust*.6,0.,1.);
     o4=vec4(o4.rgb*(1.-ad)+speck*ad,o4.a+ad*(1.-o4.a));
   }else{
     float core=exp(-off*off*5.);
     vec3 speck=mix(tx,pc,.2),c=max(mix(hot,mix(tx,pc,.3),core*.3)*light*.47+speck*blur+dz,0.);
-    o4=tame(c,clamp(max(c.r,max(c.g,c.b)),0.,1.),bg,lb,bc.a,1.,2.2);
+    o4=readable(c,clamp(max(c.r,max(c.g,c.b)),0.,1.),bg,lb,bc.a,1.,2.2);
     c=o4.rgb+speck*dust;
     o4=vec4(c,clamp(max(c.r,max(c.g,c.b)),0.,1.));
   }
@@ -86,7 +70,7 @@ const PULL = 0.62, TOUCH_PULL = 0.38;
 /** How far behind the pointer the beam's aim, the pool of light, its fading in and out, and the turn of the haze lag (seconds; `follow`). */
 const AIM_S = 0.6, POOL_S = 0.12, FADE_S = 0.4, TWIST_S = 0.5;
 
-export const beam: SceneFactory = (canvas, palette, quality) => {
+const start: SceneFactory = (canvas, palette, quality) => {
   const s = shader(canvas, FRAGMENT);
   if (!s) return null;
   const { gl, u } = s;
@@ -168,7 +152,7 @@ export const beam: SceneFactory = (canvas, palette, quality) => {
     s.frame();
   };
   return {
-    resize(width, height) {
+    resize({ width, height }) {
       // Everything is kept as a share of the canvas, so a resize neither jumps the beam nor bunches the dust.
       const fx = w > 1 ? width / w : 1, fy = h > 1 ? height / h : 1;
       w = width; h = height;
@@ -184,3 +168,6 @@ export const beam: SceneFactory = (canvas, palette, quality) => {
     dispose: s.dispose,
   };
 };
+
+/** Soft light: half the page's resolution is plenty. */
+export const beam: Backdrop = { start, sharp: false };

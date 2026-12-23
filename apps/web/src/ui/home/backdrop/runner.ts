@@ -1,5 +1,5 @@
-// The loop behind Home's moving background. It draws at most 24 frames a second (film's own rate; the motion is slow enough that
-// more would only cost power), at a lowered resolution, and only while nothing holds it: it stops while Home is off screen, the tab
+// The loop behind Home's moving background. It draws soft light at most 24 times a second (film's own
+// rate; more would only cost power) and fine edges up to 60 (`Scene.quick`), and only while nothing holds it: it stops while Home is off screen, the tab
 // is hidden, or a caller holds it (a dialog over Home, typing in the composer). When nobody has touched the page for a while it
 // slows to a still frame and stops, and the next input starts it again, so a Home left open costs nothing. People who ask for
 // reduced motion get one still frame. A scene draws over Home's own CSS gradient, which stays the first frame: the canvas fades in, so nothing pops.
@@ -9,7 +9,9 @@
 type RGB = [number, number, number];
 /** The theme's colours, and whether the look is light (from `color-scheme`, which is right under System too). */
 export type Palette = { hot: RGB; volt: RGB; amber: RGB; peach: RGB; text: RGB; muted: RGB; bg: RGB; light: boolean };
-export type Quality = { scale: number; lite: boolean };
+export type Quality = { lite: boolean };
+/** What a scene is drawn on, in canvas pixels, `scale` of them to one of the page's: its size, and the block of words it sits behind. */
+export type Stage = { width: number; height: number; scale: number; words: { x: number; y: number; w: number; h: number } };
 /** Where the pointer is over the canvas, in canvas pixels from its top left, and whether it is a finger rather than a mouse or pen. */
 export type Pointer = { x: number; y: number; touch: boolean };
 export type Input = {
@@ -19,19 +21,25 @@ export type Input = {
   pointer: Pointer | null;
 };
 export type Scene = {
-  /** Called when the canvas is (re)sized, in canvas pixels. */
-  resize(width: number, height: number): void;
+  /** Called when the canvas or the words over it are (re)sized or moved (`words.x` and `words.y` are their middle). */
+  resize(stage: Stage): void;
   /** Draws the frame at `t` seconds (scene time, which slows to a stop as the motion settles). */
   draw(t: number, input: Input): void;
   /** The look changed (Settings, or the device under System): take the new colours. */
   theme(palette: Palette): void;
+  /** Whether what it draws just now needs every frame the screen can show, up to 60 a second: fine edges, or something quick. */
+  quick?(): boolean;
   dispose?(): void;
 };
 export type SceneFactory = (canvas: HTMLCanvasElement, palette: Palette, quality: Quality) => Scene | null;
+/** A background: how to start it, and whether it has fine edges, which need the screen's own resolution, or is all soft light. */
+export type Backdrop = { start: SceneFactory; sharp: boolean };
 export type Running = { stop(): void; hold(reason: string, on: boolean): void };
 
 export const FRAME_MS = 1000 / 24;
-/** The moment a still frame shows, for reduced motion: the dust is spread out and the haze is mid-drift. */
+/** The shortest frame, for a scene that needs them all (`Scene.quick`). */
+const QUICK_MS = 1000 / 60;
+/** The moment a still frame shows, for reduced motion: well after the scene has opened. */
 export const STILL_AT = 12;
 /** How long the page goes without input before the motion settles to a still frame. */
 export const IDLE_MS = 30_000;
@@ -53,7 +61,7 @@ function rgb(value: string, fallback: RGB): RGB {
 /** The theme's colours: every colour a scene draws is one of these tokens, so each look and theme carries over with no code. */
 export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
-  const light = getComputedStyle(document.documentElement).colorScheme.trim() === "light";
+  const light = css.colorScheme.trim() === "light";
   const token = (name: string, fallback: RGB) => rgb(css.getPropertyValue(name), fallback);
   return {
     hot: token("--hot", [255, 63, 164]), volt: token("--volt", [124, 255, 58]), amber: token("--amber", [255, 176, 32]), peach: token("--peach", [245, 154, 74]),
@@ -75,18 +83,31 @@ function watchTheme(changed: () => void): () => void {
   return () => { scheme.removeEventListener("change", changed); sheet.disconnect(); };
 }
 
-/** Phones and machines with few cores draw less. The canvas never draws above half the page's CSS resolution, whatever the screen's pixel ratio. */
+/** Phones and machines with few cores draw less. */
 export function readQuality(): Quality {
   const narrow = matchMedia("(max-width: 640px)").matches;
-  const cores = navigator.hardwareConcurrency || 4;
-  const lite = narrow || cores <= 4;
-  return { scale: lite ? 0.35 : 0.5, lite };
+  return { lite: narrow || (navigator.hardwareConcurrency || 4) <= 4 };
 }
 
-/** Starts the scene on the canvas. Null when it cannot start (no WebGL): the caller then shows the still fallback. */
-export function run(canvas: HTMLCanvasElement, factory: SceneFactory): Running | null {
+/** The most pixels a sharp scene draws: about a full-HD screen, less on a light machine. Bigger stages are drawn a little softer. */
+const SHARP_PIXELS = 2_000_000, SHARP_PIXELS_LITE = 900_000;
+
+/**
+ * Canvas pixels to one of the page's. Soft light is drawn at half the page's resolution or less, whatever the screen: stretched, it
+ * looks the same. Fine edges are drawn at the screen's own, up to a budget, so they stay clean on a phone and affordable on a wall.
+ */
+export function scaleFor(sharp: boolean, lite: boolean, width: number, height: number, ratio: number): number {
+  if (!sharp) return lite ? 0.35 : 0.5;
+  return Math.max(0.5, Math.min(ratio, Math.sqrt((lite ? SHARP_PIXELS_LITE : SHARP_PIXELS) / Math.max(1, width * height))));
+}
+
+/**
+ * Starts a background on the canvas, behind `words` (the canvas's own middle without them). Null when it cannot start (no WebGL): the
+ * caller then shows the still fallback.
+ */
+export function run(canvas: HTMLCanvasElement, { start, sharp }: Backdrop, words: Element | null = null): Running | null {
   const quality = readQuality();
-  const scene = factory(canvas, readPalette(canvas), quality);
+  const scene = start(canvas, readPalette(canvas), quality);
   if (!scene) return null;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Everything that stops the loop is a hold, the hidden tab included: by the time the page hears it was hidden, `document.hidden`
@@ -109,12 +130,13 @@ export function run(canvas: HTMLCanvasElement, factory: SceneFactory): Running |
   const tick = (at: number) => {
     frame = 0;
     const dt = prev ? at - prev : FRAME_MS;
-    if (dt >= FRAME_MS - 1) {
+    if (dt >= (scene.quick?.() ? QUICK_MS : FRAME_MS) - 1) {
       const seconds = prev ? dt / 1000 : 0;
       prev = at;
       if (target === 1 && at - lastInput >= IDLE_MS) target = 0;
       rate += (target - rate) * Math.min(1, seconds / EASE_S);
-      time += seconds * rate;
+      // A late frame slows the scene for a moment rather than making it jump.
+      time += Math.min(MAX_DT, seconds) * rate;
       scene.draw(time, input(seconds));
       // Settled: the frame on screen is the still frame, and the loop stops until the next input.
       if (target === 0 && rate < 0.01) { rate = 0; hold("idle", true); return; }
@@ -150,16 +172,27 @@ export function run(canvas: HTMLCanvasElement, factory: SceneFactory): Running |
     spot = { x: e.clientX, y: e.clientY, touch };
   };
   if (!still) for (const type of POINTER) document.addEventListener(type, track, { capture: true, passive: true });
-  // The scene is always told its first size, even one that happens to match a new canvas's default.
-  let sized = false;
+  // The scene is always told its first size, even one that happens to match a new canvas's default. The scale is read again each time, so
+  // turning a phone or moving the window to another screen is drawn for what it is now.
+  let told = "";
   const size = () => {
-    const box = canvas.getBoundingClientRect();
-    const w = Math.max(1, Math.round(box.width * quality.scale)), h = Math.max(1, Math.round(box.height * quality.scale));
-    if (!sized || canvas.width !== w || canvas.height !== h) { sized = true; canvas.width = w; canvas.height = h; scene.resize(w, h); }
+    const page = canvas.getBoundingClientRect(), text = words?.getBoundingClientRect() ?? { left: page.left + page.width / 2, top: page.top + page.height / 2, width: 0, height: 0 };
+    const scale = scaleFor(sharp, quality.lite, page.width, page.height, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(page.width * scale)), height = Math.max(1, Math.round(page.height * scale)), on = (v: number) => Math.round(v * scale);
+    const stage: Stage = { width, height, scale, words: { x: on(text.left + text.width / 2 - page.left), y: on(text.top + text.height / 2 - page.top), w: on(text.width), h: on(text.height) } };
+    const next = JSON.stringify(stage);
+    if (next === told) return;
+    told = next;
+    // Setting a canvas's size clears it, so it is left alone when only the words moved.
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    scene.resize(stage);
   };
   const redraw = () => scene.draw(still ? STILL_AT : time, input(0));
-  const resized = new ResizeObserver(() => { box = null; size(); if (!frame) redraw(); });
+  // Drawn again at once: a resized canvas is empty, and waiting for the next frame would show as a flicker while a window is dragged.
+  const resized = new ResizeObserver(() => { box = null; size(); redraw(); });
   resized.observe(canvas);
+  // The words are watched, and what holds them: something added below them moves them without changing their own size.
+  for (const el of [words, words?.parentElement]) if (el) resized.observe(el);
   const seen = new IntersectionObserver(([entry]) => hold("offscreen", !entry?.isIntersecting));
   seen.observe(canvas);
   const visibility = () => hold("hidden", document.hidden);

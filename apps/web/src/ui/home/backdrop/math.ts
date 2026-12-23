@@ -1,6 +1,6 @@
-// The arithmetic behind Home's beam, kept apart so it can be tested without a browser: how it answers the pointer (the beam turns part
-// of the way toward it, and dust near it is stirred the way a hand passing through a projector beam stirs it), and how bright the light
-// may get before quiet text over it stops reading.
+// The arithmetic behind Home's backgrounds, kept apart so it can be tested without a browser: how they answer the pointer (a light goes
+// part of the way toward it, dust near it is stirred the way a hand passing through a projector beam stirs it, a thread it crosses is
+// plucked), how the iris fits round the page's words, and how bright the light may get before quiet text over it stops reading.
 
 /** A value that follows a moving target as a critically damped spring. */
 export type Spring = { x: number; v: number };
@@ -23,7 +23,7 @@ export function follow(s: Spring, to: number, dt: number, time: number): number 
 
 type Point = { x: number; y: number };
 
-/** Where the beam points: its resting aim, turned `pull` of the way toward the pointer (0 leaves it at rest, 1 aims at the pointer). */
+/** Where a light aims: its resting aim, turned `pull` of the way toward the pointer (0 leaves it at rest, 1 aims at the pointer). */
 export function aimAt(rest: Point, pointer: Point | null, pull: number): Point {
   if (!pointer) return { x: rest.x, y: rest.y };
   return { x: rest.x + (pointer.x - rest.x) * pull, y: rest.y + (pointer.y - rest.y) * pull };
@@ -47,6 +47,52 @@ export function stir(m: Mote, p: Mote, radius: number, k: number): void {
   const tx = -uy * beside, ty = ux * beside;
   m.vx += (p.vx * 0.35 + (tx * 0.45 + ux * 0.3) * speed) * near * k;
   m.vy += (p.vy * 0.35 + (ty * 0.45 + uy * 0.3) * speed) * near * k;
+}
+
+/** Seconds the iris takes to open when Home is first shown. */
+export const OPEN_S = 3.6;
+
+/** How open the iris is `t` seconds after it starts, as a share of its size: it sets off and arrives gently, and stays open. */
+export function opening(t: number): number {
+  const x = Math.min(1, Math.max(0, t) / OPEN_S);
+  return Math.min(1, 0.6 + 0.4 * x * x * x * (x * (6 * x - 15) + 10));
+}
+
+/**
+ * How far the open iris's edge is from its middle, on a stage `w` by `h` around a block of words `textW` by `textH`. It clears the
+ * corners of the words, grows with a bigger stage so the blades stay a frame rather than a small ring, and always leaves blades in sight
+ * at the stage's corners: at the sides of a wide screen, above and below the words on a phone.
+ */
+export function irisSize(w: number, h: number, textW: number, textH: number): number {
+  const corner = Math.hypot(w, h) / 2, words = Math.hypot(Math.min(textW, w) / 2, Math.min(textH, h) / 2);
+  return Math.min(corner * 0.84, Math.max(words * 1.04, corner * 0.6));
+}
+
+/** One thread as a string held at both ends: how far each point along it is from where it rests, and how fast it moves. */
+export type Thread = { u: Float32Array; v: Float32Array };
+
+export const thread = (points: number): Thread => ({ u: new Float32Array(points), v: new Float32Array(points) });
+
+/** Plucks a thread at `at` (0 to 1 along it) with `push` (distance a second), over a short stretch either side. */
+export function pluck(s: Thread, at: number, push: number): void {
+  const end = s.u.length - 1, c = at * end;
+  for (let k = 1; k < end; k++) s.v[k]! += push * Math.exp(-((k - c) ** 2) / 30);
+}
+
+/** The longest step a thread moves in at once (seconds): a wave may cross at most one point a step, or it would grow without end. */
+const THREAD_STEP = 0.004;
+
+/**
+ * Lets a thread swing for `dt` seconds: a pluck runs along it both ways at `speed` (lengths a second), turns over at its ends and dies
+ * away with `damping` (a second). The ends never move.
+ */
+export function swing(s: Thread, dt: number, speed: number, damping: number): void {
+  if (!(dt > 0)) return;
+  const { u, v } = s, end = u.length - 1, steps = Math.ceil(dt / THREAD_STEP), q = dt / steps, pull = (end * speed) ** 2;
+  for (let i = 0; i < steps; i++) {
+    for (let k = 1; k < end; k++) v[k]! += (pull * (u[k - 1]! - 2 * u[k]! + u[k + 1]!) - damping * v[k]!) * q;
+    for (let k = 1; k < end; k++) u[k]! += v[k]! * q;
+  }
 }
 
 /**

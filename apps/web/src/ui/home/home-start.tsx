@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "@/ui/dialog";
-import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, overrideRoleValue, planTemplate, readScript, templatesForMedia, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputForModel, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
+import { OUTCOME_LABELS, PROVIDER_LABELS, mediaAspect, mediaMix, mediaUseLine, missingKeyLine, overrideRoleValue, planTemplate, readScript, templatesForMedia, type HomeBackdropId, type ModelOverride, type ModelRole, type OutcomeStatus, type PlanTemplate, type ReferenceUse, defaultNativeOutput, outputForModel, outputIssue, type NativeOutput, type OutputCapabilities, type StudioOutputCapabilities } from "@riff/core";
 import { Canvas, Card, StatusDot, SummaryChip, Workspace } from "@/ui/kit";
 import { HomeBackdrop } from "./home-backdrop";
 import { FieldLabel } from "@/ui/fields";
@@ -88,7 +88,7 @@ function durationChoices(caps: Extract<OutputCapabilities, { status: "ready" }>)
 
 const aspectLabel = (value: string) => ({ "16:9": "16:9 · Landscape", "9:16": "9:16 · Portrait", "1:1": "1:1 · Square", "4:5": "4:5 · Portrait", "4:3": "4:3 · Landscape", "3:4": "3:4 · Portrait", "21:9": "21:9 · Wide" })[value] ?? value;
 
-export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = {}, canVideo, canImage, needsBucket, videoReferenceMax, stillReferenceMax, projects, focusPrompt = false }: {
+export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = {}, canVideo, canImage, needsBucket, videoReferenceMax, stillReferenceMax, projects, focusPrompt = false, backdrop }: {
   video: OutputCapabilities;
   /** The Settings model for each role this job may change, as `provider:id`. */
   settingsPicks?: Partial<Record<ModelRole, string>>;
@@ -100,6 +100,8 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   stillReferenceMax: number;
   projects: RecentProject[] | null;
   focusPrompt?: boolean;
+  /** The moving background shown behind the page. */
+  backdrop: HomeBackdropId;
 }) {
   const router = useRouter();
   const promptField = useRef<HTMLTextAreaElement>(null);
@@ -346,7 +348,7 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
   return (
     <Workspace className="home-workspace">
       <Canvas className="home-canvas" label="Home">
-        <HomeBackdrop />
+        <HomeBackdrop scene={backdrop} />
         <div className="home-start">
           <section aria-label="Compose" data-page-section="">
             <h1 className="heading">What are we making?</h1>

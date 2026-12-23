@@ -11,7 +11,7 @@ import {
   type ModelRoster,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
-  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend,
+  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend, HOME_BACKDROP_KEY, parseHomeBackdrop, type HomeBackdropId,
   ACTIVE_PROVIDER_KEY, activeProviderFor, isActiveProvider, type ActiveProvider } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 import { chosenSetting, scopedChoices } from "./choice-scope.js";
@@ -167,6 +167,11 @@ export class SettingsStore {
   /** What the service gives people who have not chosen, and whether Careful is offered (`person-choices.ts`). */
   getChoiceDefaults(): ChoiceDefaults {
     return parseChoiceDefaults(this.backend.get(CHOICE_DEFAULTS_KEY));
+  }
+
+  /** The moving background behind Home (`home-backdrop.ts`): the default, or the one a service's admin chose for everyone. */
+  getHomeBackdrop(): HomeBackdropId {
+    return parseHomeBackdrop(this.backend.get(HOME_BACKDROP_KEY));
   }
 
   set(key: string, value: unknown): void {

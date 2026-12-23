@@ -492,28 +492,33 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 
 /* Home composer and project cards. */
 .kit-workspace.home-workspace { grid-template-rows: 0 minmax(0, 1fr) 0; }
-/* Home's gradient, and the film grain below: the beam's shader (ui/home/backdrop/beam.ts) works out what quiet text sits on from
-   both, to keep it readable however bright the light gets, so change them together. */
+/* Home's gradient, and the film grain below: the shaders in ui/home/backdrop work out what quiet text sits on from both, to keep it
+   readable however bright the light gets, so change them together. */
 .home-canvas { display: flex; flex-direction: column; background:
   radial-gradient(56% 46% at 28% 0%, color-mix(in srgb, var(--hot) 11%, transparent), transparent 72%),
   radial-gradient(48% 42% at 76% 4%, color-mix(in srgb, var(--volt) 6%, transparent), transparent 72%); }
 .home-canvas { position: relative; isolation: isolate; }
-/* Home's projector beam sits behind Home's content, over its gradient, and fades in once it has drawn a frame. It takes no clicks: it
+/* Home's moving background sits behind Home's content, over its gradient, and fades in once it has drawn a frame. It takes no clicks: it
    hears the pointer on the document as events pass. */
 .home-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.6s var(--ease); }
 .home-backdrop:is([data-ready], [data-still]) { opacity: 1; }
 .home-backdrop canvas { display: block; width: 100%; height: 100%; }
-/* Film grain at full resolution: a small noise tile that jumps to a new place eight times a second. Moving it is a transform, so it
+/* Film grain at full resolution over the soft lights (the beam and the silk; fine edges are cleaner without): a small noise tile that jumps to a new place eight times a second. Moving it is a transform, so it
    stays on the compositor and costs the page no work. */
-.home-backdrop[data-ready]::after { content: ""; position: absolute; inset: -50%; opacity: .07; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); animation: home-grain 1s steps(1) infinite; }
+.home-backdrop:is([data-scene=beam], [data-scene=silk])[data-ready]::after { content: ""; position: absolute; inset: -50%; opacity: .07; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); animation: home-grain 1s steps(1) infinite; }
 @keyframes home-grain { 0% { transform: translate(0, 0); } 12.5% { transform: translate(-7%, 4%); } 25% { transform: translate(5%, -9%); } 37.5% { transform: translate(-11%, -3%); } 50% { transform: translate(9%, 8%); } 62.5% { transform: translate(-4%, 11%); } 75% { transform: translate(12%, -5%); } 87.5% { transform: translate(-9%, -10%); } }
-/* The grain rests whenever the beam does (settled after no input, hidden, under a dialog, while typing). */
+/* The grain rests whenever the light does (settled after no input, hidden, under a dialog, while typing). */
 .home-backdrop[data-ready]:has(canvas[data-held])::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .home-backdrop[data-ready]::after { animation: none; } }
-/* Without WebGL: a still picture of the same beam, from the same tokens, falling from the top left: warm sunlight in the light look,
-   the pink projector light in the dark (light-dark() takes the light value first). */
+/* Without WebGL: a still picture of the same thing, from the same tokens. The iris is its blades round a clear middle, the threads a fan of
+   lines in two corners, the silk a few folds. The beam falls from the top left: warm sunlight in the light look, the pink projector
+   light in the dark (light-dark() takes the light value first). */
 .home-backdrop[data-still] canvas { display: none; }
-.home-backdrop[data-still]::before { content: ""; position: absolute; left: calc(18% - 32vmax); top: -32%; width: 64vmax; height: 175%; transform: rotate(-29deg); transform-origin: 50% 0; background: radial-gradient(42% 80% at 50% 0%, light-dark(color-mix(in srgb, color-mix(in srgb, color-mix(in srgb, var(--peach) 65%, var(--amber)) 84%, var(--hot)) 32%, transparent), color-mix(in srgb, color-mix(in srgb, var(--hot) 70%, var(--text)) 24%, transparent)), light-dark(color-mix(in srgb, var(--peach) 14%, transparent), color-mix(in srgb, var(--hot) 12%, transparent)) 38%, transparent 100%); }
+.home-backdrop[data-still]:not([data-scene=beam])::before { content: ""; position: absolute; inset: 0; }
+.home-backdrop[data-still][data-scene=iris]::before { background: repeating-conic-gradient(from 8deg at 50% 45%, color-mix(in srgb, var(--text) 16%, transparent) 0deg, transparent 34deg 40deg), conic-gradient(from 250deg at 50% 45%, color-mix(in srgb, var(--hot) 34%, transparent), transparent 30% 45%, color-mix(in srgb, var(--volt) 20%, transparent) 62%, transparent 90%, color-mix(in srgb, var(--hot) 34%, transparent)); mask-image: radial-gradient(circle farthest-corner at 50% 45%, transparent 60%, #000 60.4%); }
+.home-backdrop[data-still][data-scene=strings]::before { background: repeating-radial-gradient(circle at 78% 70%, transparent 0 11px, color-mix(in srgb, var(--volt) 55%, transparent) 12px, transparent 13px), repeating-radial-gradient(circle at 22% 30%, transparent 0 11px, color-mix(in srgb, var(--hot) 55%, transparent) 12px, transparent 13px); background-size: 46% 34%, 46% 34%; background-position: 100% 0, 0 100%; background-repeat: no-repeat; mask-image: radial-gradient(38% 34% at 100% 0, #000, transparent), radial-gradient(38% 34% at 0 100%, #000, transparent); }
+.home-backdrop[data-still][data-scene=silk]::before { background: repeating-linear-gradient(112deg, transparent 0, color-mix(in srgb, var(--text) 7%, transparent) 7%, transparent 15%, transparent 19%), linear-gradient(135deg, color-mix(in srgb, var(--hot) 30%, transparent), color-mix(in srgb, var(--peach) 14%, transparent) 38%, color-mix(in srgb, var(--volt) 18%, transparent) 72%, transparent); }
+.home-backdrop[data-still][data-scene=beam]::before { content: ""; position: absolute; left: calc(18% - 32vmax); top: -32%; width: 64vmax; height: 175%; transform: rotate(-29deg); transform-origin: 50% 0; background: radial-gradient(42% 80% at 50% 0%, light-dark(color-mix(in srgb, color-mix(in srgb, color-mix(in srgb, var(--peach) 65%, var(--amber)) 84%, var(--hot)) 32%, transparent), color-mix(in srgb, color-mix(in srgb, var(--hot) 70%, var(--text)) 24%, transparent)), light-dark(color-mix(in srgb, var(--peach) 14%, transparent), color-mix(in srgb, var(--hot) 12%, transparent)) 38%, transparent 100%); }
 .home-start { width: min(760px, 100%); margin: auto; }
 .home-start h1 { margin-bottom: 28px; font-size: var(--fs-heading); text-align: center; }
 .home-composer { position: relative; display: grid; gap: 4px; padding: 12px 12px 10px 16px; background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-2xl); box-shadow: var(--elev-2); transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }

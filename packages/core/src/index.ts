@@ -681,6 +681,7 @@ export { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPie
 export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stores.js";
 export { CHOICE_DEFAULTS, CHOICE_DEFAULTS_KEY, JOB_CHOICES_KEY, QA_MODES, isQaMode, isQualityTier, jobChoicesOf, parseChoiceDefaults, personChoices, withJobChoices } from "./person-choices.js";
 export type { ChoiceDefaults, PersonChoices, QaMode } from "./person-choices.js";
+export { DEFAULT_HOME_BACKDROP, HOME_BACKDROPS, HOME_BACKDROP_KEY, isHomeBackdrop, parseHomeBackdrop, type HomeBackdropId } from "./home-backdrop.js";
 export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";
 export { SESSION_COOKIE, SINGLE_USER, BOT_PASS_COOKIE, BOT_CHECK_ACTION, readSignUpChoices } from "./accounts.js";
 export type { AccountProof, AccountService, AccountSettings, CodePurpose, CodeRequested, SignUpChoices, GoogleOutcome, GoogleRefusal, RequestMeta, SessionGrant, SignInResult, BotCheckWidget, BotPass } from "./accounts.js";

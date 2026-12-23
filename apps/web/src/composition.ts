@@ -106,7 +106,7 @@ export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {})
     extraVideoProvider: capabilities.extraVideoProvider,
     includeDisk: opts.includeDisk && deployment.settings !== "service",
   }));
-  return { ...snap, choices: personChoicesView(s.settings) };
+  return { ...snap, choices: personChoicesView(s.settings), homeBackdrop: s.settings.getHomeBackdrop() };
 }
 
 /** The person's Models level and Quality, and whether Careful is offered, where they are the person's own; null in the free app. */
