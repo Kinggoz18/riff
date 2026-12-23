@@ -146,7 +146,7 @@ Tell the user:
 
 - the address Riff runs at and how to start it again (`riff`, or `npm start` from a checkout);
 - that the demo (`npm run dev`) never spends money and live runs show a price before each paid step;
-- that Planner, Riff's own guided Recast modes and scene blocking are still under development (the README lists them);
+- that Riff's own guided Recast modes and scene blocking are still under development (the README lists them);
 - where their files are: `~/.riff/data` with the installer (`%LOCALAPPDATA%\Riff\data` on Windows), or the `data` folder in a checkout, unless `RIFF_DATA_DIR` says otherwise;
 - which AI app is connected, and that paid jobs from it stay off until they turn them on.
 
