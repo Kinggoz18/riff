@@ -122,7 +122,8 @@ test("a shot that carries on from the one before can have an end picture, and th
   const cast = { source: { type: "asset", id: ready.shots[2].startImageAssetId }, role: "identity", strength: 1, character: "The musician" };
   await patch(2, { references: [cast] });
   const priced = await (await page.request.get(`/api/usage/estimate?kind=video&shots=1&shotIds=${shots[2]!.id}&durationSec=4`)).json() as { lines: Array<{ label: string; model: string }> };
-  expect(priced.lines.find(row => row.label.startsWith("Draft"))?.model).toBe(kling.id);
+  // Its "up to" counts HD on the model the shot is finished on, which is its own too, not the default one.
+  for (const line of ["Draft", "HD"]) expect(priced.lines.find(row => row.label.startsWith(line))?.model, line).toBe(kling.id);
   // After a camera that moves, only the clip shows where it came to.
   await patch(0, { cameraPresetId: "push-in" }); await patch(1, { endImageAssetId: null }); extras = await open(1);
   await expect(make()).toBeDisabled(); await expect(line()).toHaveText("Make shot 1's clip first. This shot carries on from it."); await line().scrollIntoViewIfNeeded(); await snap(page, dir, info, "end-picture-waits");
