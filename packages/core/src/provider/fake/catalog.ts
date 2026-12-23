@@ -13,6 +13,18 @@ import wanLimits from "../fixtures/video-pins/alibaba__wan-3.0__reference-to-vid
 import seedanceLimits from "../fixtures/video-pins/bytedance__seedance-2.0__reference-to-video.json";
 import seedanceFastLimits from "../fixtures/video-pins/bytedance__seedance-2.0__fast__reference-to-video.json";
 
+/** How many pictures a recorded picture model takes, worked out once: the catalog is built again for every lookup. */
+const rooms = new Map<string, number>();
+function recordedRoom(provider: ProviderKind, id: string, schema: OpenApiSchema): number {
+  const key = `${provider}:${id}`;
+  let room = rooms.get(key);
+  if (room === undefined) {
+    const caps = capabilitiesFromSchema(normalizeOpenApi(schema), id);
+    rooms.set(key, room = imageReferenceCap(caps.referenceImageMax, caps.imageIn, caps.imagesIn));
+  }
+  return room;
+}
+
 export function schemaForPin(pin: PresetRow): OpenApiSchema {
   if ((pin.role === "qaVision" || pin.role === "describe") && pin.tier === "low" && pin.provider !== "fal") {
     return mediaVisionSchema();
@@ -44,8 +56,7 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
     // It takes as many pictures as the recorded one, and none where that one is for words only, so a test meets the same limit a
     // person does: with room for 14 on every model, a words-only endpoint sent the cast passed here and was refused live.
     if (real) {
-      const caps = capabilitiesFromSchema(normalizeOpenApi(real), pin.id);
-      const room = imageReferenceCap(caps.referenceImageMax, caps.imageIn, caps.imagesIn);
+      const room = recordedRoom(pin.provider, pin.id, real);
       if (room > 0) props.image_input = { ...props.image_input, maxItems: room };
       else for (const key of ["image_input", "style_reference_images", "image_weights"]) delete props[key];
     }
