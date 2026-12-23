@@ -37,11 +37,16 @@ async function save(page: Page, name: string) {
 }
 
 test("Home", async ({ page }) => {
+  // The background's one still frame, as reduced motion shows it, so the picture comes out the same each time.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await ready(page);
   await seedHomeProjects(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "What are we making?" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent projects" }).locator("li").first()).toBeVisible();
+  const backdrop = page.locator(".home-backdrop");
+  await expect(backdrop).toHaveAttribute("data-ready", "", { timeout: 15_000 });
+  await expect(backdrop).toHaveCSS("opacity", "1");
   await save(page, "home");
 });
 
