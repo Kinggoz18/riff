@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { deployment } from "@/brand";
 import { readActiveTheme, readSignedIn } from "@/composition";
+import { PictureRetry } from "@/ui/picture-retry";
 import { UsageEventsProvider } from "@/ui/usage/usage-events";
 
 export const metadata: Metadata = { title: "Riff", description: "AI video studio",
@@ -21,7 +22,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {/* The chosen theme's colours. The default theme needs none: globals.css is already it. */}
         <style id="riff-theme" dangerouslySetInnerHTML={{ __html: theme.css }} />
       </head>
-      <body suppressHydrationWarning><UsageEventsProvider signedIn={signedIn}>{children}</UsageEventsProvider></body>
+      <body suppressHydrationWarning><PictureRetry /><UsageEventsProvider signedIn={signedIn}>{children}</UsageEventsProvider></body>
     </html>
   );
 }

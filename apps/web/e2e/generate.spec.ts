@@ -753,3 +753,23 @@ test("guided still navigation keeps the prompt and skips motion", async ({ page 
   await expect(page.getByRole("tab", { name: "Motion", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
 });
+
+test("a take's picture that did not arrive is asked for again, and is never shown broken", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedKeys(page);
+  let dropped = 0;
+  await page.route(/\/api\/media\/.*poster=1/, (route) => {
+    if (route.request().method() === "GET" && dropped < 2) { dropped += 1; return route.abort("connectionreset"); }
+    return route.continue();
+  });
+  await page.goto("/generate?output=still");
+  await closeCreateInspector(page);
+  await page.getByLabel(/^prompt$/i).fill(`a lantern on a pier ${nonce()}`);
+  await page.getByRole("button", { name: /^let it rip$/i }).click();
+  const picture = page.locator("[data-take] img").first();
+  await expect(picture).toHaveAttribute("data-waiting", "", { timeout: 60_000 });
+  await expect(picture).toBeHidden();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect(picture).toBeVisible();
+  expect(dropped).toBe(2);
+});

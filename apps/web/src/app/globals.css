@@ -500,6 +500,8 @@ nextjs-portal, [data-next-badge-root] { display: none !important; }
 .home-canvas { position: relative; isolation: isolate; }
 /* Home's moving background sits behind Home's content, over its gradient, and fades in once it has drawn a frame. It takes no clicks: it
    hears the pointer on the document as events pass. */
+/* A picture that is being asked for again (`PictureRetry`): its card shows plain, never the browser's broken picture. */
+img[data-waiting] { visibility: hidden; }
 .home-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.6s var(--ease); }
 .home-backdrop:is([data-ready], [data-still]) { opacity: 1; }
 .home-backdrop canvas { display: block; width: 100%; height: 100%; }
