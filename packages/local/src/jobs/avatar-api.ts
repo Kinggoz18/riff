@@ -1,3 +1,4 @@
+import { renameInProjects } from "./rename-in-projects.js";
 import {
   AVATAR_SHEET_LABEL,
   AVATAR_SHEET_LAYOUT,
@@ -170,6 +171,7 @@ export async function patchLibraryAvatar(opts: {
     locked,
     updatedAt: iso(clock.now()),
   });
+  if (name !== row.name) await renameInProjects({ repository: opts.repository, ownerId: opts.ownerId, sourceId: row.id, name, now: iso(clock.now()) });
   return publicAvatar(next);
 }
 

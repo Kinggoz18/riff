@@ -1,5 +1,6 @@
 "use client";
 
+import { reloadCast } from "@/ui/use-project";
 import { ConfirmDialog, Sheet } from "../dialog";
 import { Menu } from "@/ui/kit/menu";
 
@@ -362,6 +363,7 @@ export function AvatarsStudio({
       setItems(rows => rows.map(row => row.id === selected.id ? got.data : row));
       setOutsidePage(got.data);
       setRename(null);
+      reloadCast();
       await refresh();
     } finally { setBusy(false); setDoing(null); }
   }

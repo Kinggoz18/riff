@@ -43,6 +43,9 @@ async function load(id: string): Promise<void> {
 /** Re-reads one project after a change made outside memory saves, such as a rename. */
 export function reloadProject(id: string): Promise<void> { return load(id); }
 
+/** Re-reads the open project after an asset was renamed: its cast carries the name. */
+export function reloadCast(): void { const id = selectedProject(); if (id) void load(id); }
+
 async function save(id: string, patch: MemoryPatch): Promise<boolean> {
   const row = entry(id);
   const project = row.snapshot.project;

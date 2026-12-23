@@ -753,6 +753,7 @@ export async function renameMedia(id: string, raw: unknown) {
   const name = typeof raw === "string" ? raw.trim() : "";
   if (!name || name.length > 80) throw new RiffError("invalid_input", "Use a name of 1 to 80 characters.", "");
   await s.repository.saveAsset({ ...asset, name });
+  if (name !== asset.name) await (await runtime()).renameInProjects({ repository: s.repository, ownerId: user.id, sourceId: id, name, now: new Date().toISOString() });
   return { id, name };
 }
 

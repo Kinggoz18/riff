@@ -1,4 +1,5 @@
 "use client";
+import { reloadCast } from "@/ui/use-project";
 import { useEffect, useId, useState } from "react";
 import { MediaPreviewButton } from "./media-preview";
 import { getJson, sendJson } from "@/settings/api";
@@ -22,7 +23,7 @@ export function MediaActions({ assetId, kind, initialName = "Media", onRenamed, 
     try {
       const result = await sendJson<{ name: string }>(`/api/library/generated/${encodeURIComponent(assetId)}`, "PUT", { name: name.trim() });
       if (!result.ok) { setError(result.message); return; }
-      setLabel(result.data.name); onRenamed?.(result.data.name); setEditing(false);
+      setLabel(result.data.name); reloadCast(); onRenamed?.(result.data.name); setEditing(false);
     } catch { setError("The name could not be saved. Try again."); }
     finally { setBusy(false); }
   }

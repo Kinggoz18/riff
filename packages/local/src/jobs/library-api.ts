@@ -1,3 +1,4 @@
+import { renameInProjects } from "./rename-in-projects.js";
 import {
   compareKeys,
   expandAvatar,
@@ -228,6 +229,7 @@ export async function saveLibraryReference(opts: {
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   });
+  if (existing && existing.name !== name) await renameInProjects({ repository: opts.repository, ownerId: opts.ownerId, sourceId: row.id, name, now });
   const tagMap = new Map<string, string[]>();
   return publicReference(row, unionTags(tagMap, row.assetIds));
 }
