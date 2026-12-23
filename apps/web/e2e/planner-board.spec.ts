@@ -112,6 +112,11 @@ test("a shot that carries on from the one before can have an end picture, and th
   await make().click(); const dialog = page.getByRole("dialog", { name: "Make an end picture" }); await expect(dialog.locator("[data-price-line]").first()).toBeVisible();
   await dialog.getByRole("button", { name: "Let it rip", exact: true }).click();
   await expect(extras.getByRole("img", { name: "End picture" })).toBeVisible({ timeout: 30_000 }); await expect(extras.getByRole("button", { name: "Clear end picture" })).toBeVisible();
+  // On a model picked on the shots that takes frames only, someone who comes in partway makes the end picture due by itself,
+  // whatever the default model takes, and the shot stays on that model.
+  const kling = { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" };
+  for (const at of [0, 1, 2]) await patch(at, { spec: { ...(await plannerState(page)).shots[at].spec, model: kling, ...(at === 1 ? { subjects: [{ label: "The musician", action: "", enters: true }] } : {}) }, ...(at === 1 ? { endImageAssetId: null } : {}) });
+  const ready = await plannerState(page); expect(ready.sound.endPicturesDue).toContain(shots[1]!.id); expect(ready.shots.map((row: { spec: { route: { model: string } } }) => row.spec.route.model)).toEqual(shots.map(() => `${kling.provider}:${kling.id}`));
   // After a camera that moves, only the clip shows where it came to.
   await patch(0, { cameraPresetId: "push-in" }); await patch(1, { endImageAssetId: null }); extras = await open(1);
   await expect(make()).toBeDisabled(); await expect(line()).toHaveText("Make shot 1's clip first. This shot carries on from it."); await line().scrollIntoViewIfNeeded(); await snap(page, dir, info, "end-picture-waits");
