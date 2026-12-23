@@ -8,6 +8,7 @@ import {
   picksForTier,
   presetCoverageErrors,
   presetByPick,
+  pictureEndpoint,
   presetFor,
   providerPresets,
   qualityFromRoles,
@@ -44,7 +45,11 @@ describe("presets", () => {
     expect(uniquePresetPins().length).toBeGreaterThan(0);
     for (const pin of providerPresets()) {
       if (pin.role !== "image" && pin.role !== "imageEdit" && pin.role !== "videoPreview" && pin.role !== "videoFinal") continue;
-      const caps = capabilitiesFromSchema(schemaForPin(pin));
+      // Every model that makes pictures or clips can be given some: itself, or through its own endpoint for pictures where the
+      // provider splits it in two. A words-only pin with no other half would refuse the cast at that level.
+      const other = pin.role === "image" ? pictureEndpoint(pin.provider, pin.id) : null;
+      const takes = providerPresets().find((row) => row.provider === pin.provider && row.id === (other ?? pin.id) && (!other || row.role === "imageEdit"))!;
+      const caps = capabilitiesFromSchema(schemaForPin(takes));
       expect(caps.imagesIn || caps.imageIn, `${pin.provider}:${pin.id}`).toBe(true);
     }
   });
