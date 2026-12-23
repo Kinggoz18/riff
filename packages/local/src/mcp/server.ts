@@ -520,7 +520,7 @@ function spendingTools(deps: McpDeps): Tool[] {
           const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
           if (job.kind === "image") {
             const count = typeof p.n === "number" && p.n > 0 ? p.n : 1;
-            const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: "image", durationSec: 0, shots: 1, count, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
+            const quote = await estimateFromQuery({ dataDir: deps.dataDir, settings: deps.settings, query: { kind: "image", durationSec: 0, shots: 1, count, packs: 1, motionGuide: "fast", upscale: false, missing: false, hasReferences: Array.isArray(p.references) && p.references.length > 0 } });
             const body = { retry: true, reshoot: job.id, groupId: "mcp", idempotencyKey: `mcp:${key}`, output: "still", mode: "text", prompt: p.prompt, resolution: p.resolution, n: p.n, viewAngleId: p.viewAngleId, useAs: p.useAs ?? "keyframe", aspectRatio: p.aspectRatio ?? "16:9", stylePresetId: p.stylePresetId ?? null, stylePackId: p.stylePackId ?? null, references: p.references ?? [] };
             return { quote, main: "Still", video: false, binds: ["reshoot", key, job.id], start: () => enqueueImageJob({ ...common, body: body as never }) };
           }

@@ -3,6 +3,7 @@ import { FAL_SCHEMA_SNAPSHOT } from "../fal/snapshot.js";
 import { REPLICATE_SCHEMA_SNAPSHOT } from "../replicate/snapshot.js";
 import { taskTwin, type CatalogModel, type ProviderKind } from "../models.js";
 import { cutoutModelFor } from "../../jobs/cutout.js";
+import { imageReferenceCap } from "../../jobs/image.js";
 import { falListedRates, replicateListedRates } from "../listed-prices.js";
 import { deploymentFor } from "../../deployment.js";
 import { providerPresets, type PresetRow } from "../presets.js";
@@ -40,6 +41,14 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
     // the fake lists that field as the model's recorded schema has it, with the named schema it points to.
     const real = (pin.provider === "fal" ? FAL_SCHEMA_SNAPSHOT : REPLICATE_SCHEMA_SNAPSHOT)[pin.id];
     const raw = real ? (normalizeOpenApi(real).components?.schemas ?? {}) as Record<string, JsonSchema> : {};
+    // It takes as many pictures as the recorded one, and none where that one is for words only, so a test meets the same limit a
+    // person does: with room for 14 on every model, a words-only endpoint sent the cast passed here and was refused live.
+    if (real) {
+      const caps = capabilitiesFromSchema(normalizeOpenApi(real), pin.id);
+      const room = imageReferenceCap(caps.referenceImageMax, caps.imageIn, caps.imagesIn);
+      if (room > 0) props.image_input = { ...props.image_input, maxItems: room };
+      else for (const key of ["image_input", "style_reference_images", "image_weights"]) delete props[key];
+    }
     const own = real && "image_size" in inputProps(real) ? Object.values(raw).find((node) => node.properties?.image_size && node.properties?.prompt)?.properties?.image_size : undefined;
     if (own) {
       delete props.resolution;

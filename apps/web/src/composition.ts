@@ -557,7 +557,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
       const output = query.imageTask === "edit" ? caps.outputs.imageEdit : caps.outputs.image;
       // Priced at the size that will be asked for: the person's choice, else this model's default size.
       const resolution = query.resolution ?? (output.status === "ready" ? output.defaultResolution : "model default");
-      const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, resolution }, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
+      const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, resolution, hasReferences: query.hasReferences || Boolean(query.references?.length) }, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
       return { ...estimate, review: { output, model: output.model.id, aspectRatio: query.aspectRatio ?? "16:9", resolution, durationSec: 0, faceNote: null, settingsNote: null } };
     }
     return rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query });
