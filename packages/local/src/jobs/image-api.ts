@@ -1,5 +1,5 @@
 import { contextScope, productCheck, projectInputs, attachProjectCast } from "./project-inputs.js";
-import { referenceRoomLine,
+import { noRoomHint, referenceRoomLine,
   assertRosterAllows,
   effectiveOverride,
   parseModelOverride,
@@ -185,8 +185,9 @@ export async function enqueueImageJob(opts: {
   const client = picked.client;
   const { pick, model } = await modelForPictures({ client, pick: picked.pick, model: await loadRoleModel(client, picked.pick), pictures, roster: opts.settings.getModelRoster() });
   // Improving a picture sends the picture alone; its people are kept by the words, never by attaching their pictures.
-  const castInputs = editSource ? { references: [] as typeof oneOff, excluded: [] as string[], blocked: undefined } : attachProjectCast(projectData.memory, prompt, oneOff, imageReferenceCap(model.caps.referenceImageMax, model.caps.imageIn || schemaTakesImageIn(model.schema), model.caps.imagesIn), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
-  if (castInputs.blocked) throw invalidInput(castInputs.blocked, "Choose a model that takes more pictures, or change the cast.");
+  const imageRoom = imageReferenceCap(model.caps.referenceImageMax, model.caps.imageIn || schemaTakesImageIn(model.schema), model.caps.imagesIn);
+  const castInputs = editSource ? { references: [] as typeof oneOff, excluded: [] as string[], blocked: undefined } : attachProjectCast(projectData.memory, prompt, oneOff, imageRoom, selectedCast, scope !== "own");
+  if (castInputs.blocked) throw invalidInput(castInputs.blocked, noRoomHint(imageRoom));
   const promptCap = cameraCap(model.caps.promptMax, IMAGE_PROMPT_MAX);
   // A Planner shot may be a whole scripted scene; the picture is made from it shortened to the same model-sized room.
   const shotRoom = shotPromptRoom(model.caps.promptMax, pick.id);

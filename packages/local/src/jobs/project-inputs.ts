@@ -1,4 +1,4 @@
-import { invalidInput, namedCast, namesOwnPlace, noRoomLine, parseWorld, type ProjectMemory, type ReferenceUse, type Repository } from "@riff/core";
+import { invalidInput, namedCast, namesOwnPlace, noRoomHint, noRoomLine, parseWorld, type ProjectMemory, type ReferenceUse, type Repository } from "@riff/core";
 import { freezeReferenceUses } from "./library-api.js";
 
 /**
@@ -87,7 +87,7 @@ export async function projectReviewInputs(opts: Parameters<typeof projectInputs>
   const data = await projectInputs({ ...opts, scope: opts.scope ?? "own" });
   const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: data.references, cap: Number.MAX_SAFE_INTEGER });
   const attached = attachProjectCast(data.memory, opts.text, oneOff, opts.cap, opts.selectedIds, (opts.scope ?? "own") !== "own");
-  if (attached.blocked) throw invalidInput(attached.blocked, "Choose a model that takes more pictures, or change the cast.");
+  if (attached.blocked) throw invalidInput(attached.blocked, noRoomHint(opts.cap, Boolean(opts.startImageAssetId)));
   return attached.references;
 }
 

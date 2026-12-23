@@ -496,7 +496,7 @@ export { videoSettingsForModel, constrainVideoInput, hasVeoReferenceImages, VEO_
 
 export { videoLimitsFromSchema, resolutionPixels } from "./provider/schema.js";
 export type { VideoLimits, SourceClipLimits, VideoOutputLimits } from "./provider/schema.js";
-export { referenceRoomLine, noRoomLine } from "./provider/reference-room.js";
+export { referenceRoomLine, noRoomHint, noRoomLine } from "./provider/reference-room.js";
 export { resolveVideoModel, assertVideoModel, videoModelProblem, videoReferenceRoom, referencesWithEndFrame, sendsFramesAlone, endpointForInputs, stepInputProblem } from "./provider/video-route.js";
 export type { VideoNeed, VideoSource, VideoRouteError } from "./provider/video-route.js";
 export { cosine, bankMatch, linkPersonFrame, collapsePersonTracks, syntheticSubject, PERSON_MATCH_FLOOR, IDENTITY_MARGIN } from "./persons/tracks.js";

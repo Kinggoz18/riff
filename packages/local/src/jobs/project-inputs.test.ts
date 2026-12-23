@@ -34,4 +34,5 @@ it("a start picture stands for people only named, never for someone attached or 
   expect(await castBehindPicture({ ...ask, startImageAssetId: "ast_start", cap: 4 })).toBe(false);
   await expect(projectReviewInputs(ask)).rejects.toThrow("Maya is named in the shot but this model takes no pictures of people.");
   await expect(projectReviewInputs({ ...ask, startImageAssetId: "ast_start", selectedIds: ["maya"] })).rejects.toThrow(/takes no pictures of people/);
+  await expect(projectReviewInputs({ ...ask, startImageAssetId: "ast_start", selectedIds: ["maya"] })).rejects.toMatchObject({ hint: expect.stringMatching(/start frame already shows who is in the shot\. Untick them/) });
 });

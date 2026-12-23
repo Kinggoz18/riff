@@ -7,7 +7,7 @@ import { reviewVideoInputs } from "./input-review.js";
 import { contextScope } from "./project-inputs.js";
 import { faceRecoveryForJob } from "./face-recovery.js";
 import { probeUpload } from "./intake.js";
-import { styleCamera,
+import { noRoomHint, styleCamera,
   isLookPresetId,
   overrideRoleValue,
   effectiveOverride,
@@ -578,8 +578,9 @@ export async function enqueueVideoJob(opts: {
     const cap = promptCap;
     const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });
     const framesAlone = sendsFramesAlone(model, { ...(startImageAssetId ? { startUrl: startImageAssetId } : {}), ...(castInFrames ? { framesShowCast: true } : {}), ...(motionGuide?.clipAssetId ? { guideUrl: motionGuide.clipAssetId } : {}) });
-    const castInputs = attachProjectCast(projectData.memory, typed, oneOff, framesAlone ? Number.MAX_SAFE_INTEGER : videoReferenceRoom(model, Boolean(layout)), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
-    if (castInputs.blocked) throw invalidInput(castInputs.blocked, "Choose a model that takes more pictures, or change the cast.");
+    const castRoom = framesAlone ? Number.MAX_SAFE_INTEGER : videoReferenceRoom(model, Boolean(layout));
+    const castInputs = attachProjectCast(projectData.memory, typed, oneOff, castRoom, parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
+    if (castInputs.blocked) throw invalidInput(castInputs.blocked, noRoomHint(castRoom, Boolean(startImageAssetId)));
     // A clip that starts from a frame leaves its avatars out (the frame carries their look), so over a run of continue shots the
     // faces drift a little each time. When the model takes reference pictures beside its start frame, each avatar's own face
     // picture goes too, as a plain picture, so every link in the run is checked against the same face.

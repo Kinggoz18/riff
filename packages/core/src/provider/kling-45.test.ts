@@ -1,4 +1,4 @@
-import { noRoomLine, referenceRoomLine } from "./reference-room.js";
+import { noRoomHint, noRoomLine, referenceRoomLine } from "./reference-room.js";
 import { describe, expect, it } from "vitest";
 import { buildVideoInput, assertVideoPayload } from "../jobs/video.js";
 import { playbookFor, resolveProfile } from "../harness/profiles/index.js";
@@ -214,5 +214,9 @@ describe("how its room for pictures is said", () => {
     expect(noRoomLine("Maya", 0)).toBe("Maya is named in the shot but this model takes no pictures of people.");
     expect(noRoomLine("Maya", 1)).toBe("Maya is named in the shot but this model takes only 1 picture.");
     expect(noRoomLine("Maya", 3)).toBe("Maya is named in the shot but this model takes only 3 pictures.");
+    // From a start frame there is a simpler way out than another model: it already shows them.
+    expect(noRoomHint(0, true)).toBe("The start frame already shows who is in the shot. Untick them in Cast & references, or choose a model that takes pictures.");
+    expect(noRoomHint(0)).toBe("Choose a model that takes more pictures, or change the cast.");
+    expect(noRoomHint(3, true)).toBe("Choose a model that takes more pictures, or change the cast.");
   });
 });
