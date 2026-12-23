@@ -7,6 +7,7 @@ import {
   type Job,
   type JobKind,
   type JobQueue,
+  type ActiveProvider,
 } from "@riff/core";
 import {
   CANCEL_GRACE_MS,
@@ -41,6 +42,8 @@ export type StartWorkerOpts = {
   onShutdown?: () => void;
   onJobTerminal?: (job: Job) => void | Promise<void>;
   onRecover?: () => void | Promise<void>;
+  /** How the provider a job runs on answered it, where the service chooses between two (`watchProviders`). */
+  onProvider?: (provider: ActiveProvider, answered: boolean) => void;
   /**
    * Work that runs on its own clock between claims, such as settling costs from providers' bills. Each runs again `everyMs`
    * after its last run started, never twice at once, and a failed run is logged and tried at the next turn.
@@ -111,6 +114,18 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
     }
   }
 
+  const silent = new Set<string>();
+  /**
+   * Tells whoever listens whether the provider a job was stamped with answered it. A job that waits out an outage asks again
+   * and again: its silence is told once, or one job would count as several.
+   */
+  function heard(job: ClaimedJob, answered: boolean): void {
+    const provider = jobChoicesOf(job.payload)?.provider;
+    if (!provider || !opts.onProvider) return;
+    if (answered) silent.delete(job.id); else if (silent.has(job.id)) return; else silent.add(job.id);
+    opts.onProvider(provider, answered);
+  }
+
   /**
    * A job's handler, run again from its checkpoint for as long as nothing can be reached. An outage is not one of the job's
    * tries: a plan has two, seconds apart, so a connection that dropped for half a minute failed plans whose answers were
@@ -121,9 +136,12 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
     let current = job;
     for (let wait = opts.outageWaitMs ?? OUTAGE_WAIT_MS; ; wait = Math.min(OUTAGE_WAIT_MAX_MS, wait * 2)) {
       try {
-        return await runAsOwner(job.ownerId, () => runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal)));
+        const result = await runAsOwner(job.ownerId, () => runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal)));
+        heard(job, true);
+        return result;
       } catch (e) {
         if (signal.aborted || !isOutage(e) || Date.now() - started + wait > job.timeoutMs - OUTAGE_MARGIN_MS) throw e;
+        heard(job, false);
         log({ event: "job_waiting", jobId: job.id, kind: job.kind, code: "outage" });
         const before = await opts.queue.get(job.id);
         await ctx.heartbeat({ progress: { fraction: before?.progress?.fraction ?? 0, label: "Waiting for the connection", etaSec: null } });
@@ -193,6 +211,7 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
       }
       if (ac.signal.aborted) return;
       const err = toRiffError(e);
+      if (err.code === "provider_unavailable") heard(job, false);
       if (err.code === "cancelled") {
         await opts.queue.ackCancel(job.id, job.claimToken).catch(() => undefined);
         return;
@@ -209,6 +228,7 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
       if (grace) clearTimeout(grace);
       clearTimeout(kill);
       inflight.delete(job.id);
+      silent.delete(job.id);
       if (slot === "model") modelSlots--;
       else if (slot === "vision") visionSlots--;
       else exclusiveSlots--;

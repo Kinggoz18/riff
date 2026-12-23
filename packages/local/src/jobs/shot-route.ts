@@ -1,4 +1,5 @@
 import { comesInPartway, endPicturesDue, framesShowCast, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +87,11 @@ export function forgetRoutes(): void { recent.clear(); }
 const pinName = (key: string) => shortModelName(key.slice(key.indexOf(":") + 1));
 
 export async function routeShot(env: RouteEnv, ask: RouteAsk, clock: Clock = systemClock): Promise<ShotRoute> {
+  // A shot's own model may be on the service's other provider: it is routed, and its HD too, from that one's models.
+  const model = reachablePick(env.settings, "videoPreview", ask.model ?? null) as ModelOverride | null;
+  if (model) ask = { ...ask, model };
+  const there = otherProviderFor(env.settings, "videoPreview", model);
+  if (there) env = { ...env, settings: env.settings.onProvider(there) };
   const roles = filledRoles(env.settings);
   const mode = env.settings.getRoutingMode();
   const keys = PROVIDER_KINDS.map((id) => (env.secrets.getText(id) ? id : "")).join(",");

@@ -11,7 +11,7 @@ import {
   type ModelRoster,
   type BudgetCaps,
   type ModelRole, DEFAULT_RECAST_MODEL, isRecastModelKey, type RecastModelKey,
-  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend, HOME_BACKDROP_KEY, parseHomeBackdrop, type HomeBackdropId,
+  DEFAULT_APPEARANCE_CHOICE, LOCAL, CHOICE_DEFAULTS_KEY, parseChoiceDefaults, type ChoiceDefaults, type PersonChoices, RiffError, recastModelIn, recastModelsFor, type Deployment, type SettingsBackend, HOME_BACKDROP_KEY, parseHomeBackdrop, BOTH_PROVIDERS_KEY, PROVIDER_TROUBLE_KEY, parseProviderTrouble, ACTIVE_PROVIDERS, joinRosters, modelName, personChoices, type HomeBackdropId,
   ACTIVE_PROVIDER_KEY, activeProviderFor, isActiveProvider, type ActiveProvider } from "@riff/core";
 import type { AppDatabase } from "../db/database.js";
 import { chosenSetting, scopedChoices } from "./choice-scope.js";
@@ -162,6 +162,42 @@ export class SettingsStore {
    */
   getActiveProvider(): ActiveProvider | null {
     return activeProviderFor(this.deployment, this.get<unknown>(ACTIVE_PROVIDER_KEY));
+  }
+
+  /** Whether people may pick models of either provider here (`BOTH_PROVIDERS_KEY`), with the main one still running the rest. */
+  offersBoth(): boolean {
+    return this.deployment.providerChoice === "service" && this.backend.get(BOTH_PROVIDERS_KEY) === true;
+  }
+
+  /** Whether a provider is not answering just now, while the other one is. With both quiet it is Riff's own connection. */
+  isDown(provider: ActiveProvider, now = Date.now()): boolean {
+    if (!this.offersBoth()) return false;
+    const trouble = parseProviderTrouble(this.backend.get(PROVIDER_TROUBLE_KEY));
+    return (trouble[provider] ?? 0) > now && ACTIVE_PROVIDERS.some((other) => other !== provider && (trouble[other] ?? 0) <= now);
+  }
+
+  /** The provider new work nobody picked a model for runs on: the active one, or the other while that one is down. */
+  getWorkingProvider(now = Date.now()): ActiveProvider | null {
+    const active = this.getActiveProvider();
+    return active && this.isDown(active, now) ? ACTIVE_PROVIDERS.find((other) => other !== active)! : active;
+  }
+
+  /** These settings for work on `provider`: its models, its roster, and the stamp its jobs carry. */
+  onProvider(provider: ActiveProvider): SettingsStore {
+    const choices = this.activeChoices();
+    return this.withChoices({ ...(choices ?? personChoices({ tier: null, qa: null }, this.getChoiceDefaults())), provider });
+  }
+
+  /**
+   * The models people may pick from: the main provider's roster and, where both are offered, the other's models that the main
+   * one does not have. For lists only: what may run is checked against the roster of the provider the job runs on.
+   */
+  getOfferedRoster(): ModelRoster | null {
+    const main = this.getModelRoster(), now = this.getActiveProvider();
+    if (!main || !now || !this.offersBoth()) return main;
+    const other = ACTIVE_PROVIDERS.find((provider) => provider !== now)!;
+    const theirs = this.onProvider(other).getModelRoster();
+    return theirs ? joinRosters(main, theirs, (pick) => modelName(this.deployment, parseRolePick(pick) ?? { id: pick })) : main;
   }
 
   /** What the service gives people who have not chosen, and whether Careful is offered (`person-choices.ts`). */

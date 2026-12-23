@@ -216,6 +216,22 @@ export type ActiveProvider = (typeof ACTIVE_PROVIDERS)[number];
 /** The shared setting that names the active provider, where `providerChoice` is "service". */
 export const ACTIVE_PROVIDER_KEY = "activeProvider";
 
+/**
+ * The shared setting that lets people pick models of either provider, where `providerChoice` is "service". Work nobody picks a
+ * model for still runs on the active provider; a picked model runs, and is priced, on its own.
+ */
+export const BOTH_PROVIDERS_KEY = "bothProviders";
+
+/** The shared setting that says which provider is not answering, and until when it is left alone (`ProviderTrouble`). */
+export const PROVIDER_TROUBLE_KEY = "providerTrouble";
+/** Per provider, the time (ms) new work goes to the other one until. */
+export type ProviderTrouble = Partial<Record<ActiveProvider, number>>;
+
+export function parseProviderTrouble(raw: unknown): ProviderTrouble {
+  const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return Object.fromEntries(ACTIVE_PROVIDERS.flatMap((provider) => (typeof row[provider] === "number" ? [[provider, row[provider]]] : [])));
+}
+
 export function isActiveProvider(value: unknown): value is ActiveProvider {
   return typeof value === "string" && (ACTIVE_PROVIDERS as readonly string[]).includes(value);
 }

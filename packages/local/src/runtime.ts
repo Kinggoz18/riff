@@ -425,6 +425,7 @@ export function openRuntime(opts: {
     !opts.start
       ? { stop: async () => undefined }
       : startWorker({
+          onProvider: watchProviders(settings),
           queue: jobQueue,
           ...(opts.workerIdle ? { idle: opts.workerIdle } : {}),
           onHour: () => {
@@ -563,6 +564,8 @@ export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.
 export { SettingsPreferences } from "./settings/preferences.js";
 export { readPersonChoices } from "./settings/person-choices.js";
 export { runWithChoices, scopedChoices, scopedProvider, setActiveProvider, stampChoices, watchActiveProvider } from "./settings/choice-scope.js";
+import { watchProviders } from "./settings/pick-provider.js";
+export { onPickProvider, otherProviderFor, reachablePick, watchProviders } from "./settings/pick-provider.js";
 export { ownRepository, runAsOwner, scopedOwner } from "./own-repository.js";
 export { providerReportsVerifiable, verifyReplicateWebhook, type ProviderEventSecrets } from "./provider/provider-events.js";
 export { buildStorage as buildSettingsStorage };

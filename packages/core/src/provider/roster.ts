@@ -65,6 +65,21 @@ export function rosterModels(roster: ModelRoster | null | undefined, role: Model
   return rosterPicks(roster, role)?.flatMap((raw) => { const pick = parseRolePick(raw); return pick ? [{ ...pick, version: null }] : []; }) ?? null;
 }
 
+/**
+ * Two rosters as one list to pick from: the first's models as they are, then the second's that the first does not have under
+ * the same name. Defaults and background removal stay the first's, so work nobody picks a model for is unchanged.
+ */
+export function joinRosters(main: ModelRoster, other: ModelRoster, nameOf: (pick: string) => string): ModelRoster {
+  const roles: Partial<Record<ModelRole, readonly string[]>> = { ...main.roles };
+  for (const role of MODEL_ROLES) {
+    const mine = main.roles[role];
+    if (!mine) continue;
+    const names = new Set(mine.map(nameOf));
+    roles[role] = [...mine, ...(other.roles[role] ?? []).filter((pick) => !names.has(nameOf(pick)))];
+  }
+  return { ...main, roles };
+}
+
 /** Each role's default on this roster: the first model listed for it. */
 export function rosterDefaults(roster: ModelRoster): Partial<Record<ModelRole, string>> {
   const out: Partial<Record<ModelRole, string>> = {};

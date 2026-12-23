@@ -1,3 +1,4 @@
+import { onPickProvider, reachablePick } from "../settings/pick-provider.js";
 import { contextScope, productCheck, projectInputs, attachProjectCast } from "./project-inputs.js";
 import { noRoomHint, referenceRoomLine,
   assertRosterAllows,
@@ -165,10 +166,13 @@ export async function enqueueImageJob(opts: {
   const viewAngleId = useAs === "edit" && hasSubject && typeof opts.body.viewAngleId === "string" ? opts.body.viewAngleId : null;
   const imageRole = useAs === "edit" ? "imageEdit" : "image";
   const sourceForOverride = opts.body.reshoot ? await opts.queue.get((await opts.repository.getGeneration(opts.body.reshoot))?.jobId ?? opts.body.reshoot) : null;
-  const requested =
+  const requested = reachablePick(opts.settings, imageRole,
     parseModelOverride(opts.body.modelOverride) ??
-    (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? parseModelOverride((sourceForOverride.payload as { modelOverride?: unknown }).modelOverride) : null);
-  const modelOverride = effectiveOverride(roles, imageRole, requested);
+    (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? parseModelOverride((sourceForOverride.payload as { modelOverride?: unknown }).modelOverride) : null));
+  // A model on the service's other provider takes the whole job there: its price, its checks and what follows it.
+  const moved = onPickProvider(opts, imageRole, requested);
+  if (moved) return await enqueueImageJob(moved);
+  const modelOverride = requested && opts.settings.offersBoth() ? requested : effectiveOverride(roles, imageRole, requested);
   // A reshoot of an improved picture changes the same picture again: its picture to change rides along.
   const editSource = opts.body.editSource ?? (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? (sourceForOverride.payload as ImagePayload).editSource : undefined);
   // Where a service chooses the models, only its roster's run: a pick it never listed, or has since turned off, is refused.

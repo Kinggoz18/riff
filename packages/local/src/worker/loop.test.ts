@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { invalidInput, ManualClock, modelNetworkError, RiffError } from "@riff/core";
+import { invalidInput, JOB_CHOICES_KEY, ManualClock, modelNetworkError, RiffError } from "@riff/core";
 import { MemoryJobQueue } from "@riff/core/testing";
 import { LEASE_MS, retryInMs } from "./constants.js";
 import { clearHandlers, register } from "./registry.js";
@@ -52,6 +52,28 @@ describe("worker loop", () => {
       await expect.poll(() => runs, { timeout: 5_000 }).toBeGreaterThanOrEqual(3);
       expect(most).toBe(1);
       expect(events.some((e) => e.event === "periodic_failed" && e.code === "settle-costs:internal")).toBe(true);
+    } finally {
+      await w.stop();
+    }
+  });
+
+  it("tells which provider answered a job and which did not, once for each job however long it waits", async () => {
+    const queue = new MemoryJobQueue();
+    const heard: string[] = [];
+    let asked = 0;
+    register("video", async (job) => {
+      const kind = (job.payload as { n: string }).n;
+      if (kind === "waits" && ++asked < 4) throw modelNetworkError({ cause: { code: "ENOTFOUND" } });
+      if (kind === "refused") throw invalidInput("That picture is too large.", "");
+      return { ok: true };
+    });
+    const stamped = (n: string, provider?: "fal" | "replicate") => queue.enqueue({ ownerId: "u1", kind: "video", payload: { n, ...(provider ? { [JOB_CHOICES_KEY]: { tier: "medium", qa: "fast", provider } } : {}) } });
+    const jobs = [await stamped("waits", "fal"), await stamped("fine", "replicate"), await stamped("refused", "replicate"), await stamped("fine")];
+    const w = startWorker({ queue, handleSignals: false, log: () => undefined, outageWaitMs: 5, onProvider: (provider, answered) => { heard.push(`${provider} ${answered ? "answered" : "silent"}`); } });
+    try {
+      await expect.poll(async () => (await Promise.all(jobs.map((job) => queue.get(job.id)))).map((job) => job?.status), { timeout: 5_000 }).toEqual(["succeeded", "succeeded", "failed", "succeeded"]);
+      // A refusal is an answer of a kind, but says nothing of whether the next job will get one. A job with no provider says nothing.
+      expect(heard.sort()).toEqual(["fal answered", "fal silent", "replicate answered"]);
     } finally {
       await w.stop();
     }

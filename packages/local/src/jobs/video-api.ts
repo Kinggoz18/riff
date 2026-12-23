@@ -1,3 +1,4 @@
+import { onPickProvider, reachablePick } from "../settings/pick-provider.js";
 import { SameInputsError } from "./same-inputs.js";
 import { saveSceneMoves } from "../blocking/moves-store.js";
 import { productCheck, projectInputs, attachProjectCast, pictureStandsForCast } from "./project-inputs.js";
@@ -392,10 +393,14 @@ export async function enqueueVideoJob(opts: {
   const inheritedPayload = inheritJob?.ownerId === opts.ownerId && inheritJob.kind === "video" ? (inheritJob.payload as VideoPayload) : null;
   // A routed draft finishes on the model the router froze for it, not on whatever Settings say today.
   const inheritedRouted = inheritedPayload?.routed;
-  const requestedOverride =
+  const requestedOverride = reachablePick(opts.settings, role,
     parseModelOverride(opts.body.modelOverride) ??
-    (quality === "final" && inheritedRouted ? parseModelOverride(inheritedRouted.final) : inheritedPayload ? parseModelOverride(inheritedPayload.modelOverride) : null);
-  const modelOverride = effectiveOverride(settingsRoles, role, requestedOverride);
+    (quality === "final" && inheritedRouted ? parseModelOverride(inheritedRouted.final) : inheritedPayload ? parseModelOverride(inheritedPayload.modelOverride) : null));
+  // A model on the service's other provider takes the whole job there: its price, its checks and what follows it.
+  const moved = onPickProvider(opts, role, requestedOverride);
+  if (moved) return await enqueueVideoJob(moved);
+  // Where both are offered a pick is kept even when it is that provider's own default: HD and a reshoot follow it there.
+  const modelOverride = requestedOverride && opts.settings.offersBoth() ? requestedOverride : effectiveOverride(settingsRoles, role, requestedOverride);
   const roles = withModelOverride(settingsRoles, role, modelOverride);
   // Where a service chooses the models, only its roster's run: a pick it never listed, or has since turned off, is refused.
   assertRosterAllows(opts.settings.getModelRoster(), role, roles[role]);

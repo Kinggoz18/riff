@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertCutoutPayload, cutoutPickIn } from "../jobs/cutout.js";
-import { assertRosterAllows, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterModels, rosterPicks } from "./roster.js";
+import { assertRosterAllows, joinRosters, parseModelRoster, rosterAllows, rosterCutout, rosterDefaults, rosterModels, rosterPicks } from "./roster.js";
 
 const roster = parseModelRoster({
   roles: { image: ["fal:alibaba/qwen-image-3/text-to-image", " fal:google/nano-banana-2.1/edit ", "fal:alibaba/qwen-image-3/text-to-image", 7], speech: [] },
@@ -39,6 +39,17 @@ describe("a service's model roster", () => {
     } catch (e) {
       expect(String((e as Error).message)).not.toMatch(/seedream|replicate|fal/i);
     }
+  });
+
+  it("joins two providers' lists into one to pick from: each name once, the first's models and defaults as they were", () => {
+    const other = parseModelRoster({ roles: { image: ["replicate:qwen/qwen-image-3", "replicate:bytedance/seedream-5-pro"], music: ["replicate:acme/music"] }, cutout: { image: "replicate:acme/cutout", video: null } })!;
+    const nameOf = (pick: string) => pick.replace(/^.*?\/(?=qwen-image-3|seedream|nano)/, "").split("/")[0]!;
+    const joined = joinRosters(roster, other, nameOf);
+    expect(rosterPicks(joined, "image")).toEqual(["fal:alibaba/qwen-image-3/text-to-image", "fal:google/nano-banana-2.1/edit", "replicate:bytedance/seedream-5-pro"]);
+    expect(rosterDefaults(joined)).toEqual(rosterDefaults(roster));
+    // A role the main provider does not limit is not limited by the other, and background removal stays the main one's.
+    expect(rosterPicks(joined, "music")).toBeNull();
+    expect(joined.cutout).toEqual(roster.cutout);
   });
 
   it("chooses background removal: the roster's model, none where it offers none, else the provider's own", () => {

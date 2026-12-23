@@ -92,7 +92,7 @@ export async function readAccountSettings(token: string | null) {
 
 /** The models this service offers, where it chooses them; null in the free app. */
 export async function readModelRoster() {
-  return (await getServices()).settings.getModelRoster();
+  return (await getServices()).settings.getOfferedRoster();
 }
 
 export async function readSettingsSnapshot(opts: { includeDisk?: boolean } = {}) {
@@ -444,7 +444,8 @@ export async function readGenerateCapsFor(picks: { video?: string | null; image?
     if (!pick || !s.secrets.getText(pick.provider)) throw invalidInput("That model needs a saved key.", "Add the key in Settings.");
     return raw;
   };
-  return rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, videoPick: checked(picks.video), imagePick: checked(picks.image), imageEditPick: checked(picks.imageEdit) });
+  const there = rt.otherProviderFor(s.settings, "videoPreview", picks.video) ?? rt.otherProviderFor(s.settings, "image", picks.image) ?? rt.otherProviderFor(s.settings, "imageEdit", picks.imageEdit);
+  return rt.readGenerateCaps({ settings: there ? s.settings.onProvider(there) : s.settings, secrets: s.secrets, videoPick: checked(picks.video), imagePick: checked(picks.image), imageEditPick: checked(picks.imageEdit) });
 }
 
 export async function listUsageRows(from?: string, to?: string, page?: { limit?: number; cursor?: string }) {
@@ -532,6 +533,11 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   });
   // A signed-in person's price follows their own Models level and Quality; a guest's follows the service's defaults.
   if (user !== GUEST) s = await servicesFor(user);
+  // A picked model is priced where it runs, as the job will be: on its own provider, or on the other while that one is down.
+  const pickRole = video ? role : query.imageTask === "edit" ? "imageEdit" : "image";
+  ownPick = rt.reachablePick(s.settings, pickRole, ownPick) as typeof ownPick;
+  const there = rt.otherProviderFor(s.settings, pickRole, ownPick);
+  if (there) s = { ...s, settings: s.settings.onProvider(there) };
   const settingsRoles = s.settings.getModelRoles();
   if (query.projectId && !query.jobId && !query.shotIds?.length && ["video", "image"].includes(query.kind)) {
     const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? query.kind === "video" ? { videoPick: encodeRolePick(ownPick.provider, ownPick.id) } : query.imageTask === "edit" ? { imageEditPick: encodeRolePick(ownPick.provider, ownPick.id) } : { imagePick: encodeRolePick(ownPick.provider, ownPick.id) } : {}) });
@@ -623,6 +629,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     // A take made on its own pick, or by the router, is finished and re-shot on that same pick.
     const frozenVideo = frozen as { modelOverride?: unknown; routed?: { final?: unknown } } | undefined;
     const frozenPick = parseModelOverride(query.kind === "hd" && frozenVideo?.routed?.final ? frozenVideo.routed.final : frozenVideo?.modelOverride);
+    if (!ownPick && rt.otherProviderFor(s.settings, role, rt.reachablePick(s.settings, role, frozenPick))) return readJobEstimate({ ...query, modelOverride: frozenPick }, verified);
     const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
     const review = verified ?? await rt.reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, getKey: kind => s.secrets.getText(kind), roster: s.settings.getModelRoster() });
     const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings,
