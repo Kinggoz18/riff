@@ -1,6 +1,6 @@
-import { ACTIVE_PROVIDERS, modelName, parseProviderTrouble, parseRolePick, PROVIDER_TROUBLE_KEY, isActiveProvider, rosterAllows, rosterModels, type ActiveProvider, type JobQueue, type ModelRole } from "@riff/core";
+import { ACTIVE_PROVIDERS, assertRosterAllows, overrideRoleValue, parseModelOverride, withModelOverride, type ModelOverride, modelName, parseProviderTrouble, parseRolePick, PROVIDER_TROUBLE_KEY, isActiveProvider, rosterAllows, rosterModels, type ActiveProvider, type JobQueue, type ModelRole } from "@riff/core";
 import { stampChoices } from "./choice-scope.js";
-import type { SettingsStore } from "./settings-store.js";
+import type { ModelRoles, SettingsStore } from "./settings-store.js";
 
 type Pick = { provider: string; id: string } | string | null | undefined;
 
@@ -58,4 +58,18 @@ export function onPickProvider<T extends { settings: SettingsStore; queue: JobQu
   if (!provider) return null;
   const settings = opts.settings.onProvider(provider);
   return { ...opts, settings, queue: stampChoices(opts.queue, settings.activeChoices()) };
+}
+
+/**
+ * The settings and role picks one piece of work runs with when a model was picked for it: on the provider that has the model, and
+ * refused where it is not offered. With no pick, the settings as they are. What a form shows, what a run costs and what is sent
+ * all read this, so they are about the same model.
+ */
+export function rolesWithPick(settings: SettingsStore, role: ModelRole, raw: unknown): { settings: SettingsStore; roles: ModelRoles } {
+  const pick = reachablePick(settings, role, parseModelOverride(raw)) as ModelOverride | null;
+  if (!pick) return { settings, roles: settings.getModelRoles() };
+  const there = otherProviderFor(settings, role, pick);
+  const own = there ? settings.onProvider(there) : settings;
+  assertRosterAllows(own.getModelRoster(), role, overrideRoleValue(pick));
+  return { settings: own, roles: withModelOverride(own.getModelRoles(), role, pick) };
 }

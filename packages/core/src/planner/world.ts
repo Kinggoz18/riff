@@ -3,6 +3,7 @@ import { memoryToJson, parseMemory, parseScene, type ProjectMemory } from "../ha
 import { parseReferenceUse } from "../validate.js";
 import type { AspectRatio, ReferenceUse } from "../types.js";
 import { planTemplate, type TalkingMode } from "./templates.js";
+import { parseFilmModels, type FilmModels } from "./film-models.js";
 import { isGenreId } from "./genres.js";
 
 export type ShotCut = "continue" | "hard";
@@ -35,6 +36,8 @@ export type ProjectWorld = {
   memory?: ProjectMemory;
   /** How the short sounds: who speaks and with what, and the music. Absent on old projects. */
   sound?: ProjectSound;
+  /** The models this film is made on, where the person chose them for it. */
+  models?: FilmModels;
   shots: PlannedWorldShot[];
 };
 
@@ -174,6 +177,7 @@ export function parseWorld(raw: unknown): ProjectWorld {
     ...(rec.multiShotClips === true ? { multiShotClips: true } : {}),
     ...(typeof rec.stoppedAt === "string" && Number.isFinite(Date.parse(rec.stoppedAt)) ? { stoppedAt: rec.stoppedAt } : {}),
     ...(rec.endPictures === false ? { endPictures: false } : {}),
+    ...(parseFilmModels(rec.models) ? { models: parseFilmModels(rec.models)! } : {}),
     ...(rec.approveFilm === true ? { approveFilm: true } : {}),
     ...(typeof rec.filmApproved === "string" && rec.filmApproved.length <= 80 ? { filmApproved: rec.filmApproved } : {}),
     ...(Array.isArray(rec.keptJoins) ? { keptJoins: rec.keptJoins.filter((row): row is string => typeof row === "string").slice(-200) } : {}),
@@ -202,6 +206,7 @@ export function worldToJson(world: {
   multiShotClips?: boolean;
   stoppedAt?: string;
   endPictures?: boolean;
+  models?: FilmModels;
   approveFilm?: boolean;
   filmApproved?: string;
 }): Json {
@@ -214,6 +219,7 @@ export function worldToJson(world: {
     ...(world.multiShotClips ? { multiShotClips: true } : {}),
     ...(world.stoppedAt ? { stoppedAt: world.stoppedAt } : {}),
     ...(world.endPictures === false ? { endPictures: false } : {}),
+    ...(world.models ? { models: world.models as unknown as Json } : {}),
     ...(world.approveFilm ? { approveFilm: true } : {}),
     ...(world.filmApproved ? { filmApproved: world.filmApproved } : {}),
     ...((world.memory?.sceneNotes ?? world.sceneNotes) && Object.keys(world.memory?.sceneNotes ?? world.sceneNotes ?? {}).length ? { sceneNotes: (world.memory?.sceneNotes ?? world.sceneNotes) as unknown as Json } : {}),

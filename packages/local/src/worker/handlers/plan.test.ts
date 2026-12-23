@@ -120,6 +120,17 @@ describe("plan handler", () => {
     return { shots: (await s.repository.listShots(projectId)).items, project: (await s.repository.getProject(projectId))!, prompts, result: result as Record<string, unknown> };
   }
 
+  it("is planned to the lengths of the film's own model, not the default one's", async () => {
+    const asked = async (models?: object) => (await runPlan("[plan] A dancer on a roof.", async (s) => {
+      const p = await s.repository.saveProject({ id: "prj_ownmodel", ownerId: "local", title: "Roof", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: null, shots: [], ...(models ? { models } : {}) }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id } as never;
+    })).prompts[0]!;
+    // The default takes any length from 3 to 15 seconds; this one makes 4, 6 or 8.
+    expect(await asked()).toContain("makes each shot 3-15 seconds long");
+    const own = await asked({ clips: { provider: "replicate", id: "google/veo-3.1" } });
+    expect(own).toContain("only makes shots of 4, 6, 8 seconds"); expect(own).not.toContain("3-15 seconds long");
+  });
+
   it("a plan that cannot be stored leaves the project as it was: no shot of it is written", async () => {
     let held!: ReturnType<typeof openLocal>;
     const planned = runPlan("[plan] A dancer on a roof.", async (s) => {

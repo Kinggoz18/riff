@@ -1,5 +1,5 @@
 import { framedLines } from "./framed-lines.js";
-import { arrivingOf,
+import { shotClipModel, arrivingOf,
   CAMERA_PRESETS,
   framedInputs,
   chainIdempotencyKey,
@@ -145,7 +145,7 @@ export async function enqueueChainedShot(opts: {
     return await enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir, log: opts.log,
       ownerId: opts.ownerId,
       body: {
-        ...(quality !== "final" && shot.spec?.model ? { modelOverride: shot.spec.model } : {}),
+        ...(quality !== "final" && shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
         // A shot that picks up from the last frame also carries on the motion: where the shot before ended and how its camera moved.
         prompt: [start?.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId, arrivingOf(shot.spec?.subjects)))].join(" "),
         shotCut: shot.cut,

@@ -1,4 +1,4 @@
-import { comesInPartway, encodeRolePick, endpointForInputs, END_FRAME_KEYS, inputProps, loadRoleModel, videoReferenceRoom, type Shot } from "@riff/core";
+import { comesInPartway, shotClipModel, encodeRolePick, endpointForInputs, END_FRAME_KEYS, inputProps, loadRoleModel, videoReferenceRoom, type Project, type Shot } from "@riff/core";
 import { clientForRole } from "../provider/for-role.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -20,12 +20,12 @@ async function takesFramesOnly(env: Env, key: string): Promise<boolean> {
 }
 
 /**
- * Which shots are asked for on a model that takes frames only: the shot's own model, else the one chosen for the film. No model
+ * Which shots are asked for on a model that takes frames only: the shot's own model, else the film's, else the default. No model
  * is looked up for a film where nobody comes into a shot partway.
  */
-export async function framesOnlyShots(env: Env, shots: readonly Shot[]): Promise<(shot: Shot) => boolean> {
-  const film = env.settings.getModelRoles().videoPreview ?? "";
-  const keyOf = (shot: Shot) => (shot.spec?.model ? encodeRolePick(shot.spec.model.provider, shot.spec.model.id) : film);
+export async function framesOnlyShots(env: Env, shots: readonly Shot[], world: Pick<Project["world"], "models">): Promise<(shot: Shot) => boolean> {
+  const standing = env.settings.getModelRoles().videoPreview ?? "";
+  const keyOf = (shot: Shot) => { const own = shotClipModel(shot, world); return own ? encodeRolePick(own.provider, own.id) : standing; };
   const keys = [...new Set(shots.filter(comesInPartway).map(keyOf))].filter(Boolean);
   const alone = new Set((await Promise.all(keys.map(async (key) => ((await takesFramesOnly(env, key)) ? key : "")))).filter(Boolean));
   return (shot) => alone.has(keyOf(shot));

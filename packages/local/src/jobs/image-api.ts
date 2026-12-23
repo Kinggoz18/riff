@@ -1,6 +1,6 @@
 import { onPickProvider, reachablePick } from "../settings/pick-provider.js";
 import { contextScope, productCheck, projectInputs, attachProjectCast } from "./project-inputs.js";
-import { noRoomHint, referenceRoomLine,
+import { filmPictureModel, noRoomHint, referenceRoomLine,
   assertRosterAllows,
   effectiveOverride,
   parseModelOverride,
@@ -132,6 +132,13 @@ function filledRoles(settings: SettingsStore): ModelRoles {
   return { ...picksForTier("medium"), ...extras };
 }
 
+/** The picture model of the film this picture is made for (a shot's own, or its cast's), where one was chosen for it. */
+async function filmPick(opts: { ownerId: string; body: EnqueueImageBody; settings: SettingsStore; repository: Repository }, role: "image" | "imageEdit") {
+  const of = opts.body.shotId ? opts.body.projectId : opts.body.castSheet?.projectId;
+  const film = of ? await opts.repository.getProject(of) : null;
+  return film?.ownerId === opts.ownerId ? filmPictureModel(film.world, role, opts.settings.getOfferedRoster()) : null;
+}
+
 export async function enqueueImageJob(opts: {
   ownerId: string;
   body: EnqueueImageBody;
@@ -168,7 +175,8 @@ export async function enqueueImageJob(opts: {
   const sourceForOverride = opts.body.reshoot ? await opts.queue.get((await opts.repository.getGeneration(opts.body.reshoot))?.jobId ?? opts.body.reshoot) : null;
   const requested = reachablePick(opts.settings, imageRole,
     parseModelOverride(opts.body.modelOverride) ??
-    (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? parseModelOverride((sourceForOverride.payload as { modelOverride?: unknown }).modelOverride) : null));
+    (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? parseModelOverride((sourceForOverride.payload as { modelOverride?: unknown }).modelOverride) : null) ??
+    await filmPick(opts, imageRole));
   // A model on the service's other provider takes the whole job there: its price, its checks and what follows it.
   const moved = onPickProvider(opts, imageRole, requested);
   if (moved) return await enqueueImageJob(moved);

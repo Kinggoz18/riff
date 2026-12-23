@@ -55,6 +55,9 @@ beforeEach(() => {
   vi.stubGlobal("window", { innerWidth: 1440, location: { href: "http://localhost/planner" }, history: { replaceState: vi.fn() }, addEventListener: (name: string, fn: (event: object) => void) => { const listeners = events.get(name) ?? new Set(); listeners.add(fn); events.set(name, listeners); }, removeEventListener: (name: string, fn: (event: object) => void) => events.get(name)?.delete(fn) });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") { const body = JSON.parse(String(init.body)); if (body.action === "set-plan-options") return Response.json({}); posts.push({ path: url, body }); if (conflict && !body.replace) return Response.json({ message: "Replace the shot list?", hint: "Finished shots stay." }, { status: 409 }); return Response.json({ ok: true }); }
+    // The server's own list of providers: an empty one takes Riff's models, and their names, out of the browser.
+    if (url.includes("/provider-catalog")) return Response.json({ providers: [{ id: "replicate", label: "Replicate", builtIn: true, presets: [] }, { id: "fal", label: "Fal", builtIn: true, presets: [] }] });
+    if (url.endsWith("/api/settings/providers")) return Response.json({ replicate: true, fal: true });
     return Response.json(url.includes("/api/library/audio") ? { items: [] } : data);
   }));
 });
@@ -237,21 +240,42 @@ it("with nothing picked, pictures are for the whole short, as before", async () 
 
 const fixShot = async () => press(view.root.findAllByType("button").find(button => text(button).startsWith("Fix this shot"))!);
 
+const KLING = { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" }, VEO = { provider: "replicate", id: "google/veo-3.1" };
+const filmChoices = () => posts.filter(post => post.body.action === "set-film-models").map(({ body }) => ({ models: body.models, everyShot: body.everyShot }));
+const chip = () => view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith("Quality and models"))!;
+
 it("puts the whole film on one shot's model in one press, and Undo gives each shot its own again", async () => {
-  const own = { provider: "replicate", id: "google/veo-3.1" }, film = { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" };
-  Object.assign(data.shots[0]!, { spec: { model: film, lens: "35mm" } }); Object.assign(data.shots[1]!, { spec: { model: own } });
+  Object.assign(data.shots[0]!, { spec: { model: KLING, lens: "35mm" } }); Object.assign(data.shots[1]!, { spec: { model: VEO } });
   await mount(); await selectedShot(); await fixShot();
-  const models = () => new Map(posts.filter(post => post.body.action === "patch-shot").map(post => [post.body.shotId, (post.body.patch as { spec?: { model?: unknown; lens?: string } }).spec]));
   await click("Use it for every shot");
   await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-  expect(models().get("shot-2")).toEqual({ model: film });
-  // The rest of a shot's settings are left as they were.
-  expect(models().get("shot-1")).toEqual({ model: film, lens: "35mm" });
-  expect(posts.every(post => post.body.action === "patch-shot")).toBe(true);
+  // Kept on the film once, and no shot has one of its own any more.
+  expect(filmChoices()).toEqual([{ models: { clips: KLING }, everyShot: true }]);
   expect(undo.offers.at(-1)!.label).toMatch(/^Every shot is on Kling 4\.5/);
   await act(async () => { undo.offers.at(-1)!.run(); await vi.advanceTimersByTimeAsync(2000); });
-  expect(models().get("shot-2")).toEqual({ model: own });
-  expect(models().get("shot-1")).toEqual({ model: film, lens: "35mm" });
+  expect(filmChoices().at(-1)).toEqual({ models: null, everyShot: undefined });
+  const back = new Map(posts.filter(post => post.body.action === "patch-shot").map(post => [post.body.shotId, (post.body.patch as { spec?: unknown }).spec]));
+  // The rest of a shot's settings are left as they were.
+  expect(back.get("shot-1")).toEqual({ model: KLING, lens: "35mm" }); expect(back.get("shot-2")).toEqual({ model: VEO });
+});
+
+it("says beside Let it rip which model the film is made on: its own choice, else the default", async () => {
+  Object.assign(data, { modelRoles: { videoPreview: "replicate:kwaivgi/kling-v4-flash", image: "replicate:google/nano-banana-2.1" } });
+  await mount(); expect(text(chip())).toMatch(/^Medium · Kling 4\.0 Flash/);
+  await act(async () => view.unmount());
+  Object.assign(data.project.world, { models: { tier: "high", clips: KLING } });
+  await mount(); expect(text(chip())).toMatch(/^High · Kling 4\.5/);
+});
+
+it("reads one model on every shot, from before a film kept its own, as the film's", async () => {
+  Object.assign(data, { modelRoles: { videoPreview: "replicate:kwaivgi/kling-v4-flash", image: "replicate:google/nano-banana-2.1" } });
+  for (const shot of data.shots) Object.assign(shot, { spec: { model: KLING } });
+  await mount(); expect(text(chip())).toMatch(/^High · Kling 4\.5/); await press(chip());
+  expect(text(view.root)).not.toMatch(/keeps? (?:its|their) own model/);
+  await act(async () => view.unmount());
+  // Where only some have one, the film is on the default and the popup counts them.
+  Object.assign(data.shots[1]!, { spec: {} });
+  await mount(); expect(text(chip())).toMatch(/^Medium · Kling 4\.0 Flash/); await press(chip());
 });
 
 it("offers one model for the whole film only where the shots are not on it already", async () => {

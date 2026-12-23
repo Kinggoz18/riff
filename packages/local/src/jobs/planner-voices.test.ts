@@ -68,6 +68,19 @@ async function office(t: ReturnType<typeof setup>) {
 }
 
 describe("every speaker has a voice, and no two share one", () => {
+  it("lists the voices of the speech model picked for a voiceover, not the default one's", async () => {
+    const t = setup();
+    const deps = { settings: t.s.settings, secrets: t.s.secrets };
+    const [standing, other] = [await readSpeechChoices(deps), await readSpeechChoices({ ...deps, model: { provider: "fal", id: "fal-ai/elevenlabs/tts/turbo-v2.5" } })];
+    // The other model was read (it takes a voice by name) and lists none of its own here: the default one's names are not offered for it.
+    expect(other).toMatchObject({ takesVoice: true, typed: true });
+    const names = new Set(standing.voices.map((row) => row.id));
+    expect(names.size).toBeGreaterThan(3);
+    expect(other.voices.filter((row) => names.has(row.id))).toEqual([]);
+    expect(await readSpeechChoices(deps)).toEqual(standing);
+    t.s.db.close();
+  }, 30_000);
+
   it("chooses a voice for each speaker and the narrator from what the speech model offers, and keeps them on the project", async () => {
     const t = setup();
     const { projectId } = await office(t);

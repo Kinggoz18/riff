@@ -66,6 +66,8 @@ export type ProjectWorld = {
   stoppedAt?: string;
   /** Make an end picture for each shot that ends on a pose, from its start picture, when the draft model takes a last frame. On unless the person turned it off where its price is shown: only `false` is saved. */
   endPictures?: boolean;
+  /** The models this film is made on, where the person chose them for it. Absent follows their own default. */
+  models?: import("./planner/film-models.js").FilmModels;
   /** Pictures and drafts wait until the person approves the free animatic of the film as it is now. Off when absent. */
   approveFilm?: boolean;
   /** The film the person approved (`filmKey`). A change to any shot needs a new approval. */

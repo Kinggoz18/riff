@@ -1,4 +1,4 @@
-import { comesInPartway, endPicturesDue, framesShowCast, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -61,7 +61,7 @@ export type RouteAsk = {
   /** The project's picture shape. With `strictOutput` (the person chose it) a model that cannot make it is not a route. */
   aspectRatio?: string;
   strictOutput?: boolean;
-  /** The model the person chose for this shot: it is the route, and nothing is routed in its place. */
+  /** The model the person chose for this shot or its film: it is the route, and nothing is routed in its place. */
   model?: ModelOverride | null;
 };
 
@@ -217,7 +217,7 @@ async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project
     stylePresetId: data.memory?.look.stylePackId ?? null,
     aspectRatio: project.aspectRatio,
     strictOutput: project.aspectSource === "user",
-    ...(shot.spec?.model ? { model: shot.spec.model } : {}),
+    ...(shotClipModel(shot, world) ? { model: shotClipModel(shot, world) } : {}),
   };
 }
 
@@ -228,7 +228,7 @@ async function askFor(env: RouteEnv, shot: Shot, shots: readonly Shot[], project
  */
 async function endPicturesComing(env: RouteEnv, project: Project, shots: readonly Shot[]): Promise<Shot[]> {
   if (project.world.endPictures === false || !shots.some((shot) => comesInPartway(shot) && !shot.endImageAssetId)) return [];
-  const framesOnly = await framesOnlyShots(env, shots);
+  const framesOnly = await framesOnlyShots(env, shots, project.world);
   // In film order, each with the pictures the shots before it will have by then: one that carries on may open on an end picture.
   const pictured = shots.map((shot) => (!shot.startImageAssetId && !shot.spec?.blocking && (shot.index === 0 || shot.cut === "hard") ? { ...shot, startImageAssetId: PLANNED } : shot));
   for (const [i, shot] of pictured.entries()) if (endPicturesDue(pictured, { framesOnly }).includes(shot)) pictured[i] = { ...shot, endImageAssetId: PLANNED };

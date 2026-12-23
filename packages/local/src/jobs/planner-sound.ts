@@ -1,3 +1,4 @@
+import { rolesWithPick } from "../settings/pick-provider.js";
 import { assertEditSteps } from "./edit-api.js";
 import {
   musicBrief,
@@ -625,8 +626,8 @@ export function forgetSpeechChoices(): void { voiceCache.clear(); }
  * The voices on offer for the speech model, cached for five minutes: its schema's own list, else its playbook's named
  * set, else none (a name is typed). Empty when the model cannot be read.
  */
-export async function readSpeechChoices(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<SpeechChoices> {
-  const roles = opts.settings.getModelRoles();
+export async function readSpeechChoices(opts: { settings: SettingsStore; secrets: SecretBox; /** A speech model picked for one voiceover: its own voices. */ model?: unknown }): Promise<SpeechChoices> {
+  const { roles } = rolesWithPick(opts.settings, "speech", opts.model);
   const key = String(roles.speech ?? "");
   const hit = voiceCache.get(key);
   if (hit && Date.now() - hit.at < 300_000) return hit.choices;

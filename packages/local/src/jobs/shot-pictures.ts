@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -440,7 +440,8 @@ export function alternateImagePick(current: string | undefined, roster: ModelRos
 
 /** Two pictures for one hard cut, each from a different image model, so the person can pick. Both are takes; neither is used until chosen. */
 export async function enqueueShotPictureModels(opts: PictureOpts & { shotId: string }) {
-  const current = opts.settings.getModelRoles().image ?? picksForTier("medium").image;
+  const film = (await ownedShot(opts.repository, opts.ownerId, opts.shotId)).project.world.models?.pictures;
+  const current = film ? overrideRoleValue(film) : opts.settings.getModelRoles().image ?? picksForTier("medium").image;
   const other = alternateImagePick(current, opts.settings.getModelRoster());
   const first = current ? parseRolePick(current) : null;
   const second = other ? parseRolePick(other) : null;
@@ -527,7 +528,7 @@ export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: s
   // With end pictures on, once every start picture is made, the shots that land on a pose get theirs.
   if (!missing.length && project.world.endPictures !== false && opts.endsTakeLastFrame) {
     const lastFrames = Object.assign({}, ...await Promise.all(shots.filter(comesInPartway).map((shot) => lastFrameBefore(opts.repository, shot, shots)))) as LastFrames;
-    const ends = endPicturesDue(shots, { framesOnly: await framesOnlyShots(opts, shots), lastFrames }).filter((shot) => chosen(shot) && !going.has(shot.id));
+    const ends = endPicturesDue(shots, { framesOnly: await framesOnlyShots(opts, shots, project.world), lastFrames }).filter((shot) => chosen(shot) && !going.has(shot.id));
     if (ends.length) { const jobs = []; for (const shot of ends) jobs.push(await enqueueEndPicture({ ...opts, shotId: shot.id })); return jobs; }
   }
   if (!missing.length) throw invalidInput(only ? "Every chosen shot has its picture." : "Every hard cut has a picture.", "");
@@ -653,6 +654,22 @@ export async function draftTakesLastFrame(opts: { settings: SettingsStore; secre
   } catch {
     return false;
   }
+}
+
+/**
+ * The models a film is made on, chosen beside Let it rip; null follows the person's default again. Only a model offered here for
+ * that work is kept. `everyShot` also takes back the models single shots were given, so the whole film is on this one.
+ */
+export async function setFilmModels(opts: { ownerId: string; projectId?: string; models: unknown; everyShot?: boolean; settings: SettingsStore; repository: Repository; clock?: Clock }) {
+  const project = await ensurePlannerProject({ ownerId: opts.ownerId, projectId: opts.projectId, repository: opts.repository, clock: opts.clock });
+  const models = parseFilmModels(opts.models);
+  const roster = opts.settings.getOfferedRoster();
+  if (models?.clips) assertRosterAllows(roster, "videoPreview", overrideRoleValue(models.clips));
+  if (models?.pictures) assertRosterAllows(roster, "image", overrideRoleValue(models.pictures));
+  const now = iso((opts.clock ?? systemClock).now());
+  if (opts.everyShot) for (const shot of await projectShots(opts.repository, project.id)) if (shot.spec?.model) { const { model: _own, ...spec } = shot.spec; await opts.repository.updateShot(shot.id, { spec: spec as never, updatedAt: now }); }
+  const { models: _was, ...rest } = project.world;
+  return opts.repository.saveProject({ ...project, world: { ...rest, ...(models ? { models } : {}) }, updatedAt: now });
 }
 
 /** End pictures on or off for the short, switched where their price is shown. On unless turned off. */

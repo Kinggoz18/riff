@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { editIdempotencyKey, JOB_CONCURRENCY, picksForTier, type EditPayload, type EditResult, type ProviderClient } from "@riff/core";
+import { editIdempotencyKey, JOB_CONCURRENCY, parseRolePick, picksForTier, type EditPayload, type EditResult, type ProviderClient } from "@riff/core";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
-import { enqueueEditJob } from "../../jobs/edit-api.js";
+import { enqueueEditJob, readEditChoices } from "../../jobs/edit-api.js";
 import { resolveFfmpeg } from "../../ffmpeg/bin.js";
 import { resetWorkerForTests } from "../loop.js";
 import { clearHandlers } from "../registry.js";
@@ -66,6 +66,39 @@ async function setup(extra: { schemas?: Record<string, unknown>; inputs?: Record
 }
 
 describe("generative edits", () => {
+  it("an edit runs on the model picked for it, is described by that model, and the next one is back on the default", async () => {
+    const { s, clip, run } = await setup();
+    await clip("ast_a");
+    const OMNI = { provider: "replicate", id: "google/gemini-omni-1.2-flash" }, TURBO = { provider: "replicate", id: "elevenlabs/turbo-v2.5" };
+    const extend = { op: "extend", assetId: "ast_a", seconds: 4 };
+    const standing = parseRolePick(picksForTier("medium").videoEdit!)!;
+    expect((await run({ ...extend, modelOverride: OMNI })).job.payload).toMatchObject(({ provider: OMNI.provider, modelId: OMNI.id }));
+    expect((await run(extend)).job.payload).toMatchObject({ provider: standing.provider, modelId: standing.id });
+    expect((await run({ op: "speech", text: "Good morning.", consent: true, modelOverride: TURBO })).job.payload).toMatchObject({ modelId: TURBO.id });
+    // What the form says of an edit is about the same model: its clip lengths, its voices.
+    const deps = { settings: s.settings, secrets: s.secrets };
+    const UPSCALER = { provider: "replicate", id: "bytedance/video-upscaler" };
+    const own = await readEditChoices({ ...deps, pick: { op: "upscale", model: UPSCALER } }), plain = await readEditChoices(deps);
+    expect(own.clips.upscale?.model).toBeTruthy();
+    expect(own.clips.upscale?.model).not.toBe(plain.clips.upscale?.model);
+    expect(own.standing).toEqual(plain.standing);
+    expect(plain.standing.extend).toBe(picksForTier("medium").videoEdit);
+    // A shot's end or hold is made here, with no model to pick.
+    expect((await run({ op: "fix", fixKind: "cut", assetId: "ast_a", region: { x: 0, y: 0, w: 1, h: 1 }, startMs: 1000, modelOverride: OMNI })).job.payload.modelId).not.toBe(OMNI.id);
+    s.db.close();
+  }, 60_000);
+
+  it("a model that is not offered for that edit is refused, for the run and for what the form says", async () => {
+    const { s, clip, run } = await setup();
+    await clip("ast_a");
+    s.settings.set("modelRoster", { roles: { videoEdit: ["replicate:kwaivgi/kling-o1"] } });
+    const modelOverride = { provider: "replicate", id: "google/gemini-omni-1.2-flash" };
+    await expect(run({ op: "extend", assetId: "ast_a", seconds: 4, modelOverride })).rejects.toThrow(/isn't available here/);
+    await expect(readEditChoices({ settings: s.settings, secrets: s.secrets, pick: { op: "extend", model: modelOverride } })).rejects.toThrow(/isn't available here/);
+    expect((await s.jobQueue.list({ ownerId: "local", kind: ["edit"] })).items).toHaveLength(0);
+    s.db.close();
+  }, 60_000);
+
   it("fix an area, extend, bridge, reframe and lip sync each save one new clip and charge once", async () => {
     const { s, clip, sound, run } = await setup();
     await clip("ast_a"); await clip("ast_b"); await sound("ast_voice");

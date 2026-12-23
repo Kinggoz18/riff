@@ -422,6 +422,7 @@ export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, script
 export { clipText } from "./planner/clip.js";
 export { clipDroppable, directionLine } from "./jobs/clip-fit.js";
 export { learnPictureLimit, learnedEndFrameRoom, forgetLearnedLimits, END_FRAME_PICTURES_HINT } from "./provider/learned-limits.js";
+export { filmPictureModel, parseFilmModels, shotClipModel, type FilmModels } from "./planner/film-models.js";
 export { comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type FirstFrame, type LastFrames } from "./planner/end-picture.js";
 export { framesShowCast, openingCast, sharedSpots, withSpotsApart, withoutFigures, withEmptyOpening, openingCastLine, NOBODY_YET_LINE } from "./planner/open.js";
 export { CAST_LINE } from "./planner/names.js";

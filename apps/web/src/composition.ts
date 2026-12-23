@@ -1,5 +1,5 @@
 import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, SignUpChoices, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { endPicturesDue, isBlockedShot, readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
+import { EDIT_OPS, EDIT_ROLE, endPicturesDue, isBlockedShot, readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { recastPick, recastLengthIssue, RECAST_TRIM_IN_EDITOR_HINT } from "@riff/core";
@@ -534,7 +534,8 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   // A signed-in person's price follows their own Models level and Quality; a guest's follows the service's defaults.
   if (user !== GUEST) s = await servicesFor(user);
   // A picked model is priced where it runs, as the job will be: on its own provider, or on the other while that one is down.
-  const pickRole = video ? role : query.imageTask === "edit" ? "imageEdit" : "image";
+  const editRole = query.kind === "edit" ? EDIT_ROLE[EDIT_OPS.find((op) => op === query.op) ?? "fix"] : null;
+  const pickRole = video ? role : editRole ?? (query.imageTask === "edit" ? "imageEdit" : "image");
   ownPick = rt.reachablePick(s.settings, pickRole, ownPick) as typeof ownPick;
   const there = rt.otherProviderFor(s.settings, pickRole, ownPick);
   if (there) s = { ...s, settings: s.settings.onProvider(there) };
@@ -558,7 +559,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
     ownPick = planned.override; layoutNote = planned.note;
   }
   const imageRole = query.imageTask === "edit" ? "imageEdit" : "image";
-  const picked = withModelOverride(settingsRoles, video ? role : imageRole, ownPick);
+  const picked = withModelOverride(settingsRoles, video ? role : editRole ?? imageRole, ownPick);
   // A Planner draft's "up to" counts its HD on the model the shot is finished on, not the default one.
   const roles = role === "videoPreview" && query.finalModel ? { ...picked, videoFinal: query.finalModel } : picked;
   if (!video || !roles[role]) {
@@ -570,7 +571,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
       const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, resolution, hasReferences: query.hasReferences || Boolean(query.references?.length) }, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
       return { ...estimate, review: { output, model: output.model.id, aspectRatio: query.aspectRatio ?? "16:9", resolution, durationSec: 0, faceNote: null, settingsNote: null } };
     }
-    return rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query });
+    return rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query, ...(editRole && ownPick ? { roles } : {}) });
   }
   if (query.shotIds?.length) {
     const quotes: import("@riff/core").Estimate[] = [];
@@ -1211,7 +1212,7 @@ export async function readPlanner(_groupId?: string, projectId?: string) {
   const effects = await rt.effectsStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
   const musicBed = await rt.musicStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
   const lipSync = await rt.lipSyncStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
-  const planSound = { ...sound, inputs: rt.formatInputs(project.world), voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceCharacters: voice.missing.reduce((sum, line) => sum + line.text.length, 0), voiceWords: voice.words, voiceDefaults: voice.defaults, makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"), voices: await rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced, effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures: project.world.endPictures !== false, endPicturesDue: project.world.endPictures !== false && await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: draftModelOf(shots) }) ? endPicturesDue(shots, { framesOnly: await rt.framesOnlyShots({ settings: s.settings, secrets: s.secrets }, shots), lastFrames: lastAssetId }).map((shot) => shot.id) : [] };
+  const planSound = { ...sound, inputs: rt.formatInputs(project.world), voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceCharacters: voice.missing.reduce((sum, line) => sum + line.text.length, 0), voiceWords: voice.words, voiceDefaults: voice.defaults, makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"), voices: await rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced, effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures: project.world.endPictures !== false, endPicturesDue: project.world.endPictures !== false && await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: draftModelOf(shots) }) ? endPicturesDue(shots, { framesOnly: await rt.framesOnlyShots({ settings: s.settings, secrets: s.secrets }, shots, project.world), lastFrames: lastAssetId }).map((shot) => shot.id) : [] };
   return { project, projects, shots, routing, recipes, sound: planSound, jobs: await Promise.all(jobs.items.map(async job => { const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256; return { ...job, approved: !!sha && await s.qa.takeApproved(job.id, sha) }; })), modelRoles: snap.modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"), budget: { ...snap.budget, projectCallsUsed: await s.ledger.openCount({ projectId: project.id, kind: "call" }) }, spent: await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: listed.items.map(job => job.id) }), lastAssetId, film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) } };
 }
 
@@ -1497,6 +1498,7 @@ async function runPlannerStep(body: {
   if (action === "missing-pictures") return { items: await rt.enqueueMissingPictures({ ...pictureOpts, projectId, ...(pictureScope?.kind === "shots" ? { shotIds: pictureScope.shotIds } : {}), endsTakeLastFrame: await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: projectId ? draftModelOf(await allShots(s.repository, projectId)) : null }) }) };
   if (action === "end-picture") return rt.enqueueEndPicture({ ...pictureOpts, shotId });
   if (action === "set-end-pictures") return rt.setEndPictures({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
+  if (action === "set-film-models") return rt.setFilmModels({ ownerId: user.id, projectId, models: (body as { models?: unknown }).models, everyShot: (body as { everyShot?: unknown }).everyShot === true, settings: s.settings, repository: s.repository });
   if (action === "cast-pictures") return { items: await rt.enqueueCastSheets({ ...pictureOpts, projectId, castIds: Array.isArray((body as { castIds?: unknown }).castIds) ? ((body as { castIds: unknown[] }).castIds).filter((id): id is string => typeof id === "string") : undefined }) };
   if (action === "approve-film") return rt.approvePlannerFilm({ ownerId: user.id, projectId, repository: s.repository });
   if (action === "set-approve-film") return rt.setApproveFilm({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
@@ -2420,10 +2422,10 @@ export async function readProjectContext(projectId: string) {
 }
 
 /** Extend lengths and Reframe shapes the Video edit model lists; nulls when it lists none. */
-export async function readEditChoiceList(): Promise<{ seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<import("@riff/core").EditOp, import("@riff/core").EditTextLimit>> }> {
+export async function readEditChoiceList(pick: { op: import("@riff/core").EditOp; model: unknown } | null = null): Promise<Awaited<ReturnType<LocalRuntime["readEditChoices"]>>> {
   const rt = await runtime();
   const s = await ownServices();
-  return rt.readEditChoices({ settings: s.settings, secrets: s.secrets });
+  return rt.readEditChoices({ settings: s.settings, secrets: s.secrets, pick });
 }
 
 /** What the Improve sheet may offer for the Video edit model: a real mask or only words, and the words and clip length it takes. */
@@ -2489,10 +2491,10 @@ async function keepVoiceOfTake(jobId: string) {
   } catch { /* as above */ }
 }
 
-export async function readSpeechVoiceChoices(): Promise<{ items: string[]; typed: boolean }> {
+export async function readSpeechVoiceChoices(model: unknown = null): Promise<{ items: string[]; typed: boolean }> {
   const rt = await runtime();
   const s = await ownServices();
-  const choices = await rt.readSpeechChoices({ settings: s.settings, secrets: s.secrets });
+  const choices = await rt.readSpeechChoices({ settings: s.settings, secrets: s.secrets, model });
   return { items: choices.voices.map(voice => voice.id).slice(0, 60), typed: choices.typed };
 }
 

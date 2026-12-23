@@ -26,7 +26,8 @@ import { FieldLabel } from "@/ui/fields";
 import { LockGlyph, Select, type SelectOption } from "@/ui/select";
 import { freeGenerationsLeft, useFreeGenerations, useModelLock, usesFreeGeneration } from "@/ui/model-access";
 
-export type OverrideRole = Extract<ModelRole, "videoPreview" | "image" | "imageEdit">;
+/** Work whose model a person can choose for one job: a clip or a picture, and what the Editor's edits use. */
+export type OverrideRole = Extract<ModelRole, "videoPreview" | "image" | "imageEdit" | "videoEdit" | "upscale" | "sfx" | "speech" | "lipSync">;
 type Saved = Record<ProviderKind, boolean>;
 
 const DEFAULT = "default";
@@ -136,6 +137,22 @@ export function useOpenModels(role: OverrideRole, settingsPick: string, value: M
   return { saved, lock, models, open, listFor };
 }
 
+/** What someone without credit is told under a model list: what is locked, what is still free, and where to add credit. */
+export function LockedModels({ role, lock }: { role: OverrideRole; lock: NonNullable<ReturnType<typeof useModelLock>> }) {
+  return <>
+    <p className="create-model-lock text-xs text-muted" data-free-generations="">
+      {role === "videoPreview"
+        ? <><LockGlyph decorative /> Video models locked · </>
+        : lock.freeLeft > 0
+          ? <>{freeGenerationsLeft(lock.freeLeft)} · <LockGlyph decorative /> other models locked · </>
+          : <>{freeGenerationsLeft(0)} · </>}
+      <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a>
+      {role !== "videoPreview" && lock.freeLeft <= 0 ? " to keep making images" : ""}
+    </p>
+    <TipLine tipKey="plan-locked-model" className="eng-lock-note" />
+  </>;
+}
+
 /**
  * Quality and model for this job only; Settings are not touched. Quality chooses the tier, and the Model list holds only that
  * tier's models, so a person sets how much a job may cost first and then picks among models of that cost. Without a pick
@@ -146,6 +163,7 @@ export function ModelControls({
   settingsPick,
   value,
   disabled,
+  standingLabel = "Settings default",
   onChange,
 }: {
   role: OverrideRole;
@@ -153,6 +171,8 @@ export function ModelControls({
   settingsPick: string;
   value: ModelOverride | null;
   disabled?: boolean;
+  /** What following `settingsPick` is called: a shot follows its film. */
+  standingLabel?: string;
   onChange: (next: ModelOverride | null) => void;
 }) {
   const [chosenTier, setChosenTier] = useState<QualityTier | null>(null);
@@ -163,7 +183,7 @@ export function ModelControls({
   if (!saved || models.length === 0) return null;
   const settingsInTier = !tier || modelTiers(role, settingsPick).includes(tier);
   const modelOptions: SelectOption[] = [
-    ...(settingsInTier ? [{ value: DEFAULT, label: "Settings default", disabled: !open(settingsPick) }] : []),
+    ...(settingsInTier ? [{ value: DEFAULT, label: standingLabel, disabled: !open(settingsPick) }] : []),
     ...models.map((row) => ({ ...row, disabled: !open(row.value) })),
     ...(value && !models.some((row) => row.value === chosen) ? [{ value: chosen, label: modelLabel(deployment, value), disabled: !open(chosen) }] : []),
   ];
@@ -214,18 +234,7 @@ export function ModelControls({
           }}
         />
       </div>
-      {lock ? (
-        <p className="create-model-lock text-xs text-muted" data-free-generations="">
-          {role === "videoPreview"
-            ? <><LockGlyph decorative /> Video models locked · </>
-            : lock.freeLeft > 0
-              ? <>{freeGenerationsLeft(lock.freeLeft)} · <LockGlyph decorative /> other models locked · </>
-              : <>{freeGenerationsLeft(0)} · </>}
-          <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a>
-          {role !== "videoPreview" && lock.freeLeft <= 0 ? " to keep making images" : ""}
-        </p>
-      ) : null}
-      {lock ? <TipLine tipKey="plan-locked-model" className="eng-lock-note" /> : null}
+      {lock ? <LockedModels role={role} lock={lock} /> : null}
     </div>
   );
 }

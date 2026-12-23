@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { arrivingOf, withEmptyOpening,
+import { shotClipModel, arrivingOf, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -193,7 +193,7 @@ export function formatInputs(world: import("@riff/core").Project["world"]): { pr
 export function carriedWorld(world: import("@riff/core").Project["world"]): import("@riff/core").Project["world"] {
   const copy = structuredClone(world);
   const memory = copy.memory ? { ...copy.memory, revision: 0 } : undefined;
-  return { ...emptyWorld(), scene: copy.scene, format: copy.format, ...(copy.genre ? { genre: copy.genre } : {}), ...(copy.defaults ? { defaults: copy.defaults } : {}), ...(copy.sceneNotes ? { sceneNotes: copy.sceneNotes } : {}), ...(memory ? { memory } : {}), ...(copy.sound ? { sound: copy.sound } : {}) };
+  return { ...emptyWorld(), scene: copy.scene, format: copy.format, ...(copy.genre ? { genre: copy.genre } : {}), ...(copy.defaults ? { defaults: copy.defaults } : {}), ...(copy.sceneNotes ? { sceneNotes: copy.sceneNotes } : {}), ...(memory ? { memory } : {}), ...(copy.sound ? { sound: copy.sound } : {}), ...(copy.models ? { models: copy.models } : {}) };
 }
 
 export async function enqueuePlanJob(opts: {
@@ -469,7 +469,7 @@ async function enqueueShotAt(opts: ShotRunOpts, index: number, inherited?: impor
       prompt: [words, ...(await framedLines(opts.repository, uses, start, sequence.stylePresetId, group ? null : arrivingOf(shot.spec?.subjects)))].join(" "),
       shotCut: shot.cut,
       // The model the person chose for this shot, when they chose one: it stands, and nothing is routed in its place.
-      ...(shot.spec?.model ? { modelOverride: shot.spec.model } : {}),
+      ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
       spec: sentSpec(shot, project.aspectRatio),
       // A blocked shot sends its saved scene as the layout; the scene sets length, shape and camera. A run sends its joined scene.
       ...(group ? { layout: { sceneSpec: group.scene, presetId: null }, shotGroup: { shotIds: group.shotIds, trims: group.trims } } : shot.spec?.blocking ? { layout: { presetId: shot.cameraPresetId } } : {}),
@@ -908,7 +908,7 @@ export async function enqueueReshootShot(opts: {
     body: {
       prompt,
       shotCut: previousCut,
-      ...(shot.spec?.model ? { modelOverride: shot.spec.model } : {}),
+      ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
       spec: sentSpec(shot, project.aspectRatio),
       // A blocked shot sends its saved scene as the layout; the scene sets length, shape and camera.
       ...(shot.spec?.blocking ? { layout: { presetId: shot.cameraPresetId } } : {}),

@@ -1,4 +1,6 @@
+import { onPickProvider, reachablePick, rolesWithPick } from "../settings/pick-provider.js";
 import {
+  EDIT_OPS, parseModelOverride,
   assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
   isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, rosterModels, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
@@ -76,7 +78,11 @@ export async function enqueueEditJob(opts: {
   if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
   const draft = assertEditPayload({ ...opts.body, provider: "replicate", modelId: "pending" });
   const role = EDIT_ROLE[draft.op];
-  const roles = opts.settings.getModelRoles();
+  // A model picked for this edit alone. On the service's other provider, the whole job goes there: its price, checks and result.
+  const own = draft.fixKind ? null : opts.body.modelOverride;
+  const moved = onPickProvider(opts, role, reachablePick(opts.settings, role, parseModelOverride(own)));
+  if (moved) return enqueueEditJob(moved);
+  const { roles } = rolesWithPick(opts.settings, role, own);
   // A cut or a hold needs no model and no key. Re-made seconds use the take's own model. Everything else uses its role.
   const local = isLocalFix(draft);
   let pick: RolePick;
@@ -89,14 +95,14 @@ export async function enqueueEditJob(opts: {
     // A model its provider has retired is replaced by one that does the same job, found by what its schema takes and returns.
     pick = draft.fixKind === "motion" ? (set as RolePick) : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind), offered: rosterModels(opts.settings.getModelRoster(), role) })).pick;
   }
-  const own = async (id: string | null) => {
+  const mine = async (id: string | null) => {
     if (!id) return null;
     const asset = await opts.repository.getAsset(id);
     if (!asset || asset.ownerId !== opts.ownerId) throw invalidInput("That media was not found.", "Choose it again.");
     return asset;
   };
-  const source = await own(draft.assetId);
-  await own(draft.secondAssetId);
+  const source = await mine(draft.assetId);
+  await mine(draft.secondAssetId);
   // A part of the clip goes in place of the whole: it is what the model is checked against and what is priced.
   const clipSec = source?.durationSec ?? 0;
   const partSec = editPartSec(draft, clipSec);
@@ -129,18 +135,22 @@ const WORDED_OPS: readonly EditOp[] = ["fix", "extend", "bridge", "reframe", "sf
 /** What the Editor's sheet reads from the models set for its edits: Extend lengths, Reframe shapes, and each edit's word limit. */
 export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, EditTextLimit>>;
   /** The clip lengths each edit's model takes, so the sheet asks for a part before a clip it cannot take is sent. */
-  clips: Partial<Record<EditOp, EditClipLimit & { model: string }>> };
+  clips: Partial<Record<EditOp, EditClipLimit & { model: string }>>;
+  /** The model each edit runs on until another is picked, as `provider:id`. */
+  standing: Partial<Record<EditOp, string>> };
 
 /**
  * Extend lengths and Reframe shapes the Video edit model lists (nulls when it lists none), and the words each edit can take
  * from the model set for it (`editTextLimit`), read from their live schemas; a model that cannot be read gives Riff's own limit.
+ * With `pick`, the edit's own choices are those of the model picked for it.
  */
-export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox }): Promise<EditSheetChoices> {
-  const roles = opts.settings.getModelRoles();
+export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox; pick?: { op: EditOp; model: unknown } | null }): Promise<EditSheetChoices> {
+  const standing = Object.fromEntries(EDIT_OPS.map((op) => [op, opts.settings.getModelRoles()[EDIT_ROLE[op]]]).filter(([, value]) => value)) as EditSheetChoices["standing"];
+  const { roles } = opts.pick ? rolesWithPick(opts.settings, EDIT_ROLE[opts.pick.op], opts.pick.model) : { roles: opts.settings.getModelRoles() };
   const ops = [...new Set([...WORDED_OPS, ...PART_OPS])];
   const key = ops.map((op) => String(roles[EDIT_ROLE[op]] ?? "")).join("|");
   const hit = choiceCache.get(key);
-  if (hit && Date.now() - hit.at < 300_000) return hit.choices;
+  if (hit && Date.now() - hit.at < 300_000) return { ...hit.choices, standing };
   const modelFor = async (op: EditOp) => {
     try {
       const { client, pick } = clientForRole({ roles, role: EDIT_ROLE[op], getKey: (kind) => opts.secrets.getText(kind) });
@@ -154,7 +164,7 @@ export async function readEditChoices(opts: { settings: SettingsStore; secrets: 
   for (const op of WORDED_OPS) { const limit = editTextLimit(op, schemaOf(op)); if (limit) limits[op] = limit; }
   const clips: EditSheetChoices["clips"] = {};
   for (const op of PART_OPS) { const got = models.get(EDIT_ROLE[op]); if (got) clips[op] = { ...editClipLimit(got.model, op), model: got.name }; }
-  const choices: EditSheetChoices = { ...editChoices(schemaOf("extend")), limits, clips };
+  const choices: EditSheetChoices = { ...editChoices(schemaOf("extend")), limits, clips, standing };
   choiceCache.set(key, { at: Date.now(), choices });
   return choices;
 }

@@ -565,7 +565,7 @@ export { SettingsPreferences } from "./settings/preferences.js";
 export { readPersonChoices } from "./settings/person-choices.js";
 export { runWithChoices, scopedChoices, scopedProvider, setActiveProvider, stampChoices, watchActiveProvider } from "./settings/choice-scope.js";
 import { watchProviders } from "./settings/pick-provider.js";
-export { onPickProvider, otherProviderFor, reachablePick, watchProviders } from "./settings/pick-provider.js";
+export { onPickProvider, otherProviderFor, reachablePick, rolesWithPick, watchProviders } from "./settings/pick-provider.js";
 export { ownRepository, runAsOwner, scopedOwner } from "./own-repository.js";
 export { providerReportsVerifiable, verifyReplicateWebhook, type ProviderEventSecrets } from "./provider/provider-events.js";
 export { buildStorage as buildSettingsStorage };
@@ -639,7 +639,7 @@ export {
   formatInputs,
 } from "./jobs/plan-api.js";
 export { addPlannerShot, duplicatePlannerProject, renamePlannerProject, duplicatePlannerShot, removePlannerShot, movePlannerShot, setPlannerDefaults, checkShotPatch } from "./jobs/shot-authoring.js";
-export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, draftTakesLastFrame, setEndPictures } from "./jobs/shot-pictures.js";
+export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, draftTakesLastFrame, setEndPictures, setFilmModels } from "./jobs/shot-pictures.js";
 export { framesOnlyShots } from "./jobs/end-pictures.js";
 export { cutShortChains, enqueueChainedShot, enqueueResumeShot, type WaitingShot } from "./jobs/chain-api.js";
 export { stopPlannerWork } from "./jobs/stop-work.js";

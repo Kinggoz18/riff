@@ -1,13 +1,15 @@
 "use client";
 
 import { PromptCount } from "@/ui/prompt-count";
-import { EDIT_LABELS, EDIT_OPS, EDIT_RESULT, EXTEND_SECONDS_FALLBACK, PART_OPS, VOICE_CONSENT_LINE, type EditOp, type EditRegion, type EditTextLimit } from "@riff/core";
+import { EDIT_LABELS, EDIT_OPS, EDIT_ROLE, overrideRoleValue, type ModelOverride, type QualityTier, EDIT_RESULT, EXTEND_SECONDS_FALLBACK, PART_OPS, VOICE_CONSENT_LINE, type EditOp, type EditRegion, type EditTextLimit } from "@riff/core";
 import { defaultPart, partProblem, PartFields, type EditPart, type PartLimit } from "./edit-part";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Sheet } from "@/ui/dialog";
 import { FieldLabel } from "@/ui/fields";
 import { PriceLine } from "@/ui/price-line";
 import { Select } from "@/ui/select";
+import { QualityModels } from "@/ui/generate/quality-models";
+import type { OverrideRole } from "@/ui/generate/model-controls";
 import { useEstimate } from "@/ui/use-estimate";
 import { getJson } from "@/settings/api";
 import { AreaBox, AreaControls, useMarkedArea } from "@/ui/improve/marked-area";
@@ -15,7 +17,7 @@ import { WORK_LIMIT } from "./clip-work";
 import type { EditorMediaView, EditorShotView } from "./types";
 
 /** What the sheet reads from the models set for its edits (`/api/editor/edit-choices`). */
-type EditSheetChoices = { seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<EditOp, EditTextLimit>>; clips?: Partial<Record<EditOp, PartLimit>> };
+type EditSheetChoices = { seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<EditOp, EditTextLimit>>; clips?: Partial<Record<EditOp, PartLimit>>; standing?: Partial<Record<EditOp, string>> };
 
 type Phase = { name: "pick" } | { name: "form"; op: EditOp } | { name: "failed"; message: string };
 
@@ -57,30 +59,41 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   const [prompt, setPrompt] = useState("");
   const [text, setText] = useState("");
   const [voice, setVoice] = useState("");
+  const op = phase.name === "form" ? phase.op : null;
+  // The model picked for each kind of edit, kept until the Editor is left; with none it runs on the one set in Settings.
+  const [picks, setPicks] = useState<Partial<Record<EditOp, { model: ModelOverride | null; tier: QualityTier | null }>>>({});
+  const picked = op ? picks[op]?.model ?? null : null;
+  const pickedValue = picked ? overrideRoleValue(picked) : "";
   // The speech model's own voices, as Planner lists them for the cast. None listed means the model's default voice.
   const [voices, setVoices] = useState<string[]>([]);
+  const speechModel = op === "speech" ? pickedValue : "";
   useEffect(() => {
     if (!open) return;
     let live = true;
-    void getJson<{ items: string[] }>("/api/planner/voices").then(got => { if (live && got.ok) setVoices(got.data.items); });
+    void getJson<{ items: string[] }>(`/api/planner/voices${speechModel ? `?model=${encodeURIComponent(speechModel)}` : ""}`).then(got => {
+      if (!live || !got.ok) return;
+      setVoices(got.data.items);
+      // A voice of the model before is not one of this one's.
+      setVoice(current => got.data.items.includes(current) ? current : "");
+    });
     return () => { live = false; };
-  }, [open]);
+  }, [open, speechModel]);
   // Extend lengths and Reframe shapes the edit model lists, the app's own choices when it lists none, and the words each
-  // edit's model takes.
+  // edit's model takes: those of the picked model once one is picked.
   const [choices, setChoices] = useState<EditSheetChoices>({ seconds: null, aspects: null, limits: {}, clips: {} });
+  const asked = op && pickedValue ? `?op=${op}&model=${encodeURIComponent(pickedValue)}` : "";
   useEffect(() => {
     if (!open) return;
     let live = true;
-    void getJson<EditSheetChoices>("/api/editor/edit-choices").then(got => { if (live && got.ok) setChoices(got.data); });
+    void getJson<EditSheetChoices>(`/api/editor/edit-choices${asked}`).then(got => { if (live && got.ok) setChoices(got.data); });
     return () => { live = false; };
-  }, [open]);
+  }, [open, asked]);
   const [consent, setConsent] = useState(false);
   const [seconds, setSeconds] = useState("4");
   const [aspect, setAspect] = useState("9:16");
   const [second, setSecond] = useState("");
   const [soundId, setSoundId] = useState("");
   const [sending, setSending] = useState(false);
-  const op = phase.name === "form" ? phase.op : null;
   const { box, setBox, stage, handlers, nudge } = useMarkedArea(op === "fix");
   // The clip's own shape once it loads, so the box lands where it was drawn even when the clip differs from the edit.
   const [shape, setShape] = useState<{ assetId: string; aspect: number } | null>(null);
@@ -104,7 +117,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   const workedMs = partOp && part ? part.endMs - part.startMs : clip?.durationMs ?? 4000;
   // A voice billed by the character is priced on the words' length once the person leaves the box, never per keystroke.
   const [quotedChars, setQuotedChars] = useState(0);
-  const estimate = useEstimate(op ? { kind: "edit", op, durationSec: op === "extend" ? extendValue : Math.max(1, Math.round(workedMs / 1000)), ...(op === "speech" && quotedChars ? { characters: quotedChars } : {}) } : null);
+  const estimate = useEstimate(op ? { kind: "edit", op, ...(picked ? { modelOverride: picked } : {}), durationSec: op === "extend" ? extendValue : Math.max(1, Math.round(workedMs / 1000)), ...(op === "speech" && quotedChars ? { characters: quotedChars } : {}) } : null);
 
   // A closed sheet starts over at the list next time, with empty words: a draft lasts only while the sheet is open.
   useEffect(() => { if (!open) { setPhase({ name: "pick" }); setPrompt(""); setText(""); setQuotedChars(0); } }, [open]);
@@ -114,7 +127,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   function build(): Record<string, unknown> | null {
     if (!op) return null;
     return {
-      op, assetId: op === "speech" ? null : clip?.assetId ?? null, name: op === "speech" ? "" : clip?.title ?? "", prompt, text, voiceId: voice, consent,
+      op, assetId: op === "speech" ? null : clip?.assetId ?? null, name: op === "speech" ? "" : clip?.title ?? "", prompt, text, voiceId: voice, consent, ...(picked ? { modelOverride: picked } : {}),
       ...(op === "fix" && box ? { region: box } : {}),
       ...(op === "extend" ? { seconds: extendValue } : {}),
       ...(op === "bridge" ? { secondAssetId: second } : {}),
@@ -186,6 +199,8 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
               {voices.length ? <div><FieldLabel htmlFor="edit-voice">Voice</FieldLabel><Select id="edit-voice" value={voice} emptyLabel="Default voice" options={[{ value: "", label: "Default voice" }, ...voices.map(id => ({ value: id, label: id.replace(/_/g, " ") }))]} onChange={setVoice} /></div> : null}
             </> : null}
             {op === "speech" || op === "lipsync" ? <label className="harness-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> {VOICE_CONSENT_LINE}</label> : null}
+            {choices.standing?.[op] ? <QualityModels key={op} id="edit" rows={[{ role: EDIT_ROLE[op] as OverrideRole, label: "Model", standing: choices.standing[op]!, value: picked }]} tier={picks[op]?.tier ?? null} disabled={sending}
+              onChange={(next, tier) => setPicks(current => ({ ...current, [op]: { model: next[EDIT_ROLE[op] as OverrideRole] ?? null, tier } }))} /> : null}
             <PriceLine estimate={estimate} />
           </div>
         ) : null}

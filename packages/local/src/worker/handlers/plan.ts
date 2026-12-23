@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -393,16 +393,16 @@ async function ownedAttachments(repository: Repository, ownerId: string, uses: r
  * on another, shots came out at lengths the second model does not make. Falls back to the Settings model when the route
  * cannot be read; no limits when that cannot be read either.
  */
-async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, references: readonly ReferenceUse[]): Promise<(DurationLimits & { modelId: string; promptMax: number | null }) | null> {
+async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, references: readonly ReferenceUse[], filmModel: import("@riff/core").ModelOverride | null): Promise<(DurationLimits & { modelId: string; promptMax: number | null }) | null> {
   try {
-    const route = await routeShot({ settings: deps.settings, secrets: deps.secrets, repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, ownerId }, { startFrame: true, references, durationSec: 4 }, deps.clock);
+    const route = await routeShot({ settings: deps.settings, secrets: deps.secrets, repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, ownerId }, { startFrame: true, references, durationSec: 4, ...(filmModel ? { model: filmModel, framesShowCast: true } : {}) }, deps.clock);
     if (route.limits) {
       const { min, max, durations, promptMax, modelId } = route.limits;
       return min === null && max === null && durations.length === 0 && !promptMax ? null : { min, max, durations, modelId, promptMax };
     }
   } catch { /* the Settings model below */ }
   try {
-    const { client, pick } = (deps.clientFor ?? defaultClientForRole)({ roles: deps.settings.getModelRoles(), role: "videoPreview", getKey: (kind) => deps.secrets.getText(kind) });
+    const { client, pick } = (deps.clientFor ?? defaultClientForRole)({ roles: withModelOverride(deps.settings.getModelRoles(), "videoPreview", filmModel), role: "videoPreview", getKey: (kind) => deps.secrets.getText(kind) });
     const model = await loadRoleModel(client, pick);
     const { output } = videoLimitsFromSchema(model.schema, pick.id);
     // A model that lists a prompt limit but no lengths still sizes the plan to its prompt.
@@ -582,7 +582,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // The story steps' own answers, once they are made: the shots are planned from them.
     const context: string[] = [];
     // Every plan learns the draft model's lengths: a script fits its timing to them, an idea is told them and clamped to them.
-    const limits = payload.baseShots?.length ? null : await videoDurationLimits(deps, job.ownerId, payload.references);
+    const limits = payload.baseShots?.length ? null : await videoDurationLimits(deps, job.ownerId, payload.references, project.world.models?.clips ?? null);
     // What the planner is told: the model's lengths, and how long the whole short runs when a track sets it.
     // The length the film is held to: what the brief states, else its format's own short length. A script, a track and a
     // re-plan of chosen shots set their own. An alternative with longer shots has fewer of them, not a longer film.
@@ -594,7 +594,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const held = film ?? (trackSec && !payload.replanIndices?.length ? trackLength(trackSec) : null);
     const planLimits = limits || trackSec || film ? { ...(limits ?? { min: null, max: null }), ...(trackSec ? { targetSec: trackSec } : {}), ...(film ? { film } : {}) } : null;
     // An alternative made from a plan is made at lengths the model takes, so the list shows what will be rendered.
-    const variantLimits = payload.baseShots?.length ? await videoDurationLimits(deps, job.ownerId, payload.references) : null;
+    const variantLimits = payload.baseShots?.length ? await videoDurationLimits(deps, job.ownerId, payload.references, project.world.models?.clips ?? null) : null;
 
     // Writing a film's plan is a long call, priced on the page as one (`FILM_CALL_BOUND`): as much is set aside for it.
     const wholeFilm = planJobTool(payload) === "planner" && payload.mode !== "improve";
