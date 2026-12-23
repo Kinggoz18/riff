@@ -1,5 +1,5 @@
 import data from "./presets.json";
-import { encodeRolePick, isProviderKind, parseRolePick, type ProviderKind } from "./models.js";
+import { encodeRolePick, isProviderKind, parseRolePick, splitModelRef, type ProviderKind } from "./models.js";
 import { isModelRole, isTextRole, MODEL_ROLES, type ModelRole } from "./roles.js";
 
 export const QUALITY_TIERS = ["low", "medium", "high"] as const;
@@ -224,4 +224,17 @@ export function missingKeyRoles(
     if (!connected.has(provider)) out.push({ role, provider });
   }
   return out;
+}
+
+/** One model's name without the task its endpoint is for: `openai/gpt-image-2` and `openai/gpt-image-2/edit` are one model. */
+const imageModelOf = (id: string) => (splitModelRef(id).id || id).replace(/\/(text-to-image|image-to-image|edit)$/, "");
+
+/**
+ * The pinned endpoint that takes pictures of the same picture model, where a provider splits one model into an endpoint for
+ * words and one for pictures. Null when the pick already is that endpoint, or its model has no other one.
+ */
+export function pictureEndpoint(provider: ProviderKind, id: string): string | null {
+  const own = splitModelRef(id).id || id, model = imageModelOf(id);
+  const pin = providerPresets().find((row) => row.role === "imageEdit" && row.provider === provider && imageModelOf(row.id) === model);
+  return pin && pin.id !== own ? pin.id : null;
 }

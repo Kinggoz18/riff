@@ -53,6 +53,7 @@ import { clientForRole } from "../provider/for-role.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import { countReferenceImages, freezeReferenceUses } from "./library-api.js";
+import { modelForPictures } from "../provider/picture-endpoint.js";
 import { SameInputsError } from "./same-inputs.js";
 import { matchingReferenceSnapshot, resolveStylePhrase, resolveStylePresetId } from "./style-api.js";
 
@@ -172,13 +173,17 @@ export async function enqueueImageJob(opts: {
   const editSource = opts.body.editSource ?? (sourceForOverride?.ownerId === opts.ownerId && sourceForOverride.kind === "image" ? (sourceForOverride.payload as ImagePayload).editSource : undefined);
   // Where a service chooses the models, only its roster's run: a pick it never listed, or has since turned off, is refused.
   assertRosterAllows(opts.settings.getModelRoster(), imageRole, withModelOverride(roles, imageRole, modelOverride)[imageRole]);
-  const { client, pick } = clientForRole({
+  const picked = clientForRole({
     roles: withModelOverride(roles, imageRole, modelOverride),
     role: imageRole,
     getKey: (kind) => opts.secrets.getText(kind),
   });
-  const model = await loadRoleModel(client, pick);
   const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });
+  // A cast or anything else with pictures goes to the picked model's own endpoint for pictures, where it has one.
+  const selectedCast = parseShotSpec(opts.body.spec ?? {}).subjects.flatMap((subject) => (subject.castId ? [subject.castId] : []));
+  const pictures = !editSource && attachProjectCast(projectData.memory, prompt, oneOff, Number.MAX_SAFE_INTEGER, selectedCast, scope !== "own").references.length > 0;
+  const client = picked.client;
+  const { pick, model } = await modelForPictures({ client, pick: picked.pick, model: await loadRoleModel(client, picked.pick), pictures, roster: opts.settings.getModelRoster() });
   // Improving a picture sends the picture alone; its people are kept by the words, never by attaching their pictures.
   const castInputs = editSource ? { references: [] as typeof oneOff, excluded: [] as string[], blocked: undefined } : attachProjectCast(projectData.memory, prompt, oneOff, imageReferenceCap(model.caps.referenceImageMax, model.caps.imageIn || schemaTakesImageIn(model.schema), model.caps.imagesIn), parseShotSpec(opts.body.spec ?? {}).subjects.flatMap(subject => subject.castId ? [subject.castId] : []), scope !== "own");
   if (castInputs.blocked) throw invalidInput(castInputs.blocked, "Choose a model that takes more pictures, or change the cast.");

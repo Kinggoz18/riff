@@ -205,9 +205,9 @@ export function AvatarsStudio({
   // The likeness check runs when the sheet can be compared with a photo: a source photo and a photo-like pack (or none).
   const PHOTO_PACKS = ["realistic", "realistic-3d"];
   const selectedChecked = Boolean(selected?.sourceAssetId && (!selected.stylePackId || PHOTO_PACKS.includes(selected.stylePackId)));
-  const createEstimate = useEstimate(creating && step === "review" ? { kind: "image", count: 1, likeness: !stylePackId || PHOTO_PACKS.includes(stylePackId) } : null);
-  const fillEstimate = useEstimate(!creating && missingSheet ? { kind: "image", count: 1, likeness: selectedChecked } : null);
-  const reshootEstimate = useEstimate(!creating && hasView ? { kind: "image", count: 1, likeness: selectedChecked } : null);
+  const createEstimate = useEstimate(creating && step === "review" ? { kind: "image", count: 1, hasReferences: true, likeness: !stylePackId || PHOTO_PACKS.includes(stylePackId) } : null);
+  const fillEstimate = useEstimate(!creating && missingSheet ? { kind: "image", count: 1, hasReferences: true, likeness: selectedChecked } : null);
+  const reshootEstimate = useEstimate(!creating && hasView ? { kind: "image", count: 1, hasReferences: true, likeness: selectedChecked } : null);
   const formIssue = creating ? avatarCreateIssue({ name, photoAssetId, stylePackId, traits }) : null;
   const stepIssue = creating ? avatarStepIssue(step, { name, photoAssetId, stylePackId, traits }) : null;
   const blocked = formIssue ?? (creating && !canGenerate ? generationIssue : createEstimate?.reviewError ?? null);

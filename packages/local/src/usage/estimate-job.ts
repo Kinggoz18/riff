@@ -1,3 +1,4 @@
+import { offeredPictureEndpoint } from "../provider/picture-endpoint.js";
 import {
   inputPictureRateListed,
   EDIT_OPS,
@@ -214,7 +215,11 @@ export async function estimateFromQuery(opts: {
   const selected = opts.roles ?? (opts.query.kind === "plan" && opts.query.film ? opts.settings.getFilmRoles() : opts.settings.getModelRoles());
   // Recast prices the model the take runs on (or the one Settings name), its draft and its HD.
   const recastAt = (quality: "draft" | "final") => { const pick = recastPick({ setting: opts.settings.getRecast().videoModel, started: opts.recastStarted as never, quality }); return encodeRolePick(pick.provider, pick.id); };
-  const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") } : selected;
+  // A picture with pictures attached runs on its model's own endpoint for them, which has its own price.
+  const imagePick = opts.query.hasReferences && (opts.query.kind === "image" || opts.query.kind === "still") ? parseRolePick(selected.image ?? "") : null;
+  const withPictures = imagePick ? offeredPictureEndpoint({ ...imagePick, version: null }, opts.settings.getModelRoster()) : null;
+  const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") }
+    : withPictures ? { ...selected, image: encodeRolePick(withPictures.provider, withPictures.id) } : selected;
   const job = jobFromQuery(opts.query, roles);
   // A layout clip is billed per shot at the model's minimum length plus a flat request fee, both read from the routing policy.
   if (opts.query.layout && (job.kind === "video" || job.kind === "reshoot" || job.kind === "hd")) {

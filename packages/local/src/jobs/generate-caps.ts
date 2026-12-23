@@ -1,6 +1,7 @@
-import { capabilitiesFromSchema, outputCapabilities, resolveRole, type OutputCapabilities, type RolePick, type StudioOutputCapabilities, imageReferenceCap, loadRoleModel, referenceCap, VIDEO_REFERENCE_FALLBACK_CAP, type ModelRole, type ProviderKind, PROVIDER_KINDS } from "@riff/core";
+import { encodeRolePick, capabilitiesFromSchema, outputCapabilities, resolveRole, type OutputCapabilities, type RolePick, type StudioOutputCapabilities, imageReferenceCap, loadRoleModel, referenceCap, VIDEO_REFERENCE_FALLBACK_CAP, type ModelRole, type ProviderKind, PROVIDER_KINDS } from "@riff/core";
 import { schemaForRole } from "@riff/core/testing";
 import { clientForRole } from "../provider/for-role.js";
+import { offeredPictureEndpoint } from "../provider/picture-endpoint.js";
 import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import type { SecretBox } from "../secrets/secrets.js";
 
@@ -50,13 +51,16 @@ export async function readGenerateCaps(opts: { settings: SettingsStore; secrets:
   const hit = capCache.get(key);
   if (hit && Date.now() - hit.at < CAP_MS) return hit.value;
   const [videoModel, imageModel, editModel] = await Promise.all([capsFor("videoPreview", roles, getKey), capsFor("image", roles, getKey), capsFor("imageEdit", roles, getKey)]);
-  const video = videoModel.caps, image = imageModel.caps, edit = editModel.caps;
+  const video = videoModel.caps, edit = editModel.caps;
+  // What a picture may carry is what the model's own endpoint for pictures takes, where the picked one is for words only.
+  const other = imageModel.caps.imageIn || imageModel.caps.imagesIn ? null : offeredPictureEndpoint(safePick(roles, "image"), opts.settings.getModelRoster());
+  const image = other ? (await capsFor("image", { ...roles, image: encodeRolePick(other.provider, other.id) }, getKey)).caps : imageModel.caps;
   const imageIn = image.imageIn || image.imagesIn;
   const editIn = edit.imageIn || edit.imagesIn;
   const value: GenerateCaps = {
     videoReferenceMax: Math.min(referenceCap(video.referenceImageMax, VIDEO_REFERENCE_FALLBACK_CAP), opts.videoPick ? video.output.referenceSettings?.maxReferenceImages ?? Infinity : Infinity),
     imageReferenceMax: imageReferenceCap(image.referenceImageMax, image.imageIn, image.imagesIn),
-    imageCountMax: image.imageCountMax,
+    imageCountMax: imageModel.caps.imageCountMax,
     imageTakesPromptOnly: !imageIn,
     imageEditReferenceMax: imageReferenceCap(edit.referenceImageMax, edit.imageIn, edit.imagesIn),
     imageEditTakesPromptOnly: !editIn,

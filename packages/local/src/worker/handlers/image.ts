@@ -1,3 +1,4 @@
+import { modelForPictures } from "../../provider/picture-endpoint.js";
 import { prepareReferences, bindPreparedReferences, hideNamesIn, withoutReferenceLegend } from "./reference-snapshot.js";
 import { crowdedPictures } from "../../face-track/inputs.js";
 import { mkdir } from "node:fs/promises";
@@ -175,8 +176,11 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
               ownerId: job.ownerId,
               repository: deps.repository,
             });
+      const sentUses = (job.checkpoint as { referenceSnapshot?: import("@riff/core").ReferenceSnapshot } | null)?.referenceSnapshot?.references ?? mergeStylePackUse(payload.references, packUse);
+      ({ pick, model } = await modelForPictures({ client, pick, model, pictures: sentUses.length > 0 || Boolean(payload.editSource), roster: deps.settings.getModelRoster() }));
+      takesIn = schemaTakesImageIn(model.schema);
       const checkpointSnapshot = (job.checkpoint as { referenceSnapshot?: import("@riff/core").ReferenceSnapshot } | null)?.referenceSnapshot;
-      const uses = checkpointSnapshot?.references ?? mergeStylePackUse(payload.references, packUse);
+      const uses = sentUses;
       const candidateSnapshot = checkpointSnapshot ?? payload.referenceSnapshot;
       const preparedRefs = await prepareReferences({ repository: deps.repository, storage: deps.storage, uses, cap: imageReferenceCap(model.caps.referenceImageMax, takesIn || uses.length > 0, model.caps.imagesIn), snapshot: candidateSnapshot, crowded: crowdedPictures({ repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, tmp }) });
       const savedSnapshot = preparedRefs.snapshot;

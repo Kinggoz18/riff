@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createSection, closeCreateInspector, createLook, createReview, createKind, createOutput, createTakeMenu, confirmCreate } from "./shot";
 import { expect, test, type Page } from "./test";
 import { openInspector, pickSelect, shotDir, snap } from "./shot";
@@ -132,6 +133,33 @@ test("repeating a finished prompt offers the take back before it spends", async 
   await rip.click();
   await page.getByRole("button", { name: /^let it rip · make a new take$/i }).click();
   await expect(page.locator("[data-take]")).toHaveCount(2, { timeout: 15_000 });
+});
+
+test("a picture with the cast attached is made at High on Fal, where the model has a words-only half", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.request.put("/api/settings", { data: { replicateKey: "fake-token", falKey: "fake-token", modelRoles: { ...MEDIUM_ROLES, image: "fal:openai/gpt-image-2", imageEdit: "fal:openai/gpt-image-2/edit" } } });
+  const { project } = await (await page.request.get("/api/planner")).json() as { project: { id: string } };
+  const memoryUrl = `/api/projects/${project.id}/memory`;
+  const read = async () => (await (await page.request.get(memoryUrl)).json() as { memory: { revision: number } }).memory.revision;
+  const picture = { name: "juno.webp", mimeType: "image/webp", buffer: readFileSync("apps/web/public/styles/clay.webp") };
+  const { assetId } = await (await page.request.post("/api/uploads", { multipart: { file: picture } })).json() as { assetId: string };
+  const cast = [{ id: "cast_juno", name: "Juno", kind: "person", pin: "named", references: [{ source: { type: "asset", id: assetId }, role: "identity", strength: 1 }] }];
+  expect((await page.request.put(memoryUrl, { data: { revision: await read(), rules: [], cast } })).ok()).toBe(true);
+  try {
+    await page.goto("/generate?output=still");
+    await closeCreateInspector(page);
+    await page.getByLabel(/^prompt$/i).fill(`Juno stands behind the worn wooden table ${nonce()}`);
+    const rip = page.getByRole("button", { name: /^let it rip$/i });
+    const asked = page.waitForResponse(response => new URL(response.url()).pathname === "/api/jobs" && response.request().method() === "POST");
+    await rip.click();
+    const job = await (await asked).json() as { id: string; message?: string; payload?: { references?: unknown[] } };
+    expect(job.message).toBeUndefined();
+    expect(job.payload?.references).toHaveLength(1);
+    await expect(page.locator(`[data-take="${job.id}"]`)).toHaveAttribute("data-take-status", "Ready", { timeout: 60_000 });
+  } finally {
+    await page.request.put(memoryUrl, { data: { revision: await read(), rules: [], cast: [] } });
+    await seedKeys(page);
+  }
 });
 
 test("repeating a finished picture's prompt offers it back before it spends", async ({ page }, info) => {

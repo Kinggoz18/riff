@@ -113,7 +113,7 @@ export {
   uniquePresetPins,
   presetCoverageErrors,
   presetFor,
-  presetByPick,
+  pictureEndpoint, presetByPick,
   presetDisplayName,
   listedPresetId,
   defaultProviderFor,
