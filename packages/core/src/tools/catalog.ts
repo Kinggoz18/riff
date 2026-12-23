@@ -91,7 +91,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["the-leap", "off-the-lighthouse", "clockwork-gallop", "rooftops-above-the-flood"],
     guide: "generate",
     status: "on-fake",
-    features: ["preview", "generated-media", "cameras", "blocked-shot", "style", "references", "planner", "formats", "voice-track", "chaining", "stitch", "projects", "qa", "reshoot", "auto-tags", "rates", "model-choice", "auto-routing", "look-presets", "extensions", "project-memory", "whats-sent"],
+    features: ["preview", "generated-media", "cameras", "blocked-shot", "style", "references", "projects", "qa", "reshoot", "auto-tags", "rates", "model-choice", "auto-routing", "look-presets", "extensions", "project-memory", "whats-sent"],
   },
   {
     kind: "tool",
@@ -120,6 +120,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     guide: "library#avatars",
     status: "on-fake",
     features: ["preview", "generated-media", "references", "projects", "rates"],
+  },
+  {
+    kind: "tool",
+    id: "planner",
+    deploymentTool: "planner",
+    name: "Planner",
+    what: "Turn an idea or a script into a whole film, planned shot by shot and joined into one cut.",
+    goodFor: "A scripted short, an ad set, or a talking-head sequence.",
+    owner: "planner",
+    href: "/planner",
+    how: ["Type an idea or paste a script, add your cast, then plan it. Or add the shots yourself.", "Look over each shot on Board, change what you like, and make its picture.", "Let it rip. The clips join into one cut you can watch, then make in HD."],
+    examples: ["the-last-strand", "off-the-lighthouse", "the-empty-jar", "the-patient-heron"],
+    guide: "planner",
+    status: "on-fake",
+    features: ["formats", "chaining", "voice-track", "stitch", "preview", "generated-media", "cameras", "blocked-shot", "style", "references", "projects", "qa", "rates", "model-choice", "auto-routing", "project-memory"],
   },
   {
     kind: "tool",
@@ -156,7 +171,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "library.preview", href: "/library/generated",
     how: ["Choose a reference or generated result.", "Open Preview.", "Close the view or press Escape."],
     examples: ["rooftops-above-the-flood", "the-leap", "water-train"], guide: "library#preview", status: "ready",
-    usedIn: ["video", "image", "avatars", "editor", "recast"],
+    usedIn: ["video", "image", "avatars", "planner", "editor", "recast"],
   },
   {
     kind: "feature", id: "generated-media", name: "Generated media",
@@ -165,7 +180,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "library.generated", href: "/library/generated",
     how: ["Open Assets.", "Search, or filter to Video or Stills.", "Preview, rename, download, or delete the result. Add a clip to the current project and open it in Editor."],
     examples: ["rooftops-above-the-flood", "the-leap", "water-train"], guide: "library#generated", status: "ready",
-    usedIn: ["video", "image", "avatars", "editor", "recast"],
+    usedIn: ["video", "image", "avatars", "planner", "editor", "recast"],
   },
   {
     kind: "feature",
@@ -179,7 +194,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["off-the-lighthouse", "the-empty-jar", "the-patient-heron", "ink-and-gold"],
     guide: "styles",
     status: "on-fake",
-    usedIn: ["video", "image"],
+    usedIn: ["video", "image", "planner"],
   },
   {
     kind: "feature",
@@ -193,7 +208,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["unboxing-a-storm", "bottled-storm", "wren"],
     guide: "library",
     status: "on-fake",
-    usedIn: ["video", "image", "avatars"],
+    usedIn: ["video", "image", "avatars", "planner"],
   },
   {
     kind: "feature",
@@ -221,7 +236,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["clockwork-gallop", "the-leap", "rooftops-above-the-flood"],
     guide: "cameras",
     status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["video", "planner"],
   },
   {
     kind: "feature",
@@ -236,22 +251,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["clockwork-gallop", "the-leap", "unburning"],
     guide: "blocked-shot",
     status: "on-fake",
-    usedIn: ["video", "editor"],
-  },
-  {
-    kind: "feature",
-    id: "planner",
-    deploymentTool: "planner",
-    name: "Multi-shot",
-    what: "Turn a brief or a pasted script into a planned film: a picture for each hard cut, and one continuous cut.",
-    goodFor: "A scripted short, an ad set, or a talking-head sequence.",
-    owner: "planner",
-    href: "/planner",
-    how: ["Paste a brief or a script, attach your cast, and plan, or skip Idea and add shots.", "Review each shot and make its picture.", "Review video generation, then let it rip. The drafts join into one cut."],
-    examples: ["the-last-strand", "off-the-lighthouse", "unburning"],
-    guide: "planner",
-    status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["video", "planner", "editor"],
   },
   {
     kind: "feature",
@@ -263,10 +263,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.formats",
     href: "/planner",
     how: ["Choose a format in Plan options, or bring photos and clips on Home and pick from the formats that fit them.", "Plan the shots. Each person it invents joins the cast with one look line.", "Make pictures. Each person gets one picture first, so every shot uses the same face and clothes."],
-    examples: ["unburning", "unboxing-a-storm", "wren"],
+    examples: ["the-empty-jar", "off-the-lighthouse", "the-patient-heron"],
     guide: "planner#formats",
     status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["planner"],
   },
   {
     kind: "feature",
@@ -278,10 +278,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.voice",
     href: "/planner?view=watch",
     how: ["Write lines in quotes, or let a format plan them. Each person keeps one voice.", "After the draft clips, Make voices, then Join the cut: voices on top, music lowered under them.", "After Make it HD, Lip sync matches each talking shot's mouth to its line."],
-    examples: ["unburning", "salt-rider", "water-train"],
+    examples: ["the-empty-jar"],
     guide: "planner#voice",
     status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["planner"],
   },
   {
     kind: "feature",
@@ -293,10 +293,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.chain",
     href: "/planner?step=storyboard",
     how: ["Give each hard cut its picture.", "Leave a shot as continue to start it from the end of the one before.", "Render in order; a join that jumps is listed."],
-    examples: ["rooftops-above-the-flood", "unburning", "clockwork-gallop"],
+    examples: ["off-the-lighthouse", "the-last-strand"],
     guide: "planner#render",
     status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["planner"],
   },
   {
     kind: "feature",
@@ -308,10 +308,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     owner: "planner.stitch",
     href: "/planner?step=render",
     how: ["Generate the reviewed draft videos.", "Join draft clips.", "Review HD generation and let it rip."],
-    examples: ["salt-rider", "unburning", "the-leap"],
+    examples: ["the-last-strand", "off-the-lighthouse"],
     guide: "planner#render",
     status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["planner"],
   },
   {
     kind: "feature",
@@ -325,7 +325,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["platform-of-water", "unboxing-a-storm", "the-leap"],
     guide: "library",
     status: "on-fake",
-    usedIn: ["video", "image", "avatars"],
+    usedIn: ["video", "image", "avatars", "planner"],
   },
   {
     kind: "feature",
@@ -339,7 +339,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["the-storm-wakes", "storm-on-the-beach", "water-train"],
     guide: "quality#qa",
     status: "on-fake",
-    usedIn: ["video", "editor", "recast"],
+    usedIn: ["video", "planner", "editor", "recast"],
   },
   {
     kind: "feature",
@@ -431,7 +431,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["platform-of-water", "the-leap", "rooftops-above-the-flood", "water-train"],
     guide: "pricing",
     status: "on-fake",
-    usedIn: ["video", "image", "avatars", "editor", "recast"],
+    usedIn: ["video", "image", "avatars", "planner", "editor", "recast"],
   },
   {
     kind: "feature",
@@ -459,7 +459,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["the-leap", "rooftops-above-the-flood", "clockwork-gallop"],
     guide: "quality#qa",
     status: "on-fake",
-    usedIn: ["video", "image"],
+    usedIn: ["video", "image", "planner"],
   },
   {
     kind: "feature",
@@ -473,7 +473,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["the-leap", "unburning", "rooftops-above-the-flood"],
     guide: "quality#qa",
     status: "on-fake",
-    usedIn: ["video"],
+    usedIn: ["video", "planner"],
   },
   {
     kind: "feature",
@@ -544,7 +544,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     examples: ["platform-of-water", "unboxing-a-storm", "unburning"],
     guide: "memory#project",
     status: "on-fake",
-    usedIn: ["video", "image"],
+    usedIn: ["video", "image", "planner"],
   },
   {
     kind: "feature",
@@ -733,6 +733,8 @@ export function deepLinkFor(feature: FeatureEntry, toolId: string): string {
     return "/editor";
   }
   if (toolId === "recast") return "/recast";
+  // The Planner's own parts open where they are in it; anything it shares with another tool opens the Planner itself.
+  if (toolId === "planner") return feature.deploymentTool === "planner" ? feature.href : "/planner";
   if (toolId === "image" && feature.href.startsWith("/generate") && !feature.href.includes("output=")) {
     return `${feature.href}${feature.href.includes("?") ? "&" : "?"}output=still`;
   }

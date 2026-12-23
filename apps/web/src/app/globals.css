@@ -1685,7 +1685,7 @@ a.history-row-cells:hover { background: var(--hover); }
 .explore-section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; margin-bottom: 8px; }
 .explore-section-head h2 { font-size: var(--fs-body); font-weight: 600; }
 .explore-media { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--surface-2); }
-.explore-tools-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px; }
+.explore-tools-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px; }
 .explore-tool .kit-card-picture, .explore-work .kit-card-picture { overflow: hidden; }
 .explore-tool .kit-card-meta > span { font-size: var(--fs-body); font-weight: 600; }
 .explore-work .kit-card-meta > span:first-child { font-weight: 500; }

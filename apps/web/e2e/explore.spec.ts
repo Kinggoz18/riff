@@ -32,6 +32,11 @@ test("Explore shows the tools, then the works made in Riff, with nothing over an
     await expect(main.getByRole("link", { name: tool.name, exact: true }), `${tool.id} tool card`).toHaveAttribute("href", catalogPageHref(tool.id));
   }
   await expect(main.locator(".explore-tools-row .kit-card-meta p")).toHaveCount(0);
+  // Every tool on the rail has its card here. Home, Explore, Assets and History are places, not tools.
+  const places = ["/", "/explore", "/library", "/usage"];
+  const rail = await page.locator(".rail-nav a").evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
+  if (info.project.name === "desktop") expect(rail).toContain("/planner");
+  for (const href of rail.filter((path) => !places.includes(path))) expect(TOOLS.some((tool) => tool.href === href), `${href} is on the rail and has no tool card`).toBe(true);
 
   const works = main.getByRole("list", { name: "Works made in Riff" }).locator(":scope > li");
   await expect(works).toHaveCount(worksShown.length);

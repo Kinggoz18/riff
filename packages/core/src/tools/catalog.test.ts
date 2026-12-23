@@ -8,6 +8,7 @@ import {
   catalogPageHref,
   catalogShown,
   catalogState,
+  deepLinkFor,
   featureById,
   featuresForTool,
   featuresGroupedByTool,
@@ -78,11 +79,27 @@ describe("feature index", () => {
   });
 });
 
+describe("planner", () => {
+  it("is a tool of its own, and its parts belong to it and to no other tool", () => {
+    const row = toolById("planner");
+    expect(row).toMatchObject({ kind: "tool", name: "Planner", href: "/planner" });
+    expect(catalogPageHref("planner")).toBe("/tools/planner");
+    const parts = CATALOG.filter((entry) => entry.deploymentTool === "planner" && entry.kind === "feature").map((entry) => entry.id);
+    expect(parts).toEqual(["formats", "voice-track", "chaining", "stitch"]);
+    for (const id of parts) expect(featureById(id)?.usedIn, id).toEqual(["planner"]);
+  });
+  it("opens its own parts where they are, and what it shares with another tool in the Planner itself", () => {
+    expect(deepLinkFor(featureById("voice-track")!, "planner")).toBe("/planner?view=watch");
+    expect(deepLinkFor(featureById("cameras")!, "planner")).toBe("/planner");
+    expect(deepLinkFor(featureById("cameras")!, "video")).toBe("/generate?section=motion");
+  });
+});
+
 describe("blocked shot", () => {
-  it("is a feature used in Video and Editor, owned by Create, and never in Recast", () => {
+  it("is a feature used in Video, Planner and Editor, owned by Create, and never in Recast", () => {
     const row = featureById("blocked-shot");
     expect(row?.owner).toBe("generate.blocking");
-    expect(row?.usedIn).toEqual(["video", "editor"]);
+    expect(row?.usedIn).toEqual(["video", "planner", "editor"]);
     expect(row?.usedIn).not.toContain("recast");
     expect(toolById("recast")?.features).not.toContain("blocked-shot");
     expect(toolById("video")?.features).toContain("blocked-shot");
