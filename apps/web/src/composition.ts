@@ -408,7 +408,7 @@ export async function listGenerateJobs(scope: { groupId: string; projectId?: str
   });
   // What the takes listed here have cost, their checks included, so Create can say it beside the price of the next one.
   const spent = await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: [...jobs, ...qaPages.flatMap(row => row.items)].map(job => job.id) });
-  return { ...page, spent, items: await Promise.all((await rt.attachMediaNames(items, s.repository)).map(async job => {
+  return { ...page, spent, items: await Promise.all((await rt.withKeptFiles(items, s.repository)).map(async job => {
     const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256;
     return { ...withListedPiecePlan(job), approved: Boolean(sha && await s.qa.takeApproved(job.id, sha)) };
   })) };
@@ -1751,7 +1751,7 @@ export async function listRecastJobs(groupId: string, limit = 20) {
   });
   // What this Recast session has cost, scoring included, so the studio can say it beside the price of the next run.
   const spent = await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: [...page.items, ...qaPage.items].map(job => job.id) });
-  return { ...page, spent, items: (await rt.attachMediaNames(items, s.repository)).map(job => withListedPiecePlan(job)) };
+  return { ...page, spent, items: (await rt.withKeptFiles(items, s.repository)).map(job => withListedPiecePlan(job)) };
 }
 
 export async function saveRecastSource(file: { type: string; size: number; stream: () => AsyncIterable<Uint8Array> }) {

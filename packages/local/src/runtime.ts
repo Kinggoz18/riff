@@ -592,6 +592,7 @@ export { createMcpHandler, type McpDeps } from "./mcp/server.js";
 export { serveMcpHttp, MCP_HTTP_VERSIONS } from "./mcp/http.js";
 export { stableNodePath } from "./mcp/node-path.js";
 export { planAutoRoute } from "./jobs/route-auto.js";
+export { withKeptFiles } from "./jobs/kept-takes.js";
 export { SameInputsError } from "./jobs/same-inputs.js";
 export { enqueueVideoJob, saveStartFrame, publicJob, type EnqueueVideoBody } from "./jobs/video-api.js";
 export { enqueueRecastJob, saveSourceClip, sourceClipFacts, type EnqueueRecastBody } from "./jobs/recast-api.js";

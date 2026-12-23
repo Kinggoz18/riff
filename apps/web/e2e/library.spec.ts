@@ -148,6 +148,11 @@ test("library generated delete confirms and removes the card", async ({ page }) 
   await page.getByRole("dialog").getByRole("button", { name: /^delete$/i }).click();
   await expect.poll(async () => (await page.request.get(`/api/library/generated/${encodeURIComponent(assetId!)}`)).status()).toBe(404);
   await expect(inspector).toHaveCount(0);
+  // Its take leaves Create too, instead of staying there with a broken picture.
+  const takes = page.waitForResponse(response => { const url = new URL(response.url()); return url.pathname === "/api/jobs" && response.request().method() === "GET"; });
+  await page.goto("/generate?output=still");
+  expect((await (await takes).json()).items.map((job: { id: string }) => job.id)).not.toContain(id);
+  await expect(page.locator(`[data-take="${id}"]`)).toHaveCount(0);
 });
 
 test("library delete confirms and removes the card", async ({ page }) => {

@@ -14,6 +14,8 @@ export function ShotBoard({ shots, selectedId, multi = [], thumbFor, statusFor, 
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  // A picture deleted since (or in Trash) does not load: its shot reads as having none, with Make, instead of a broken image.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   function drop(event: DragEvent, target: Shot) {
     event.preventDefault();
     const moving = shots.find(row => row.id === dragId);
@@ -21,14 +23,14 @@ export function ShotBoard({ shots, selectedId, multi = [], thumbFor, statusFor, 
     if (moving && moving.id !== target.id && !disabled) onMove(moving, target.index);
   }
   return <ol className="plan-picture-grid" aria-label="Shot board">{shots.map((shot, index) => {
-    const picture = thumbFor(shot);
+    const thumb = thumbFor(shot), picture = thumb && !gone.has(thumb) ? thumb : null;
     const status = statusWord(statusFor(shot).word);
     const selected = multi.length ? multi.includes(shot.id) : selectedId === shot.id;
     return <li key={shot.id} draggable={!disabled} data-dragging={dragId === shot.id || undefined} data-drop-target={overId === shot.id || undefined}
       onDragStart={event => { setDragId(shot.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", shot.id); }} onDragEnd={() => { setDragId(null); setOverId(null); }}
       onDragOver={event => { if (dragId) { event.preventDefault(); setOverId(shot.id); } }} onDragLeave={() => setOverId(null)} onDrop={event => drop(event, shot)}>
       <Card name="" aspect={aspect.replace(":", " / ")} label={`Shot ${index + 1}: ${shot.prompt || "needs an action"}`} selected={selected}
-        picture={<>{picture ? <img src={`/api/media/${picture}?poster=1`} alt="" loading="lazy" /> : null}</>}
+        picture={<>{picture ? <img src={`/api/media/${picture}?poster=1`} alt="" loading="lazy" onError={() => setGone(current => new Set(current).add(picture))} /> : null}</>}
         overlay={<><span className="plan-picture-number font-mono" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>{!picture ? <span className="plan-picture-empty"><span>No picture yet ·</span>{onMake ? <button type="button" disabled={disabled} onClick={() => onMake(shot.id)}>Make</button> : null}</span> : null}</>}
         meta={<><span className="font-mono">{mmss(shot.durationSec)}</span>{status ? <StatusDot status={status} /> : null}</>}
         onClick={event => { if (onToggle && (event.shiftKey || event.metaKey || event.ctrlKey)) onToggle(shot.id); else onSelect(shot.id); }}
