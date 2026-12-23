@@ -1382,7 +1382,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
         {jumps.filter(join => join.shotId === selected?.id).map(join => <div key={join.shotId} className="mt-4"><p>This join jumps.</p><button className="btn-quiet" type="button" onClick={() => void post({ action: "keep-join", shotId: join.shotId })}>Keep it</button></div>)}
       </>} />
       {modelsOpen ? <Sheet title="Quality and models" size="sm" dismiss="light" onClose={() => setModelsOpen(false)} footer={<button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" data-dialog-initial="" onClick={() => setModelsOpen(false)}>Done</button>}>
-        <QualityModels id="film" rows={modelRows} tier={filmModels?.tier ?? null} disabled={busy || running} onChange={chooseModels}
+        <QualityModels alone id="film" rows={modelRows} tier={filmModels?.tier ?? null} disabled={busy || running} onChange={chooseModels}
           note={running ? "Wait until what is being made now is done." : ownModels ? `${ownModels} ${ownModels === 1 ? "shot keeps its" : "shots keep their"} own model.` : null} />
       </Sheet> : null}
       {planOptionsOpen ? (

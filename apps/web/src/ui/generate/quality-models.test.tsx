@@ -56,6 +56,18 @@ it("shows nothing where there is only one model to use", async () => {
   expect(view.toJSON()).toBeNull();
 });
 
+it("a popup that holds only this choice says why there is none, and never opens empty", async () => {
+  const words = () => JSON.stringify(view.toJSON());
+  const alone = async () => { await act(async () => { view = create(<QualityModels alone id="t" rows={[{ role: "lipSync", label: "Model", standing: "replicate:sync/lipsync-2", value: null }]} tier={null} onChange={() => undefined} />); }); await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
+  keys = { replicate: false, fal: false };
+  await alone();
+  expect(words()).toContain("Add a provider key in Settings to choose a model.");
+  act(() => view.unmount());
+  keys = { replicate: true, fal: false };
+  await alone();
+  expect(words()).toContain("There is one model to use now.");
+});
+
 it("the button's words name the level and the model, never an id", () => {
   act(() => { view = create(<i />); });
   expect(modelsLine([{ role: "videoPreview", label: "Clips", standing: WAN, value: { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" } }], "high")).toEqual({ level: "High", model: "Kling 4.5 · Replicate" });

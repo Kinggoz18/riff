@@ -4,6 +4,7 @@ import { modelLabel, overrideRoleValue, parseRolePick, providerPresets, QUALITY_
 import { useState } from "react";
 import { deployment } from "@/brand";
 import { FieldLabel } from "@/ui/fields";
+import { keyLine } from "@/ui/key-line";
 import { Select } from "@/ui/select";
 import { LockedModels, modelTiers, shownTier, tierOverride, useOpenModels, type OverrideRole } from "./model-controls";
 
@@ -47,9 +48,9 @@ const nothing = () => undefined;
 /**
  * Quality, and the model each kind of work is made on: the same choice in the Planner (clips and pictures) and in each of the
  * Editor's edits (one model). Quality decides what a run may cost, so it comes first and the lists under it hold only its
- * models. Nothing is shown where there is only one model to use.
+ * models. A form shows nothing where there is only one model to use.
  */
-export function QualityModels({ id, rows, tier, disabled, note, onChange }: {
+export function QualityModels({ id, rows, tier, disabled, note, alone = false, onChange }: {
   id: string;
   /** One row, or two. */
   rows: readonly [ModelRow, ModelRow?];
@@ -57,6 +58,8 @@ export function QualityModels({ id, rows, tier, disabled, note, onChange }: {
   tier: QualityTier | null;
   disabled?: boolean;
   note?: string | null;
+  /** The choice is all its popup holds: with nothing to choose it says why, where a form would leave it out. */
+  alone?: boolean;
   onChange: (picks: ModelPicks, tier: QualityTier | null) => void;
 }) {
   const [lead, second] = rows;
@@ -68,7 +71,10 @@ export function QualityModels({ id, rows, tier, disabled, note, onChange }: {
   const b = useOpenModels((second ?? lead).role, (second ?? lead).standing, (second ?? lead).value, second ? one(second) : nothing, true, shown);
   if (!a.saved) return null;
   const lists = second ? [{ row: lead, ...a }, { row: second, ...b }] : [{ row: lead, ...a }];
-  if (lists.every(({ listFor }) => listFor(null).length < 2)) return null;
+  if (lists.every(({ listFor }) => listFor(null).length < 2)) {
+    if (!alone) return null;
+    return <p role="status">{lists.some(({ listFor }) => listFor(null).length) ? "There is one model to use now." : keyLine("Add a provider key in Settings to choose a model.")}</p>;
+  }
   /** A level's model for a row: the one it names, else its first that this person can use. */
   const first = ({ row, listFor, open }: (typeof lists)[number], level: QualityTier): ModelOverride | null => {
     if (shownTier(row.role, row.standing, level) === level && open(row.standing)) return parseRolePick(row.standing) as ModelOverride;
