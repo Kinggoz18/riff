@@ -7,7 +7,7 @@ import { openLocal } from "../runtime.js";
 import { addPlannerShot, checkShotPatch, duplicatePlannerShot, duplicatePlannerProject, renamePlannerProject, movePlannerShot, removePlannerShot, setPlannerDefaults } from "./shot-authoring.js";
 import { createEmptyPlannerProject, patchPlannerShot, sequenceForShot } from "./plan-api.js";
 import { projectShots } from "./sequence-api.js";
-import { COPY_SAYS } from "@riff/core";
+import { COPY_SAYS, parseMemory } from "@riff/core";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -119,6 +119,25 @@ describe("manual shot authoring", () => {
     expect(kept.references.map(use => use.source.id)).toEqual(["avt_a", "ast_scene"]);
     await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [ref, scene], stylePresetId: null, apply: true });
     expect((await repository.getShot(first.id))?.references.map(use => use.source.id)).toEqual(["ref_a", "ast_scene"]);
+  });
+
+  it("setting the cast's pictures or the style keeps what is known of its people, and those with no picture", async () => {
+    const { repository, ownerId } = await withMedia(setup());
+    const first = await addPlannerShot({ ownerId, repository }), project = (await repository.getProject(first.projectId))!;
+    const pictured = { source: { type: "reference", id: "ref_a" }, role: "identity", strength: 1 } as never;
+    const person = (id: string, name: string, more: Record<string, unknown> = {}) => ({ id, name, kind: "person", pin: "named", ...more });
+    const mara = person("cast_mara", "Mara", { description: "60, flour to her elbows", wardrobe: "a white coat", voiceId: "voice_7", references: [pictured] }), sol = person("cast_sol", "Sol", { description: "20, nervous" });
+    await repository.saveProject({ ...project, world: { ...project.world, memory: parseMemory({ cast: [mara, sol] }) } });
+    const cast = async () => (await repository.getProject(first.projectId))!.world.memory!.cast.map((item) => [item.name, item.description, item.wardrobe, item.voiceId, item.references.length]);
+    const was = await cast();
+    await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [pictured], stylePresetId: "cel", apply: true });
+    expect(await cast()).toEqual(was); expect((await repository.getProject(first.projectId))!.world.memory!.look.stylePackId).toBe("cel");
+    // Someone new joins after them; someone whose picture is taken off the list leaves.
+    const avatar = { source: { type: "avatar", id: "avt_a" }, role: "identity", strength: 1, character: "Ola" } as never;
+    await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [avatar, pictured], stylePresetId: "cel" });
+    expect((await cast()).map((row) => row[0])).toEqual(["Mara", "Sol", "Ola"]);
+    await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [avatar], stylePresetId: "cel" });
+    expect((await cast()).map((row) => row[0])).toEqual(["Sol", "Ola"]);
   });
 
   it("duplicate drops the take, move reorders, remove closes the gap", async () => {

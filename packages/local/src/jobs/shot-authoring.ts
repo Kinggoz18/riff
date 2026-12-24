@@ -56,7 +56,12 @@ const cleanReferences = (rows: unknown): ReferenceUse[] => {
   return rows.filter((row): row is ReferenceUse => Boolean(row) && typeof row === "object");
 };
 
-/** Cast and style are chosen once; `apply` copies them onto every shot, otherwise shots keep their own overrides. */
+const sourceKey = (use: ReferenceUse) => use.characterSource ?? `${use.source.type}:${use.source.id}`;
+
+/**
+ * Cast and style are chosen once; `apply` copies them onto every shot, otherwise shots keep their own overrides. Someone in the
+ * film already keeps how they look, sound and dress, and so does anyone known by words alone: a list of pictures cannot name them.
+ */
 export async function setPlannerDefaults(opts: Scope & { projectId?: string; references: unknown; stylePresetId: string | null; apply?: boolean }) {
   const clock = opts.clock ?? systemClock;
   const project = await ensurePlannerProject({ ownerId: opts.ownerId, projectId: opts.projectId, repository: opts.repository, clock });
@@ -64,7 +69,16 @@ export async function setPlannerDefaults(opts: Scope & { projectId?: string; ref
   await assertOwnMedia({ repository: opts.repository, ownerId: opts.ownerId, uses: references, had: { uses: project.world.defaults?.references } });
   const now = iso(clock.now());
   const migrated = parseWorld({ ...project.world, memory: undefined, defaults: { references, stylePresetId: opts.stylePresetId || null } });
-  const memory = { ...migrated.memory!, ...project.world.memory, cast: migrated.memory!.cast, sceneReferences: migrated.memory!.sceneReferences, look: { ...migrated.memory!.look, ...project.world.memory?.look, stylePackId: opts.stylePresetId || null }, revision: (project.world.memory?.revision ?? 0) + 1 };
+  const was = project.world.memory?.cast ?? [];
+  const chosen = migrated.memory!.cast.map((item) => {
+    const before = was.find((old) => old.id === item.id || old.references.some((use) => item.references.some((ref) => sourceKey(ref) === sourceKey(use))));
+    if (!before) return item;
+    return { ...before, references: item.references, ...(item.references.some((use) => use.character) ? { name: item.name } : {}), ...((item.kind === "product") !== (before.kind === "product") ? { kind: item.kind } : {}) };
+  });
+  // In the order they were in, then the new ones.
+  const stay = was.flatMap((old) => (old.references.length ? chosen.filter((item) => item.id === old.id) : [old]));
+  const cast = [...stay, ...chosen.filter((item) => !stay.includes(item))];
+  const memory = { ...migrated.memory!, ...project.world.memory, cast, sceneReferences: migrated.memory!.sceneReferences, look: { ...migrated.memory!.look, ...project.world.memory?.look, stylePackId: opts.stylePresetId || null }, revision: (project.world.memory?.revision ?? 0) + 1 };
   const saved = await opts.repository.saveProject({ ...project, world: { ...project.world, memory, defaults: { references, stylePresetId: opts.stylePresetId || null } }, updatedAt: now });
   if (opts.apply) for (const shot of await projectShots(opts.repository, project.id)) await opts.repository.updateShot(shot.id, { references: references.map(row => ({ ...row })), stylePresetId: opts.stylePresetId || null, updatedAt: now });
   return saved;
