@@ -103,7 +103,7 @@ const STORY_FORMATS = new Set(["", "short-story"]);
 /** Whether the rules of a story told in single views hold: who is seen alone, who looks where, how often the camera moves. */
 const isStory = (ctx: DirectionContext) => STORY_FORMATS.has(ctx.format ?? "") && !ctx.craft;
 
-const PARODY = /\b(?:parod(?:y|ies)|spoofs?|spoofing|satir\w+|send[- ]up|mockumentary|sitcom|comedy|comedic|comic|funny|hilarious|slapstick|farce|absurd\w*|deadpan|tongue[- ]in[- ]cheek|over[- ]the[- ]top|melodramatic|soap[- ]opera\w*|telenovela)\b|\blike an? (?:[\w-]+ ){0,3}?(?:drama|thriller|infomercial|heist film|war film|spy film|action film|horror film)\b/i;
+const PARODY = /\b(?:parod(?:y|ies)|spoofs?|spoofing|satir\w+|send[- ]up|mockumentary|sitcom|comedy|comedic|(?!(?:family|only|early|daily|weekly|monthly) )\p{L}+ly comic|comic(?= (?!(?:books?|strips?|panels?|pages?|styles?|art|artists?|writers?|readers?|fans?|collect(?:ors?|ions?)|creators?|illustrat(?:ors?|ions?)|series|issues?|looks?|her(?:o|oes|oines?)|villains?|conventions?|shops?|covers?|he|she|they|we|you|i|it|his|her|my|their|about|of|in|on|at|by|that|which|with|from|and|or|is|was|are|comes?|where|who|to|for|as|called)\b)\p{L})|funny|hilarious|slapstick|farce|absurd\w*|deadpan|tongue[- ]in[- ]cheek|over[- ]the[- ]top|melodramatic|soap[- ]opera\w*|telenovela)\b|\blike an? (?:[\w-]+ ){0,3}?(?:drama|thriller|infomercial|heist film|war film|spy film|action film|horror film)\b/iu;
 
 /** The genre a brief asks for by its tone, or null when it leaves the choice open. A parody is comedy played straight. */
 export function briefGenre(brief: string): string | null {

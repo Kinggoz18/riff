@@ -78,6 +78,9 @@ describe("tone from the brief", () => {
     expect(briefGenre("An infomercial parody for a self-stirring mug")).toBe("comedy");
     expect(briefGenre("A paper boat crosses a rainy city.")).toBeNull();
     expect(briefGenre("A widow reads her husband's last letter.")).toBeNull();
+    // A printed comic is how a film is drawn, and says nothing of whether it is funny.
+    for (const brief of ["A music video drawn like a printed comic. A courier races her own shadow.", "A comic book hero grows old.", "Panels of a comic come alive one by one.", "A comic about a cat.", "Drawn in a comic style: a chase.", "A comic artist loses her last pen.", "The weekly comic he drew for forty years.", "Comic villains queue for the bus."]) expect(briefGenre(brief), brief).toBeNull();
+    for (const brief of ["A comic short about one man's battle with the flu.", "A darkly comic wake.", "Two thieves in a comic sketch about a safe that will not open.", "A comic story about a bakery.", "A comic romance between two traffic wardens."]) expect(briefGenre(brief), brief).toBe("comedy");
   });
 });
 
