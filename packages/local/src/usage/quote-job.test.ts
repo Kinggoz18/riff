@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { emptyRecastPayload, ONLINE, picksForTier } from "@riff/core";
+import { clipsQuote, emptyRecastPayload, ONLINE, picksForTier } from "@riff/core";
+import { createEmptyPlannerProject } from "../jobs/plan-api.js";
+import { addPlannerShot } from "../jobs/shot-authoring.js";
 import { openLocal } from "../runtime.js";
 import { quoteJob, type JobQuoteQuery } from "./quote-job.js";
 import { writeRatesCache } from "./rates-cache.js";
@@ -37,6 +39,40 @@ describe("a price before a job runs", () => {
     s.settings.set("recast", { videoModel: "fal-one-step" });
     const draft = await s.jobQueue.enqueue({ ownerId: "local", kind: "recast", payload: { ...emptyRecastPayload(), quality: "draft", durationSec: 6, resolution: "768p", faceModel: { provider: "fal", id: "minimax/h3-max/recast", version: null } } });
     expect((await quote({ kind: "recast-hd", jobId: draft.id, durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 });
+    s.db.close();
+  });
+
+  it("is asked of HD as it will be made: again, again and enlarged, or the draft only enlarged", async () => {
+    const { s, dataDir, quote } = setup(), roles = (videoFinal: string) => s.settings.set("modelRoles", { ...picksForTier("medium"), videoFinal, upscale: "replicate:topazlabs/video-upscale" });
+    s.settings.set("autoTagNewItems", false);
+    writeRatesCache(dataDir, { "topazlabs/video-upscale": { model: "topazlabs/video-upscale", unit: "second", microUsd: 149_400, tariffs: { usd_per_second_720p: "0.0106", usd_per_second_1080p: "0.0374", usd_per_second_4k: "0.1494" } } });
+    const draft = async (id: string, height: number) => {
+      await s.repository.saveAsset({ id: `ast_${id}`, ownerId: "local", kind: "video", source: "generated", storageKey: `assets/local/ast_${id}/original.mp4`, contentType: "video/mp4", bytes: 1, width: Math.round(height * 16 / 9), height, durationSec: 5, posterKey: null, createdAt: new Date().toISOString() });
+      await s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { prompt: "a boat", quality: "draft", durationSec: 5, aspectRatio: "16:9", references: [] } });
+      const claimed = (await s.jobQueue.claim({ kinds: ["video"] }))!;
+      return (await s.jobQueue.complete(claimed.id, claimed.claimToken, { assetId: `ast_${id}` } as never)).id;
+    };
+    const small = await draft("small", 480), large = await draft("large", 720), hd = async (jobId: string, more = {}) => (await quote({ kind: "hd", jobId, durationSec: 5, ...more })).map((line) => [line.label, line.label === "Upscale" ? line.microUsd : null]);
+    // The screens ask with the enlarging step on or off; what will run decides, not how it was asked.
+    for (const upscale of [true, false]) {
+      roles("replicate:kwaivgi/kling-v3-omni-video");
+      expect(await hd(small, { upscale })).toEqual([["HD", null]]);
+      expect(await hd(large, { upscale })).toEqual([["Upscale", 187_000]]);
+      expect(await hd(large, { upscale, hdMode: "rerender" })).toEqual([["HD", null]]);
+      roles("fal:fal-ai/kling-video/o3/standard/reference-to-video");
+      expect(await hd(small, { upscale })).toEqual([["HD", null], ["Upscale", 187_000]]);
+    }
+    s.db.close();
+  });
+
+  it("counts the extra drafts of a shot once, on that shot", async () => {
+    const { s, quote } = setup(), project = await createEmptyPlannerProject({ ownerId: "local", repository: s.repository }), ids: string[] = [];
+    for (const [i, cut] of (["hard", "continue", "hard"] as const).entries()) { const shot = await addPlannerShot({ ownerId: "local", projectId: project.id, atIndex: i, prompt: "A boat.", repository: s.repository }); await s.repository.updateShot(shot.id, { cut, durationSec: 5 }); ids.push(shot.id); }
+    s.settings.set("qa", { ...s.settings.getQa(), draftTakes: 2 });
+    const shots = (await s.repository.listShots(project.id, { limit: 10 })).items, lines = await quote(clipsQuote(shots, shots, { hasAudio: false }) as never);
+    const calls = (label: string) => lines.filter((line) => line.label.startsWith(label)).reduce((sum, line) => sum + (line.calls ?? 0), 0);
+    // The first shot gets one draft, since the second carries on from it.
+    expect(calls("Draft")).toBe(3); expect(calls("Extra takes")).toBe(2);
     s.db.close();
   });
 

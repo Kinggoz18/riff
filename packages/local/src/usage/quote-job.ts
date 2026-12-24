@@ -1,6 +1,6 @@
 import {
   combineEstimates, EDIT_OPS, EDIT_ROLE, encodeRolePick, invalidInput, isBlockedShot, parseModelOverride, parseRolePick, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, recastPick, withModelOverride,
-  type Estimate, type EstimateJob, type ImagePayload, type JobQueue, type RecastPayload, type Repository, type Storage, type VideoPayload,
+  type Estimate, type EstimateJob, type ImagePayload, type Job, type JobQueue, type RecastPayload, type Repository, type Shot, type Storage, type VideoPayload, type VideoResult,
 } from "@riff/core";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { reviewVideoInputs, type VideoInputReview } from "../jobs/input-review.js";
@@ -8,7 +8,9 @@ import { routedRuns } from "../jobs/plan-api.js";
 import { castBehindPicture, projectReviewInputs } from "../jobs/project-inputs.js";
 import { recastResolution, recastSourceLimits } from "../jobs/recast-length.js";
 import { planAutoRoute } from "../jobs/route-auto.js";
+import { projectShots } from "../jobs/sequence-api.js";
 import { PLANNED_PICTURE, refreshShotRoutes, routeLines, routeRefusal } from "../jobs/shot-route.js";
+import { chooseHdMode } from "../jobs/video-api.js";
 import { nodeSha256 } from "../hash.js";
 import { plannedPiecesFrom } from "../person-track/freeze.js";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -62,6 +64,19 @@ export type JobQuoteQuery = VideoInputReview & {
   /** Planner drafts: the lengths of the shots that get extra takes. */
   takeShotsSec?: number[];
 };
+
+/**
+ * How a take is made HD, decided as the job itself decides it (`chooseHdMode`): the draft is only enlarged, or it is made again
+ * and then enlarged where its model stops short of 1080p. With no draft yet it is priced as made again, the dearer of the two.
+ */
+async function hdFinish(env: QuoteEnv, asked: JobQuoteQuery["hdMode"], draft: Job | null, review: Awaited<ReturnType<typeof reviewVideoInputs>>, roles: ReturnType<SettingsStore["getModelRoles"]>): Promise<Pick<JobQuoteQuery, "hdMode" | "upscale">> {
+  const assetId = (draft?.result as VideoResult | null | undefined)?.assetId, frozen = draft?.payload as VideoPayload | undefined;
+  const hdMode = !assetId || !frozen ? asked ?? "rerender"
+    : await chooseHdMode({ requested: asked, draftAssetId: assetId, chunked: Boolean(plannedPiecesFrom(frozen, draft!.checkpoint).piecePlan), repository: env.repository, roles, secrets: env.secrets, photoreal: frozen.compile?.look?.photoreal, finalNative1080: review.nativeHd })
+      // A finish that was asked for by name and cannot be done is refused when it is started, with its reason. Its price stands.
+      .catch(() => asked ?? ("rerender" as const));
+  return { hdMode, upscale: hdMode === "rerender" && review.needsUpscale };
+}
 
 /**
  * What a job costs before it runs, on the model and at the length and size it will really be made at. The screens and the
@@ -127,6 +142,9 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: query.shotIds, runs: await routedRuns(env.repository, firstShot.projectId, env.dataDir) }) : null;
     const refused = routing ? routeRefusal(routing, query.shotIds) : null;
     const unmakeable = new Set(routing?.problems.map(row => row.shotId) ?? []);
+    // Several drafts of a shot at once: each shot's price holds its own extra ones. A shot the next one carries on from gets none.
+    const film = firstShot && query.takeShotsSec?.length ? await projectShots(env.repository, firstShot.projectId) : [];
+    const extraSec = (shot: Shot, seconds: number) => (film.length && film.find(row => row.index === shot.index + 1)?.cut !== "continue" ? [seconds] : undefined);
     for (const id of query.shotIds) {
       const shot = await env.repository.getShot(id);
       const project = shot ? await env.repository.getProject(shot.projectId) : null;
@@ -138,7 +156,8 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
       // HD of a shot with no draft yet is priced on the model its HD goes to; once there is a draft, on what that draft froze.
       const hdModel = query.kind === "hd" && !ownPick && !generation ? shot.spec?.route?.final?.model : undefined;
       const routed = route?.model ? parseRolePick(route.model) : hdModel ? parseRolePick(hdModel) : null;
-      quotes.push(await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec: route?.madeSec || shot.durationSec, references: shot.references,
+      const durationSec = route?.madeSec || shot.durationSec;
+      quotes.push(await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
         startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) ? PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
         // The route has already settled what this shot is made on. Asked again without its frames, a model that takes no pictures
@@ -179,9 +198,10 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     if (!ownPick && otherProviderFor(env.settings, role, reachablePick(env.settings, role, frozenPick))) return quoteJob(asked, { ...query, modelOverride: frozenPick }, verified);
     const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
     const review = verified ?? await reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, getKey: kind => env.secrets.getText(kind), roster: env.settings.getModelRoster() });
+    const finish = query.kind === "hd" ? await hdFinish(env, query.hdMode, owned, review, reviewRoles) : {};
     const estimate = await estimateFromQuery({ dataDir: env.dataDir, settings: env.settings,
       roles: { ...roles, [role]: encodeRolePick(review.provider, review.version ? `${review.model}:${review.version}` : review.model) },
-      query: { ...query, durationSec: query.layout?.durationSec ?? review.durationSec, resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
+      query: { ...query, ...finish, durationSec: query.layout?.durationSec ?? review.durationSec, resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
         hasReferences: Boolean(input.references?.length) || query.hasReferences, hasGuide: Boolean(sourceId) || query.hasGuide, hasFrames: Boolean(input.startImageAssetId || input.lastImageAssetId),
         hasAudio: frozen && "generateAudio" in frozen ? frozen.generateAudio : query.hasAudio } });
     const hash = nodeSha256();

@@ -261,6 +261,9 @@ function runLine(label: string, model: string, count: number, rates: RateTable):
   return priceCallPlan([{ label, model, calls: count, images: 1 }], rates)[0]!;
 }
 
+/** The size a finished clip is enlarged to, whatever else its model can make: what the job asks for (`buildUpscaleInput`), so what it costs. */
+const ENLARGED_TO = "1080p";
+
 /** Pre-job estimate. `upTo` follows Settings: one take plus HD when auto is off, caps when auto is on. */
 function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSettings = DEFAULT_ESTIMATE_SETTINGS): Estimate {
   if (job.kind === "image") {
@@ -306,7 +309,7 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
   if (job.kind === "hd") {
     const shots = Math.max(1, job.shots ?? 1);
     const lines = job.skipRender ? [] : [videoLine("HD", job.finalModel, job.durationSec, shots, rates, job.durationsSec, job.resolution ?? "model default", job.generateAudio)];
-    if (job.upscaleModel) lines.push(videoLine("Upscale", job.upscaleModel, job.durationSec, shots, rates, job.durationsSec, "model default"));
+    if (job.upscaleModel) lines.push(videoLine("Upscale", job.upscaleModel, job.durationSec, shots, rates, job.durationsSec, ENLARGED_TO));
     const oneTake = sumLines(lines);
     return { oneTake, upTo: oneTake, lines };
   }
@@ -320,14 +323,14 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
     if (job.describeModel) lines.push(runLine("Describe", job.describeModel, 1, rates));
     if (job.quality === "final") {
       lines.push(videoLine("HD", job.finalModel, job.durationSec, 1, rates, undefined, job.resolution ?? "model default"));
-      if (job.upscaleModel) lines.push(videoLine("Upscale", job.upscaleModel, job.durationSec, 1, rates, undefined, job.finalResolution ?? "model default"));
+      if (job.upscaleModel) lines.push(videoLine("Upscale", job.upscaleModel, job.durationSec, 1, rates, undefined, job.finalResolution ?? ENLARGED_TO));
       const oneTake = sumLines(lines);
       return { oneTake, upTo: oneTake, lines };
     }
     const draft = videoLine("Draft", job.previewModel, job.durationSec, 1, rates, undefined, job.resolution ?? "model default");
     lines.push(draft);
     const hd = videoLine("HD", job.finalModel, job.durationSec, 1, rates, undefined, "model default");
-    const upscale = job.upscaleModel ? videoLine("Upscale", job.upscaleModel, job.durationSec, 1, rates, undefined, "model default") : null;
+    const upscale = job.upscaleModel ? videoLine("Upscale", job.upscaleModel, job.durationSec, 1, rates, undefined, ENLARGED_TO) : null;
     const extras = 1 + (upscale ? 1 : 0);
     const takes = takeCount(job.motionGuide === "fast" ? settings.autoRetry : settings.autoRetry, settings.maxRetries, settings.perJobCalls, extras);
     const oneTake = sumLines(lines);
@@ -340,7 +343,7 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
   const extra = extraTakes(job);
   const extraLine = extra.length ? videoLine(`Extra takes · ${extra.length}`, job.previewModel, extra[0]!, extra.length, rates, extra, job.resolution ?? "model default", job.generateAudio) : null;
   const hd = videoLine(shots > 1 ? `HD · ${shots} shots` : "HD", job.finalModel, job.durationSec, shots, rates, job.durationsSec, job.finalResolution ?? "model default", job.generateAudio);
-  const upscale = job.upscaleModel ? videoLine("Upscale", job.upscaleModel, job.durationSec, shots, rates, job.durationsSec, "model default") : null;
+  const upscale = job.upscaleModel ? videoLine("Upscale", job.upscaleModel, job.durationSec, shots, rates, job.durationsSec, ENLARGED_TO) : null;
   const extras = 1 + (upscale ? 1 : 0);
   const reshoots = takeCount(settings.autoReshoot, settings.maxReshoots, settings.perJobCalls, extras);
   const oneTake = extraLine ? sumLines([draft, extraLine]) : draft.microUsd;
