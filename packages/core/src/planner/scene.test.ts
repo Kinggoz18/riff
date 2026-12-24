@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSceneNote, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
+import { arenaLine, parseSceneNote, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
 import type { ReferenceUse } from "../types.js";
 
 const use = (id: string): ReferenceUse => ({ source: { type: "asset", id }, role: "scene", strength: 0.8 });
@@ -53,6 +53,10 @@ describe("scene for a shot", () => {
   it("the setting line names the place and scene, or the scene alone, or nothing", () => {
     expect(settingLine(scenes, { index: 0, place: "lighthouse" })).toBe("Setting: lighthouse (harbour): tall tower on the left.");
     expect(settingLine(scenes, { index: 1, place: null })).toBe("Setting: Scene 2: A quiet forest road.");
+    // A fight is seen from every side of its place, so it is set in all of it, and never where the picture happened to put a thing.
+    const waste = sceneEntries([{ use: use("a"), name: null, note: { summary: "A cracked wasteland.", places: [{ name: "Ground", what: "Red earth to the horizon, filling the bottom half of the picture." }, { name: "Rocks", what: "Huge rocks floating in a dark red sky" }] } }]);
+    expect(arenaLine(waste, { index: 0, place: "Rocks" })).toBe("Setting: Scene 1: A cracked wasteland. Red earth to the horizon. Huge rocks floating in a dark red sky.");
+    expect(arenaLine(waste, { index: null, place: null })).toBe("");
     expect(settingLine(scenes, { index: 2, place: null })).toBe("Setting: undescribed.");
     expect(settingLine(scenes, { index: null, place: null })).toBe("");
   });

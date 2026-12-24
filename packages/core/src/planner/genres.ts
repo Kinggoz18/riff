@@ -9,12 +9,61 @@ export type Genre = {
   /** The check passes or fails a take on its motion as well as its look. Action is about the movement: a take with the right
    *  people and the wrong or frozen motion has missed the shot. Every other genre gates motion as Settings say. */
   motionGates?: true;
+  /** What this kind asks of the steps where it differs from every other kind. Absent: each step does what it does for all. */
+  craft?: GenreCraft;
+};
+
+/**
+ * How a kind of story is shot, cut and judged. The same steps run for every kind, in the same order; each reads its answer
+ * here. Only fast action has one: a talk, a joke or a quiet scene is made of single views that begin and end at rest, and a
+ * fight made that way is a row of posed pictures.
+ *
+ * A shot of this kind is a run of action seen from several camera angles in turn, cut inside its one clip, on a video model
+ * that follows a list of them (`ModelPlaybook.clipShotsMax`). On any other model it is one angle.
+ */
+export interface GenreCraft {
+  /** About how long one angle stays on screen, and the shortest one is asked to be, in seconds: the pace of the cutting. */
+  angleSec: number;
+  angleLeastSec: number;
+  /** Words a second its lines are said at, before any voice of the film is known: thrown over a blow, not performed in a pause. */
+  linePace: number;
+  /** About how long one run of action is worth keeping in one clip, in seconds, where the model makes one that long. */
+  runSec: number;
+  /** How such a scene is built and cut, told to the planner a line to a rule in place of how other scenes are. */
+  building: readonly string[];
+  /** What the check is told is how this kind is made, and what it is to look for instead. */
+  checks: string;
+  /** What the next take is asked for when this one moved too little. */
+  livelier: string;
+  /** The least a finished clip may move, by the free measure (`ClipMeasures.travel`), before the check calls it still. */
+  leastTravel: number;
+}
+
+const ACTION_CRAFT: GenreCraft = {
+  angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: 4,
+  building: [
+    "Somebody is always moving. An angle opens on a body already in motion (coiled to go, mid-leap, mid-swing, skidding) and cuts away before it has come to rest. Nobody stands facing anybody: where people only talk or arrive, they walk, circle, draw or turn, while cloth, hair and dust stream and the camera travels. Where the writer has someone stand still, everything round them moves, and so does the camera.",
+    "Build each exchange as a wind-up, a blow, the hit, and what it did. Cut on the blow: it starts in one angle and lands in the next, from nearer or from the other side. Then show what it did to the body and to the place.",
+    "An angle lasts about a second and a half. An eye, a grip or a hit may take less than one; a run of blows, or a body thrown across the whole place, may take three. Let them vary.",
+    "Change the size hard at every cut: extreme-close on an eye, a fist or a heel digging in; medium for the exchange; wide and extreme-wide for a leap, a throw or a wreck; from straight above; from the ground. Every few angles, one is wide enough to see where everyone is.",
+    "The camera is in the fight and moves in nearly every angle: it whips after a launch, races beside a charge, swings round a clash, flies back with whoever is thrown, snaps in on an eye, shakes with a hit. It is still only for a held breath.",
+    "Keep one map of the place. Whoever attacks drives the same way across the frame until an angle shows them pass, or thrown past, the other.",
+    "Climb: each exchange costs more than the last (a block, then a broken guard, then a body through a wall), and what breaks stays broken.",
+    "Breathe once or twice in the film, for a second or two, just before the heaviest blow or just after it: an eye, a hand closing, dust coming down. A breath has fight on both sides of it. Only the end of the film may stay quiet for longer.",
+    "Lines are thrown over the action: said while they circle, clash or fly. No line stops the fight, and none gets an angle of someone standing and talking. A line starts in one angle and carries on while the picture cuts away: to the face that hears it, a hand closing, a boot digging in, the two of them from above. So a line of more than two seconds has one or two silent angles after it. A line takes about a second for every four words, or every six characters in a language written without spaces.",
+    "Join the shots as well: a shot ends in the middle of a move, and the next opens on that move a moment later, from another side.",
+    "Say what a body does and to whom, with its force and its direction (drives a shoulder through the guard; is torn off his feet and skips across the stone). In a close angle, say whose eye, hand or boot it is by what is seen of them (black hair across the eyes, a white sleeve): the video model knows them only from the first picture.",
+  ],
+  checks: "This take is a fight, or other fast action, and is cut like one. Cuts inside the clip, a camera that whips, races, circles or shakes, smears, speed lines, flying debris and black-and-white frames on a hit are how it is made, never faults. Score motion on force: bodies that drive at each other, blows that land and throw someone, action that carries from one angle into the next. A take where people stand, pose or hold still scores under 50.",
+  livelier: "Faster and harder: every body keeps moving, blows land and throw people, and the camera moves with them.",
 };
 
 export const GENRES: readonly Genre[] = [
   { id: "drama", label: "Drama", gist: "mostly medium and wide shots of people doing things, one close shot kept for the turning point; soft light from a real source", rules: "Drama: each shot lasts as long as its action and no longer; medium and wide shots of people doing things, with a close shot kept for the turning point; a still or gently moving camera; soft light from a real source; the feeling is shown by what people do with their hands, a prop or the space between them, never by a named emotion or tears." },
   { id: "comedy", label: "Comedy", gist: "also a parody or a send-up, played completely straight; frames wide enough to see the whole gag, bright even light, a beat held on the reaction, the punchline at the end of a shot and the biggest joke last", rules: "Comedy: also for a parody, a spoof or a send-up of a soap opera, a drama or an advert, played completely straight and never sincere; bright, even light and frames wide enough to see the whole gag; big, clear physical actions with props; a still camera for gags and lines, with one simple move kept for an entrance or a reveal; short shots; hold a beat on the reaction before cutting; the punchline lands at the end of a shot, and the last shot is the biggest joke." },
-  { id: "action", label: "Action", motionGates: true, gist: "short shots with one move in each and a clear direction of travel; a wide view of who is where before the close impacts", rules: "Action: short shots of 2 to 5 seconds; one clear action per shot with a readable direction of travel; a wide shot shows where everyone is before closer shots of impacts; fast but steady camera moves; cut on the action." },
+  { id: "action", label: "Action", motionGates: true, gist: "short shots with one move in each and a clear direction of travel; a wide view of who is where before the close impacts",
+    rules: "Action: it never stops to pose. Somebody is always driving at somebody, being thrown, or coiling to go; each exchange costs more than the last, and the place shows the damage. The camera is in the middle of it.",
+    craft: ACTION_CRAFT },
   { id: "thriller", label: "Thriller or horror", gist: "long holds and slow push-ins; one hard light and deep shadow; the threat partly hidden and shown late", rules: "Thriller or horror: slow push-ins and long holds; low-key light with one hard source and deep shadow; leave empty space where something could appear; keep the threat partly hidden and reveal it late." },
   { id: "romance", label: "Romance", gist: "the two of them in one frame, warm soft light, gentle moves, one close shot kept for the key look", rules: "Romance: two-shots and medium shots with shallow depth of field, a close shot kept for the key look; warm, soft light such as golden hour or lamps; gentle moves; the feeling is carried by what the two do together (sharing an umbrella, passing a cup), with one simple touch staged wide." },
   { id: "documentary", label: "Documentary", gist: "eye level, real places and ordinary actions, the light that is there; nobody poses", rules: "Documentary: observational handheld at eye level; natural available light; real places, textures and ordinary actions; no posed or staged looks into the lens unless someone is interviewed." },
@@ -30,6 +79,11 @@ export function isGenreId(id: unknown): id is string {
 
 export function genreOf(id: string | null | undefined): Genre | null {
   return (id && BY_ID.get(id)) || null;
+}
+
+/** What a kind of story asks of the steps, or null where it asks nothing of its own. */
+export function genreCraft(id: string | null | undefined): GenreCraft | null {
+  return genreOf(id)?.craft ?? null;
 }
 
 /** The planner line for a chosen genre, or a line on each to pick from when none is chosen. */

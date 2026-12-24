@@ -52,7 +52,7 @@ describe("Kling 4.5: every limit is read from its recorded schema", () => {
   it("its playbook says several shots go in one clip, and that it speaks", () => {
     expect(resolveProfile(REPLICATE).id).toBe("kling-4.5");
     expect(resolveProfile(FAL_IMAGE).id).toBe("kling-4.5");
-    expect(playbookFor(REPLICATE)).toMatchObject({ clipShotsMax: 5, clipSecondsMax: 45, speech: "native" });
+    expect(playbookFor(REPLICATE)).toMatchObject({ clipShotsMax: 9, clipSecondsMax: 45, bigMoves: true, speech: "native" });
     // The models before it keep their own.
     for (const id of ["kwaivgi/kling-v4.0", "kwaivgi/kling-v4-flash", "kwaivgi/kling-v3-omni-video"]) expect(resolveProfile(id).id, id).toBe("kling");
   });

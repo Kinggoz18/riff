@@ -1,7 +1,7 @@
 import { CAMERA_PRESETS } from "../cameras/presets.js";
 import { FRAMING_OPTIONS } from "./mood-lighting.js";
 import type { ReferenceRole, ReferenceUse } from "../types.js";
-import { SHOT_TYPES } from "../harness/spec.js";
+import { parseAngles, SHOT_TYPES, type ShotAngle } from "../harness/spec.js";
 import type { ProjectScene, ShotCut } from "./world.js";
 import { recipeById } from "../blocking/recipes/index.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
@@ -53,6 +53,11 @@ export interface PlannedShot {
   viewpoint?: string;
   /** Optional: what happens, in time order, one action in each. */
   beats?: string[];
+  /**
+   * Optional: the camera angles its clip cuts between, in order. A shot that has them has no single size, camera move or last
+   * view, and `beats` holds what happens in each, one for one.
+   */
+  angles?: ShotAngle[];
   /** Optional: spoken lines quoted exactly as written. */
   dialogue?: Array<{ who: string; line: string; /** How it is said, in a few words. Riff fills it; the line itself is never changed. */ delivery?: string }>;
   /** Optional: the name of one of the plan's places, when the short moves between places. */
@@ -215,7 +220,7 @@ const asLabel = (value: unknown, max: number): string => (typeof value === "stri
 /** Every name in a list, however many people the shot has. */
 const asNames = (value: unknown): string[] => (Array.isArray(value) ? value.map((row) => asLabel(row, NAME_MAX)).filter(Boolean) : []);
 
-function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<PlannedShot, "framing" | "lens" | "blocking" | "motion" | "endState" | "openState" | "openPeople" | "cast" | "scene" | "place" | "paragraph" | "from" | "shotType" | "cameraMotion" | "viewpoint" | "beats" | "dialogue" | "location" | "sound" | "visual" | "recipe" | "purpose"> {
+function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<PlannedShot, "framing" | "lens" | "blocking" | "motion" | "endState" | "openState" | "openPeople" | "cast" | "scene" | "place" | "paragraph" | "from" | "shotType" | "cameraMotion" | "viewpoint" | "beats" | "angles" | "dialogue" | "location" | "sound" | "visual" | "recipe" | "purpose"> {
   const out: ReturnType<typeof asExtras> = {};
   const start = asCount(rec.start ?? rec.paragraph);
   if (start !== null) out.paragraph = start;
@@ -242,6 +247,9 @@ function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<Pla
   if (viewpoint) out.viewpoint = viewpoint;
   const beats = Array.isArray(rec.beats) ? rec.beats.filter((b): b is string => typeof b === "string" && !!b.trim()).map((b) => clipText(b, fields.beat)) : [];
   if (beats.length) out.beats = beats;
+  // What happens in each angle is what happens in the shot: every check that reads a shot's actions reads them there.
+  const angles = parseAngles(rec.angles);
+  if (angles.length) { out.angles = angles; out.beats = angles.map((angle) => angle.action); }
   const dialogue = Array.isArray(rec.dialogue)
     ? rec.dialogue.flatMap((d) => { const r = d as { who?: unknown; line?: unknown; delivery?: unknown } | null; const delivery = typeof r?.delivery === "string" ? clipText(r.delivery.replace(/\s+/g, " "), fields.delivery) : ""; return r && typeof r.who === "string" && typeof r.line === "string" && r.line.trim() ? [{ who: asLabel(r.who, NAME_MAX), line: r.line.trim(), ...(delivery ? { delivery } : {}) }] : []; })
     : [];

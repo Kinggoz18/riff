@@ -10,11 +10,19 @@ export type ShotType = (typeof SHOT_TYPES)[number];
 
 export type AssetRef = { assetId: string };
 
+/**
+ * One camera angle of a shot whose clip cuts between several, as an action scene is edited. `sec` is how long it is on screen;
+ * `says` holds the lines spoken in it, word for word.
+ */
+export type ShotAngle = { sec: number; size?: ShotType; camera?: string; action: string; says?: string[] };
+
 /** One schema for Create (one shot) and Planner (many). `userText` is the words as written and is never altered. */
 export interface ShotSpec {
   /** `enters`: in the shot but not in its first frame, so not in the picture the clip starts from. */
   subjects: Array<{ castId?: string; label: string; action: string; enters?: boolean }>;
   beats: string[];
+  /** The angles its clip cuts between, in order. Only a kind of film that is shot this way has them (`GenreCraft`); absent, the shot is one view. */
+  angles?: ShotAngle[];
   shotType?: ShotType;
   camera: { motion: string; viewpoint?: string; lens?: string; presetId?: string };
   setting?: string;
@@ -56,6 +64,23 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : []);
 const assetRef = (v: unknown): AssetRef | undefined => (v && typeof v === "object" && typeof (v as { assetId?: unknown }).assetId === "string" ? { assetId: (v as AssetRef).assetId } : undefined);
 
+/** The angles a plan or a saved shot lists, each with something happening in it. Anything else in the list is left out. */
+export function parseAngles(raw: unknown): ShotAngle[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row): ShotAngle[] => {
+    const rec = row && typeof row === "object" && !Array.isArray(row) ? (row as Record<string, unknown>) : null;
+    const line = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
+    const action = line(rec?.action);
+    if (!rec || !action) return [];
+    const sec = Number(rec.sec), size = line(rec.size).toLowerCase().replace(/[\s_]+/g, "-"), camera = line(rec.camera);
+    const says = (Array.isArray(rec.says) ? rec.says : [rec.says]).map(line).filter(Boolean);
+    const type = SHOT_TYPES.find((t) => t === size);
+    // A size Riff has no name for ("overhead") still says where the camera is.
+    const view = [type ? "" : line(rec.size), camera].filter(Boolean).join(", ");
+    return [{ sec: Number.isFinite(sec) && sec > 0 ? sec : 1, ...(type ? { size: type } : {}), ...(view ? { camera: view } : {}), action, ...(says.length ? { says } : {}) }];
+  });
+}
+
 /** Reads any stored spec. Missing or malformed fields fall back to safe values so old payloads parse unchanged. */
 export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; aspect?: AspectRatio } = {}): ShotSpec {
   const rec = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -75,6 +100,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
   const start = frames ? assetRef(frames.start) : undefined;
   const end = frames ? assetRef(frames.end) : undefined;
   const avoid = strList(rec.avoid);
+  const angles = parseAngles(rec.angles);
   const parsedScene = rec.scene === undefined ? null : parseSceneSpec(rec.scene);
   return {
     subjects: Array.isArray(rec.subjects)
@@ -85,6 +111,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
         })
       : [],
     beats: strList(rec.beats),
+    ...(angles.length ? { angles } : {}),
     ...(shotType ? { shotType } : {}),
     camera: {
       motion: str(cam.motion) ?? "static",
@@ -122,7 +149,9 @@ export function serialiseShotSpec(spec: ShotSpec): Json {
  * What the critic checks a planned shot against, kept on the saved shot: its size (the planner's shot type, else its framing)
  * and its beats in time order, ending on how the shot ends. Without these the shot-size and ending checks never run.
  */
-export function plannedChecks(shot: Pick<PlannedShot, "shotType" | "framing" | "beats" | "endState" | "recipe">): { shotType?: ShotType; beats: string[]; recipe?: string } {
+export function plannedChecks(shot: Pick<PlannedShot, "shotType" | "framing" | "beats" | "endState" | "recipe" | "angles">): { shotType?: ShotType; beats: string[]; angles?: ShotAngle[]; recipe?: string } {
+  // A shot cut between angles has no one size and no last view to be checked against: its angles say what it shows.
+  if (shot.angles?.length) return { beats: shot.angles.map((angle) => angle.action), angles: shot.angles };
   const type = (SHOT_TYPES as readonly string[]).includes(shot.shotType ?? "") ? (shot.shotType as ShotType) : shot.framing ? FRAMING_TO_TYPE[shot.framing] : undefined;
   const beats = (shot.beats ?? []).map((beat) => beat.trim()).filter(Boolean).slice(0, 4);
   const end = shot.endState?.trim().replace(/[.\s]+$/, "") ?? "";
@@ -136,8 +165,8 @@ export function plannedChecks(shot: Pick<PlannedShot, "shotType" | "framing" | "
  */
 export function plannedParts(spec: Partial<ShotSpec> | undefined): Partial<ShotSpec> | undefined {
   if (!spec) return undefined;
-  const { shotType, beats, subjects, camera, setting, light, sound, recipe, purpose } = spec;
-  return Object.fromEntries(Object.entries({ shotType, beats, subjects, camera, setting, light, sound, recipe, purpose }).filter(([, value]) => value !== undefined)) as Partial<ShotSpec>;
+  const { shotType, beats, angles, subjects, camera, setting, light, sound, recipe, purpose } = spec;
+  return Object.fromEntries(Object.entries({ shotType, beats, angles, subjects, camera, setting, light, sound, recipe, purpose }).filter(([, value]) => value !== undefined)) as Partial<ShotSpec>;
 }
 
 /** A planner shot becomes a spec. Its prompt is the user's words; framing, lens, blocking and end state map to spec fields. */
@@ -147,6 +176,7 @@ export function specFromPlannedShot(shot: PlannedShot, aspect: AspectRatio, cast
   return {
     subjects: (shot.cast ?? []).map((label) => ({ ...(castIds[label] ? { castId: castIds[label]! } : {}), label, action: "" })),
     beats,
+    ...(shot.angles?.length ? { angles: shot.angles } : {}),
     ...(type ? { shotType: type } : {}),
     camera: { motion: shot.cameraMotion ?? (shot.cameraPreset ? shot.cameraPreset : "static"), ...(shot.viewpoint ? { viewpoint: shot.viewpoint } : {}), ...(shot.lens ? { lens: shot.lens } : {}), ...(shot.cameraPreset ? { presetId: shot.cameraPreset } : {}) },
     ...(shot.dialogue?.length ? { sound: { dialogue: shot.dialogue } } : {}),

@@ -40,7 +40,16 @@ export interface CastItem {
   wardrobeBy?: "plan";
   /** Invented by a plan, not added by the person: it belongs to that plan and does not carry into a plan from another brief. */
   by?: "plan";
+  /** What their picture shows, read once for a film that has to tell its people apart without names (`planner/seen.ts`). */
+  seen?: import("../planner/seen.js").Seen;
 }
+
+const readSeen = (raw: unknown): CastItem["seen"] => {
+  const rec = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const text = (key: string, max: number) => (typeof rec?.[key] === "string" ? (rec[key] as string).trim().slice(0, max) : "");
+  const seen = { short: text("short", 60), look: text("look", 260), of: text("of", 120) };
+  return seen.short && seen.look && seen.of ? seen : undefined;
+};
 
 /** The look of the whole short, written once: colours, lenses, light, texture and grade. Each is a short phrase. */
 export interface LookBible { palette: string; lens: string; light: string; texture: string; grade: string }
@@ -153,6 +162,7 @@ export function parseMemory(raw: unknown): ProjectMemory {
         ...(c.missing === true ? { missing: true } : {}),
         ...(typeof c.voiceId === "string" && c.voiceId.trim() ? { voiceId: c.voiceId.trim().slice(0, 80), ...(c.voiceBy === "plan" ? { voiceBy: "plan" as const } : {}) } : {}),
         ...(phrase(c.voice) ? { voice: phrase(c.voice) } : {}),
+        ...(readSeen(c.seen) ? { seen: readSeen(c.seen)! } : {}),
         ...(phrase(c.wardrobe) ? { wardrobe: phrase(c.wardrobe), ...(c.wardrobeBy === "plan" ? { wardrobeBy: "plan" as const } : {}) } : {}),
         ...(c.by === "plan" ? { by: "plan" as const } : {}),
       };

@@ -106,6 +106,18 @@ export function settingLine(scenes: readonly SceneEntry[], at: ShotScene): strin
   return settingSentence(scene.label, at.place, scene.note);
 }
 
+/**
+ * The same for a run of action, which is seen from every side: the whole place, whichever part the shot was put in. Set in a
+ * part each ("Floating Rocks", then "Energy Swirls"), the shots of one fight were in three places, and none was pictured
+ * beside another. Where a thing sits in the attached picture is left out: every angle looks from somewhere else.
+ */
+export function arenaLine(scenes: readonly SceneEntry[], at: ShotScene): string {
+  if (at.index === null) return "";
+  const { label, note } = scenes[at.index]!;
+  const whole = [note?.summary ?? "", ...(note?.places ?? []).map((row) => row.what)].map((text) => brief(text.replace(/,[^,.]*\b(?:picture|image|frame)\b[^,.]*/gi, ""), 240)).filter(Boolean).join(". ");
+  return `Setting: ${label}${whole ? `: ${whole}` : ""}.`;
+}
+
 /** Replaces the shot's `Setting:` sentence (always last, as the planner writes it) with a new one, or removes it. */
 export function withSetting(prompt: string, line: string): string {
   const base = prompt.replace(/\s*Setting: [^\n]*$/, "").trimEnd();
