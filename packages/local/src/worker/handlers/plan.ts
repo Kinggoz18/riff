@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { arenaLine, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { arenaLine, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { joinSpoken, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -275,7 +275,7 @@ function shotSubjects(memory: import("@riff/core").ProjectMemory, uses: readonly
   const named = { has: (name: string) => said.some((row) => samePerson(row, name)) };
   // What a shot cut between angles shows is told in them: its own words may only say what it opens on.
   const words = [planned.prompt, ...(planned.angles ?? []).map((angle) => angle.action)].join(" ");
-  return memory.cast.filter((item) => item.kind !== "product" || showsProduct(words, item.name)).filter((item) => {
+  return memory.cast.filter((item) => item.kind === "product" ? showsProduct(words, item.name) : !onlyHeard(planned, item.name.trim())).filter((item) => {
     if (item.references.some((ref) => uses.some((use) => use.source.type === ref.source.type && use.source.id === ref.source.id))) return true;
     const where = presence(planned, item.name.trim());
     if (item.kind === "product") return named.has(item.name) || where !== "none";
@@ -285,13 +285,14 @@ function shotSubjects(memory: import("@riff/core").ProjectMemory, uses: readonly
 }
 
 /**
- * An attached picture is left off a shot whose words say that person is off screen, or aim a look at them in a frame one
+ * An attached picture is left off a shot that only hears that person, whose words say they are off screen, or aim a look at them in a frame one
  * face fills. Any other mention keeps the picture, as before: "cut to Image 2" names a picture to use, not a person to look at.
  */
 function inFrameUses(planned: PlannedShot, uses: ReferenceUse[], cast: ReturnType<typeof castEntries>): ReferenceUse[] {
   const one = fillsFrame(planned);
   return uses.filter((use) => {
     const entry = cast.find((row) => row.use.source.type === use.source.type && row.use.source.id === use.source.id);
+    if (use.role === "identity" && entry?.names.some((name) => onlyHeard(planned, name))) return false;
     const said = entry?.names.map((name) => presence(planned, name)).filter((where) => where !== "none") ?? [];
     return !said.length || said.some((where) => where === "seen" || (where === "target" && !one));
   });

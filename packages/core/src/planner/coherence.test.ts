@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { castByWords, coherentShots, oneCamera, presence, shotIncoherence, SHOT_INVARIANTS, sizeInWords, type CoherenceContext } from "./coherence.js";
+import { castByWords, coherentShots, oneCamera, onlyHeard, presence, shotIncoherence, SHOT_INVARIANTS, sizeInWords, type CoherenceContext } from "./coherence.js";
 import { directShots, type DirectionContext } from "./direct.js";
 import { parsePlan, type PlannedShot } from "./parse.js";
 import { SOAP_AFTER, SOAP_AFTER_PEOPLE, SOAP_BRIEF, SOAP_FOURTH, SOAP_FOURTH_PEOPLE, SOAP_PLAN, SOAP_THIRD, SOAP_THIRD_PEOPLE } from "./direct.fixture.js";
@@ -207,4 +207,18 @@ describe("edge cases", () => {
     // In a wide shot someone only looked at may well be in frame: the cast the planner gave is kept.
     expect(castByWords(shot({ prompt: "Wide shot: Ada waves at Ben.", cast: ["Ada", "Ben"] }), names)).toEqual(["Ada", "Ben"]);
   });
+});
+
+it("a storyteller who is only heard is nobody of the shot, and whoever speaks in it is", () => {
+  const race: PlannedShot = { prompt: "A long-legged HARE skids to a stop.\nHERON (V.O.): The tortoise cheated.", durationSec: 4, cameraPreset: null, mood: "", lighting: "", cut: "hard", references: [], dialogue: [{ who: "Heron", line: "The tortoise cheated." }], angles: [{ sec: 4, action: "The Hare skids to a stop" }] };
+  expect(onlyHeard(race, "Heron")).toBe(true);
+  expect(onlyHeard({ ...race, cast: ["Hare"] }, "Hare")).toBe(false);
+  // Seen in an angle, or listed in the first frame, they are there whatever the mark beside their line.
+  expect(onlyHeard({ ...race, angles: [{ sec: 4, action: "Far below, the Heron looks up" }] }, "Heron")).toBe(false);
+  expect(onlyHeard({ ...race, openPeople: ["Hare", "Heron"] }, "Heron")).toBe(false);
+  // With no such mark, the plan's own list of who is in the shot says it; without a list, a speaker is taken to be there.
+  const said = { ...race, prompt: "The Hare skids to a stop." };
+  expect(onlyHeard({ ...said, cast: ["Hare"] }, "Heron")).toBe(true);
+  expect(onlyHeard(said, "Heron")).toBe(false);
+  expect(onlyHeard({ ...said, dialogue: [{ who: "Heron", line: "The tortoise cheated.", delivery: "voice-over, a low croak" }] }, "Heron")).toBe(true);
 });

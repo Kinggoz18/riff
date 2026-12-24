@@ -6,6 +6,7 @@ import { recipeById } from "../blocking/recipes/index.js";
 import { fitDurationToModel } from "./fit.js";
 import { speechSeconds } from "./templates.js";
 import { samePerson } from "./people.js";
+import { scriptedLine, withoutSpokenLines } from "../harness/dialogue.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { sidesByShot, spatialFaults, spatialRepair, type PlannedLayout } from "./spatial.js";
 
@@ -116,6 +117,21 @@ export function presence(shot: PlannedShot, name: string): Presence {
     seen = true;
   }
   return off && !(seen && shot.angles?.length) ? "off" : seen ? "seen" : target ? "target" : "none";
+}
+
+/** A delivery that says nobody sees who speaks: "voice-over, a low croak". */
+const HEARD_ONLY = /\bvoice[- ]?over\b|\b(?:v\.? ?o|o\.? ?s)\.?(?=[\s,;.]|$)|\boff[- ]?(?:screen|camera)\b|\bunseen\b/i;
+/**
+ * Whether somebody who speaks in a shot is only heard in it: their lines say so ("HERON (V.O.)"), or the plan's own list of who is
+ * in the shot leaves them out, and nothing that happens has them in it. Taken for a person of the shot, a storyteller was drawn
+ * into every tale they told.
+ */
+export function onlyHeard(shot: PlannedShot, name: string): boolean {
+  const lines = (shot.dialogue ?? []).filter((row) => samePerson(row.who, name)), listed = (rows?: readonly string[]) => (rows ?? []).some((row) => samePerson(row, name));
+  if (!lines.length || listed(shot.openPeople)) return false;
+  const words = [withoutSpokenLines(shot.prompt, lines), shot.openState, ...(shot.beats ?? []), ...(shot.angles ?? []).map((angle) => angle.action)].join(" ");
+  if (new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "iu").test(words)) return false;
+  return lines.every((row) => scriptedLine(shot.prompt, row.line)?.offScreen === true || HEARD_ONLY.test(row.delivery ?? "")) || (Boolean(shot.angles?.length) && shot.cast !== undefined && !listed(shot.cast));
 }
 
 /** Whether the words fill the frame with one face. */
