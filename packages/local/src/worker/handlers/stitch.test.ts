@@ -32,9 +32,9 @@ function tmp(): string {
   return dir;
 }
 
-function makeClip(dir: string, name: string, audio: boolean, color?: string, frequency = 440): string {
+function makeClip(dir: string, name: string, audio: boolean, color?: string, frequency = 440, rate = 25): string {
   const dest = join(dir, name);
-  const args = ["-y", "-f", "lavfi", "-i", color ? `color=c=${color}:d=1:s=64x64:r=25` : "testsrc=duration=1:size=64x64:rate=25"];
+  const args = ["-y", "-f", "lavfi", "-i", color ? `color=c=${color}:d=1:s=64x64:r=${rate}` : `testsrc=duration=1:size=64x64:rate=${rate}`];
   if (audio) args.push("-f", "lavfi", "-i", `sine=frequency=${frequency}:duration=1`);
   args.push("-pix_fmt", "yuv420p", "-shortest", dest);
   const made = spawnSync(resolveFfmpeg(), args, { encoding: "utf8", timeout: 20_000 });
@@ -154,27 +154,22 @@ describe("stitch handler", () => {
     s.db.close();
   }, 45_000);
 
-  it("a cut of fast action keeps its clips' own frame rate, and any other is joined at the app's", async () => {
-    const dataDir = tmp(), s = openLocal({ dataDir, start: false });
-    await seedShots(s, [{ id: "sht_a", file: makeClip(dataDir, "a.mp4", true) }, { id: "sht_b", file: makeClip(dataDir, "b.mp4", true) }]);
-    const handler = createStitchHandler(() => ({ storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, dataDir, clock: { now: () => Date.now() } }));
-    const joinedAt = async () => {
+  it("a film is joined at the frame rate its clips share, and at the app's where they share none", async () => {
+    const joinedAt = async (rates: [number, number]) => {
+      const dataDir = tmp(), s = openLocal({ dataDir, start: false });
+      await seedShots(s, rates.map((rate, i) => ({ id: `sht_${i}`, file: makeClip(dataDir, `${i}.mp4`, true, undefined, 440, rate) })));
+      const handler = createStitchHandler(() => ({ storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, dataDir, clock: { now: () => Date.now() } }));
       const job = await enqueueStitchJob({ ownerId: "local", projectId: "prj_stitch", groupId: "group", queue: s.jobQueue, repository: s.repository, hash: nodeSha256 });
       const claimed = (await s.jobQueue.claim({ kinds: ["stitch"] }))!;
-      expect(claimed.id).toBe(job.id);
       const result = (await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal)) as { assetId: string };
-      await s.jobQueue.complete(claimed.id, claimed.claimToken, result as never);
       const dest = join(dataDir, `${job.id}.mp4`);
       await writeObjectFile(s.getStorage(), (await s.repository.getAsset(result.assetId))!.storageKey, dest);
+      s.db.close();
       return Math.round((await probeMedia(dest)).fps ?? 0);
     };
-    expect(await joinedAt()).toBe(30);
-    await s.repository.updateShot("sht_a", { spec: { angles: [{ sec: 1, action: "Mara vaults the wall" }] } as never });
-    // One shot of talk among them, and the cut is as it was: the finished join is the one that is used.
-    expect((await enqueueStitchJob({ ownerId: "local", projectId: "prj_stitch", groupId: "group", queue: s.jobQueue, repository: s.repository, hash: nodeSha256 })).status).toBe("succeeded");
-    await s.repository.updateShot("sht_b", { spec: { angles: [{ sec: 1, action: "The blade lands" }] } as never });
-    expect(await joinedAt()).toBe(25);
-    s.db.close();
+    expect(await joinedAt([24, 24])).toBe(24);
+    expect(await joinedAt([25, 25])).toBe(25);
+    expect(await joinedAt([24, 25])).toBe(30);
   }, 60_000);
 
   it("finishing evens out loudness and is recorded; off leaves the export alone", async () => {

@@ -1,7 +1,7 @@
 import { namesOwnPlace } from "./place.js";
 import type { StyleProfile } from "../styles/profile.js";
-import { safeDelivery } from "./delivery.js";
-import { scriptedLine } from "./dialogue.js";
+import { mannerOf, safeDelivery } from "./delivery.js";
+import { quotedIn, scriptedLine } from "./dialogue.js";
 import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
@@ -270,7 +270,7 @@ export function compileShot(input: CompileInput): CompileResult {
         // How the line is said rides with it, so the voice, the mouth and the body are one performance.
         // The manner of the whole line only: a word singled out in the note is said oddly by a model that makes speech.
         // Thrown over a fight, a line has no room for being told twice how it is said: the writer's own word on it is enough.
-        const manner = (spec.angles?.length && set?.manner ? [set.manner] : [set?.manner, safeDelivery(d.delivery)]).filter(Boolean).join(", ");
+        const manner = spec.angles?.length && set?.manner ? set.manner : mannerOf(set?.manner, d.delivery);
         const say = (voice: string, how: string) => (/^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : set?.offScreen ? `${d.who}'s voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`);
         const line = say(voice, manner ? `, ${manner}` : "");
         if (set) {

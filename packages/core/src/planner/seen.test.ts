@@ -18,4 +18,16 @@ describe("what a film's people look like, side by side", () => {
     expect(seenLine(cast)).toContain("Mara: red hair; Oren: steel; Ida: gold.");
     expect(seenLine([{ name: "Bo" }])).toBe("");
   });
+  it("calls whoever was not looked at what their own words say they are, where nobody beside them is the same", () => {
+    const maya = { name: "Maya", description: "woman, 30s, curly black hair, denim jacket" }, sam = { name: "Sam", description: "man, 40s, bald, grey apron" };
+    expect([...seenLabels([maya, sam])]).toEqual([["maya", "the woman"], ["sam", "the man"]]);
+    // Somebody the words already speak of so is somebody else.
+    expect([...seenLabels([sam], "Sam slides a coin to the man behind the glass.")]).toEqual([]);
+    expect([...seenLabels([maya, sam], "Maya nods at the man behind the glass; Sam waits.")]).toEqual([["maya", "the woman"]]);
+    expect([...seenLabels([{ name: "The Driver", description: "" }], "The Driver waits in the van.")]).toEqual([["the driver", "the Driver"]]);
+    expect([...seenLabels([{ name: "Ada", description: "girl, 9, two plaits" }, { name: "The Driver", description: "" }])]).toEqual([["ada", "the girl"], ["the driver", "the Driver"]]);
+    // Two of a kind, a creature and somebody nobody described are told apart by nothing here.
+    expect([...seenLabels([maya, { name: "Ines", description: "woman, 60s, white bob" }, { name: "Rex", description: "creature, a robot dog on four legs" }, { name: "Bo", description: "" }])]).toEqual([]);
+    expect([...seenLabels([sam, { name: "Oren", description: "man, 70s", seen: { short: "the white-haired man", look: "white hair", of: "x" } }])]).toEqual([["oren", "the white-haired man"]]);
+  });
 });

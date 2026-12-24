@@ -1,11 +1,13 @@
+import { notAPerson } from "../blocking/body-plan.js";
 import type { CastItem } from "../harness/memory.js";
+import { sexWord, statedSex } from "./person-sex.js";
 
 /**
  * What a cast member's own picture shows, in words. A video model that takes no pictures of people meets them in a clip's first
- * frame, and their names are never sent to it (a model refuses or redraws a name it knows). In one settled view "the first
- * character" is plain enough. In a fight cut between nine angles it is not: a close-up of one man's eyes came back with the
- * other man's face. So for a film shot that way the pictures are looked at once, side by side, and each one in them is called by
- * what sets them apart.
+ * frame, and their names are never sent to it (a model refuses or redraws a name it knows). "The first character" tells it
+ * nobody: in a fight cut between nine angles a close-up of one man's eyes came back with the other man's face. So the pictures
+ * are looked at once, side by side, and each one in them is called by what sets them apart. Where a film is not cut between
+ * angles and its own words already do that (one woman and one man), nobody is looked at.
  */
 export type Seen = { /** What picks them out at a glance: "the white-haired man". */ short: string; /** Hair, face, clothes and what they carry, in a line. */ look: string; /** The picture it was read from. */ of: string };
 
@@ -28,10 +30,29 @@ export function parseSeen(text: string, of: readonly string[]): Array<Seen | nul
   });
 }
 
-/** What each person is called where their name is not sent, by name. Two who would share the words keep none of them. */
-export function seenLabels(cast: ReadonlyArray<Pick<CastItem, "name" | "seen">>): Map<string, string> {
-  const rows = cast.flatMap((item) => (item.seen ? [[item.name.trim().toLowerCase(), item.seen.short] as const] : []));
-  return new Map(rows.filter(([, short]) => rows.filter((row) => row[1].toLowerCase() === short.toLowerCase()).length === 1));
+type Named = Pick<CastItem, "name" | "seen"> & Partial<Pick<CastItem, "kind" | "description">>;
+
+/** A name that says who someone is already: "The Driver". */
+const isLabel = (name: string): boolean => /^\s*the\s+\p{L}/iu.test(name);
+/** What someone's own look says they are, in two words, or such a name. Null when it says neither. */
+function plainLabel(item: Named): string | null {
+  const name = item.name.trim();
+  if (isLabel(name)) return `the${name.slice(3)}`;
+  const look = item.description?.trim() ?? "", sex = statedSex(look);
+  return !look || !sex || sex === "neutral" || notAPerson({ kind: item.kind ?? "person", name: "", description: look }) ? null : `the ${sexWord(sex, look)}`;
+}
+
+/**
+ * What each person is called where their name is not sent, by name: by their picture once it has been looked at, else by what
+ * their own look says they are. Two who would share the words keep none of them. `cast` is whoever is there together, and
+ * `words` what is said of them: where they already speak of "the man behind the glass", nobody else is "the man".
+ */
+export function seenLabels(cast: readonly Named[], words = ""): Map<string, string> {
+  const taken = (label: string) => new RegExp(`(?<![\\p{L}])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(words);
+  const rows = cast.flatMap((item) => { const plain = item.seen ? null : plainLabel(item), label = item.seen?.short ?? (plain && (isLabel(item.name) || !taken(plain)) ? plain : null); return label ? [{ name: item.name.trim().toLowerCase(), label, read: Boolean(item.seen) }] : []; });
+  // "The man" beside "the white-haired man" is either of them; words read from their pictures were chosen side by side.
+  const shared = (a: (typeof rows)[number], b: (typeof rows)[number]) => { const [said, other] = [a.label.toLowerCase(), b.label.toLowerCase()]; return said === other || (!a.read && other.endsWith(` ${said.replace(/^the /, "")}`)); };
+  return new Map(rows.filter((row) => !rows.some((other) => other !== row && shared(row, other))).map((row) => [row.name, row.label]));
 }
 
 /** Told to the planner, so an angle that shows an eye, a sleeve or a blade names the one that is really there. */

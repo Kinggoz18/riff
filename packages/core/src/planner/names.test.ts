@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepValidLinks, resolveAtNames, castEntries, castForShot, castLine, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, ARRIVE_LOOK, LATER_LOOK, lookFromLastFrame, usesAvatar } from "./names.js";
+import { keepValidLinks, resolveAtNames, castEntries, castForShot, castLine, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, ARRIVE_LOOK, LATER_LOOK, lookFromLastFrame, productFromFirstFrame, usesAvatar } from "./names.js";
 
 const lookup = {
   avatars: [{ id: "avt_1", name: "Rina" }],
@@ -169,6 +169,9 @@ describe("a clip sent its frames and no pictures of people", () => {
   it("leaves a person's own words as they are", () => {
     const typed = "A clerk looks exactly as in their attached picture on the wall.";
     expect(lookFromLastFrame(typed)).toBe(typed);
+    // With no picture of a product attached, what it has to match is in the frame the clip starts from.
+    expect(productFromFirstFrame("Keep the blue phone exactly as in its picture, at its real size. Keep the product in its attached picture exactly as it looks.")).toBe("Keep the blue phone exactly as in the first frame, at its real size. Keep the product exactly as it looks in the first frame.");
+    expect(productFromFirstFrame(typed)).toBe(typed);
     expect(lookFromLastFrame(HOLD_LOOK)).toBe(HOLD_LOOK);
   });
 });

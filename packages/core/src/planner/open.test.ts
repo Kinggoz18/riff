@@ -55,6 +55,7 @@ describe("two people an opening puts on one spot", () => {
       "Volt crouches frame-left and Grim kneels center; Marella descends toward frame-right with feet together",
       "Marella stands center with her open hand beneath the Pearl; Volt waits left by the fallen door and Grim stands right",
       "On the left Grim and on the right Marella brace against the wind",
+      "Just left of centre Grim gives ground in a crouch. Just right of centre Marella drives at him",
     ]) expect(withSpotsApart(opening, CAST), opening).toBe(opening);
     // One place for both, written after them or before them, is still one place.
     expect(sharedSpots("Grim and Marella wait frame-left", CAST)).toEqual([["Grim", "Marella"]]);

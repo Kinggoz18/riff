@@ -35,6 +35,20 @@ export function safeDelivery(delivery: string | null | undefined): string {
   return calm.split(/\s*[,;]\s*/).map(withoutWordNotes).filter(Boolean).join(", ");
 }
 
+const LINKS = new Set(["with", "from", "into", "onto", "over", "under", "then", "than", "that", "this", "them", "they", "their", "very", "almost", "without", "while", "like"]);
+/** The words of a note that say something, by how they begin: "quiet" and "quietly" are one. */
+const said = (note: string) => (note.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => !LINKS.has(word)).map((word) => word.slice(0, 5));
+/**
+ * How a scripted line is said: its writer's own word on it, then what the plan adds and nothing it only says again. The plan's
+ * note is written with the script in view, so it often starts from the same word: "quietly, quietly, without looking up".
+ */
+export function mannerOf(written: string | null | undefined, delivery: string | null | undefined): string {
+  const own = (written ?? "").trim(), more = safeDelivery(delivery);
+  if (!own || !more) return own || more;
+  const has = new Set(said(own));
+  return [own, ...more.split(/\s*,\s*/).filter((part) => !said(part).some((word) => has.has(word)))].join(", ");
+}
+
 /** Whether a delivery note singles out a word. */
 export function singlesOutWord(delivery: string | null | undefined): boolean {
   const note = (delivery ?? "").trim();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileShot } from "./compile.js";
-import { safeDelivery, singlesOutWord } from "./delivery.js";
+import { mannerOf, safeDelivery, singlesOutWord } from "./delivery.js";
 import { parseShotSpec } from "./spec.js";
 
 /** The delivery notes of a saved plan, as the planner wrote them. */
@@ -17,6 +17,17 @@ describe("how a line is said is saved whole", () => {
   it("a shot read back keeps every word of it", () => {
     const delivery = "He sets the jar on the table before he speaks, holds one beat after the first sentence, then turns to the camera and adds the second thought with a small tired smile.";
     expect(parseShotSpec({ sound: { dialogue: [{ who: "Emeka", line: "It works.", delivery }] }, userText: "x" }).sound!.dialogue![0]!.delivery).toBe(delivery);
+  });
+});
+
+describe("a scripted line's manner", () => {
+  it("is its writer's word on it and what the plan adds, each said once", () => {
+    expect(mannerOf("quietly", "quietly, without looking up")).toBe("quietly, without looking up");
+    expect(mannerOf("whispering", "in a whisper, almost laughing")).toBe("whispering, almost laughing");
+    expect(mannerOf("with a laugh", "quick, with her mouth full")).toBe("with a laugh, quick, with her mouth full");
+    expect(mannerOf("hoarse", "calm, matter-of-fact")).toBe("hoarse, calm, matter-of-fact");
+    expect(mannerOf("quietly", "")).toBe("quietly");
+    expect(mannerOf(undefined, "calm, stressing 'never'")).toBe("calm");
   });
 });
 

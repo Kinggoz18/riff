@@ -17,7 +17,6 @@ import {
   markContinueJoins,
   planHd,
   type DeliveryCanvas,
-  genreCraft,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -49,10 +48,6 @@ async function allJobs(queue: JobQueue, ownerId: string, kind: Array<"video" | "
   }
   return items;
 }
-
-/** A Planner cut whose every shot is a run of fast action is joined at its clips' own frame rate, as its kind asks. */
-const atOwnRate = (clips: readonly StitchFrozenClip[], shots: readonly Shot[]): Pick<StitchPayload, "ownRate"> =>
-  genreCraft("action")?.joinsAtOwnRate && clips.length > 0 && clips.every((clip) => shots.find((shot) => shot.id === clip.shotId)?.spec?.angles?.length) ? { ownRate: true } : {};
 
 async function clipAssetIds(repository: Repository, shots: Shot[]): Promise<string[]> {
   const ids: string[] = [];
@@ -128,7 +123,8 @@ export async function enqueueStitchJob(opts: {
   const mix = plannerJoin ? await plannerMix({ ownerId: opts.ownerId, project, clips, tracks: planned, queue: opts.queue, repository: opts.repository, synced: synced.synced, placed: synced.placed }) : undefined;
   const payload = assertStitchPayload({
     ...emptyStitchPayload(),
-    ...(plannerJoin ? atOwnRate(clips, await allShots(opts.repository, project.id)) : {}),
+    // Joined at the clips' own frame rate where they share one: at the app's 30, one frame in five of a 24-frame clip is shown twice.
+    ...(plannerJoin ? { ownRate: true as const } : {}),
     projectId: project.id,
     shotIds: clips.map((c) => c.shotId),
     quality: opts.quality === "final" ? "final" : "draft",
@@ -234,7 +230,7 @@ export async function enqueueFinalStitch(opts: {
   const music = await plannerTracks({ ownerId: opts.ownerId, project, clips: joined, queue: opts.queue, repository: opts.repository, synced: synced.synced, placed: synced.placed });
   const texted = await withPlannerText({ project, clips: joined, tracks: music, repository: opts.repository, synced: synced.synced, placed: synced.placed });
   const mix = await plannerMix({ ownerId: opts.ownerId, project, clips: texted, tracks: music, queue: opts.queue, repository: opts.repository, synced: synced.synced, placed: synced.placed });
-  const payload = assertStitchPayload({ ...atOwnRate(texted, await allShots(opts.repository, project.id)), projectId: project.id, shotIds: texted.map(clip => clip.shotId), clips: texted, quality: "final", faststart: true, ...(music.length ? { music } : {}), mix });
+  const payload = assertStitchPayload({ ownRate: true, projectId: project.id, shotIds: texted.map(clip => clip.shotId), clips: texted, quality: "final", faststart: true, ...(music.length ? { music } : {}), mix });
   const lipSynced = [...synced.synced, ...synced.placed.keys()].sort();
   // The key is as before for a cut with no sound of the Planner's own; the room tone and loudness then ride on it.
   const sound = lipSynced.length || music.length ? `:${soundKey(music, opts.hash)}${lipSynced.length ? `:${lipSynced.join(",")}` : ""}${mix.roomTone ? "" : ":dry"}` : mix.roomTone ? "" : ":dry";

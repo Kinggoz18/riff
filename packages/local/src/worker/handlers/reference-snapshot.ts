@@ -1,4 +1,4 @@
-import { invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, seenLabels, inputProps, orderReferenceSlots, picturesBeforeReferences, referenceRoomLine, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
+import { covered, invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, seenLabels, inputProps, orderReferenceSlots, picturesBeforeReferences, referenceRoomLine, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
 import { freezeReferenceUses, sameFrozenReferences } from "../../jobs/library-api.js";
 import { resolveReferenceSlots } from "./input-urls.js";
 
@@ -72,18 +72,21 @@ async function castNamesFor(repository: Repository, uses: readonly ReferenceUse[
 
 /**
  * The prompt a video or image model gets, with people's names taken out: a name with a picture here becomes that picture's label,
- * any other becomes "the first character". The model sees the picture, not a character it may know or refuse. What someone
+ * any other becomes what they are seen to be ("the red-haired woman"), or "the first character" where nothing tells them
+ * apart. The model sees the picture, not a character it may know or refuse. What someone
  * says keeps every name in it: the model reads it out.
  */
 export async function hideNamesIn(opts: { repository: Repository; uses: readonly ReferenceUse[]; shotId?: string | null; model: CatalogModel; slots: ImageSlot[]; prompt: string; /** Pictures the model counts before these: the frames this request sends. */ before?: number }): Promise<string> {
   const shot = opts.shotId ? await opts.repository.getShot(opts.shotId) : null;
-  // In a clip cut between angles "the first character" could be anyone: whoever's picture was read is called by what it shows,
-  // and so is anyone else of the film its words name.
-  const cast = shot?.spec?.angles?.length ? (await opts.repository.getProject(shot.projectId))?.world.memory?.cast ?? [] : [];
-  const names = [...new Set([...await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]), ...cast.filter((item) => item.seen).map((item) => item.name)])];
+  const film = shot ? ((await opts.repository.getProject(shot.projectId))?.world.memory?.cast ?? []).filter((item) => item.kind !== "product") : [];
+  // Whoever has a picture here, and in a clip cut between angles anyone else of the film whose picture was read: its words may
+  // name somebody who is only heard, or still to come, and no name is ever sent.
+  const names = [...new Set([...await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]), ...(shot?.spec?.angles?.length ? film.filter((item) => item.seen).map((item) => item.name) : [])])];
   if (!names.length) return opts.prompt;
+  // Each of them by what tells them apart from the others.
+  const here = new Set(names.map((name) => name.trim().toLowerCase())), cast = film.filter((item) => here.has(item.name.trim().toLowerCase()));
   return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id, opts.before ?? 0), names,
-    (shot?.spec?.sound?.dialogue ?? []).map((row) => row.line), seenLabels(cast));
+    (shot?.spec?.sound?.dialogue ?? []).map((row) => row.line), seenLabels(cast, covered(opts.prompt)));
 }
 
 /** Covers can only use space on the selected model, after the real references. */

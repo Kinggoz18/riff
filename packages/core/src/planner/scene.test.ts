@@ -43,7 +43,11 @@ describe("scene for a shot", () => {
   });
   it("the setting line says what the place looks like, short, after the scene label", () => {
     const long = sceneEntries([{ use: { source: { type: "asset", id: "a" }, role: "scene", strength: 0.8 }, name: null, note: { summary: `A canyon at twilight. ${"Mist hangs over the water. ".repeat(12)}`, places: [{ name: "Statue Canyon", what: "two colossal statues flank a waterfall over a turquoise river" }] } }]);
-    expect(settingLine(long, { index: 0, place: "Statue Canyon" })).toBe("Setting: Statue Canyon (Scene 1): two colossal statues flank a waterfall over a turquoise river.");
+    // A part of a place is told with the rest of it, or the shots of one room are pictured as several rooms.
+    const part = settingLine(long, { index: 0, place: "Statue Canyon" });
+    expect(part).toMatch(/^Setting: Statue Canyon \(Scene 1\): two colossal statues flank a waterfall over a turquoise river\. The whole place: A canyon at twilight\. .*\.$/);
+    expect(part.length).toBeLessThan(320);
+    expect(withSetting(`Wide. ${part}`, "Setting: Scene 2.")).toBe("Wide. Setting: Scene 2.");
     const whole = settingLine(long, { index: 0, place: null });
     expect(whole.startsWith("Setting: Scene 1: A canyon at twilight.")).toBe(true);
     expect(whole.length).toBeLessThan(200);
@@ -51,7 +55,7 @@ describe("scene for a shot", () => {
     expect(placeInSetting("Wide. Setting: Statue Canyon (Scene 1): two statues flank a waterfall.", ["Statue Canyon"])).toBe("Statue Canyon");
   });
   it("the setting line names the place and scene, or the scene alone, or nothing", () => {
-    expect(settingLine(scenes, { index: 0, place: "lighthouse" })).toBe("Setting: lighthouse (harbour): tall tower on the left.");
+    expect(settingLine(scenes, { index: 0, place: "lighthouse" })).toBe("Setting: lighthouse (harbour): tall tower on the left. The whole place: A harbour village at dusk.");
     expect(settingLine(scenes, { index: 1, place: null })).toBe("Setting: Scene 2: A quiet forest road.");
     // A fight is seen from every side of its place, so it is set in all of it, and never where the picture happened to put a thing.
     const waste = sceneEntries([{ use: use("a"), name: null, note: { summary: "A cracked wasteland.", places: [{ name: "Ground", what: "Red earth to the horizon, filling the bottom half of the picture." }, { name: "Rocks", what: "Huge rocks floating in a dark red sky" }] } }]);

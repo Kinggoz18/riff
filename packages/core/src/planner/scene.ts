@@ -94,9 +94,10 @@ function brief(text: string, max = 160): string {
  * picture, so a bare label ("Scene 1") would tell the video model nothing. The label stays first so the shot's scene can be read back.
  */
 export function settingSentence(label: string, place: string | null, note: SceneNote | null): string {
-  const where = place ? `${place} (${label})` : label;
-  const what = brief((place ? note?.places.find((row) => row.name === place)?.what : "") || note?.summary || "");
-  return `Setting: ${where}${what ? `: ${what}` : ""}.`;
+  const where = place ? `${place} (${label})` : label, whole = brief(note?.summary ?? "");
+  const what = brief((place ? note?.places.find((row) => row.name === place)?.what : "") ?? "");
+  // A part of a place is still in it: told of the part alone, the shots of one room were pictured as several.
+  return `Setting: ${where}${what ? `: ${what}${whole && whole !== what ? `. The whole place: ${whole}` : ""}` : whole ? `: ${whole}` : ""}.`;
 }
 
 /** The setting line a shot's prompt gets, or nothing when it is set in no scene. */
@@ -107,7 +108,7 @@ export function settingLine(scenes: readonly SceneEntry[], at: ShotScene): strin
 }
 
 /**
- * The same for a run of action, which is seen from every side: the whole place, whichever part the shot was put in. Set in a
+ * The same for a shot cut between angles, which is seen from every side: the whole place, whichever part the shot was put in. Set in a
  * part each ("Floating Rocks", then "Energy Swirls"), the shots of one fight were in three places, and none was pictured
  * beside another. Where a thing sits in the attached picture is left out: every angle looks from somewhere else.
  */

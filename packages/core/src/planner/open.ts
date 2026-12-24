@@ -32,7 +32,8 @@ export function openingCast(shot: { openState?: string; openPeople?: readonly st
 const SPOT: ReadonlyArray<[RegExp, string]> = [
   [/\bframe[- ]?left\b|\b(?:far |on the |at the |to the )?left(?: edge| side| of (?:the )?frame)?\b/i, "left"],
   [/\bframe[- ]?right\b|\b(?:far |on the |at the |to the )?right(?: edge| side| of (?:the )?frame)?\b/i, "right"],
-  [/\b(?:frame[- ]?)?cent(?:re|er)(?: frame)?\b|\bin the middle\b/i, "centre"],
+  // "Just left of centre" is on the left.
+  [/(?<!\b(?:left|right) of (?:the )?)\b(?:frame[- ]?)?cent(?:re|er)(?: frame)?\b|\bin the middle\b/i, "centre"],
   [/\bforeground\b/i, "foreground"],
   [/\bbackground\b/i, "background"],
 ];

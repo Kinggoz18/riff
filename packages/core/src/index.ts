@@ -463,7 +463,7 @@ export {
 } from "./planner/mood-lighting.js";
 export { planWithRepair, firstPlanPrompt, repairPlanPrompt } from "./planner/repair.js";
 export type { PlanCall, PlanResult } from "./planner/repair.js";
-export { resolveAtNames, mergeReferences, keepValidLinks, castEntries, castLine, castForShot, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, HOLD_LOOK_IN_ANGLES, ARRIVE_LOOK, LATER_LOOK, lookFromLastFrame, arrivingOf, usesAvatar } from "./planner/names.js";
+export { resolveAtNames, mergeReferences, keepValidLinks, castEntries, castLine, castForShot, castSentence, hideCastNames, framedInputs, framedNotes, HOLD_LOOK, HOLD_LOOK_IN_ANGLES, ARRIVE_LOOK, LATER_LOOK, lookFromLastFrame, productFromFirstFrame, arrivingOf, usesAvatar } from "./planner/names.js";
 export type { NameLookup, CastEntry } from "./planner/names.js";
 export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, withoutPicturedLooks, PICTURED_LOOK_RULE } from "./planner/people.js";
 export type { People, PlanPerson, Person } from "./planner/people.js";

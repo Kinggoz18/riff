@@ -172,6 +172,11 @@ export function lookFromLastFrame(text: string): string {
   return [ARRIVE_LOOK, LATER_LOOK].reduce((said, line) => said.replaceAll(line, line.replace("in their attached picture", "in the last frame")), text);
 }
 
+/** The line that keeps a product as it is, for the same clip: with no picture of it attached, what it has to match is in the first frame. */
+export function productFromFirstFrame(text: string): string {
+  return text.replace(/\bexactly as in its picture\b/g, "exactly as in the first frame").replaceAll("in its attached picture exactly as it looks", "exactly as it looks in the first frame");
+}
+
 /** Said in place of it for a clip cut between angles, whose first frame is where the model learns everyone's look and never a pose to keep. */
 export const HOLD_LOOK_IN_ANGLES = "The first frame shows what everyone looks like: each keeps the same face, hair, outfit and colours in every angle, from start to end.";
 

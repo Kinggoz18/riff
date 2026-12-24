@@ -1,5 +1,22 @@
 export type DialogueLine = { who: string; line: string };
 
+/** Words between quotation marks. A mark right after a figure is inches (`a 27" screen`), which neither opens a quotation nor closes one the sentence goes on in. */
+const QUOTED = /(?<![\d\p{L}])["“](?:[^"”]|(?<=\d)["”](?=[\s,]+\p{Ll}))*["”]/gu;
+/** The words with everything quoted in them covered up, letter for letter, so that marks and names inside a spoken line are read as speech and not as the text's own. */
+export const covered = (text: string): string => text.replace(QUOTED, (quote) => "\u0001".repeat(quote.length));
+/** What is quoted in the words, without its marks, in order. */
+export const quotedIn = (text: string): string[] => (text.match(QUOTED) ?? []).map((quote) => quote.slice(1, -1).trim()).filter(Boolean);
+
+/** What a script writes before a colon, or alone in capitals, that is not a person speaking. */
+export const NOT_A_SPEAKER = /^(?:open(?:ing)?|action|camera|cam|ends?|close|shot|visuals?|video|audio|sound|sfx|fx|vfx|dialogue|light(?:ing)?|mood|scene|step|setting|location|place|time|title|super|text|caption|logo|graphic|music|style|look|tone|note|notes|cut to|fade (?:in|out)|smash cut|int|ext|format|length|duration|run ?time|total(?: time| length)?|cast|characters?|props?|colou?rs?|transition|montage|cta|call to action|hook|problem|pain point|solution|proof|results?|benefits?|features?|offer|payoff|intro|outro)$/i;
+const SPOKEN_ROW = /^[ \t]*(\p{Lu}[\p{Lu}\d.'’ -]{1,30}?)(?:[ \t]*\([^)\n]*\))?[ \t]*:[ \t]*\S[^\n]*$/gmu;
+/** The same inside a longer label ("TOTAL RUNTIME", "VIDEO LENGTH", "SHOT COUNT"): words about the film, which nobody is called. */
+const ABOUT_THE_FILM = /\b(?:run(?:ning)?[ -]?times?|trt|timing|length|duration|(?:shot|scene|clip) count|logline|synopsis|premise|idea|concept|brief|treatment|summary|aspect|ratio|format|audience|objective|deliverables?|platform|genre)\b/i;
+/** A script's words without what anybody says in it, whichever way it sets a line: in quotation marks, or after a name in capitals. */
+export function withoutSpeech(text: string): string {
+  return text.replace(/"[^"]*"|“[^”]*”/g, " ").replace(SPOKEN_ROW, (row: string, name: string) => (NOT_A_SPEAKER.test(name.replace(/\s*\d+$/, "").trim()) || ABOUT_THE_FILM.test(name) ? row : " "));
+}
+
 /** Where a script sets a line in its own way, and what it says beside the name. */
 export type ScriptedLine = { at: number; length: number; /** `JUNO (V.O.)`: heard, not seen. */ offScreen: boolean; /** `JUNO (quietly)`: the writer's own word on how it is said. */ manner: string };
 
@@ -14,7 +31,7 @@ export function scriptedLine(text: string, line: string): ScriptedLine | null {
   // A name and nothing more: "Juno", "DR. KANE", "Old Man 2". "Juno says" is a sentence.
   const word = String.raw`\p{Lu}[\p{L}\d'’-]*\.?`;
   const name = String.raw`${word}(?: (?:${word}|#?\d+|of|the)){0,3}`;
-  const found = new RegExp(String.raw`(^|\n|[.!?…;]\s+)([ \t]*${name}(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)["“]?${said}["”]?)`, "u").exec(text);
+  const found = new RegExp(String.raw`(^|\n|[.!?…;]["”]?\s+)([ \t]*${name}(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)["“]?${said}["”]?)`, "u").exec(text);
   if (!found) return null;
   const notes = [found[3], found[4]].map((note) => (note ?? "").trim()).filter(Boolean);
   const place = /^(?:v\.? ?o\.?|o\.? ?s\.?|o\.? ?c\.?|off[- ]?(?:screen|camera))$/i;

@@ -58,7 +58,7 @@ export type StitchPayload = {
   finish?: import("../editor/finish.js").FinishOptions;
   /** A Planner cut's mix: its room tone, the loudness it is delivered at, and what its sound is checked against. Absent on Editor exports. */
   mix?: StitchMix;
-  /** Join at the clips' own frame rate where they share one: a cut of fast action (`GenreCraft.joinsAtOwnRate`). Absent joins at the app's. */
+  /** Join at the clips' own frame rate where they share one: every cut the Planner makes. Absent joins at the app's. */
   ownRate?: true;
 };
 

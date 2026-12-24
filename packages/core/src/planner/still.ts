@@ -19,7 +19,8 @@ const FIRST_LABEL = new RegExp(String.raw`\s(?:${LABELS}):\s`);
  *
  * When the shot says how it opens ("Opens with: ..."), that takes the place of the shot's own description: the
  * description lists everything that happens, and a picture model given it drew every action at once, even told to draw
- * the first moment. The lines after it (lens, setting, cast) stay.
+ * the first moment. The lines after it (lens, setting, cast) stay. A script's own words run over several lines, with the
+ * opening at the end of the last: read from the first line alone, the whole scene went to the picture beside its first moment.
  *
  * With an opening, "Blocking: ..." goes too: the opening already says who is where, and the planner writes blocking as the
  * moves of the whole shot. Given both, a picture model drew the opening and the moves together: a person standing where the
@@ -27,7 +28,8 @@ const FIRST_LABEL = new RegExp(String.raw`\s(?:${LABELS}):\s`);
  * blocking, which is then the only line that says where anyone is.
  */
 export function stillWords(text: string): string {
-  const [first = "", ...rest] = text.split("\n");
+  const lines = text.split("\n"), opening = lines.findIndex((row) => OPENS.test(row));
+  const [first = "", ...rest] = lines.slice(Math.max(0, opening));
   const opens = OPENS.exec(first)?.[1]?.trim().replace(/[.\s]+$/, "");
   let line = first.replace(OPENS, "");
   if (opens) { const at = line.search(FIRST_LABEL); line = `${opens}.${at >= 0 ? line.slice(at) : ""}`; }
