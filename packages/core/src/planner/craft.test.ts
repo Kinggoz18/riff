@@ -46,6 +46,9 @@ describe("the brief for a fight", () => {
       for (const old of ["starting pose", "before anything has happened", "endState", "One simple move at most", "hardly any while someone speaks", "The camera only holds", "one speaker in each shot"]) expect(said, `${source}: ${old}`).not.toContain(old);
     }
   });
+  it("makes a scene two clips when it needs more angles than the model's clip holds", () => {
+    expect(storyboardSystem(ask({ source: "script" }))).toContain("So is one that needs more than 9 angles to show its blows: cut it in the middle of a move.");
+  });
   it("opens and ends a shot on a move and never on someone talking, and its example does", () => {
     expect(storyboardSystem(ask({ source: "script" }))).toContain("no line starts in its first one or its last");
     const example = JSON.parse(storyboardSystem(ask()).split('"shots":').at(-1)!)[0] as { angles: Array<{ says?: string }> };
@@ -58,6 +61,9 @@ describe("the brief for a fight", () => {
       expect(said, modelId).toContain("one angle holds three to five linked moves in their order");
       expect(said, modelId).toContain("The heaviest blow of each exchange is seen where it lands");
       expect(said, modelId).toContain("move by move in the order it is seen");
+      // One wide angle was given ten events, the heaviest cut of the film among them.
+      expect(said, modelId).toContain("and never more: what follows is the next angle");
+      expect(said, modelId).toContain("the blows never do");
     }
     const example = JSON.parse(storyboardSystem(ask()).split('"shots":').at(-1)!)[0] as { angles: Array<{ sec: number; size: string; action: string }> };
     const exchange = example.angles.find((angle) => angle.action.split(";").length >= 4)!, details = example.angles.filter((angle) => angle.sec < 1);

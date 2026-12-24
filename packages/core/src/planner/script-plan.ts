@@ -88,7 +88,7 @@ export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonl
       one
         ? "Return one shot for each scene, in order."
         : craft && craft.angles > 1
-        ? `Shoot the scenes in order. A scene is one shot, a run of action that shows all its parts in their order, one or more to an angle. A scene longer than about ${craft.runSec} seconds, or one where someone new arrives, is two. Show every part. Keep any time, cut and ending a scene gives.`
+        ? `Shoot the scenes in order. A scene is one shot, a run of action that shows all its parts in their order, one or more to an angle. A scene longer than about ${craft.runSec} seconds, one where someone new arrives, or one whose blows need more than ${craft.angles} angles, is two. Show every part. Keep any time, cut and ending a scene gives.`
         : "Shoot the scenes in order. A scene with one moment is one shot. A scene where several things happen, several people act or two people talk is several shots, each with its own part of it. Show every part in at least one shot. Keep any time, cut and ending a scene gives.",
       ...(ask.limits?.film || scenes.some((scene) => scene.durationSec !== null) ? [] : [usualLengthLine(ask.format)].filter(Boolean)),
       ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), craft && craft.angles > 1 ? craft.angleSec : null)),
