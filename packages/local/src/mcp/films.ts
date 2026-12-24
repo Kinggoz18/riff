@@ -60,7 +60,7 @@ const SCRIPT_HOW = [
   "Then two or more scenes, numbered or under screenplay headings such as INT. KITCHEN - NIGHT. With fewer it is read as an idea, and Riff may change its words. Each scene says where it is, also when that is the same place, and what is seen and done, in the order it happens: who does what to what, not what they feel. Riff makes one or more shots of a scene; head it Shot 2 and not Scene 2 to keep it a single shot.",
   'A line stands where it is said, on a line of its own, as NAME: "the words", with the name in capitals and the same in every scene; how it is said goes in brackets after the name. Lines are kept word for word, and none are added: a script with no lines is a film with no speech. NARRATOR is heard and not seen.',
   `A shot lasts at least as long as its lines, at about ${CLIP_VOICE_PACE} words a second, so short lines keep a film short. Where the timing matters, give every scene its length after its heading, as in Scene 2 (5s); then the scenes set how long the film runs.`,
-  "For a fight, write each blow, who lands it and what it does, one after another.",
+  "For a fight, a chase or a match, write each move, who makes it and what it does, one after another.",
   `Example:\n${SCRIPT_EXAMPLE}`,
 ].join(" ");
 
@@ -213,7 +213,7 @@ function planTool(deps: McpDeps): Tool {
         title: { type: "string" },
         kind: { type: "string", enum: KINDS.map((row) => row.id), description: `The kind of film, which sets how it is shot and sounds. The lengths are what each usually runs, not limits. Left out, the words alone decide. ${KINDS.map(kindSaid).join(" ")}` },
         style: { type: "string", description: `How it looks: ${STYLE_PACKS.map((row) => row.id).join(", ")}, or the id of one of the person's own style sets. Left out, it is filmed as live action.` },
-        genre: { type: "string", enum: GENRES.map((row) => row.id), description: "Left out, Riff picks the one that fits. action plans a fight as quick runs of camera angles." },
+        genre: { type: "string", enum: GENRES.map((row) => row.id), description: `Left out, Riff picks the one that fits. Films of ${GENRES.filter((row) => row.craft).map((row) => row.id).join(", ")} are cut between several camera angles inside each clip, on a model that can.` },
         aspectRatio: { type: "string", enum: [...ASPECT_RATIOS], description: "Left out, the shape its kind is made in, else 16:9." },
         seconds: { type: "number", description: "About how long the film runs, where the script does not say." },
         ...modelProps(deps, "Left out, as set in Settings."),
