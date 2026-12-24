@@ -31,6 +31,13 @@ export const WHOLE_CLIP_LINE = "The take is attached as a video: judge it across
 export function criticChecklist(spec: Partial<ShotSpec>, rules: readonly string[] = [], product?: string): string {
   const lines: string[] = [];
   if (product) lines.push(`product: ${product}, exactly as in its picture`);
+  // A shot cut between angles has no one size, move or last view: its camera is its cutting, and its actions are what is asked.
+  if (spec.angles?.length) {
+    if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`);
+    lines.push(`camera: ${spec.angles.length > 1 ? `the clip cuts between ${spec.angles.length} angles, in this order` : "one angle"}: ${spec.angles.map((angle, i) => `${i + 1}. ${[angle.size?.replace("-", " "), angle.camera, angle.action].filter(Boolean).join(", ")}`).join(" ")} One left out or in another order is no fault while the action still reads; set false only when most of it is missing`);
+    if (rules.length) lines.push(`rules: ${rules.join("; ")}`);
+    return `The shot asked for:\n${lines.join("\n")}\nSet shotType and endState to null.`;
+  }
   if (spec.shotType) lines.push(`shotType: ${spec.shotType.replace("-", " ")}`);
   if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`);
   if (spec.camera?.motion) lines.push(`camera: ${spec.camera.motion}`);
@@ -70,6 +77,7 @@ export const PRODUCT_EDIT = "Keep the product exactly as in its picture: same sh
 
 /** The one clause a failed field adds. Replaces, never stacks: a clause from an earlier reshoot is swapped out. */
 export function fieldEdit(field: AdherenceField, spec: Partial<ShotSpec>, rules: readonly string[] = []): string | null {
+  if (spec.angles?.length && (field === "shotType" || field === "camera" || field === "endState")) return field === "camera" ? "Cut between the angles in the order they are listed." : null;
   switch (field) {
     case "shotType": return spec.shotType ? `${spec.shotType.replace("-", " ").replace(/^./, (c) => c.toUpperCase())} shot, framed exactly so.` : null;
     case "cast": return spec.subjects?.length ? `Keep ${spec.subjects.map((s) => s.label).join(" and ")} clearly visible.` : null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksForPerformance, frozenTake, stillShare, type ClipMeasures } from "./measures.js";
+import { asksForPerformance, clipMeasures, frozenTake, measureFindings, measureLine, motionWord, stillShare, type ClipMeasures } from "./measures.js";
 
 const clip = (durationSec: number, still: Array<[number, number]>): ClipMeasures => ({ durationSec, still: still.map(([start, end]) => ({ start, end })), blank: [], cuts: [], motion: 0.5 });
 
@@ -24,5 +24,37 @@ describe("what a take is judged on", () => {
     expect(frozenTake(clip(6, [[0, 1.2], [4, 5]]))).toBe(false);
     expect(frozenTake(clip(6, []))).toBe(false);
     expect(frozenTake(clip(0, []))).toBe(false);
+  });
+});
+
+/** What ffmpeg prints for each frame: its difference from the one before, then how much that difference jumped. */
+const frames = (rows: Array<[number, number]>) => rows.map(([diff, score], i) => `frame:${i} pts:${i} pts_time:${i / 24}\nlavfi.signalstats.YDIF=${diff}\nlavfi.scene_score=${score}`).join("\n");
+
+describe("how much a clip moves", () => {
+  // A fight at one steady, high speed: every frame far from the last, and none a surprise.
+  const fast = clipMeasures({ durationSec: 4, log: "", scores: frames([[0, 0], ...Array.from({ length: 40 }, (): [number, number] => [9, 0.02]), [60, 0.8], ...Array.from({ length: 40 }, (): [number, number] => [9, 0.02])]) });
+  const posed = clipMeasures({ durationSec: 4, log: "", scores: frames([[0, 0], ...Array.from({ length: 80 }, (): [number, number] => [0.6, 0.02])]) });
+  it("is told by how far each frame is from the last, cuts left out, and not by how sharply that changes", () => {
+    expect(fast.motion).toBe(posed.motion);
+    expect(fast.travel).toBe(9);
+    expect(posed.travel).toBe(0.6);
+    expect(fast.cuts).toHaveLength(1);
+    // A log without the figure is read as before it was measured.
+    expect(clipMeasures({ durationSec: 1, log: "", scores: "frame:0 pts_time:0.5\nlavfi.scene_score=0.1" })).not.toHaveProperty("travel");
+  });
+  it("counts against a fight that hardly moves, and against nothing else", () => {
+    const fight = { leastTravel: 4 };
+    expect(measureFindings(posed, 0, fight).map(measureLine)).toEqual(["Hardly moves, for a fight."]);
+    expect(measureFindings(posed, 0)).toEqual([]);
+    expect(motionWord(fast.motion, fast.travel)).toBe("Lots of movement");
+    expect(motionWord(fast.motion)).toBe("Gentle movement");
+  });
+  it("a cut inside a fight's clip is how it is made; only a clip that never cuts has left its list of angles", () => {
+    const fight = { leastTravel: 4 };
+    expect(measureFindings(fast, 5, fight)).toEqual([]);
+    expect(measureFindings({ ...fast, cuts: [] }, 5, fight).map(measureLine)).toEqual(["Cuts 0 of 5 planned times."]);
+    expect(measureFindings({ ...fast, cuts: [] }, 0, fight)).toEqual([]);
+    // Every other clip is one view, and says so.
+    expect(measureFindings(fast, 0).map(measureLine)).toEqual(["Cuts 1 time where none was planned."]);
   });
 });

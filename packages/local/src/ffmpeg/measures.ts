@@ -19,6 +19,8 @@ export async function measureClip(opts: { inputPath: string; workDir: string }):
   const filter = [
     `freezedetect=n=-60dB:d=${STILL_MIN_SEC}`,
     "blackdetect=d=0.1:pix_th=0.10",
+    // How far each frame is from the one before it, written beside its scene score. It changes no frame, so nothing else reads differently.
+    "signalstats",
     "select='gte(scene\\,0)'",
     `metadata=print:file=${scoresPath.replace(/\\/g, "/").replace(/:/g, "\\:")}`,
   ].join(",");

@@ -41,7 +41,7 @@ export type QaResult = {
   adherence?: Record<string, boolean | null>;
   realism?: number | null;
   /** Free local measures of the take and what they found. An error says why they could not run; absent on older takes. */
-  measures?: (ClipMeasures & { findings: MeasureFinding[]; plannedCuts: number }) | { error: string };
+  measures?: (ClipMeasures & { findings: MeasureFinding[]; plannedCuts: number; /** Measured as a shot of fast action. */ action?: true }) | { error: string };
   /** What the vision model saw: the whole clip, or frames (with how many). Absent on older takes. */
   seen?: "clip" | "frames";
   /** The model lists a field for clips but refused this one, so it was shown frames. */

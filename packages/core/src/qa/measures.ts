@@ -14,8 +14,13 @@ export type ClipMeasures = {
   blank: Span[];
   /** Where the picture cuts, in seconds. */
   cuts: number[];
-  /** How much the picture changes from frame to frame on average, 0 to 100. Cuts are left out. */
+  /** How sharply the picture's change itself changes, 0 to 100. Cuts are left out. Steady speed scores low, however fast. */
   motion: number;
+  /**
+   * How far each frame is from the one before it, on average, in steps of brightness (0 to 255). Cuts are left out. This is how
+   * much a clip moves: a fight whose every second is fast reads 8 here and "gentle" above. Absent on takes measured before it.
+   */
+  travel?: number;
 };
 
 export type MeasureFinding =
@@ -23,6 +28,8 @@ export type MeasureFinding =
   | { kind: "still-tail"; seconds: number }
   | { kind: "blank"; seconds: number }
   | { kind: "cuts"; found: number; planned: number }
+  /** A shot of fast action that hardly moves (`GenreCraft.leastTravel`). */
+  | { kind: "still-action"; travel: number }
   /** Found by the framing check against the layout (`framingFinding`), not by the ffmpeg pass. */
   | { kind: "framing"; who: string; where: string };
 
@@ -57,14 +64,16 @@ export function parseBlank(log: string): Span[] {
 }
 
 /** Per-frame change scores printed by ffmpeg's metadata filter: one `pts_time` line, then its `lavfi.scene_score`. */
-export function parseSceneScores(text: string): Array<{ t: number; score: number }> {
-  const out: Array<{ t: number; score: number }> = [];
-  let at: number | null = null;
+export function parseSceneScores(text: string): Array<{ t: number; score: number; /** The mean difference from the frame before, where it was measured. */ diff?: number }> {
+  const out: Array<{ t: number; score: number; diff?: number }> = [];
+  let at: number | null = null, diff: number | undefined;
   for (const line of text.split(/\r?\n/)) {
     const time = line.match(/pts_time:\s*([\d.]+)/);
-    if (time) { at = Number(time[1]); continue; }
+    if (time) { at = Number(time[1]); diff = undefined; continue; }
+    const step = line.match(/lavfi\.signalstats\.YDIF=([\d.]+)/);
+    if (step) { diff = Number(step[1]); if (out.at(-1)?.t === at) out.at(-1)!.diff = diff; continue; }
     const score = line.match(/lavfi\.scene_score=([\d.]+)/);
-    if (score && at !== null && Number.isFinite(at)) out.push({ t: at, score: Number(score[1]) });
+    if (score && at !== null && Number.isFinite(at)) out.push({ t: at, score: Number(score[1]), ...(diff !== undefined ? { diff } : {}) });
   }
   return out;
 }
@@ -75,11 +84,17 @@ export function clipMeasures(opts: { durationSec: number; log: string; scores: s
   const cuts = scores.filter((row) => row.score >= CUT_SCENE_SCORE && row.t > 0).map((row) => round(row.t));
   const moving = scores.filter((row) => row.score < CUT_SCENE_SCORE && row.t > 0);
   const motion = moving.length ? Math.round((moving.reduce((sum, row) => sum + row.score, 0) / moving.length) * 1000) / 10 : 0;
-  return { durationSec: round(opts.durationSec), still: parseStill(opts.log, opts.durationSec), blank: parseBlank(opts.log), cuts, motion: Math.min(100, motion) };
+  const steps = moving.flatMap((row) => (row.diff === undefined ? [] : [row.diff]));
+  const travel = steps.length ? Math.round((steps.reduce((sum, n) => sum + n, 0) / steps.length) * 10) / 10 : undefined;
+  return { durationSec: round(opts.durationSec), still: parseStill(opts.log, opts.durationSec), blank: parseBlank(opts.log), cuts, motion: Math.min(100, motion), ...(travel !== undefined ? { travel } : {}) };
 }
 
-/** Plain findings: a dead head or tail, blank frames, and cuts that do not match the plan. */
-export function measureFindings(m: ClipMeasures, plannedCuts = 0): MeasureFinding[] {
+/**
+ * Plain findings: a dead head or tail, blank frames, and cuts that do not match the plan. In a shot of fast action (`action`)
+ * the clip is cut inside, and a model that cuts once more or once less has done nothing wrong: only one that never cut has
+ * left the plan. There a clip that hardly moves is a finding, which in a talk it is not.
+ */
+export function measureFindings(m: ClipMeasures, plannedCuts = 0, action: { leastTravel: number } | null = null): MeasureFinding[] {
   const out: MeasureFinding[] = [];
   const head = m.still.find((s) => s.start <= EDGE_SEC && s.end - s.start >= STILL_MIN_SEC);
   if (head) out.push({ kind: "still-head", seconds: round(head.end - head.start) });
@@ -87,7 +102,8 @@ export function measureFindings(m: ClipMeasures, plannedCuts = 0): MeasureFindin
   if (tail && tail !== head) out.push({ kind: "still-tail", seconds: round(tail.end - tail.start) });
   const blank = m.blank.reduce((sum, s) => sum + (s.end - s.start), 0);
   if (blank > 0) out.push({ kind: "blank", seconds: round(blank) });
-  if (m.cuts.length !== plannedCuts) out.push({ kind: "cuts", found: m.cuts.length, planned: plannedCuts });
+  if (action ? plannedCuts > 0 && !m.cuts.length : m.cuts.length !== plannedCuts) out.push({ kind: "cuts", found: m.cuts.length, planned: plannedCuts });
+  if (action && m.travel !== undefined && m.travel < action.leastTravel) out.push({ kind: "still-action", travel: m.travel });
   return out;
 }
 
@@ -98,12 +114,14 @@ export function measureLine(f: MeasureFinding): string {
     case "still-tail": return `Stands still for the last ${f.seconds.toFixed(1)} s.`;
     case "blank": return `Blank for ${f.seconds.toFixed(1)} s.`;
     case "framing": return `${f.who} is not where the layout frames them.`;
+    case "still-action": return "Hardly moves, for a fight.";
     case "cuts": return f.planned === 0 ? `Cuts ${f.found} ${f.found === 1 ? "time" : "times"} where none was planned.` : `Cuts ${f.found} of ${f.planned} planned ${f.planned === 1 ? "time" : "times"}.`;
   }
 }
 
-/** The movement score as a word, for Review. */
-export function motionWord(motion: number): string {
+/** The movement score as a word, for Review. With `travel` measured in a shot of fast action, that is what it says. */
+export function motionWord(motion: number, travel?: number | null): string {
+  if (typeof travel === "number") return travel < 1 ? "Barely moves" : travel < 4 ? "Gentle movement" : travel < 8 ? "Steady movement" : "Lots of movement";
   return motion < 1 ? "Barely moves" : motion < 4 ? "Gentle movement" : motion < 12 ? "Steady movement" : "Lots of movement";
 }
 

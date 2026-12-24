@@ -9,16 +9,17 @@ export function weakestAxis(scores: { identity: number; style: number; motion: n
   return order.reduce((worst, axis) => (scores[axis] < scores[worst] ? axis : worst), order[0]!);
 }
 
-export function reshootClause(axis: QaAxis, stylePhrase: string | null): string | null {
+/** `motion` is what a kind of film that has its own asks for (`GenreCraft.livelier`): a fight is not steadied. */
+export function reshootClause(axis: QaAxis, stylePhrase: string | null, motion: string | null = null): string | null {
   if (axis === "identity") return IDENTITY;
-  if (axis === "motion") return MOTION;
+  if (axis === "motion") return motion ?? MOTION;
   const phrase = stylePhrase?.trim();
   return phrase ? `${phrase.replace(/[.\s]+$/, "")}.` : null;
 }
 
-function stripHints(prompt: string, stylePhrase: string | null): string {
+function stripHints(prompt: string, stylePhrase: string | null, motion: string | null): string {
   let out = prompt.trimEnd();
-  const known = [IDENTITY, MOTION, stylePhrase ? `${stylePhrase.trim().replace(/[.\s]+$/, "")}.` : null].filter((c): c is string => Boolean(c));
+  const known = [IDENTITY, MOTION, motion, stylePhrase ? `${stylePhrase.trim().replace(/[.\s]+$/, "")}.` : null].filter((c): c is string => Boolean(c));
   let changed = true;
   while (changed) {
     changed = false;
@@ -36,9 +37,9 @@ function stripHints(prompt: string, stylePhrase: string | null): string {
  * Append one clause for the weakest axis. A clause from an earlier reshoot is replaced, not stacked.
  * When the clause would push the prompt over `cap`, the prompt is returned unchanged.
  */
-export function applyReshootHint(prompt: string, axis: QaAxis, opts: { stylePhrase: string | null; cap: number }): string {
-  const clause = reshootClause(axis, opts.stylePhrase);
-  const base = stripHints(prompt, opts.stylePhrase);
+export function applyReshootHint(prompt: string, axis: QaAxis, opts: { stylePhrase: string | null; cap: number; motion?: string | null }): string {
+  const clause = reshootClause(axis, opts.stylePhrase, opts.motion);
+  const base = stripHints(prompt, opts.stylePhrase, opts.motion ?? null);
   if (!clause) return base;
   const next = `${base} ${clause}`;
   return next.length <= opts.cap ? next : prompt;

@@ -16,6 +16,13 @@ describe("reshoot hint", () => {
     expect(second).toBe("A man walks. Slow, steady, natural movement.");
   });
 
+  it("asks a fight for more of it, never for less, and replaces its own clause too", () => {
+    const livelier = "Faster and harder.";
+    const next = applyReshootHint("A man lunges.", "motion", { stylePhrase: null, cap: 1000, motion: livelier });
+    expect(next).toBe("A man lunges. Faster and harder.");
+    expect(applyReshootHint(next, "identity", { stylePhrase: null, cap: 1000, motion: livelier })).toBe("A man lunges. Keep the character's face, hair and outfit as in the reference images.");
+  });
+
   it("restates the style phrase and skips it when there is none", () => {
     expect(applyReshootHint("A man walks.", "style", { stylePhrase: "Cel shaded", cap: 1000 })).toBe("A man walks. Cel shaded.");
     expect(applyReshootHint("A man walks.", "style", { stylePhrase: null, cap: 1000 })).toBe("A man walks.");

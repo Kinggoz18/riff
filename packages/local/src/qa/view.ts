@@ -34,7 +34,7 @@ function publicMeasures(scored: QaResult | null): Pick<PublicQa, "measures" | "s
   const trim = scored?.trim?.applied ? { inMs: scored.trim.inMs, outMs: scored.trim.outMs, line: deadTrimLine(scored.trim, m.durationSec) } : null;
   // The self-checking loop's note on framing, and each fix the next take carries.
   const lines = [...m.findings.map(measureLine), ...(scored?.framingNote ? [scored.framingNote] : []), ...(scored?.fixes ?? []).map((f) => `Next take: ${f}`)];
-  return { ...out, measures: { lines, motion: motionWord(m.motion) }, ...(trim ? { trim } : {}) };
+  return { ...out, measures: { lines, motion: motionWord(m.motion, m.action ? m.travel : null) }, ...(trim ? { trim } : {}) };
 }
 
 function generationIdOf(job: Job): string | null {

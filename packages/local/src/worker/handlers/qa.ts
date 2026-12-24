@@ -43,7 +43,8 @@ import {
   type Storage,
   type UsageMeter,
   type VideoPayload,
-  styleProfile,
+  styleInAction,
+  genreCraft,
   genreOf,
 } from "@riff/core";
 import { clientForRole as defaultClientForRole } from "../../provider/for-role.js";
@@ -147,7 +148,10 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       const source = await deps.queue.get(payload.sourceJobId);
       // Recast keeps its own three frames and four pictures; it is out of this change.
       const videoTake = source?.kind === "video";
-      const plannedCuts = videoTake ? (source.payload as VideoPayload).layout?.sceneSpec.cuts ?? [] : [];
+      // A shot of fast action says its own cuts: one at the end of every angle but the last. How such a film is judged is its kind's.
+      const angles = videoTake ? (source.payload as VideoPayload).compile?.check?.spec.angles ?? [] : [];
+      const craft = angles.length ? genreCraft("action") : null;
+      const plannedCuts = videoTake ? (source.payload as VideoPayload).layout?.sceneSpec.cuts ?? angles.slice(0, -1).map(((at) => (angle) => (at += angle.sec))(0)) : [];
       // Free local measures first: they are saved with the score whatever the vision model says.
       const measured = videoTake ? await measureClip({ inputPath: clipPath, workDir: join(tmp, "measure") }).then((m) => ({ m }), () => ({ error: "The take could not be measured on this computer." })) : null;
       const vision = videoTake ? await visionModelInfo({ role: "qaVision", settings: deps.settings, secrets: deps.secrets, clientFor: deps.clientFor }) : null;
@@ -189,11 +193,11 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       const check = source?.kind === "video" || source?.kind === "image" ? (source.payload as VideoPayload).compile?.check : undefined;
       const base = source?.kind === "recast" ? QA_RECAST_SCORE_SYSTEM : check ? `${CRITIC_SYSTEM}\n${criticChecklist(check.spec, check.rules, check.product)}` : QA_SCORE_SYSTEM;
       // A shot that asks for talking in place is meant to move little: it is judged on the face and hands.
-      const performance = videoTake && asksForPerformance((source.payload as VideoPayload).prompt ?? generation.prompt, check?.spec.sound?.dialogue?.length ?? 0);
+      const performance = videoTake && !craft && asksForPerformance((source.payload as VideoPayload).prompt ?? generation.prompt, check?.spec.sound?.dialogue?.length ?? 0);
       // A drawn, painted, rendered or clay take is judged against its style: what the style is made of is not a fault.
-      const takeStyle = source?.kind === "video" || source?.kind === "image" ? styleProfile((source.payload as VideoPayload).stylePresetId) : null;
+      const takeStyle = source?.kind === "video" || source?.kind === "image" ? styleInAction((source.payload as VideoPayload).stylePresetId, angles.length > 0) : null;
       const styleCheck = takeStyle?.checks ?? "";
-      const systemFor = (clip: boolean) => [base, hasPictures ? "" : NO_PICTURES_LINE, clip ? WHOLE_CLIP_LINE : "", performance ? PERFORMANCE_LINE : "", styleCheck].filter(Boolean).join("\n");
+      const systemFor = (clip: boolean) => [base, hasPictures ? "" : NO_PICTURES_LINE, clip ? WHOLE_CLIP_LINE : "", performance ? PERFORMANCE_LINE : "", styleCheck, craft?.checks ?? ""].filter(Boolean).join("\n");
       let prompt = `${systemFor(wholeClip)}\n${generation.prompt}`;
       const look = (words: string, checkpointKey?: string) => describeVision(
         {
@@ -263,7 +267,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       // Motion gates when the setting says so, when the whole clip was seen, or when it is all a take without pictures is scored on.
       // An action film is judged on its movement too: its genre gates motion whatever Settings say.
       const takeProject = typeof generation.params.projectId === "string" ? await deps.repository.getProject(generation.params.projectId).catch(() => null) : null;
-      const genreGates = genreOf((takeProject?.world as { genre?: string } | undefined)?.genre)?.motionGates === true;
+      const genreGates = genreOf((takeProject?.world as { genre?: string } | undefined)?.genre)?.motionGates === true || craft !== null;
       const gateMotion = qaSettings.gateMotion || wholeClip || !hasPictures || genreGates;
       if (!("error" in parsed)) {
         identity = parsed.identity;
@@ -279,9 +283,11 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       // One frame held for the whole take is a failed take whatever the shot asked for and whatever the scores say.
       const frozen = Boolean(videoTake && measured && "m" in measured && frozenTake(measured.m));
       if (frozen && (status === "pass" || status === "unreadable")) status = payload.take > qa.maxReshoots ? "held" : "fail";
+      // A fight that hardly moves has missed the shot, however well its people are drawn.
+      if (craft && status === "pass" && measured && "m" in measured && (measured.m.travel ?? craft.leastTravel) < craft.leastTravel) status = payload.take > qa.maxReshoots ? "held" : "fail";
       // A field the shot asked for and the take missed is a failed take, even when the scores clear the floor.
       if (status === "pass" && critique && !("error" in critique) && failedFields(critique).length) status = payload.take > qa.maxReshoots ? "held" : "fail";
-      const findings = measured && "m" in measured ? measureFindings(measured.m, plannedCuts.length) : [];
+      const findings = measured && "m" in measured ? measureFindings(measured.m, plannedCuts.length, craft) : [];
       // The self-checking loop (Settings, Quality): a blocked take is also checked for framing against its layout, and every
       // failed check gets its one fix, which fails the take so its reshoot carries the fix. A fix is tried once.
       const fixesOn = qaSettings.measureFixes && videoTake;
@@ -319,6 +325,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
             const hinted = failed.length && prior.compile?.check ? applyFieldEdits(prior.prompt, failed, prior.compile.check.spec, { cap: takePromptCap(prior, source.checkpoint), rules: prior.compile.check.rules }) : applyReshootHint(prior.prompt, weakestAxis({ identity: identity ?? 100, style: style ?? 100, motion: gateMotion ? motion ?? 0 : 100 }), {
               stylePhrase: await resolveStylePhrase({ id: prior.stylePresetId, repository: deps.repository }),
               cap: takePromptCap(prior, source.checkpoint),
+              motion: craft?.livelier ?? null,
             });
             // Each failed free check adds its one fix, within the take's own limit.
             const fixed = fixes.length && [hinted, ...fixes].join(" ").length <= takePromptCap(prior, source.checkpoint) ? [hinted, ...fixes].join(" ") : hinted;
@@ -395,7 +402,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
         costSource: paid.costSource,
         providerJobId: paid.predictionId,
         ...(critique && !("error" in critique) ? { adherence: critique.adherence, realism: critique.realism } : {}),
-        ...(measured ? ("m" in measured ? { measures: { ...measured.m, findings, plannedCuts: plannedCuts.length } } : { measures: { error: measured.error } }) : {}),
+        ...(measured ? ("m" in measured ? { measures: { ...measured.m, findings, plannedCuts: plannedCuts.length, ...(craft ? { action: true as const } : {}) } } : { measures: { error: measured.error } }) : {}),
         ...(vision ? { seen: wholeClip ? ("clip" as const) : ("frames" as const), framesSent: frames.length, ...(vision.takesVideo && !wholeClip ? { clipRefused: true } : {}) } : {}),
         ...(trim ? { trim } : {}),
         ...(fixes.length ? { fixes } : {}),
