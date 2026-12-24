@@ -45,10 +45,16 @@ function mostShots(scene: ScriptScene, limits: DurationLimits | null): number {
 /** What the planner is told beside the script itself: the film's kind and style, and the video model it is made with. */
 export type ScriptAsk = PlanStyle & { limits?: PlanLimits | null; sizes?: PlanFieldRoom; /** What the writer says about the whole film, above its first scene. */ note?: string; /** The pace of the film's own voices, once one is known. */ pace?: number | null };
 
-/** The parts of a text by number. For a film cut between angles, one that is spoken says how long that takes, to be laid over them. */
-const numbered = (parts: readonly ScriptPart[], from = 0, timing: AngleTiming | null = null) => parts.map((part, i) => {
-  const say = timing ? saySeconds(scriptLines(part.text).map((row) => row.line), timing.pace) : 0;
-  return `  [${from + i + 1}] ${say ? `(${say.toFixed(1)} s to say) ` : ""}${part.text}`;
+/** How many angles after its own a line runs on over, so its speaker is on screen for about two seconds of it at most. */
+const runsOver = (say: number): number => Math.max(0, Math.ceil((say - 0.2) / 2) - 1);
+
+/**
+ * The parts of a text by number. For a film cut between angles, one that is spoken says how long that takes, and over how many
+ * angles: told once for the whole film to cut away from whoever speaks, a planner held one view for the whole of a long line.
+ */
+const numbered = (parts: readonly ScriptPart[], from = 0, timing: AngleTiming | null = null, cuts = false) => parts.map((part, i) => {
+  const say = timing ? saySeconds(scriptLines(part.text).map((row) => row.line), timing.pace) : 0, over = cuts ? runsOver(say) : 0;
+  return `  [${from + i + 1}] ${say ? `(${say.toFixed(1)} s to say${over ? `: starts in one angle and runs on over the next ${over > 1 ? over : "one"}` : ""}) ` : ""}${part.text}`;
 }).join("\n");
 
 function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null, timing: AngleTiming | null, /** About how long an angle is, where a scene is one run of them. */ angleSec: number | null = null): string {
@@ -58,7 +64,7 @@ function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null
     scene.durationSec !== null ? `${scene.durationSec} seconds in all${angleSec ? `, room for about ${Math.max(1, Math.round(scene.durationSec / angleSec))} angles` : most === 1 ? "" : ", which its shots add up to"}` : "",
     scene.cut ? "starts on a hard cut" : "",
   ].filter(Boolean);
-  return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
+  return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing, angleSec !== null), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
 }
 
 const REPAIR = ["Previous output was unreadable. Return JSON only."];
@@ -295,7 +301,7 @@ export function textPlanPrompt(blocks: readonly string[], extras: readonly strin
       craft && craft.angles > 1
         ? `Shoot it in order. The first shot starts at part 1, and the numbers only go up. Keep together the parts that are one run of action, up to about ${craft.runSec} seconds of it, and show them in their order in its angles.`
         : "Shoot it in order. The first shot starts at part 1, and the numbers only go up. Give a part its own shot when it is a moment of its own, and keep parts together when they are one.",
-      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1, craft && angleTiming(craft, ask.pace))),
+      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1, craft && angleTiming(craft, ask.pace), (craft?.angles ?? 1) > 1)),
     ].join("\n"),
   ].join("\n\n");
 }

@@ -71,6 +71,11 @@ describe("the brief for a fight", () => {
     const said = scriptPlanPrompt(scenes, [], ["static"], false, { genre: "action", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } });
     expect(said).toContain("Scene 1 (6 seconds in all, room for about 4 angles)");
     expect(said).toMatch(/\[2\] \(0\.\d s to say\) MARA: "Late\."/);
+    // A long line is told, where it stands, to leave its speaker. A model whose clip is one view has nowhere to cut to.
+    const long = [{ text: "MARA: \"You came a very long way to be thrown off my roof tonight.\"\nMara vaults the wall.", durationSec: 6, cut: null, endState: null }] as never;
+    const briefed = (modelId: string) => scriptPlanPrompt(long, [], ["static"], false, { genre: "action", stylePackId: "cel", limits: { min: 3, max: 45, modelId } });
+    expect(briefed(KLING)).toMatch(/\[1\] \(3\.\d s to say: starts in one angle and runs on over the next one\) MARA:/);
+    expect(briefed(OTHER)).toMatch(/\[1\] \(3\.\d s to say\) MARA:/);
     // A film that is not a fight is told what its scenes hold as it always was.
     expect(scriptPlanPrompt(scenes, [], ["static"], false, { genre: "drama", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } })).toMatch(/Scene 1 \(at most 2 shots; 6 seconds in all, which its shots add up to\)\n  \[1\] Mara vaults the wall\.\n  \[2\] MARA: "Late\."/);
   });
