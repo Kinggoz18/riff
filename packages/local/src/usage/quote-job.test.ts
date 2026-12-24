@@ -26,19 +26,25 @@ function setup(deployment?: typeof ONLINE) {
 describe("a price before a job runs", () => {
   it("is asked of a recast at the size its draft is made at, on a model that lists no price for a smaller one", async () => {
     const { s, dataDir, quote } = setup();
-    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17" } } });
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17", min_billed_seconds: "5", usd_per_input_second: "0.1485" } } });
     s.settings.set("recast", { videoModel: "fal-one-step" });
-    expect((await quote({ kind: "recast", durationSec: 6 })).find((line) => line.label === "Draft")).toMatchObject({ microUsd: 510_000 });
-    expect((await quote({ kind: "recast-hd", durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 });
+    // Six seconds made at the size asked for, and the six seconds of the clip that is sent.
+    const draft = await quote({ kind: "recast", durationSec: 6, hasReferences: true });
+    expect(draft.find((line) => line.label === "Draft")).toMatchObject({ microUsd: 510_000 + 891_000 });
+    expect((await quote({ kind: "recast-hd", durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 + 891_000 });
+    // Nothing is left unsaid, since the clip goes whole, once. A model that lists no price for what it is sent still says so.
+    expect(draft.filter((line) => !line.model)).toEqual([]);
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 85_000, tariffs: { usd_per_second: "0.085" } } });
+    expect((await quote({ kind: "recast", durationSec: 6, hasReferences: true })).filter((line) => !line.model).map((line) => line.label)).toEqual([expect.stringMatching(/clip sent with this may be billed/)]);
     s.db.close();
   });
 
   it("is asked of the HD of a finished recast at its HD size, not at the size of the draft it is made from", async () => {
     const { s, dataDir, quote } = setup();
-    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17" } } });
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17", min_billed_seconds: "5", usd_per_input_second: "0.1485" } } });
     s.settings.set("recast", { videoModel: "fal-one-step" });
     const draft = await s.jobQueue.enqueue({ ownerId: "local", kind: "recast", payload: { ...emptyRecastPayload(), quality: "draft", durationSec: 6, resolution: "768p", faceModel: { provider: "fal", id: "minimax/h3-max/recast", version: null } } });
-    expect((await quote({ kind: "recast-hd", jobId: draft.id, durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 });
+    expect((await quote({ kind: "recast-hd", jobId: draft.id, durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 + 891_000 });
     s.db.close();
   });
 
@@ -83,6 +89,19 @@ describe("a price before a job runs", () => {
     expect((await quote({ kind: "image", jobId: take.id }))[0]).toMatchObject({ model: "bytedance/seedream-5-pro", microUsd: 90_000 });
     // Someone else's take says nothing here: the picture is priced as any other.
     expect((await quote({ kind: "image", jobId: theirs.id }))[0]).toMatchObject({ model: "bytedance/seedream-4.5", microUsd: 40_000 });
+    s.db.close();
+  });
+
+  it("finds the listed price of a model that is picked with its version, or with which model reads", async () => {
+    const { s, dataDir, quote } = setup(), one = (model: string, microUsd: number) => ({ [model]: { model, unit: "run" as const, microUsd } });
+    writeRatesCache(dataDir, { ...one("fal-ai/any-llm/vision", 10_000), ...one("lucataco/qwen3-vl-8b-instruct", 5_800) });
+    for (const [reads, price] of [["fal:fal-ai/any-llm/vision:google/gemini-2.5-flash", 10_000], [`replicate:lucataco/qwen3-vl-8b-instruct:${"a1".repeat(32)}`, 5_800]] as const) {
+      s.settings.set("modelRoles", { ...picksForTier("medium"), describe: reads, qaVision: reads });
+      const lines = Object.fromEntries((await quote({ kind: "image", count: 3, pictureCheck: true })).map((line) => [line.label, line.microUsd]));
+      // A film's three pictures are three jobs, so each is looked at and each gets its tags.
+      expect(lines, reads).toMatchObject({ "Checking the pictures": price * 3, Tags: price * 3 });
+      expect((await quote({ kind: "image", count: 3 })).find((line) => line.label === "Tags")).toMatchObject({ microUsd: price });
+    }
     s.db.close();
   });
 

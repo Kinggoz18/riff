@@ -100,7 +100,7 @@ export type EstimateJob = EnabledCalls & (
       /** The lengths of the shots that get the extra takes (a shot another continues from gets one take). */
       takeShotsSec?: number[];
     }
-  | { kind: "image"; count: number; model: string }
+  | { kind: "image"; count: number; model: string; /** How many jobs make them. One, unless said. */ jobs?: number }
   | { kind: "matte"; model: string; durationSec: number }
   | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** A voiceover's words, for a voice billed by the character. */ characters?: number; /** Seconds of clip sent, for a model that also bills the clips it is given. */ inputDurationSec?: number; /** Outputs each edit makes, each billed (a sound model's samples). */ outputs?: number }
   | { kind: "style-previews"; packs: number; model: string }
@@ -134,6 +134,8 @@ export type EstimateJob = EnabledCalls & (
       segmentModel?: string | null;
       stemModel?: string | null;
       describeModel?: string | null;
+      /** The seconds of the clip that is sent whole, on a model that lists a price for each. */
+      sentSec?: number;
       upscaleModel?: string | null;
     });
 
@@ -248,13 +250,14 @@ function scaleLine(line: EstimateLine, n: number): EstimateLine {
   return { ...line, calls: line.calls === undefined ? undefined : line.calls * n, units: line.units === undefined ? undefined : line.units * n, microUsd: line.microUsd === null ? null : Math.round(line.microUsd * n) };
 }
 
+/** A model's listed price. It is listed for the endpoint, so a pick that also names a version of it, or which model reads, has it too. */
 function lookup(rates: RateTable, model: string): ListedRate {
-  return rates[model] ?? { model, unit: "run", microUsd: null };
+  return rates[model] ?? rates[modelIdKey(model)] ?? { model, unit: "run", microUsd: null };
 }
 
-function videoLine(label: string, model: string, durationSec: number, shots: number, rates: RateTable, durationsSec?: number[], resolution = "model default", generateAudio = false): EstimateLine {
+function videoLine(label: string, model: string, durationSec: number, shots: number, rates: RateTable, durationsSec?: number[], resolution = "model default", generateAudio = false, inputDurationSec?: number): EstimateLine {
   const durations = durationsSec?.length ? durationsSec : Array.from({ length: Math.max(1, shots) }, () => Math.max(0, durationSec));
-  return priceCallPlan([{ label, model, resolution, durationSec: durations.reduce((sum, value) => sum + value, 0) / durations.length, calls: durations.length, generateAudio }], rates)[0]!;
+  return priceCallPlan([{ label, model, resolution, durationSec: durations.reduce((sum, value) => sum + value, 0) / durations.length, calls: durations.length, generateAudio, ...(inputDurationSec ? { inputDurationSec } : {}) }], rates)[0]!;
 }
 
 function runLine(label: string, model: string, count: number, rates: RateTable): EstimateLine {
@@ -322,14 +325,14 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
     }
     if (job.describeModel) lines.push(runLine("Describe", job.describeModel, 1, rates));
     if (job.quality === "final") {
-      lines.push(videoLine("HD", job.finalModel, job.durationSec, 1, rates, undefined, job.resolution ?? "model default"));
+      lines.push(videoLine("HD", job.finalModel, job.durationSec, 1, rates, undefined, job.resolution ?? "model default", false, job.sentSec));
       if (job.upscaleModel) lines.push(videoLine("Upscale", job.upscaleModel, job.durationSec, 1, rates, undefined, job.finalResolution ?? ENLARGED_TO));
       const oneTake = sumLines(lines);
       return { oneTake, upTo: oneTake, lines };
     }
-    const draft = videoLine("Draft", job.previewModel, job.durationSec, 1, rates, undefined, job.resolution ?? "model default");
+    const draft = videoLine("Draft", job.previewModel, job.durationSec, 1, rates, undefined, job.resolution ?? "model default", false, job.sentSec);
     lines.push(draft);
-    const hd = videoLine("HD", job.finalModel, job.durationSec, 1, rates, undefined, "model default");
+    const hd = videoLine("HD", job.finalModel, job.durationSec, 1, rates, undefined, "model default", false, job.sentSec);
     const upscale = job.upscaleModel ? videoLine("Upscale", job.upscaleModel, job.durationSec, 1, rates, undefined, ENLARGED_TO) : null;
     const extras = 1 + (upscale ? 1 : 0);
     const takes = takeCount(job.motionGuide === "fast" ? settings.autoRetry : settings.autoRetry, settings.maxRetries, settings.perJobCalls, extras);
@@ -384,8 +387,8 @@ export function estimate(job: EstimateJob, rates: RateTable, settings: EstimateS
   }
   const base = estimateBase(job, rates, settings);
   const shots = "durationsSec" in job && job.durationsSec?.length ? job.durationsSec.length : "shots" in job ? Math.max(1, job.shots ?? 1) : 1;
-  // One tag call covers every still of an image job.
-  const tags = job.kind === "image" ? 1 : shots;
+  // One tag call covers every still of an image job. A film's pictures are a job each.
+  const tags = job.kind === "image" ? job.jobs ?? 1 : shots;
   const plan = [...(job.prepare ?? [])];
   // Every take of a shot is checked, so the checks count the extra takes too.
   if (job.qaModel) plan.push({ label: "QA", model: job.qaModel, calls: shots + (job.kind === "video" ? extraTakes(job).length : 0) });

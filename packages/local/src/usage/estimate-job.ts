@@ -1,6 +1,8 @@
 import { offeredPictureEndpoint } from "../provider/picture-endpoint.js";
 import {
   inputPictureRateListed,
+  inputVideoRateListed,
+  RECAST_MODELS,
   EDIT_OPS,
   IDEA_PASSES,
   EDIT_ROLE,
@@ -59,6 +61,8 @@ export type EstimateQuery = {
   reviseScene?: boolean;
   /** A Planner plan, which is reviewed after planning unless the review is switched off. */
   planReview?: boolean;
+  /** A plan: how many times it looks at pictures it was given. */
+  looks?: number;
   /** A plan for a film, or Improve on its shot: priced on the film's own planner (`SettingsStore.getFilmRoles`). */
   film?: boolean;
   /** Planner pictures, each looked at once after it is made unless the check is switched off. */
@@ -254,6 +258,8 @@ export async function estimateFromQuery(opts: {
   }
   if (job.kind === "plan" && opts.query.reviseScene === true) job.prepare = [...job.prepare ?? [], { label: "Checking the scene", model: roleId(roles, "qaVision"), calls: 2 }];
   if (job.kind === "image" && opts.query.pickBest === true && opts.query.count >= 2) job.prepare = [...job.prepare ?? [], { label: "Choosing", model: roleId(roles, "qaVision"), calls: 1 }];
+  // Pictures that are each made on their own, as a film's are, are each tagged on their own too.
+  if (job.kind === "image" && opts.query.pictureCheck === true) job.jobs = Math.max(1, opts.query.count);
   // One checking call per Planner picture (Settings, Quality). A remake after a fault is not known ahead and is not priced.
   if (job.kind === "image" && opts.query.pictureCheck === true && opts.settings.getQa().pictureCheck) job.prepare = [...job.prepare ?? [], { label: "Checking the pictures", model: roleId(roles, "qaVision"), calls: Math.max(1, opts.query.count) }];
   if (job.kind === "image" && opts.query.likeness === true) job.prepare = [...job.prepare ?? [], { label: "Likeness", model: roleId(roles, "qaVision"), calls: 1 }];
@@ -262,16 +268,20 @@ export async function estimateFromQuery(opts: {
   // a take with cast pictures on a model that lists a price a second is priced like any other take.
   const videoModel = job.kind === "video" || job.kind === "reshoot" ? job.previewModel : job.kind === "hd" ? job.finalModel : null;
   const picturesBilled = Boolean((opts.query.hasReferences || opts.query.hasFrames) && videoModel && inputPictureRateListed(rates[videoModel]?.tariffs ?? {}));
-  if (!job.pieceCalls && (job.kind === "recast" || opts.query.hasGuide || picturesBilled)) {
+  // A one-step recast sends its clip whole, once: where its model lists a price for each second sent, that part is worked out.
+  const oneStep = job.kind === "recast" ? RECAST_MODELS.find((row) => row.direct && [row.draft, row.final].includes(job.quality === "final" ? job.finalModel : job.previewModel)) : undefined;
+  if (job.kind === "recast" && oneStep && inputVideoRateListed(rates[job.quality === "final" ? oneStep.final : oneStep.draft]?.tariffs ?? {})) job.sentSec = job.durationSec;
+  const sentPriced = job.kind === "recast" && job.sentSec !== undefined;
+  if (!job.pieceCalls && !sentPriced && (job.kind === "recast" || opts.query.hasGuide || picturesBilled)) {
     job.unknownTerms = [job.kind === "recast" || opts.query.hasGuide ? "The clip sent with this may be billed by the second as input; that part is not worked out" : "This model charges for each picture sent; that part is not worked out"];
   }
-  if (job.kind === "recast" && job.quality === "draft" && opts.query.hasReferences) {
+  // Only a recast made in pieces has each of them checked for who is in it.
+  if (job.kind === "recast" && !oneStep && job.quality === "draft" && opts.query.hasReferences) {
     if (job.pieceCalls) job.prepare = [...job.prepare ?? [], { label: "Replacement checks", model: roleId(roles, "qaVision"), calls: job.pieceCalls.length }];
     else job.unknownTerms = [...job.unknownTerms ?? [], "Replacement-check calls depend on the model's piece length"];
   }
-  if (job.kind === "recast") {
-    if (!opts.query.hasAudio) job.stemModel = null;
-
-  }
+  if (job.kind === "recast" && !opts.query.hasAudio) job.stemModel = null;
+  // The pictures a plan is given are looked at before it is written.
+  if (job.kind === "plan" && opts.query.looks) job.prepare = [...job.prepare ?? [], { label: "Looking at the pictures", model: roleId(roles, "describe"), calls: opts.query.looks }];
   return estimate(job, rates, estimateSettingsFrom(opts.settings));
 }
