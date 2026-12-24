@@ -88,11 +88,11 @@ try {
     const served = await requests.get(`http://127.0.0.1:3138/explore/${file}`);
     if (!served.ok() || !expected.equals(await served.body())) throw new Error(`The packaged Explore clip ${file} changed or is missing.`);
   }
-  for (const id of ["cel", "watercolor", "clay", "comic", "pixel", "painterly", "caricature", "realistic-3d", "realistic"]) {
-    const expected = await readFile(`apps/web/public/styles/${id}.webp`);
-    const bundled = await readFile(join(app, `apps/web/public/styles/${id}.webp`));
-    const served = await requests.get(`http://127.0.0.1:3138/styles/${id}.webp`);
-    if (!expected.equals(bundled) || !served.ok() || !expected.equals(await served.body())) throw new Error(`The packaged style cover ${id} changed or is missing.`);
+  for (const file of (await readdir("apps/web/public/styles")).filter(f => f.endsWith(".webp"))) {
+    const expected = await readFile(`apps/web/public/styles/${file}`);
+    const bundled = await readFile(join(app, `apps/web/public/styles/${file}`));
+    const served = await requests.get(`http://127.0.0.1:3138/styles/${file}`);
+    if (!expected.equals(bundled) || !served.ok() || !expected.equals(await served.body())) throw new Error(`The packaged style cover ${file} changed or is missing.`);
   }
   const layoutServed = await requests.get(`http://127.0.0.1:3138/layout/${layoutFile}`);
   if (!layoutServed.ok() || !(await readFile(`apps/web/public/layout/${layoutFile}`)).equals(await layoutServed.body())) throw new Error("The packaged layout library changed or is not served.");
