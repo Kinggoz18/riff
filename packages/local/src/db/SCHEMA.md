@@ -21,6 +21,7 @@ Numbered files in `migrations/` apply in order. `user_version` matches the file 
 | `0016_shot_framing.sql` | shots.framing (shot type, `FRAMING_OPTIONS`) |
 | `0024_usage_settle.sql` | usage_entries.settle_at, billing_json; index usage_settle_due |
 | `0025_asset_trash.sql` | trashed_assets: deleted files kept a while where the deployment has a Trash |
+| `0026_asset_place.sql` | assets and trashed_assets: project_id, shot_id, part (where in a film a file belongs); filled once from the jobs and shots of files made before |
 
 ## qa_scores
 

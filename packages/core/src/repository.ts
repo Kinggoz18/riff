@@ -1,5 +1,7 @@
 import type { Sequence, SequenceClip, SequenceEdit } from "./editor/sequence.js";
-import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "./types.js";
+import type { HarnessVerdict, Asset, AssetKind, AssetProject, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "./types.js";
+
+export type AssetFilter = { kind?: AssetKind; kinds?: AssetKind[]; source?: AssetSource; sources?: AssetSource[]; projectId?: Id | null };
 
 /** Fields a caller may change on an existing shot. Position changes go through `moveShot`. */
 export type ShotPatch = Partial<Omit<Shot, "id" | "projectId" | "index" | "createdAt">> & {
@@ -92,7 +94,10 @@ export interface Repository {
   changeSequence(ownerId: Id, projectId: Id, expectedRevision: number, edit: SequenceEdit): Promise<Sequence>;
 
   getAsset(id: Id): Promise<Asset | null>;
-  listAssets(ownerId: Id, filter?: { kind?: AssetKind; kinds?: AssetKind[]; source?: AssetSource; sources?: AssetSource[] }, page?: PageRequest): Promise<Page<Asset>>;
+  /** `projectId` keeps the files of one film, or with null those of none (a film deleted since counts as none). */
+  listAssets(ownerId: Id, filter?: AssetFilter, page?: PageRequest): Promise<Page<Asset>>;
+  /** The owner's films that hold such files, the one with the newest file first, each with its three newest as `pictures`. */
+  assetProjects(ownerId: Id, filter: { kinds: AssetKind[]; sources: AssetSource[] }): Promise<AssetProject[]>;
   saveAsset(asset: Asset): Promise<Asset>;
   deleteAsset(id: Id): Promise<void>;
   /** True while any asset row (in Trash too), artifact or take still points at this storage key (as its file or poster). */

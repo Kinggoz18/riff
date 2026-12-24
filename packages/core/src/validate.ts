@@ -1,3 +1,4 @@
+import { isAssetPart } from "./asset-place.js";
 import { PROMPT_CEILING } from "./jobs/limits.js";
 import { conflict, invalidInput } from "./errors.js";
 import { assertJson } from "./json.js";
@@ -48,6 +49,7 @@ export function validateAsset(a: Asset): void {
   if (!Number.isInteger(a.bytes) || a.bytes < 0 || !nonEmpty(a.contentType)) throw invalidInput("The file record is incomplete.", "Upload the file again.");
   assertStorageKey(a.storageKey);
   if (a.posterKey !== null) assertStorageKey(a.posterKey);
+  if (a.place && (!nonEmpty(a.place.projectId) || (a.place.shotId !== null && !nonEmpty(a.place.shotId)) || !isAssetPart(a.place.part))) throw invalidInput("The file record is incomplete.", "Upload the file again.");
 }
 
 export function validateReference(r: Reference): void {

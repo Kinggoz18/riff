@@ -15,7 +15,7 @@ export function TrashShown({ shown, children }: { shown: boolean; children: Reac
   return <TrashShownContext.Provider value={shown}>{children}</TrashShownContext.Provider>;
 }
 
-export function LibraryWorkspace({ filter, query, onQuery, onSearch, primary, more, views, details, form, children }: {
+export function LibraryWorkspace({ filter, query, onQuery, onSearch, primary, more, views, below, details, form, children }: {
   filter: AssetFilter;
   query?: string;
   onQuery?: (value: string) => void;
@@ -23,6 +23,8 @@ export function LibraryWorkspace({ filter, query, onQuery, onSearch, primary, mo
   primary?: ReactNode;
   more?: ReactNode;
   views?: ReactNode;
+  /** What stands above the files where the header has no room for it. */
+  below?: ReactNode;
   details?: ReactNode;
   form?: boolean;
   children: ReactNode;
@@ -43,7 +45,7 @@ export function LibraryWorkspace({ filter, query, onQuery, onSearch, primary, mo
     </> : null} more={more} primary={primary}>
       {views ?? <>{filters("asset-filter-wide")}<button className="asset-filter-narrow kit-plan-chip" type="button" aria-label={`Asset type: ${filterLabel}`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>{filterLabel}<ChevronIcon /></button></>}
     </CanvasHeader>
-    <Canvas label="Assets canvas" className="asset-canvas">{children}</Canvas>
+    <Canvas label="Assets canvas" className="asset-canvas">{below}{children}</Canvas>
     {!form ? <Inspector name="Asset details" detailsOnly settings={details ?? <p className="text-muted">Select an asset to see its details.</p>} /> : null}
     {filtersOpen ? <Sheet title="Asset type" label="Asset filters" size="sm" dismiss="light" onClose={() => setFiltersOpen(false)}>
       {filters("asset-filter-list", () => setFiltersOpen(false))}

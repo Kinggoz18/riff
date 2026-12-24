@@ -3,8 +3,8 @@ import { conflict, notFound } from "../errors.js";
 import { parseWorld, worldToJson } from "../planner/world.js";
 import { applyMemoryPatch, type MemoryPatch } from "../harness/memory.js";
 import { compareKeys, pageSorted } from "../page.js";
-import { patchedShot, type Repository, type ShotPatch } from "../repository.js";
-import type { HarnessVerdict, Asset, AssetKind, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "../types.js";
+import { patchedShot, type AssetFilter, type Repository, type ShotPatch } from "../repository.js";
+import type { HarnessVerdict, Asset, AssetKind, AssetProject, AssetSource, Avatar, Generation, Id, IsoTime, Page, PageRequest, Project, Reference, ReferenceKind, Shot, TrashedAsset, User } from "../types.js";
 import { validateAsset, validateAvatar, validateGeneration, validateProject, validateReference, validateShot, validateUser } from "../validate.js";
 
 const desc = (a: Array<string | number>, b: Array<string | number>) => compareKeys(b, a);
@@ -158,11 +158,22 @@ export class MemoryRepository implements Repository {
   }
 
   async getAsset(id: Id) { return clone(this.assets.get(id) ?? null); }
-  async listAssets(ownerId: Id, filter?: { kind?: AssetKind; source?: AssetSource }, page?: PageRequest): Promise<Page<Asset>> {
+  async listAssets(ownerId: Id, filter?: AssetFilter, page?: PageRequest): Promise<Page<Asset>> {
+    const film = (a: Asset) => (a.place && this.projects.get(a.place.projectId)?.ownerId === ownerId ? a.place.projectId : null);
     const rows = [...this.assets.values()]
-      .filter((a) => a.ownerId === ownerId && (!filter?.kind || a.kind === filter.kind) && (!filter?.source || a.source === filter.source))
+      .filter((a) => a.ownerId === ownerId && (!filter?.kind || a.kind === filter.kind) && (!filter?.source || a.source === filter.source)
+        && (!filter?.kinds || filter.kinds.includes(a.kind)) && (!filter?.sources || filter.sources.includes(a.source)) && (filter?.projectId === undefined || film(a) === filter.projectId))
       .sort((a, b) => desc([a.createdAt, a.id], [b.createdAt, b.id]));
     return clone(pageSorted(rows, page, (a) => [a.createdAt, a.id], desc));
+  }
+  async assetProjects(ownerId: Id, filter: { kinds: AssetKind[]; sources: AssetSource[] }): Promise<AssetProject[]> {
+    const out: AssetProject[] = [];
+    for (const project of this.projects.values()) {
+      if (project.ownerId !== ownerId) continue;
+      const rows = [...this.assets.values()].filter((a) => a.ownerId === ownerId && a.place?.projectId === project.id && filter.kinds.includes(a.kind) && filter.sources.includes(a.source)).sort((a, b) => desc([a.createdAt, a.id], [b.createdAt, b.id]));
+      if (rows.length) out.push({ projectId: project.id, title: project.title, shots: [...this.shots.values()].filter((shot) => shot.projectId === project.id).length, items: rows.length, latestAt: rows[0]!.createdAt, pictures: rows.slice(0, 3).map((a) => a.id) });
+    }
+    return out.sort((a, b) => desc([a.latestAt, a.projectId], [b.latestAt, b.projectId]));
   }
   async saveAsset(asset: Asset) { validateAsset(asset); this.assets.set(asset.id, clone(asset)); return clone(asset); }
   async deleteAsset(id: Id) { this.assets.delete(id); }

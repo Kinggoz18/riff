@@ -27,7 +27,7 @@ import {
   type Asset,
   type IsoTime,
   type TrashedAsset,
-  type AssetKind,
+  type AssetKind, type AssetFilter, type AssetPart, type AssetProject, type AssetProjectRow, assetProjectsFrom,
   type AssetSource,
   type Avatar,
   type Generation,
@@ -96,10 +96,13 @@ interface AssetRow {
   duration_sec: number | null;
   poster_key: string | null;
   created_at: string;
+  project_id: string | null;
+  shot_id: string | null;
+  part: string | null;
 }
 type TrashedRow = AssetRow & { trashed_at: string };
 /** The columns an asset row and a trashed row share, in one order, for moving a row between them. */
-const ASSET_COLUMNS = "id, owner_id, name, kind, source, storage_key, content_type, bytes, width, height, duration_sec, poster_key, created_at";
+const ASSET_COLUMNS = "id, owner_id, name, kind, source, storage_key, content_type, bytes, width, height, duration_sec, poster_key, created_at, project_id, shot_id, part";
 interface RefRow {
   id: string;
   owner_id: string;
@@ -204,6 +207,7 @@ const toAsset = (r: AssetRow): Asset => ({
   durationSec: r.duration_sec,
   posterKey: r.poster_key,
   createdAt: r.created_at,
+  ...(r.project_id && r.part ? { place: { projectId: r.project_id, shotId: r.shot_id, part: r.part as AssetPart } } : {}),
 });
 const toTrashed = (r: TrashedRow): TrashedAsset => ({ ...toAsset(r), trashedAt: r.trashed_at });
 const toRef = (r: RefRow): Reference => ({
@@ -494,7 +498,7 @@ export class SqliteRepository implements Repository {
     const r = this.db.prepare("SELECT * FROM assets WHERE id = ?").get(id) as AssetRow | undefined;
     return r ? toAsset(r) : null;
   }
-  async listAssets(ownerId: Id, filter?: { kind?: AssetKind; kinds?: AssetKind[]; source?: AssetSource; sources?: AssetSource[] }, page?: PageRequest): Promise<Page<Asset>> {
+  async listAssets(ownerId: Id, filter?: AssetFilter, page?: PageRequest): Promise<Page<Asset>> {
     const clauses = ["owner_id = ?"];
     const args: Array<string | number> = [ownerId];
     if (filter?.kind) { clauses.push("kind = ?"); args.push(filter.kind); }
@@ -504,6 +508,8 @@ export class SqliteRepository implements Repository {
       clauses.push(filter.sources.length ? `source IN (${filter.sources.map(() => "?").join(",")})` : "0");
       args.push(...filter.sources);
     }
+    if (filter?.projectId) { clauses.push("project_id = ?", "EXISTS (SELECT 1 FROM projects p WHERE p.id = assets.project_id AND p.owner_id = assets.owner_id)"); args.push(filter.projectId); }
+    else if (filter?.projectId === null) clauses.push("NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = assets.project_id AND p.owner_id = assets.owner_id)");
     const after = decodeCursor(page?.cursor);
     if (after) {
       if (after.length !== 2 || after.some(value => typeof value !== "string")) throw invalidInput("The page cursor is not valid.", "Start from the first page.");
@@ -515,15 +521,25 @@ export class SqliteRepository implements Repository {
     return { items, nextCursor: rows.length > limit && last ? encodeCursor([last.createdAt, last.id]) : null };
   }
 
+  async assetProjects(ownerId: Id, filter: { kinds: AssetKind[]; sources: AssetSource[] }): Promise<AssetProject[]> {
+    const marks = (list: readonly string[]) => (list.length ? list.map(() => "?").join(",") : "NULL");
+    const rows = this.db.prepare(`SELECT *, (SELECT COUNT(*) FROM shots s WHERE s.project_id = x.project_id) AS shots FROM (
+           SELECT a.id, a.project_id, p.title, a.created_at, COUNT(*) OVER (PARTITION BY a.project_id) AS items, ROW_NUMBER() OVER (PARTITION BY a.project_id ORDER BY a.created_at DESC, a.id DESC) AS n
+           FROM assets a JOIN projects p ON p.id = a.project_id AND p.owner_id = a.owner_id
+           WHERE a.owner_id = ? AND a.kind IN (${marks(filter.kinds)}) AND a.source IN (${marks(filter.sources)})) x WHERE n <= 3 ORDER BY project_id, n`)
+      .all(ownerId, ...filter.kinds, ...filter.sources) as AssetProjectRow[];
+    return assetProjectsFrom(rows);
+  }
+
   async saveAsset(asset: Asset): Promise<Asset> {
     validateAsset(asset);
     this.db
       .prepare(
-        `INSERT INTO assets (id, owner_id, kind, source, storage_key, content_type, bytes, width, height, duration_sec, poster_key, created_at, name)
-         VALUES (@id, @ownerId, @kind, @source, @storageKey, @contentType, @bytes, @width, @height, @durationSec, @posterKey, @createdAt, @name)
-         ON CONFLICT(id) DO UPDATE SET owner_id = excluded.owner_id, kind = excluded.kind, source = excluded.source, storage_key = excluded.storage_key, content_type = excluded.content_type, bytes = excluded.bytes, width = excluded.width, height = excluded.height, duration_sec = excluded.duration_sec, poster_key = excluded.poster_key, created_at = excluded.created_at, name = excluded.name`,
+        `INSERT INTO assets (id, owner_id, kind, source, storage_key, content_type, bytes, width, height, duration_sec, poster_key, created_at, name, project_id, shot_id, part)
+         VALUES (@id, @ownerId, @kind, @source, @storageKey, @contentType, @bytes, @width, @height, @durationSec, @posterKey, @createdAt, @name, @projectId, @shotId, @part)
+         ON CONFLICT(id) DO UPDATE SET owner_id = excluded.owner_id, kind = excluded.kind, source = excluded.source, storage_key = excluded.storage_key, content_type = excluded.content_type, bytes = excluded.bytes, width = excluded.width, height = excluded.height, duration_sec = excluded.duration_sec, poster_key = excluded.poster_key, created_at = excluded.created_at, name = excluded.name, project_id = excluded.project_id, shot_id = excluded.shot_id, part = excluded.part`,
       )
-      .run({ ...asset, name: asset.name ?? null });
+      .run({ ...asset, name: asset.name ?? null, projectId: asset.place?.projectId ?? null, shotId: asset.place?.shotId ?? null, part: asset.place?.part ?? null, place: undefined });
     return { ...asset };
   }
   async deleteAsset(id: Id): Promise<void> {

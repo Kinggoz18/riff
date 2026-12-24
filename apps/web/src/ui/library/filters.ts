@@ -4,7 +4,7 @@ export const ASSET_FILTERS = [
 ] as const;
 
 export type AssetFilter = typeof ASSET_FILTERS[number][0];
-export type AssetQuery = { filter?: string; id?: string; q?: string; new?: string; step?: string; kind?: string };
+export type AssetQuery = { filter?: string; id?: string; q?: string; new?: string; step?: string; kind?: string; project?: string; show?: string };
 
 export function assetFilter(raw: unknown): AssetFilter {
   return ASSET_FILTERS.find(([id]) => id === raw)?.[0] ?? "all";

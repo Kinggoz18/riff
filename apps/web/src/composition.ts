@@ -733,7 +733,8 @@ export async function readAssetCollection(filter: "all" | "video" | "stills" | "
   if (filter !== "all") return rt.listLibraryGenerated({ ...scope, q, page, kind: filter === "video" ? "clip" : "still", includeUploads: true });
   const [refs, media, audio, cast] = await Promise.all([
     readCollectionPages(page => rt.listLibraryReferences({ ...scope, q, page })),
-    readCollectionPages(page => rt.listLibraryGenerated({ ...scope, q, page, includeUploads: true })),
+    // A film's files are inside its card (`readAssetProjects`). A search looks through everything.
+    readCollectionPages(page => rt.listLibraryGenerated({ ...scope, q, page, includeUploads: true, ...(q?.trim() ? {} : { projectId: null }) })),
     readCollectionPages(page => rt.listLibraryAudio({ ...scope, q, page })),
     readCollectionPages(page => rt.listLibraryAvatars({ ...scope, page })),
   ]);
@@ -744,6 +745,26 @@ export async function readAssetCollection(filter: "all" | "video" | "stills" | "
   const newest = (a: Array<string | number>, b: Array<string | number>) => compareKeys(b, a);
   const key = (row: typeof rows[number]) => [row.createdAt, row.id];
   return pageSorted(rows.sort((a, b) => newest(key(a), key(b))), page, key, newest);
+}
+
+/** The films that hold files, for the cards at the top of Assets. */
+export async function readAssetProjects() {
+  const { repository } = await getServices();
+  const { id: ownerId } = await identity.currentUser();
+  return repository.assetProjects(ownerId, { kinds: ["image", "video"], sources: ["generated", "stitch", "export"] });
+}
+
+/** One film's files, its shots in order, and which files those shots use now. Null for a project that is not theirs. */
+export async function readProjectAssets(projectId: string) {
+  const rt = await runtime();
+  const { repository, tags } = await getServices();
+  const { id: ownerId } = await identity.currentUser();
+  const project = await repository.getProject(projectId);
+  if (!project || project.ownerId !== ownerId) return null;
+  const [items, shots] = await Promise.all([readCollectionPages(page => rt.listLibraryGenerated({ ownerId, repository, tags, page, projectId })), allShots(repository, projectId)]);
+  const takes = await Promise.all(shots.map(shot => shot.latestGenerationId ? repository.getGeneration(shot.latestGenerationId) : null));
+  const inUse = [...shots.flatMap(shot => [shot.startImageAssetId, shot.endImageAssetId]), ...takes.map(take => take?.ownerId === ownerId ? take.outputAssetId : null)].filter((id): id is string => Boolean(id));
+  return { project: { id: project.id, title: project.title }, shots: shots.map(shot => ({ id: shot.id, index: shot.index })), inUse, items };
 }
 
 export async function readAssetUses(ids: string[]) {

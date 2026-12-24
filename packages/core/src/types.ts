@@ -144,7 +144,17 @@ export interface Asset {
   /** Poster or thumbnail image, made with ffmpeg, never by loading the file into memory. */
   posterKey: string | null;
   createdAt: IsoTime;
+  /** Where in a film it belongs. Absent for a file made outside one, or uploaded. */
+  place?: AssetPlace;
 }
+
+/** What a film's file is for: a shot's clip (draft or HD), the pictures it starts and ends on, a cast picture, or the joined film. */
+export type AssetPart = "clip" | "hd" | "start" | "end" | "cast" | "film" | "film-hd";
+/** The film a file was made for, and the shot, where it was made for one. Both are kept as they were, so either may have been deleted since. */
+export interface AssetPlace { projectId: Id; shotId: Id | null; part: AssetPart }
+
+/** A film that holds files, for the Assets page: what it is called and how much is in it, with its newest pictures. */
+export interface AssetProject { projectId: Id; title: string; shots: number; items: number; latestAt: IsoTime; pictures: Id[] }
 
 /** A deleted file waiting in Trash: the asset as it was, and when it went there. */
 export interface TrashedAsset extends Asset {

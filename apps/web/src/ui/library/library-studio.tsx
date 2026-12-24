@@ -4,6 +4,7 @@ import Link from "next/link";
 import { TipLine } from "@/ui/engagement/engagement-ui";
 import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import type { AssetProject } from "@riff/core";
 import { assertLibraryImages, isRiffError, REFERENCE_KIND_LABELS, rosterCutout, type ReferenceKind } from "@riff/core";
 import { deployment } from "@/brand";
 
@@ -26,6 +27,7 @@ import { assetsHref, type AssetFilter } from "./filters";
 import { ASSET_PRIMARY, LibraryWorkspace } from "./library-workspace";
 import { postUpload } from "@/ui/upload-file";
 import { downloadSelected, type DownloadItem } from "./download-selected";
+import { FilmGroups, FilmHeader, filmRowName, filmRows, filmShow, groupOf, ProjectCards, type Film, type FilmShow } from "./project-assets";
 
 /** Days a deleted file waits in Trash; 0 where deleting removes it at once. */
 const TRASH_DAYS = deployment.trashDays;
@@ -74,7 +76,7 @@ function referenceIssue(form: ReturnType<typeof blankReference>) {
   return null;
 }
 
-export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: { filter: Exclude<AssetFilter, "audio" | "cast" | "trash">; initialId: string | null; initialNew: boolean; initialQuery: string }) {
+export function LibraryStudio({ filter, project = null, initialShow, initialId, initialNew, initialQuery }: { /** One film's files, opened from its card. */ project?: string | null; initialShow?: string; filter: Exclude<AssetFilter, "audio" | "cast" | "trash">; initialId: string | null; initialNew: boolean; initialQuery: string }) {
   const { ready: rosterReady, roster } = useModelRoster();
   const router = useRouter();
   const frame = useAppFrame();
@@ -84,6 +86,12 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
   const search = useDeferredValue(query.trim());
   const pager = useCursorPages(search);
   const [rows, setRows] = useState<AssetRow[]>([]);
+  const [film, setFilm] = useState<Film | null>(null);
+  const [show, setShow] = useState<FilmShow>(filmShow(initialShow));
+  const [open, setOpen] = useState<string | null>(null);
+  const [projects, setProjects] = useState<AssetProject[]>([]);
+  // The address keeps the film and what is shown of it.
+  const at = project ? { project, ...(show === "all" ? {} : { show }) } : {};
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [revision, reload] = useState(0);
@@ -107,6 +115,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
   const { accept, cursor } = pager;
 
   useEffect(() => {
+    if (project) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ filter, q: search });
     if (cursor) params.set("cursor", cursor);
@@ -118,7 +127,29 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
       setLoading(false);
     }).catch(() => { if (!controller.signal.aborted) { setLoadError(true); setLoading(false); } });
     return () => controller.abort();
-  }, [filter, search, cursor, revision, accept]);
+  }, [filter, project, search, cursor, revision, accept]);
+
+  // A film's files are read together: they are grouped, not paged.
+  const linked = useRef(initialId);
+  useEffect(() => {
+    if (!project) return;
+    const controller = new AbortController();
+    setLoading(true);
+    void getJson<Film>(`/api/library/projects/${encodeURIComponent(project)}`, { signal: controller.signal }).then(got => {
+      if (controller.signal.aborted) return;
+      setLoadError(!got.ok);
+      if (got.ok) { setFilm(got.data); setRows(got.data.items); if (linked.current) { setOpen(groupOf(got.data, linked.current)); linked.current = null; } }
+      setLoading(false);
+    }).catch(() => { if (!controller.signal.aborted) { setLoadError(true); setLoading(false); } });
+    return () => controller.abort();
+  }, [project, revision]);
+  const home = filter === "all" && !project;
+  useEffect(() => {
+    if (!home) return;
+    const controller = new AbortController();
+    void getJson<{ items: AssetProject[] }>("/api/library/projects", { signal: controller.signal }).then(got => { if (!controller.signal.aborted && got.ok) setProjects(got.data.items); }).catch(() => undefined);
+    return () => controller.abort();
+  }, [home, revision]);
 
   const onPage = rows.find(row => row.id === selectedId);
   useEffect(() => {
@@ -147,7 +178,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     if (selectedKey && !creating && ready) update({ inspector: true, tab: "settings" }, false);
   }, [selectedKey, creating, ready, update]);
 
-  const gridHref = assetsHref(filter, { q: search });
+  const gridHref = assetsHref(filter, { ...at, q: search });
   function closeSelection() {
     setSelectedId(null);
     update({ inspector: false }, false);
@@ -169,7 +200,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     setSelectedId(row.id);
     setOutsidePage(row);
     update({ inspector: true, tab: "settings" }, false);
-    router.replace(assetsHref(filter, { q: search, id: row.id }), { scroll: false });
+    router.replace(assetsHref(filter, { ...at, q: search, id: row.id }), { scroll: false });
   }
   function goNew(reference?: LibraryRow) {
     closeSelection();
@@ -185,7 +216,7 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     setSelecting(false);
   }
   function commitSearch() {
-    router.replace(assetsHref(filter, { q: query.trim(), id: selectedId ?? undefined }), { scroll: false });
+    router.replace(assetsHref(filter, { ...at, q: query.trim(), id: selectedId ?? undefined }), { scroll: false });
   }
 
   async function addImages(list: FileList | null) {
@@ -269,26 +300,33 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
     } finally { setBusy(false); }
   }
 
-  const eligible = rows.filter(isVisual);
-  const shown = selecting ? eligible : rows;
+  const listed: AssetRow[] = film ? filmRows(film, show, search) : rows;
+  const eligible = listed.filter(isVisual);
+  const shown = selecting ? eligible : listed;
+  // A film's files stand grouped until they are narrowed, searched or picked from.
+  const grouped = film && show === "all" && !search && !selecting;
+  const cards = home && !search && !selecting && pager.page === 1 ? projects : [];
+  function changeShow(next: FilmShow) { setShow(next); setPicked([]); router.replace(assetsHref(filter, { project: project!, ...(next === "all" ? {} : { show: next }), q: search }), { scroll: false }); }
   const pickedIds = new Set(picked.map(row => row.id));
   const allPicked = eligible.length > 0 && eligible.every(row => pickedIds.has(row.id));
   // Clips have only the model way to remove a background: where the service offers no model for it, the action is not shown.
   const clipCutout = rosterReady && rosterCutout(roster, "video") !== null;
   const tile: AssetTile | null = selected?.assetIds[0] ? { assetId: selected.assetIds[0], name: selected.name, kind: selected.kind === "clip" ? "video" : "image", ...(!isMedia(selected) ? { referenceId: selected.id } : {}) } : null;
   const deleteNoun = confirm?.length === 1 ? (confirm[0]?.kind === "clip" ? "clip" : confirm[0]?.kind === "still" ? "still" : "reference") : null;
-  const primary = creating ? <button type="button" className={ASSET_PRIMARY} disabled={busy || Boolean(formIssue)} aria-busy={saving || undefined} onClick={() => void saveReference()}>{saving ? "Saving…" : "Save"}</button> : filter === "all"
+  const primary = project ? <Link className="btn-outline cut label min-h-11 px-4 inline-flex items-center" href={`/planner?project=${encodeURIComponent(project)}`}><span className="asset-wide-label">Open in&nbsp;</span>Planner</Link> : creating ? <button type="button" className={ASSET_PRIMARY} disabled={busy || Boolean(formIssue)} aria-busy={saving || undefined} onClick={() => void saveReference()}>{saving ? "Saving…" : "Save"}</button> : filter === "all"
     ? <Menu label="Upload" groups={[{ items: [{ label: "Choose media", onSelect: () => uploadFile.current?.click() }, { label: "New reference", onSelect: () => goNew() }] }]} trigger={props => <button {...props} type="button" className={ASSET_PRIMARY} disabled={Boolean(uploading)}>Upload</button>} />
     : <button type="button" className={ASSET_PRIMARY} disabled={Boolean(uploading)} onClick={() => filter === "references" ? goNew() : uploadFile.current?.click()}>Upload</button>;
 
   return <>
     <LibraryWorkspace filter={filter} form={creating} query={query} onQuery={creating ? undefined : changeQuery} onSearch={commitSearch} primary={primary}
+      views={project ? <FilmHeader title={film?.project.title ?? ""} show={show} onShow={changeShow} /> : undefined} below={project ? <FilmHeader narrow title="" show={show} onShow={changeShow} /> : undefined}
       more={!creating ? <Menu label="Asset tools" groups={[{ items: [{ label: "Select items", disabled: eligible.length ? null : "Nothing here can be selected.", onSelect: () => { closeSelection(); setSelecting(true); } }, { label: "Refresh", onSelect: refresh }] }]} trigger={props => <button {...props} type="button" className="kit-icon" aria-label="Asset tools" title="Asset tools">⋯</button>} /> : null}
       details={selected && !creating ? <div className="asset-details">
         {tile ? <MediaPreviewButton assetId={tile.assetId} kind={tile.kind} name={selected.name} className="asset-preview"><AssetPicture key={tile.assetId} id={tile.assetId} video={tile.kind === "video"} hasPoster={isMedia(selected) ? selected.hasPoster : true} /></MediaPreviewButton> : null}
-        <div className="asset-detail-title"><p>{selected.name}</p><AssetActionsMenu name={selected.name} onDelete={() => setConfirm([selected])} onExport={tile ? () => setExporting(tile) : undefined} onRemoveBackground={tile && (tile.kind !== "video" || clipCutout) ? () => setCutting(tile) : undefined} /></div>
+        <div className="asset-detail-title"><p>{film && isMedia(selected) ? filmRowName(film, film.items.find(row => row.id === selected.id) ?? selected) : selected.name}</p><AssetActionsMenu name={selected.name} onDelete={() => setConfirm([selected])} onExport={tile ? () => setExporting(tile) : undefined} onRemoveBackground={tile && (tile.kind !== "video" || clipCutout) ? () => setCutting(tile) : undefined} /></div>
         {isMedia(selected) ? <MediaActions key={selected.id} assetId={selected.id} kind={selected.kind === "clip" ? "video" : "image"} initialName={selected.name} preview={false} onRenamed={name => {
           setRows(current => current.map(row => row.id === selected.id ? { ...row, name } : row));
+          setFilm(current => current && { ...current, items: current.items.map(row => row.id === selected.id ? { ...row, name, named: true } : row) });
           setOutsidePage({ ...selected, name });
         }} /> : <button type="button" className="btn-quiet justify-self-start min-h-11" onClick={() => goNew(selected)}>Edit reference</button>}
         <p className="label text-muted">{isMedia(selected) ? selected.kind === "clip" ? "Video" : "Still" : REFERENCE_KIND_LABELS[selected.kind]} {isMedia(selected) && selected.width && selected.height ? ` · ${selected.width} × ${selected.height}` : ""} {isMedia(selected) ? <AssetDuration seconds={selected.durationSec} /> : null}</p>
@@ -314,12 +352,12 @@ export function LibraryStudio({ filter, initialId, initialNew, initialQuery }: {
         {error ? <ErrorLine message={error.message} hint={error.hint} /> : null}
         <TipLine tipKey="storage" className="eng-assets-note" />
         {selecting ? <div className="asset-bulk" role="group" aria-label="Asset selection"><p role="status">{picked.length} selected</p><button type="button" className="btn-quiet" onClick={() => setPicked(current => allPicked ? current.filter(row => !eligible.some(item => item.id === row.id)) : [...current.filter(row => !eligible.some(item => item.id === row.id)), ...eligible])}>{allPicked ? "Clear selection" : "Select page"}</button><button type="button" className="btn-quiet" disabled={!picked.length || tooMany || Boolean(zipping)} onClick={() => void downloadPicked()}>{tooMany ? `Pick ${MAX_DOWNLOAD_FILES} or fewer to download` : "Download selected"}</button><button type="button" className="btn-quiet" disabled={!picked.length || busy} onClick={() => setConfirm(picked)}>Delete selected</button><button type="button" className="btn-quiet" onClick={leaveSelection}>Cancel</button></div> : null}
-        {loadError ? <EmptyState action={<button type="button" className="btn-quiet" onClick={refresh}>Try again</button>}>Assets could not be loaded.</EmptyState> : loading && !rows.length ? <EmptyState><span role="status">Loading assets…</span></EmptyState> : shown.length ? <ul className="asset-grid" aria-label="Assets">
+        {loadError ? <EmptyState action={<button type="button" className="btn-quiet" onClick={refresh}>Try again</button>}>Assets could not be loaded.</EmptyState> : loading && !rows.length ? <EmptyState><span role="status">Loading assets…</span></EmptyState> : grouped && film.items.length ? <FilmGroups film={film} open={open} onOpen={setOpen} selectedId={selectedId} onSelect={goRow} /> : shown.length || cards.length ? <>{cards.length ? <ProjectCards projects={cards} /> : null}{shown.length ? <section className="asset-section" aria-label={cards.length ? undefined : "Assets"} aria-labelledby={cards.length ? "asset-loose" : undefined}>{cards.length ? <h2 id="asset-loose">Not in a project <span>Made in Create, or uploaded</span></h2> : null}<ul className="asset-grid" aria-label="Assets">
           {shown.map(row => <li key={row.id} className="min-w-0">
-            <Card name={row.name} label={labelFor(row)} selected={selecting ? pickedIds.has(row.id) : row.id === selectedId} picture={row.kind === "audio" ? <span className="asset-picture-placeholder" aria-hidden="true">Audio</span> : <AssetPicture key={row.assetIds[0]} id={row.assetIds[0]} video={row.kind === "clip"} hasPoster={row.kind === "clip" ? row.hasPoster : true} />} overlay={row.kind === "clip" || row.kind === "audio" ? <AssetDuration seconds={row.durationSec} /> : null} onClick={() => selecting ? isVisual(row) && togglePick(row) : goRow(row)} />
+            <Card name={film && isVisual(row) ? filmRowName(film, row as Film["items"][number]) : row.name} label={film && isVisual(row) ? filmRowName(film, row as Film["items"][number]) : labelFor(row)} selected={selecting ? pickedIds.has(row.id) : row.id === selectedId} picture={row.kind === "audio" ? <span className="asset-picture-placeholder" aria-hidden="true">Audio</span> : <AssetPicture key={row.assetIds[0]} id={row.assetIds[0]} video={row.kind === "clip"} hasPoster={row.kind === "clip" ? row.hasPoster : true} />} overlay={row.kind === "clip" || row.kind === "audio" ? <AssetDuration seconds={row.durationSec} /> : null} onClick={() => selecting ? isVisual(row) && togglePick(row) : goRow(row)} />
           </li>)}
-        </ul> : <EmptyState>
-          {search ? "No matches." : filter === "references" ? <><p>No references yet.</p><p>Add a character, a place, or a style pack.</p></> : filter === "video" ? "No videos yet." : filter === "stills" ? "No stills yet." : "No assets yet."}
+        </ul></section> : null}</> : <EmptyState>
+          {search ? "No matches." : project ? show === "all" ? "This project has no files yet." : "Nothing of this kind yet." : filter === "references" ? <><p>No references yet.</p><p>Add a character, a place, or a style pack.</p></> : filter === "video" ? "No videos yet." : filter === "stills" ? "No stills yet." : "No assets yet."}
         </EmptyState>}
         {!loadError && (pager.hasPrev || pager.hasNext) ? <PageControls page={pager.page} hasPrev={pager.hasPrev} hasNext={pager.hasNext} busy={loading} onPrev={pager.goPrev} onNext={pager.goNext} /> : null}
       </>}

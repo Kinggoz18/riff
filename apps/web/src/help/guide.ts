@@ -779,9 +779,10 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
       {
         id: "generated",
         title: "Find your media",
-        summary: "One grid, with tabs for All, Video, Stills, Audio, References and Cast.",
+        summary: "One card for each project, then everything else, with tabs for each kind.",
         body: [
-          "Assets, on the rail, holds everything in one grid. The tabs filter it: All, Video, Stills, Audio, References and Cast. Search finds an item by name or tag.",
+          "Assets, on the rail, holds everything. All opens on your projects, one card each, with what you made in Create or uploaded under Not in a project. The tabs show one kind of file from everywhere: Video, Stills, Audio, References and Cast. Search finds an item by name or tag, in a project or not.",
+          "Open a project to see its joined film and cast pictures, then one card for each shot. Select a shot and it opens in place with its clips, start pictures and end pictures. In the film and In use mark the ones the shot uses now. Clips, Start pictures and End pictures at the top show one kind for the whole project. Open in Planner goes back to its shots.",
           "Video and Stills hold what you made and what you uploaded. References holds the pictures you keep to guide a look: a character, a place, a product or a style pack. Cast holds the people you made from a photo. Pictures uploaded through a picker are saved in References.",
           "Upload adds files. Select an item to see its details on the right: where it is used, and what you can do with it.",
           "Rename an item here or in its tool. The name belongs to the file and does not change the prompt that made it. Delete asks first, and takes that used a deleted item keep their saved inputs.",

@@ -71,6 +71,9 @@ export type PublicGenerated = {
   height?: number | null;
   hasPoster?: boolean;
   source?: Asset["source"];
+  /** Whether the person named it: another file is called by what it is. */
+  named?: boolean;
+  place?: Asset["place"];
 };
 
 function unionTags(map: Map<string, string[]>, assetIds: string[]): string[] {
@@ -148,6 +151,8 @@ function toGenerated(row: Asset, tags: string[]): PublicGenerated {
     height: row.height,
     hasPoster: row.kind === "image" || Boolean(row.posterKey),
     source: row.source,
+    named: Boolean(row.name),
+    ...(row.place ? { place: row.place } : {}),
   };
 }
 
@@ -159,9 +164,11 @@ export async function listLibraryGenerated(opts: {
   kind?: "still" | "clip";
   page?: PageRequest;
   includeUploads?: boolean;
+  /** Only one film's files, or with null those of none. */
+  projectId?: string | null;
 }): Promise<{ items: PublicGenerated[]; nextCursor: string | null }> {
   const q = (opts.q ?? "").trim().toLowerCase();
-  const filter = { kinds: ["image", "video"], sources: opts.includeUploads ? ["generated", "stitch", "export", "upload"] : ["generated", "stitch", "export"], ...(opts.kind ? { kind: opts.kind === "clip" ? "video" : "image" } : {}) } satisfies Parameters<Repository["listAssets"]>[1];
+  const filter = { kinds: ["image", "video"], sources: opts.includeUploads ? ["generated", "stitch", "export", "upload"] : ["generated", "stitch", "export"], ...(opts.kind ? { kind: opts.kind === "clip" ? "video" : "image" } : {}), ...(opts.projectId !== undefined ? { projectId: opts.projectId } : {}) } satisfies Parameters<Repository["listAssets"]>[1];
   if (!q && !opts.includeUploads) {
     const page = await opts.repository.listAssets(opts.ownerId, filter, opts.page);
     const tagMap = opts.tags ? await opts.tags.listForAssets(page.items.map((row) => row.id)) : new Map<string, string[]>();

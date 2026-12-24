@@ -26,9 +26,10 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
   const filter = q.new === "1" && requested === "all" ? "references" : requested;
   const id = typeof q.id === "string" ? q.id : null;
   const query = typeof q.q === "string" ? q.q : "";
+  const project = filter === "all" && typeof q.project === "string" && q.project ? q.project : null;
   if (id && filter !== "audio" && filter !== "cast" && filter !== "trash") {
     const media = await readMediaDetails(id);
-    if (media?.kind === "audio") redirect(assetsHref("audio", { id, q: query }));
+    if (media?.kind === "audio" && !q.project) redirect(assetsHref("audio", { id, q: query }));
     const reference = !media ? await getLibraryReference(id) : null;
     const first = reference?.assetIds[0];
     if (first && (await readMediaDetails(first))?.kind === "video") redirect(assetsHref("video", { id: first, q: query }));
@@ -45,7 +46,7 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
       <TrashShown shown={trashShown}>
         {filter === "trash" ? <TrashStudio initialId={id} /> : filter === "audio" ? <AudioStudio initialId={id} initialQuery={query} /> : filter === "cast" ? (
           <AvatarsStudio generationIssue={needsBucket ? "Set up a bucket in Settings to make the sheet." : "Add a key to make the sheet."} canGenerate={canGenerate} initialNew={q.new === "1"} initialId={id} initialQuery={query} initialStep={typeof q.step === "string" ? q.step : null} />
-        ) : <LibraryStudio key={filter} filter={filter} initialNew={q.new === "1"} initialId={id} initialQuery={query} />}
+        ) : <LibraryStudio key={`${filter}:${project ?? ""}`} filter={filter} project={project} initialShow={q.show} initialNew={q.new === "1"} initialId={id} initialQuery={query} />}
       </TrashShown>
     </AppShell>
   );

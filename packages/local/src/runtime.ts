@@ -7,6 +7,7 @@ import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { runStartedFrom, stampStart } from "./jobs/start-scope.js";
+import { placedRepository } from "./jobs/place-scope.js";
 import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, SupportDesk, Storage, UsageMeter } from "@riff/core";
 import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, jobStartOf, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setPaidOutputMeasure, setProviderKeySource, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
@@ -243,7 +244,7 @@ export function openRuntime(opts: {
   // A job another job leads to says it was started where that one was.
   const jobQueue = stampStart(opts.stores.jobQueue);
   // Inside a job, every row looked up by its id is its owner's; outside one (upkeep) the store is as it is.
-  const repository = ownRepository(opts.stores.repository, scopedOwner);
+  const repository = ownRepository(placedRepository(opts.stores.repository), scopedOwner);
   bindFakeJobStore(dataDir);
   mkdirSync(join(dataDir, "tmp"), { recursive: true });
   // The hourly upkeep that walks one person's work (poster backfill, Planner reconcile) runs only where there is one person.

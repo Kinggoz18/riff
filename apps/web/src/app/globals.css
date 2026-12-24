@@ -988,6 +988,36 @@ body:has(.kit-frame) { overflow: hidden; }
 .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 184px), 1fr)); gap: 24px; }
 .asset-grid .kit-card-meta { font-size: var(--fs-small); font-weight: 500; }
 .asset-grid .kit-card-meta .label { color: var(--muted); }
+.asset-section + .asset-section { margin-top: 32px; }
+.asset-section > h2, .asset-open h3 { font-size: var(--fs-body); font-weight: 600; }
+.asset-section > h2 { margin-bottom: 16px; }
+.asset-section > h2 > span, .asset-open h3 > span, .asset-open h4 { margin-left: 4px; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
+/* A card that stands for several files shows two edges behind its picture, and its name over its count. */
+:is(.asset-stack, .asset-stack-meta) .kit-card-meta { display: grid; justify-content: stretch; gap: 2px; }
+.asset-stack .kit-card-picture { isolation: isolate; }
+.asset-stack .kit-card-picture::before, .asset-stack .kit-card-picture::after { content: ""; position: absolute; z-index: -1; inset: -5px 10px auto; height: 24px; background: var(--surface-3); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.asset-stack .kit-card-picture::after { z-index: -2; inset: -10px 20px auto; background: var(--surface-2); }
+.asset-stack[data-selected=true] .kit-card-picture::before, .asset-stack[data-selected=true] .kit-card-picture::after { display: none; }
+.asset-stack :is(.kit-card-select, .asset-collage) { background: var(--surface-2); border-radius: var(--r-lg); }
+.asset-stack .kit-card-link { display: block; border-radius: var(--r-lg); }
+.asset-collage { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2px; height: 100%; overflow: hidden; }
+.asset-collage > * { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.asset-collage > :first-child { grid-row: span 2; }
+.asset-collage[data-count="1"] > * { grid-column: span 2; }
+.asset-collage[data-count="2"] > * { grid-row: span 2; }
+/* An open group takes the whole row under its card; the cards after it fill the row it left. */
+.asset-groups { grid-auto-flow: dense; }
+.asset-open { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; padding: 8px 16px 16px; background: var(--surface); border-radius: var(--r-xl); box-shadow: inset 0 0 0 1px var(--edge); }
+.asset-open > header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.asset-open h4 { margin: 0 0 8px; }
+.asset-open-groups { display: flex; flex-wrap: wrap; gap: 24px 40px; }
+.asset-open-groups > * { min-width: 0; }
+.asset-open ul { display: flex; flex-wrap: wrap; gap: 16px 12px; }
+.asset-open li { width: 152px; }
+.asset-in-use { color: var(--hot); }
+.asset-film-back { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.asset-film-title { min-width: 0; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.asset-film-narrow { display: none; }
 .asset-picture-placeholder { display: grid; height: 100%; place-items: center; color: var(--muted); font-size: var(--fs-small); }
 .kit-card-picture > .asset-duration { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); border-radius: var(--r-pill); pointer-events: none; }
 .asset-details, .asset-options, .asset-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -1015,6 +1045,10 @@ body:has(.kit-frame) { overflow: hidden; }
 @media (max-width: 899px) {
   .asset-search-wide, .asset-filter-wide, .asset-wide-label { display: none; }
   .asset-search-narrow { display: inline-grid; }
+  .asset-film-narrow { display: flex; width: fit-content; margin-bottom: 16px; }
+  .asset-open-groups, .asset-open-groups > * { width: 100%; }
+  .asset-open ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .asset-open li { width: auto; }
   .asset-filter-narrow, .asset-compact-label { display: inline; }
   .asset-filter-narrow.kit-plan-chip { min-width: 0; font-size: var(--fs-label); }
   .asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }

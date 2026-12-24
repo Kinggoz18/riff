@@ -224,6 +224,34 @@ export function repositoryContract(t: Runner, make: (ctx: ContractContext) => Pr
       assert((await r().getAsset("i1")) === null && (await r().getReference("c1")) === null, "deleted");
     });
 
+    t.it("keeps where in a film a file belongs, and lists files by film", async () => {
+      await r().saveProject(project("p1")); await r().saveProject(project("p2")); await r().saveProject({ ...project("p9"), ownerId: "u2" });
+      await r().insertShot(shot("a", "p1", 0));
+      const made = (id: string, place: Asset["place"], at = T0): Asset => ({ ...asset(id, "image", at), source: "generated", ...(place ? { place } : {}) });
+      const start = made("start", { projectId: "p1", shotId: "a", part: "start" });
+      await r().saveAsset(start);
+      await r().saveAsset(made("end", { projectId: "p1", shotId: "a", part: "end" }, T1));
+      await r().saveAsset(made("face", { projectId: "p2", shotId: null, part: "cast" }));
+      await r().saveAsset(made("loose", undefined));
+      await r().saveAsset(made("orphan", { projectId: "gone", shotId: "x", part: "clip" }));
+      await r().saveAsset(made("notmine", { projectId: "p9", shotId: null, part: "film" }));
+      assertEqual(await r().getAsset("start"), start, "read back with its place");
+      const ids = async (projectId: string | null) => (await r().listAssets("u1", { projectId, kinds: ["image"], sources: ["generated"] })).items.map((a) => a.id);
+      assertEqual(await ids("p1"), ["end", "start"], "one film's files");
+      assertEqual(await ids(null), ["orphan", "notmine", "loose"], "files of no film the owner has");
+      const want = { kinds: ["image" as const], sources: ["generated" as const] };
+      assertEqual(await r().assetProjects("u1", want), [
+        { projectId: "p1", title: (await r().getProject("p1"))!.title, shots: 1, items: 2, latestAt: T1, pictures: ["end", "start"] },
+        { projectId: "p2", title: (await r().getProject("p2"))!.title, shots: 0, items: 1, latestAt: T0, pictures: ["face"] },
+      ], "the owner's films, newest file first");
+      assertEqual(await r().assetProjects("u2", want), [], "a film with another owner's file is not listed for its owner");
+      assertEqual(await r().assetProjects("u1", { ...want, sources: ["upload"] }), [], "only films with such files");
+      await r().trashAsset("start", T1);
+      assertEqual((await r().getTrashedAsset("start"))?.place, start.place, "Trash keeps it");
+      assertEqual(await r().restoreAsset("start"), start, "and gives it back");
+      await assertRejects(r().saveAsset({ ...asset("bad"), place: { projectId: "", shotId: null, part: "clip" } }), "invalid_input", "a place with no film");
+    });
+
     t.it("moves a trashed asset out of every read until it is restored, keeping its bytes", async () => {
       // The name sits right after the id, where stores put it, as the check compares records as JSON.
       const { id: _id, ...rest } = asset("t1", "video", T0);
