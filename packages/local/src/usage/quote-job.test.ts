@@ -79,7 +79,7 @@ describe("a price before a job runs", () => {
     writeRatesCache(dataDir, { "google/veo-3.1": { model: "google/veo-3.1", unit: "second", microUsd: 200_000, tariffs: { usd_per_second: "0.20" } } });
     const shot = await addPlannerShot({ ownerId: "local", projectId: project.id, prompt: "A boat.", repository: s.repository }); await s.repository.updateShot(shot.id, { durationSec: 5, cut: "hard" });
     const shots = (await s.repository.listShots(project.id, { limit: 10 })).items;
-    // Veo makes 4, 6 or 8 seconds, so a shot of 5 is made at 6 and the cut takes 5 of it.
+    // Veo makes 4, 6 or 8 seconds, so a shot of 5 is made at 6.
     expect((await quote(clipsQuote(shots, shots, { kind: "hd", hasAudio: false }) as never)).map((line) => [line.label, line.microUsd])).toEqual([["HD", 1_200_000]]);
     s.db.close();
   });
