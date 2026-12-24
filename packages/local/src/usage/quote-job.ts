@@ -150,7 +150,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     const runs = firstShot ? await routedRuns(env.repository, firstShot.projectId, env.dataDir) : [];
     const refusals = drafts ? await refusedFaceModels(env.queue, env.ownerId) : null;
     const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: together, runs }) : null;
-    const elsewhere = routing && !ownPick ? await routesTogether({ settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId }, { routing, only: together, asItIs: query.asItIs }) : null;
+    const elsewhere = routing && !ownPick ? await routesTogether({ settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId }, { routing, only: together, asItIs: query.asItIs, refused: refusals }) : null;
     const refused = (routing ? routeRefusal(routing, query.shotIds) : null) ?? query.shotIds.map((id) => elsewhere?.get(id)?.problem).find(Boolean) ?? null;
     const unmakeable = new Set([...(routing?.problems.map(row => row.shotId) ?? []), ...[...elsewhere ?? []].flatMap(([id, row]) => (row.problem ? [id] : []))]);
     // Several drafts of a shot at once: each shot's price holds its own extra ones. A shot the next one carries on from gets none,

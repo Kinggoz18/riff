@@ -320,11 +320,11 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
 
 /**
  * Where drafts asked for together go, for those that go elsewhere than their shot says. A shot that carries on from one made with
- * it is made on the model that one was given, chosen or routed, so a run keeps one look; it is never routed by itself. With
- * `asItIs` a shot with no picture yet is read as sent from its words alone, not as it will be once it is pictured. Nothing is
- * saved: the shots go on saying where they go once they have their pictures.
+ * it is made on the model that one was given, chosen or routed, so a run keeps one look; it is never routed by itself, and nor
+ * is one a model refused (`refused`). With `asItIs` a shot with no picture yet is read as sent from its words alone, not as it
+ * will be once it is pictured. Nothing is saved: the shots go on saying where they go once they have their pictures.
  */
-export async function routesTogether(env: RouteEnv, opts: { routing: RouteSummary & { shots: readonly Shot[] }; only: readonly string[]; asItIs?: boolean }): Promise<Map<string, ShotRoute>> {
+export async function routesTogether(env: RouteEnv, opts: { routing: RouteSummary & { shots: readonly Shot[] }; only: readonly string[]; asItIs?: boolean; refused?: { has(id: string): boolean } | null }): Promise<Map<string, ShotRoute>> {
   const { shots, routes } = opts.routing, ids = new Set(opts.only), out = new Map<string, ShotRoute>();
   const project = shots[0] ? await env.repository.getProject(shots[0].projectId) : null;
   if (!project || project.ownerId !== env.ownerId) return out;
@@ -335,15 +335,16 @@ export async function routesTogether(env: RouteEnv, opts: { routing: RouteSummar
     if (!ids.has(shot.id) || !shot.prompt.trim() || isBlockedShot(shot)) continue;
     const before = shot.index > 0 && shot.cut === "continue" ? shots[shot.index - 1] : undefined;
     const own = shotClipModel(shot, project.world), carried = before && given.get(before.id), bare = opts.asItIs === true && !before && !shot.startImageAssetId;
-    const routed = !before && routes.some((row) => row.via === "auto" && row.shots.includes(shot.index + 1)) ? parseRolePick(shot.spec?.route?.model ?? "") : null;
+    const unrouted = Boolean((before && ids.has(before.id)) || opts.refused?.has(shot.id));
+    const routed = !unrouted && routes.some((row) => row.via === "auto" && row.shots.includes(shot.index + 1)) ? parseRolePick(shot.spec?.route?.model ?? "") : null;
     given.set(shot.id, carried ?? own ?? routed);
-    const pick = carried ?? (before && ids.has(before.id) && auto && !own ? settings : null);
+    const pick = carried ?? (unrouted && auto && !own ? settings : null);
     if (!pick && !bare) continue;
     const ask = await askFor(env, shot, shots, project, false);
     if (!ask) continue;
     const route = await routeShot(env, { ...ask, ...(bare ? { startFrame: false } : {}), ...(pick ? { model: pick } : {}) });
     out.set(shot.id, route);
-    if (bare && !own) given.set(shot.id, route.via === "auto" ? parseRolePick(route.requested) : null);
+    if (bare && !own && !pick) given.set(shot.id, route.via === "auto" ? parseRolePick(route.requested) : null);
   }
   return out;
 }

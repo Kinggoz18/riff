@@ -129,6 +129,9 @@ describe("a price before a job runs", () => {
     const after = models(await quote(clips)), made = await enqueueReshootShot({ ownerId: "local", groupId: "again", shotId: shots[0]!.id, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, gates: s.gates, hash: nodeSha256 });
     expect(before).toEqual([id(O3)]); expect(after).not.toEqual(before);
     expect(after[0]!.split(":")[0]).toBe(made.payload.faceModel?.id ?? made.payload.model);
+    // Where Riff picks each shot's model, one that was refused goes by Settings.
+    s.settings.set("routingMode", "auto"); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: OMNI });
+    expect(models(await quote(clips))).toEqual([id(OMNI)]);
     s.db.close();
   });
 
