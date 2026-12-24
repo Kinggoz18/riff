@@ -474,7 +474,7 @@ export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, with
 export type { People, PlanPerson, Person } from "./planner/people.js";
 export { lintCuts, plannedRuntimeSec, fitPromptLength } from "./planner/lint.js";
 export { fitPrompt, fitDurationToModel } from "./planner/fit.js";
-export { heldDrawings, photorealWithStyle, styleProfile, styleInAction, takesFastAction, styleCamera, styleCameras, type Medium, type StyleProfile } from "./styles/profile.js";
+export { heldAngles, heldDrawings, photorealWithStyle, styleProfile, styleInAction, takesFastAction, styleCamera, styleCameras, type Medium, type StyleProfile } from "./styles/profile.js";
 export { COPY_SAYS, emptyWorld, parseWorld, worldToJson, AD_FORMATS, adFormat, parseSound, soundBeds, effectiveTalking, DEFAULT_SOUND, plannerProjectOf, type TalkingChoice } from "./planner/world.js";
 export type { ProjectSound } from "./planner/world.js";
 export { nextPayload, chainIdempotencyKey, isChainKeyFor, continuityLine } from "./chain/next.js";

@@ -50,6 +50,17 @@ describe("a drawn clip moves in held drawings", () => {
     expect(await holdDrawings(output, join(dir, "again.mp4"), 12, after)).toBe(false);
   }, 60_000);
 
+  it("holds only the stretches it is given: the angles whose camera stands still", async () => {
+    const input = clip("cut.mp4"), output = join(dir, "part.mp4"), before = await probeMedia(input);
+    expect(await holdDrawings(input, output, 12, before, undefined, [[0.5, 1]])).toBe(true);
+    const after = await probeMedia(output), changes = await frameChanges(output);
+    expect(after.fps).toBeCloseTo(before.fps!, 1);
+    expect(Math.abs(after.durationSec! - before.durationSec!)).toBeLessThan(0.05);
+    const still = (rows: number[]) => rows.filter((n) => n < Math.max(...changes) * 0.15).length / rows.length;
+    expect(still(changes.slice(0, 11))).toBeLessThan(0.1);
+    expect(still(changes.slice(13))).toBeGreaterThan(0.4);
+  }, 60_000);
+
   it("leaves a clip alone when it cannot be read or is already slower than the style", async () => {
     expect(await holdDrawings(join(dir, "missing.mp4"), join(dir, "x.mp4"), 12, { fps: 24, durationSec: 1 })).toBe(false);
     expect(await holdDrawings(clip("again-smooth.mp4"), join(dir, "y.mp4"), 12, { fps: 12, durationSec: 1 })).toBe(false);

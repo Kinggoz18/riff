@@ -4,7 +4,7 @@ import { planTemplate } from "../planner/templates.js";
 import { compileShot } from "../harness/compile.js";
 import { MOTION_LINE } from "../harness/profiles/index.js";
 import { STYLE_PACKS } from "./packs.js";
-import { heldDrawings, photorealWithStyle, styleInAction, styleProfile, takesFastAction } from "./profile.js";
+import { heldAngles, heldDrawings, photorealWithStyle, styleInAction, styleProfile, takesFastAction } from "./profile.js";
 
 const KLING = "fal-ai/kling-video/o3/standard/reference-to-video";
 
@@ -123,6 +123,22 @@ describe("each style moves the way that kind of animation moves", () => {
     // Live action is never touched, and neither is a shot whose camera moves or was left open.
     for (const pack of [null, undefined, "realistic", "my-own-pack"]) expect(heldDrawings(pack, "static")).toBeNull();
     for (const camera of ["pan-left", "push-in", "tilt-up", null, undefined]) expect(heldDrawings("cel", camera)).toBeNull();
+  });
+  it("holds only the angles whose camera is said to stand still, where a clip is cut between them", () => {
+    const angles = [{ sec: 2, camera: "panning right with her" }, { sec: 2, camera: "held still, from straight above" }, { sec: 1, camera: "pushing in slowly" }, { sec: 3, camera: "still, level with the table" }, { sec: 2 }];
+    expect(heldAngles("cel", angles, 10)).toEqual({ perSecond: 12, spans: [[2.1, 3.9], [5.1, 7.9]] });
+    // Nothing is cut before the first or after the last, and a clip of one view is held from end to end.
+    expect(heldAngles("cel", [{ sec: 2, camera: "held still" }, { sec: 2, camera: "panning" }, { sec: 2, camera: "still" }], 6)!.spans).toEqual([[0, 1.9], [4.1, 6]]);
+    expect(heldAngles("cel", [{ sec: 5, camera: "held still" }], 6)).toEqual({ perSecond: 12, spans: [[0, 6]] });
+    // The clip came back longer than it was planned, so every cut in it moved.
+    expect(heldAngles("clay", angles, 20)!.spans).toEqual([[4.1, 7.9], [10.1, 15.9]]);
+    for (const camera of ["a step nearer to her", "held at arm's length, tipping as she digs", "held for a beat, then a whip left", "scrolling right along with them", "held low, dropping with her", "static at first, then craning up", "still, until she turns", "locked on the door, leaning in", ""]) expect(heldAngles("cel", [{ sec: 2, camera }, { sec: 2, camera }], 4), camera).toBeNull();
+    // What it looks at while it stands there may be doing anything.
+    for (const camera of ["still, looking down at the landing", "held on the building", "locked, facing her", "held still on something small"]) expect(heldAngles("cel", [{ sec: 2, camera }], 2), camera).not.toBeNull();
+    // A glance is over before a second drawing of it would come, and footage, a render and a fight keep every frame.
+    expect(heldAngles("cel", [{ sec: 0.4, camera: "held still" }, { sec: 3, camera: "panning" }], 3.4)).toBeNull();
+    for (const style of [null, "realistic", "realistic-3d"]) expect(heldAngles(style, angles, 10), String(style)).toBeNull();
+    expect(heldAngles("cel", angles, 10, true)).toBeNull();
   });
   it("tells the check that a held pose is the style and not a frozen take", () => {
     for (const style of drawn.filter((row) => row.flatCamera)) expect(style.checks, style.id).toMatch(/A pose that holds still .* not a frozen or broken take/);

@@ -258,6 +258,31 @@ export function heldDrawings(stylePackId: string | null | undefined, cameraPrese
   return drawings < LIVE.drawings && cameraPresetId === "static" ? drawings : null;
 }
 
+const STANDS_STILL = /\b(?:still|locked|static|fixed|holds?|held|holding)\b/i;
+/** Anything a camera is said to be doing, or to do next. What it looks at while it stands there is not that. */
+const MOVES = /\b(?:pan|tilt|push|pull|drift|slid|scroll|track|follow|whip|rac|circl|swing|swung|glid|eas|creep|ris|sink|fall|mov|zoom|travel|rid|tip|com|go|back|run|round|nearer|shak|bounc|sway)(?:s|es|ed|ing|e|ning|ping)?\b|\b(?:then|until|into)\b|\b(?!(?:look|stand|hold|fac|hang|sitt|ly|fram|ceil|rail|open|build|paint|draw|morn|even|land|dur|str|(?:some|any|every|no)th)ing\b)\p{L}{3,}ing\b/iu;
+/** Whether words for a camera leave it standing where it is. */
+export const standsStill = (camera: string): boolean => STANDS_STILL.test(camera) && !MOVES.test(camera);
+/** How near a cut a held stretch may come: a model cuts within a tenth of a second of the time it is given. */
+const CUT_ROOM_SEC = 0.1;
+
+/**
+ * The same for a clip told angle by angle: how many new pictures a second, and the stretches of it, in seconds, whose camera is said
+ * to stand still. An angle whose camera moves, or whose camera nobody describes, is left as the model made it, as a whole clip
+ * is; and so is a kind that a style has a way of its own to be fast in. Null where nothing is held.
+ */
+export function heldAngles(stylePackId: string | null | undefined, angles: ReadonlyArray<{ sec: number; camera?: string }>, madeSec: number, fast = false): { perSecond: number; spans: Array<[from: number, to: number]> } | null {
+  const { drawings } = styleProfile(stylePackId), told = angles.reduce((sum, angle) => sum + angle.sec, 0);
+  if (fast || drawings >= LIVE.drawings || told <= 0) return null;
+  let at = 0;
+  const spans = angles.flatMap(({ sec, camera = "" }, i): Array<[number, number]> => {
+    const from = (at * madeSec) / told, to = ((at += sec) * madeSec) / told;
+    // Nothing is cut before the first of them or after the last.
+    return standsStill(camera) && to - from > CUT_ROOM_SEC * 4 ? [[i ? from + CUT_ROOM_SEC : 0, i < angles.length - 1 ? to - CUT_ROOM_SEC : madeSec]] : [];
+  });
+  return spans.length ? { perSecond: drawings, spans } : null;
+}
+
 /** What stands in for a camera pick a style cannot take: the nearest move that stays on the picture's surface. */
 const NEAREST_MOVE: Record<string, string> = { "orbit-left": "pan-left", "orbit-right": "pan-right", "crane-up": "tilt-up", "crane-down": "static", "dolly-zoom": "push-in", handheld: "static", "handheld-subtle": "static", "phone-vertical": "static" };
 

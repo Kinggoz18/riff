@@ -54,7 +54,9 @@ import {
   type UsageMeter,
   type VideoCheckpoint,
   type VideoResult,
+  heldAngles,
   heldDrawings,
+  shotCraft,
   styleProfile,
 } from "@riff/core";
 import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
@@ -639,8 +641,10 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         }
       }
       // A drawn, painted, pixel or clay clip is finished at its style's own pace. The model's file stays in the job's artifacts as it came.
-      const perSecond = payload.piecePlan || payload.shotGroup ? null : heldDrawings(payload.stylePresetId, payload.cameraPresetId);
-      if (perSecond !== null && await holdDrawings(clipPath, join(tmp, "held.mp4"), perSecond, probe, signal)) {
+      const cutInto = payload.compile?.check?.spec.angles ?? [], whole = payload.piecePlan || payload.shotGroup ? null : heldDrawings(payload.stylePresetId, payload.cameraPresetId);
+      const parts = payload.piecePlan || payload.shotGroup || whole !== null ? null : heldAngles(payload.stylePresetId, cutInto, probe.durationSec ?? payload.durationSec, Boolean(shotCraft(payload.compile?.check?.spec)?.fast));
+      const perSecond = whole ?? parts?.perSecond ?? null;
+      if (perSecond !== null && await holdDrawings(clipPath, join(tmp, "held.mp4"), perSecond, probe, signal, parts?.spans)) {
         clipPath = join(tmp, "held.mp4");
         deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", stage: "clip", detail: { message: `Held each drawing: ${perSecond} a second, as this style is animated.` } });
       }
