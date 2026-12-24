@@ -170,7 +170,6 @@ export type PlanHandlerDeps = {
 const STILL_CAMERA = /^\s*(?:static|still|locked(?:[- ]off)?|fixed|none|no (?:camera )?(?:move|movement)|holds?(?: still)?|tripod)\b/i;
 
 /** Scene pictures described per plan; more are attached but not looked at. */
-export const SCENE_DESCRIBE_MAX = PLACE_LOOKS_MAX;
 /** Cast pictures looked at together for a film whose shots are cut between angles; anyone past them is told apart by the words alone. */
 const CAST_LOOK_MAX = 6;
 
@@ -512,7 +511,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const sceneNotes: NonNullable<typeof project.world.sceneNotes> = { ...(project.world.sceneNotes ?? {}) };
     const tmp = jobTmpDir(deps.dataDir, job.id);
     // Looking at scenes must never use the calls the plan itself needs: keep room for the planner and its one repair.
-    const lookRoom = Math.max(0, Math.min(SCENE_DESCRIBE_MAX, deps.settings.getBudget().perJobCalls - 2));
+    const lookRoom = Math.max(0, Math.min(PLACE_LOOKS_MAX, deps.settings.getBudget().perJobCalls - 2));
     for (const [n, item] of sceneAttached.slice(0, lookRoom).entries()) {
       const id = item.use.source.id;
       // Every picture and clip of the film is told its place from this look, so one that fails is tried once more, as the look at its people is.

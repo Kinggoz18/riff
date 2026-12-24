@@ -1,5 +1,5 @@
 import {
-  ASPECT_RATIOS, briefTitle, CLIP_VOICE_PACE, defaultRoleForKind, formatBlocker, GENRES, isAspectRatio, isGenreId, notFound, overrideRoleValue, parseSound, PLAN_TEMPLATES, planTemplate, QUALITY_TIERS, readScript, rosterAllows, startPictures, statedLength, STYLE_PACKS, validateShot,
+  ASPECT_RATIOS, briefTitle, CLIP_VOICE_PACE, defaultRoleForKind, formatBlocker, GENRES, isAspectRatio, isGenreId, notFound, overrideRoleValue, parseSound, PLAN_TEMPLATES, planLooks, planTemplate, QUALITY_TIERS, readScript, rosterAllows, startPictures, statedLength, STYLE_PACKS, validateShot,
   type CastItem, type FilmModels, type Job, type JobQueue, type ModelOverride, type ModelRole, type PlanPayload, type Project, type ReferenceUse, type Shot,
 } from "@riff/core";
 import { readFilm, type FilmRead } from "../jobs/film-read.js";
@@ -16,7 +16,6 @@ import { clientForRole } from "../provider/for-role.js";
 import { modelsLine, ownPick, pickModel, standingModel } from "../settings/model-choices.js";
 import { quoteJob } from "../usage/quote-job.js";
 import { clearLastPlan } from "../jobs/last-plan.js";
-import { SCENE_DESCRIBE_MAX } from "../worker/handlers/plan.js";
 import { filmOut, isFilmStep, shotOut, stepsOut } from "./film-view.js";
 import {
   bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, runOf, said, secondsSaid, soon, startGuarded, str, toolError,
@@ -183,13 +182,6 @@ function queueFor(queue: JobQueue, run: string): JobQueue {
   });
 }
 
-/** How often a plan looks at the pictures it is given before it writes, each look a paid call: once at each place, once at a product nobody has described, and once at its people together. */
-function looksAt(refs: readonly ReferenceUse[], film: Project | null): number {
-  const noted = film?.world.memory?.sceneNotes ?? {}, described = (film?.world.memory?.cast ?? []).some((item) => item.kind === "product" && item.description.trim());
-  const places = refs.filter((use) => use.role === "scene" && !noted[use.source.id]).length;
-  return Math.min(places, SCENE_DESCRIBE_MAX) + (refs.some((use) => use.role === "object") && !described ? 1 : 0) + (refs.some((use) => use.role === "identity") ? 1 : 0);
-}
-
 /** Puts a film back as it was before a plan that could not start after all: what was chosen for it, and its shots in their places. */
 async function putBack(deps: McpDeps, film: Project, shots: readonly Shot[]): Promise<void> {
   const there = new Set((await projectShots(deps.repository, film.id)).map((shot) => shot.id));
@@ -263,7 +255,7 @@ function planTool(deps: McpDeps): Tool {
         if (shots.length && args.replace !== true) throw toolError(`This film has a plan of ${shots.length} ${shots.length === 1 ? "shot" : "shots"}${made ? `, ${made} with a clip` : ""}. Send replace: true to plan it again, or leave filmId out to start a new film.`);
         // A missing key is said before anything of the film is touched.
         clientForRole({ roles: settings.getFilmRoles(), role: "planner", getKey: (kind) => deps.spend.secrets.getText(kind) });
-        const looks = looksAt([...(cast?.uses ?? film?.world.defaults?.references ?? []), ...(template ? startPictures(template.media, cast?.starts ?? []) : [])], film);
+        const looks = planLooks([...(cast?.uses ?? film?.world.defaults?.references ?? []), ...(template ? startPictures(template.media, cast?.starts ?? []) : [])], film?.world.memory);
         const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, looks, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
         return {
           quote, large: true, run: { pictures: [] },
@@ -337,7 +329,7 @@ function getTool(deps: McpDeps): Tool {
     description: [
       "Read a film in the Planner: its scenes and shots with their words, spoken lines, seconds and model; how far each picture and clip is, its library id (get_asset opens it) and why one failed; what Riff says about them; captions, end card and music; the joined cut and how to open it; and each step that is left with its price.",
       "With progress: true, only how far it is: ask for that every 15 seconds or so while something is being made. With scene or shots, only those. With no filmId, the person's films, newest first.",
-      "The words of a shot are what its clip is made from: what happens, then Riff's directions (Opens with, Motion, Ends with). A shot of a fight lists its camera angles there, each with its seconds in square brackets.",
+      "The words of a shot are what its clip is made from: what happens, then Riff's directions (Opens with, Motion, Ends with). A shot cut between camera angles lists them there, each with its seconds in square brackets.",
       maySpend(deps) ? "" : "Changing and making films is for apps the person allowed to start jobs.",
     ].filter(Boolean).join(" "),
     inputSchema: { type: "object", properties: { filmId: { type: "string" }, progress: { type: "boolean" }, ...scopeProps, cursor: { type: "string" }, limit: { type: "number" } } },
