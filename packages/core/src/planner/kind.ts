@@ -3,7 +3,7 @@ import { readsAsFight } from "./fight.js";
 import { genreOf } from "./genres.js";
 import { inAdSections } from "./script.js";
 import { planTemplate } from "./templates.js";
-import { SCENE_MARK, toldAs } from "./told.js";
+import { BESIDE_THE_GAME, SCENE_MARK, toldAs } from "./told.js";
 
 /**
  * What kind of film a brief or a pasted script is, where nobody said. A person may choose a format and a genre; most paste what
@@ -70,7 +70,7 @@ export function readsAsSport(text: string): boolean {
   const said = withoutSpeech(text), parts = sentencesOf(text);
   if (parts.length <= IDEA_SENTENCES) return (SPORT.test(said) || PLAYER.test(said)) && (PLAYED.test(said) || IN_PLAY.test(said) || EVENT.test(title(text))) && !A_LIFE.test(said);
   const named = count(parts, SPORT) + count(parts, PLAYER) + count(parts, GROUND);
-  return (named > 0 && (PLAYED.test(said) || named > 1) && showsPlay(count(parts, PLAY), parts.length)) || toldAs(text) === "sport";
+  return (named > 0 && (PLAYED.test(said) || named > 1) && showsPlay(count(parts, PLAY), parts.length) && !BESIDE_THE_GAME.test(said)) || toldAs(text) === "sport";
 }
 
 // ------------------------------------------------------------------ a chase, an escape, a rescue
@@ -130,12 +130,11 @@ export function readFormat(text: string): "ugc-ad" | "influencer" | "product-dem
   if (NOT_AN_AD.test(called)) return null;
   if (CREATOR.test(called) || (TO_THE_LENS.test(called) && SOLD.test(called))) return "ugc-ad";
   if (VLOG.test(called)) return "influencer";
-  if (inAdSections(text) && !AD.test(called)) return "ugc-ad";
+  const told = toldAs(text);
+  if ((inAdSections(text) && !AD.test(called)) || told === "ugc-ad") return "ugc-ad";
   if (OWN_FOOTAGE.test(called)) return "influencer";
   const steps = BY_STEPS.test(called) && (OUR_THING.test(called) || /\bhow (?:our|my) [^.\n]{1,40} works?\b/i.test(called));
-  if (DEMO.test(called) || (WORKS.test(called) && USED.test(called)) || steps) return "product-demo";
-  const told = toldAs(text);
-  return told === "ugc-ad" || told === "product-demo" ? told : null;
+  return DEMO.test(called) || (WORKS.test(called) && USED.test(called)) || steps || told === "product-demo" ? "product-demo" : null;
 }
 
 /** Whether these words are plainly a product ad: called one. */
