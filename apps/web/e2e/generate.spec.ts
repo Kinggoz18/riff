@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createSection, closeCreateInspector, createLook, createReview, createKind, createOutput, createTakeMenu, confirmCreate } from "./shot";
 import { expect, test, type Page } from "./test";
 import { openInspector, pickSelect, shotDir, snap } from "./shot";
@@ -617,7 +617,8 @@ test("Look optionally selects a pack", async ({ page }, info) => {
   await expect(cel).toHaveAttribute("aria-pressed", "false");
   await expect(watercolor).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("button", { name: /^painterly$/i })).toBeVisible();
-  await expect(page.getByRole("group", { name: /^style$/i }).locator("img")).toHaveCount(9);
+  // One tile for every cover the app ships.
+  await expect(page.getByRole("group", { name: /^style$/i }).locator("img")).toHaveCount(readdirSync("apps/web/public/styles").filter((file) => file.endsWith(".webp")).length);
   await expect(cel.locator("img")).toHaveAttribute("src", "/styles/cel.webp");
   await expect(page.getByText("printed comic, bold ink shapes, flat color")).toBeVisible();
   await cel.click();
