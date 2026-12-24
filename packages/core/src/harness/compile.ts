@@ -177,6 +177,11 @@ const wordIn = (text: string, name: string) => Boolean(name.trim()) && new RegEx
 /** The last word of a thing's name ("Sky-fortress": "fortress"; "Abyss Pearl": "Pearl"), when it is long enough to stand for it. */
 const shortName = (name: string) => { const last = name.trim().split(/[\s-]+/).at(-1) ?? ""; return last.length >= 4 && last.toLowerCase() !== name.trim().toLowerCase() ? last : ""; };
 /**
+ * The words without what they say of the light and the mood. "Hard shadow" in a place's light named four "Limbo shadows", and
+ * the picture of a scene they are not in was drawn with them standing in it.
+ */
+export const withoutLight = (text: string) => text.replace(/\b(?:Scene lighting|Lighting|Mood): [^.\n]*\.?/gi, " ");
+/**
  * Whether words name a kept thing: by its whole name, or by its last word (singular or plural) when no other kept thing
  * ends in the same word. A film says "the sky-fortress" once and "the fortress" after; matched by the whole name only, its
  * look was left out of every later shot and the fortress was drawn as a stone castle.
@@ -350,8 +355,9 @@ export function compileShot(input: CompileInput): CompileResult {
       const detail = [place.dressing, place.time, place.weather].map((v) => v.replace(/[.\s]+$/, "")).filter(Boolean).join(", ");
       if (detail && !has(text, detail)) candidates.push({ id: `place-${place.name.toLowerCase()}`, text: `${place.name}: ${detail}.`, reason: "The place, as written once" });
     }
+    const shown = withoutLight(input.userText);
     for (const prop of memory.props ?? []) {
-      if (namesThing(input.userText, prop, memory.props ?? []) && !has(text, prop.look)) candidates.push({ id: `prop-${prop.name.toLowerCase()}`, text: `${prop.name}: ${prop.look.replace(/[.\s]+$/, "")}.`, reason: "A prop that keeps its look" });
+      if (namesThing(shown, prop, memory.props ?? []) && !has(text, prop.look)) candidates.push({ id: `prop-${prop.name.toLowerCase()}`, text: `${prop.name}: ${prop.look.replace(/[.\s]+$/, "")}.`, reason: "A prop that keeps its look" });
     }
     // A shot set in one of several places carries its own setting; the project's one place would contradict it.
     // A still's scene line says the place only: a scene that places the cast asked for them in every picture of it.

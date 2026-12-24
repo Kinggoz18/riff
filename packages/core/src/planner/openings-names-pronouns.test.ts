@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { namesThing } from "../harness/compile.js";
+import { namesThing, withoutLight } from "../harness/compile.js";
 import { ARRIVE_LOOK, LATER_LOOK } from "./names.js";
 import { openingCast, withoutFigures } from "./open.js";
 import { agreeBeatPronouns } from "./person-sex.js";
@@ -45,6 +45,10 @@ describe("a kept thing is named by its short name too", () => {
     expect(namesThing("The guard mech swings.", two[0]!, two)).toBe(true);
     expect(namesThing("He opens the box.", { name: "Red box" }, [{ name: "Red box" }])).toBe(false);
     expect(namesThing("A storm at sea.", { name: "Airship" }, THINGS)).toBe(false);
+    // What is said of the light names nobody: a scene with a "hard shadow" in it is not one the "Limbo shadows" are in.
+    const shadows = [{ name: "Limbo shadows" }], lit = "Two men cross a plain. Scene lighting: dim red sky with hard shadow. Mood: energetic. Lighting: hard.";
+    expect(namesThing(withoutLight(lit), shadows[0]!, shadows)).toBe(false);
+    expect(namesThing(withoutLight(`${lit} Four shadows rise behind him.`), shadows[0]!, shadows)).toBe(true);
   });
 });
 
