@@ -244,7 +244,8 @@ export function routeNote(route: ShotRoute, shot: Pick<Shot, "durationSec">, was
   const parts: string[] = [];
   if (route.reason) parts.push(`${moved}: ${route.reason}.`);
   else if (was && was !== route.model) parts.push(`${moved}.`);
-  if (route.durationSec > shot.durationSec) parts.push(`Made at ${route.durationSec} s and trimmed to ${shot.durationSec} s: ${route.name} starts at ${route.durationSec} s.`);
+  // Nothing cuts it down again: the join plays all of it unless somebody trims it.
+  if (route.durationSec > shot.durationSec) parts.push(`Made at ${route.durationSec} s, not ${shot.durationSec} s: ${route.name} makes no ${shot.durationSec} s clip.`);
   if (route.final?.note) parts.push(route.final.note);
   return parts.join(" ");
 }

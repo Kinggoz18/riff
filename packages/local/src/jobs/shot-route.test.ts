@@ -131,7 +131,7 @@ describe("the route is saved on each shot and made again on change", () => {
     expect(routeLines(summary)).toEqual([expect.stringMatching(/^2 shots go to .+: .+ does not accept a start frame\.$/)]);
     const saved = (await t.s.repository.getShot(a.id))!.spec!.route!;
     expect(saved).toMatchObject({ model: START_LIST, madeSec: 3 });
-    expect(saved.note).toMatch(/^Goes to .+: .+ does not accept a start frame\. Made at 3 s and trimmed to 2 s: .+ starts at 3 s\.$/);
+    expect(saved.note).toMatch(/^Goes to .+: .+ does not accept a start frame\. Made at 3 s, not 2 s: .+ makes no 2 s clip\.$/);
     // Nothing changed: nothing is written again.
     const before = (await t.s.repository.getShot(a.id))!.updatedAt;
     await refreshShotRoutes({ ...t.env, projectId: a.projectId });
@@ -163,7 +163,7 @@ describe("the route is saved on each shot and made again on change", () => {
     expect(summary.routes[0]).toMatchObject({ model: START_FROM_4, reason: null });
     const saved = (await t.s.repository.getShot(a.id))!.spec!.route!;
     expect(saved).toMatchObject({ model: START_FROM_4, madeSec: 4 });
-    expect(saved.note).toMatch(/^Now goes to .+ \(was .+\)\. Made at 4 s and trimmed to 3 s/);
+    expect(saved.note).toMatch(/^Now goes to .+ \(was .+\)\. Made at 4 s, not 3 s/);
     // One model for every shot, and it is the one asked for: nothing to say in the confirmation.
     expect(routeLines(summary)).toEqual([]);
     t.s.db.close();
