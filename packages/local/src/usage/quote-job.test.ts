@@ -139,6 +139,13 @@ describe("a price before a job runs", () => {
     s.db.close();
   });
 
+  it("counts the looks at who is in a recast made in one step, one at least", async () => {
+    const { s, quote } = setup(); s.settings.set("recast", { videoModel: "fal-one-step" });
+    const looks = async (more = {}) => (await quote({ kind: "recast", durationSec: 6, hasReferences: true, ...more })).find((line) => line.label === "Replacement checks")?.calls;
+    expect(await looks()).toBe(1); expect(await looks({ looks: 4 })).toBe(4); expect(await looks({ hasReferences: false })).toBeUndefined();
+    s.db.close();
+  });
+
   it("counts the extra drafts of a shot once, on that shot", async () => {
     const { s, quote } = setup(), project = await createEmptyPlannerProject({ ownerId: "local", repository: s.repository }), ids: string[] = [];
     for (const [i, cut] of (["hard", "continue", "hard"] as const).entries()) { const shot = await addPlannerShot({ ownerId: "local", projectId: project.id, atIndex: i, prompt: "A boat.", repository: s.repository }); await s.repository.updateShot(shot.id, { cut, durationSec: 5 }); ids.push(shot.id); }

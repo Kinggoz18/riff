@@ -231,11 +231,14 @@ export function recastGuidePrompt(opts: {
   return [appendix, lock, RECAST_CONFLICT_RULES].filter(Boolean).join("\n\n");
 }
 
+/** The most shots of one piece that are looked at one by one, for who is in each. */
+export const PIECE_SHOTS_MAX = 4;
+
 /**
  * The shots inside one piece, from the source's own cuts, in the piece's own seconds. A shot under a second is joined to the
  * one before it (a flash cut is not a place to re-state who is who), and at most `max` are kept, the last taking the rest.
  */
-export function pieceShots(piece: { durationSec: number; sourceCutOffsetsSec?: readonly number[] }, max = 4): Array<{ fromSec: number; toSec: number }> {
+export function pieceShots(piece: { durationSec: number; sourceCutOffsetsSec?: readonly number[] }, max = PIECE_SHOTS_MAX): Array<{ fromSec: number; toSec: number }> {
   const cuts = [...(piece.sourceCutOffsetsSec ?? [])].filter((at) => at > 0.05 && at < piece.durationSec - 0.05).sort((a, b) => a - b);
   const bounds = [0];
   for (const at of cuts) if (at - bounds.at(-1)! >= 1 && piece.durationSec - at >= 1 && bounds.length < max) bounds.push(at);

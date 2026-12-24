@@ -61,7 +61,7 @@ export type EstimateQuery = {
   reviseScene?: boolean;
   /** A Planner plan, which is reviewed after planning unless the review is switched off. */
   planReview?: boolean;
-  /** A plan: how many times it looks at pictures it was given. */
+  /** A plan: how many times it looks at pictures it was given. A one-step recast: how many shots of its clip are looked at. */
   looks?: number;
   /** A plan for a film, or Improve on its shot: priced on the film's own planner (`SettingsStore.getFilmRoles`). */
   film?: boolean;
@@ -275,9 +275,10 @@ export async function estimateFromQuery(opts: {
   if (!job.pieceCalls && !sentPriced && (job.kind === "recast" || opts.query.hasGuide || picturesBilled)) {
     job.unknownTerms = [job.kind === "recast" || opts.query.hasGuide ? "The clip sent with this may be billed by the second as input; that part is not worked out" : "This model charges for each picture sent; that part is not worked out"];
   }
-  // Only a recast made in pieces has each of them checked for who is in it.
-  if (job.kind === "recast" && !oneStep && job.quality === "draft" && opts.query.hasReferences) {
-    if (job.pieceCalls) job.prepare = [...job.prepare ?? [], { label: "Replacement checks", model: roleId(roles, "qaVision"), calls: job.pieceCalls.length }];
+  // A recast is checked for who is in it: each of its pieces, or each shot of a clip recast in one step, which has at least one.
+  if (job.kind === "recast" && job.quality === "draft" && opts.query.hasReferences) {
+    const looks = oneStep && !job.pieceCalls ? opts.query.looks ?? 1 : job.pieceCalls?.length;
+    if (looks) job.prepare = [...job.prepare ?? [], { label: "Replacement checks", model: roleId(roles, "qaVision"), calls: looks }];
     else job.unknownTerms = [...job.unknownTerms ?? [], "Replacement-check calls depend on the model's piece length"];
   }
   if (job.kind === "recast" && !opts.query.hasAudio) job.stemModel = null;

@@ -54,7 +54,7 @@ export type JobQuoteQuery = VideoInputReview & {
   reviseScene?: boolean;
   film?: boolean;
   planReview?: boolean;
-  /** A plan: how many times it looks at pictures it was given. */
+  /** A plan: how many times it looks at pictures it was given. A one-step recast: how many shots of its clip are looked at. */
   looks?: number;
   pictureCheck?: boolean;
   likeness?: boolean;

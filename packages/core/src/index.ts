@@ -565,7 +565,7 @@ export { combineEstimates } from "./usage/estimate.js";
 export { recastReplacementReview, RECAST_REPLACEMENT_STOP_FLOOR, RECAST_REPLACEMENT_PROMPT } from "./jobs/recast-quality.js";
 export type { RecastReplacementReview } from "./jobs/recast-quality.js";
 export { recastReplacementPrompt, recastCheckMap, worstShotReview } from "./jobs/recast-quality.js";
-export { pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRoomIssue, fitRecastWords, recastAddedLines, RECAST_NOT_FOUND_RULE, type RecastAddedLine } from "./jobs/recast-prompt.js";
+export { PIECE_SHOTS_MAX, pieceShots, recastShotLegend, recastDirectionRoom, recastRoom, recastRoomIssue, fitRecastWords, recastAddedLines, RECAST_NOT_FOUND_RULE, type RecastAddedLine } from "./jobs/recast-prompt.js";
 export { scoreObject } from "./qa/parse.js";
 
 export { RECAST_VIDEO_MODEL } from "./jobs/recast.js";
