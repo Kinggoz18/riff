@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksForPerformance, clipMeasures, frozenTake, measureFindings, measureLine, motionWord, stillShare, type ClipMeasures } from "./measures.js";
+import { asksForPerformance, clipMeasures, frozenTake, hardlyMoves, measureFindings, measureLine, motionWord, stillShare, type ClipMeasures } from "./measures.js";
 
 const clip = (durationSec: number, still: Array<[number, number]>): ClipMeasures => ({ durationSec, still: still.map(([start, end]) => ({ start, end })), blank: [], cuts: [], motion: 0.5 });
 
@@ -56,5 +56,18 @@ describe("how much a clip moves", () => {
     expect(measureFindings({ ...fast, cuts: [] }, 0, fight)).toEqual([]);
     // Every other clip is one view, and says so.
     expect(measureFindings(fast, 0).map(measureLine)).toEqual(["Cuts 1 time where none was planned."]);
+  });
+  it("is held to its own kind's least, and Review names that kind", () => {
+    const phone = { leastTravel: 2, of: "for a creator's ad", jumpCuts: true }, slow = { ...posed, travel: 1.4 };
+    expect(measureFindings(slow, 3, phone).map(measureLine)).toEqual(["Hardly moves, for a creator's ad."]);
+    expect(measureFindings({ ...slow, travel: 2.1 }, 3, phone)).toEqual([]);
+    // A jump cut goes to nearly the same view, so a clip of them is never said to have no cuts.
+    expect(measureFindings({ ...slow, travel: 2.1 }, 3, { leastTravel: 2 }).map((row) => row.kind)).toEqual(["cuts"]);
+  });
+  it("tells a take where next to nothing moves from one that only moves gently", () => {
+    expect(hardlyMoves(posed)).toBe(true);
+    expect(hardlyMoves({ ...posed, travel: 1.4 })).toBe(false);
+    const { travel: _none, ...before } = posed;
+    expect(hardlyMoves(before)).toBe(false);
   });
 });

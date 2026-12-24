@@ -2,6 +2,8 @@ export type QaAxis = "identity" | "style" | "motion";
 
 const IDENTITY = "Keep the character's face, hair and outfit as in the reference images.";
 const MOTION = "Slow, steady, natural movement.";
+/** Asked of a take that hardly moved. The line above is for one that jittered or warped, and made a still one stiller. */
+export const LIVING = "Living movement from the first frame to the last: people breathe, shift and act, and hair, cloth and light move with them.";
 
 /** The lowest axis; ties go to identity, then style, then motion. */
 export function weakestAxis(scores: { identity: number; style: number; motion: number }): QaAxis {
@@ -9,7 +11,7 @@ export function weakestAxis(scores: { identity: number; style: number; motion: n
   return order.reduce((worst, axis) => (scores[axis] < scores[worst] ? axis : worst), order[0]!);
 }
 
-/** `motion` is what a kind of film that has its own asks for (`GenreCraft.livelier`): a fight is not steadied. */
+/** `motion` is what a kind of film that has its own asks for (`GenreCraft.livelier`): a fight is not steadied, nor is a take that stood still. */
 export function reshootClause(axis: QaAxis, stylePhrase: string | null, motion: string | null = null): string | null {
   if (axis === "identity") return IDENTITY;
   if (axis === "motion") return motion ?? MOTION;
@@ -19,7 +21,7 @@ export function reshootClause(axis: QaAxis, stylePhrase: string | null, motion: 
 
 function stripHints(prompt: string, stylePhrase: string | null, motion: string | null): string {
   let out = prompt.trimEnd();
-  const known = [IDENTITY, MOTION, motion, stylePhrase ? `${stylePhrase.trim().replace(/[.\s]+$/, "")}.` : null].filter((c): c is string => Boolean(c));
+  const known = [IDENTITY, MOTION, LIVING, motion, stylePhrase ? `${stylePhrase.trim().replace(/[.\s]+$/, "")}.` : null].filter((c): c is string => Boolean(c));
   let changed = true;
   while (changed) {
     changed = false;

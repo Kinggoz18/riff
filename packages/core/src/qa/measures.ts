@@ -28,8 +28,8 @@ export type MeasureFinding =
   | { kind: "still-tail"; seconds: number }
   | { kind: "blank"; seconds: number }
   | { kind: "cuts"; found: number; planned: number }
-  /** A shot of fast action that hardly moves (`GenreCraft.leastTravel`). */
-  | { kind: "still-action"; travel: number }
+  /** A clip that hardly moves for the kind of film it is (`GenreCraft.leastTravel`), and that kind as Review says it. */
+  | { kind: "still-action"; travel: number; of?: string }
   /** Found by the framing check against the layout (`framingFinding`), not by the ffmpeg pass. */
   | { kind: "framing"; who: string; where: string };
 
@@ -89,12 +89,16 @@ export function clipMeasures(opts: { durationSec: number; log: string; scores: s
   return { durationSec: round(opts.durationSec), still: parseStill(opts.log, opts.durationSec), blank: parseBlank(opts.log), cuts, motion: Math.min(100, motion), ...(travel !== undefined ? { travel } : {}) };
 }
 
+/** How a kind of film with a way of its own is measured: the least its clip moves, how Review names the kind, and whether its cuts go to nearly the same view. */
+export type MeasuredAs = { leastTravel: number; of?: string; jumpCuts?: boolean };
+
 /**
- * Plain findings: a dead head or tail, blank frames, and cuts that do not match the plan. In a shot of fast action (`action`)
- * the clip is cut inside, and a model that cuts once more or once less has done nothing wrong: only one that never cut has
- * left the plan. There a clip that hardly moves is a finding, which in a talk it is not.
+ * Plain findings: a dead head or tail, blank frames, and cuts that do not match the plan. In a kind of film that is cut inside
+ * its clips (`as`) a model that cuts once more or once less has done nothing wrong: only one that never cut has left the plan,
+ * and not even that where the cuts are jump cuts, which look like no cut to a measure. There a clip that hardly moves is a
+ * finding, which in any other film it is not.
  */
-export function measureFindings(m: ClipMeasures, plannedCuts = 0, action: { leastTravel: number } | null = null): MeasureFinding[] {
+export function measureFindings(m: ClipMeasures, plannedCuts = 0, as: MeasuredAs | null = null): MeasureFinding[] {
   const out: MeasureFinding[] = [];
   const head = m.still.find((s) => s.start <= EDGE_SEC && s.end - s.start >= STILL_MIN_SEC);
   if (head) out.push({ kind: "still-head", seconds: round(head.end - head.start) });
@@ -102,8 +106,8 @@ export function measureFindings(m: ClipMeasures, plannedCuts = 0, action: { leas
   if (tail && tail !== head) out.push({ kind: "still-tail", seconds: round(tail.end - tail.start) });
   const blank = m.blank.reduce((sum, s) => sum + (s.end - s.start), 0);
   if (blank > 0) out.push({ kind: "blank", seconds: round(blank) });
-  if (action ? plannedCuts > 0 && !m.cuts.length : m.cuts.length !== plannedCuts) out.push({ kind: "cuts", found: m.cuts.length, planned: plannedCuts });
-  if (action && m.travel !== undefined && m.travel < action.leastTravel) out.push({ kind: "still-action", travel: m.travel });
+  if (as ? plannedCuts > 0 && !m.cuts.length && !as.jumpCuts : m.cuts.length !== plannedCuts) out.push({ kind: "cuts", found: m.cuts.length, planned: plannedCuts });
+  if (as && m.travel !== undefined && m.travel < as.leastTravel) out.push({ kind: "still-action", travel: m.travel, ...(as.of ? { of: as.of } : {}) });
   return out;
 }
 
@@ -114,7 +118,7 @@ export function measureLine(f: MeasureFinding): string {
     case "still-tail": return `Stands still for the last ${f.seconds.toFixed(1)} s.`;
     case "blank": return `Blank for ${f.seconds.toFixed(1)} s.`;
     case "framing": return `${f.who} is not where the layout frames them.`;
-    case "still-action": return "Hardly moves, for a fight.";
+    case "still-action": return `Hardly moves, ${f.of ?? "for a fight"}.`;
     case "cuts": return f.planned === 0 ? `Cuts ${f.found} ${f.found === 1 ? "time" : "times"} where none was planned.` : `Cuts ${f.found} of ${f.planned} planned ${f.planned === 1 ? "time" : "times"}.`;
   }
 }
@@ -153,6 +157,11 @@ export function deadTrimLine(t: DeadTrim, durationSec: number): string {
   const parts = [t.inMs > 0 ? `${(t.inMs / 1000).toFixed(1)} s at the start` : "", t.outMs !== null ? `${(durationSec - t.outMs / 1000).toFixed(1)} s at the end` : ""].filter(Boolean);
   return `Cut ${parts.join(" and ")} where the picture stands still.`;
 }
+
+/** Under this a clip has next to nothing moving in it, whatever it shows. */
+const HARDLY_MOVES = 1;
+/** Whether a take has next to nothing moving in it: what it needs is more movement, and not steadier. */
+export const hardlyMoves = (m: ClipMeasures): boolean => m.travel !== undefined && m.travel < HARDLY_MOVES;
 
 /** The share of a take's length that stands still, from the measures. */
 export function stillShare(m: ClipMeasures): number {

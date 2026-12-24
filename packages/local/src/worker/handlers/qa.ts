@@ -46,6 +46,8 @@ import {
   styleInAction,
   angleCuts,
   shotCraft,
+  hardlyMoves,
+  LIVING,
   genreOf,
 } from "@riff/core";
 import { clientForRole as defaultClientForRole } from "../../provider/for-role.js";
@@ -277,7 +279,9 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
         motion = parsed.motion;
         // The travel score never fails a talking take: with no pictures to compare there is then nothing left to fail on
         // but a frozen frame, which the free measure below catches.
-        const score = performance ? (hasPictures ? overallScore({ identity, style }) : 100) : videoTake && gateMotion ? overallScore({ identity, style, motion }) : overallScore({ identity, style });
+        // A kind with a floor of its own for movement fails only a take where nothing happens; anything above that is as good as the floor.
+        const moved = motion !== null && craft?.motionFloor !== undefined && motion >= craft.motionFloor ? Math.max(motion, qa.floor) : motion;
+        const score = performance ? (hasPictures ? overallScore({ identity, style }) : 100) : videoTake && gateMotion ? overallScore({ identity, style, motion: moved }) : overallScore({ identity, style });
         if (score >= qa.floor) status = "pass";
         else if (payload.take > qa.maxReshoots) status = "held";
         else status = "fail";
@@ -285,11 +289,11 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       // One frame held for the whole take is a failed take whatever the shot asked for and whatever the scores say.
       const frozen = Boolean(videoTake && measured && "m" in measured && frozenTake(measured.m));
       if (frozen && (status === "pass" || status === "unreadable")) status = payload.take > qa.maxReshoots ? "held" : "fail";
-      // A fight that hardly moves has missed the shot, however well its people are drawn.
+      // A clip that hardly moves for its kind has missed the shot, however well its people are drawn.
       if (craft && status === "pass" && measured && "m" in measured && (measured.m.travel ?? leastTravel) < leastTravel) status = payload.take > qa.maxReshoots ? "held" : "fail";
       // A field the shot asked for and the take missed is a failed take, even when the scores clear the floor.
       if (status === "pass" && critique && !("error" in critique) && failedFields(critique).length) status = payload.take > qa.maxReshoots ? "held" : "fail";
-      const findings = measured && "m" in measured ? measureFindings(measured.m, plannedCuts.length, craft ? { leastTravel } : null) : [];
+      const findings = measured && "m" in measured ? measureFindings(measured.m, plannedCuts.length, craft ? { leastTravel, of: craft.still, ...(craft.jumpCuts ? { jumpCuts: true } : {}) } : null) : [];
       // The self-checking loop (Settings, Quality): a blocked take is also checked for framing against its layout, and every
       // failed check gets its one fix, which fails the take so its reshoot carries the fix. A fix is tried once.
       const fixesOn = qaSettings.measureFixes && videoTake;
@@ -327,7 +331,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
             const hinted = failed.length && prior.compile?.check ? applyFieldEdits(prior.prompt, failed, prior.compile.check.spec, { cap: takePromptCap(prior, source.checkpoint), rules: prior.compile.check.rules }) : applyReshootHint(prior.prompt, weakestAxis({ identity: identity ?? 100, style: style ?? 100, motion: gateMotion ? motion ?? 0 : 100 }), {
               stylePhrase: await resolveStylePhrase({ id: prior.stylePresetId, repository: deps.repository }),
               cap: takePromptCap(prior, source.checkpoint),
-              motion: craft?.livelier ?? null,
+              motion: craft?.livelier ?? (measured && "m" in measured && hardlyMoves(measured.m) ? LIVING : null),
             });
             // Each failed free check adds its one fix, within the take's own limit.
             const fixed = fixes.length && [hinted, ...fixes].join(" ").length <= takePromptCap(prior, source.checkpoint) ? [hinted, ...fixes].join(" ") : hinted;
@@ -404,7 +408,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
         costSource: paid.costSource,
         providerJobId: paid.predictionId,
         ...(critique && !("error" in critique) ? { adherence: critique.adherence, realism: critique.realism } : {}),
-        ...(measured ? ("m" in measured ? { measures: { ...measured.m, findings, plannedCuts: plannedCuts.length, ...(craft ? { action: true as const } : {}) } } : { measures: { error: measured.error } }) : {}),
+        ...(measured ? ("m" in measured ? { measures: { ...measured.m, findings, plannedCuts: plannedCuts.length, ...(craft?.fast ? { action: true as const } : {}) } } : { measures: { error: measured.error } }) : {}),
         ...(vision ? { seen: wholeClip ? ("clip" as const) : ("frames" as const), framesSent: frames.length, ...(vision.takesVideo && !wholeClip ? { clipRefused: true } : {}) } : {}),
         ...(trim ? { trim } : {}),
         ...(fixes.length ? { fixes } : {}),

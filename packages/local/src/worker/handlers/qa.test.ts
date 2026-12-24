@@ -32,11 +32,11 @@ function tmp(): string {
   return dir;
 }
 
-function writeClip(dir: string, holdSec = 0): string {
+function writeClip(dir: string, holdSec = 0, lively = false): string {
   const video = join(dir, "seed.mp4");
   const made = spawnSync(
     resolveFfmpeg(),
-    ["-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=25", ...(holdSec > 0 ? ["-vf", `tpad=stop_mode=clone:stop_duration=${holdSec}`] : []), "-pix_fmt", "yuv420p", video],
+    ["-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=25", ...(holdSec > 0 ? ["-vf", `tpad=stop_mode=clone:stop_duration=${holdSec}`] : lively ? ["-vf", "noise=alls=60:allf=t"] : []), "-pix_fmt", "yuv420p", video],
     { encoding: "utf8", timeout: 20_000 },
   );
   expect(made.status, made.stderr).toBe(0);
@@ -44,13 +44,13 @@ function writeClip(dir: string, holdSec = 0): string {
 }
 
 /** `vision`: "frames" (the default here) gives the vision model an image-only schema; "clip" keeps its video field. `pictures: false` makes a take with no cast or style pictures. */
-async function seed(opts: { dataDir: string; prompt?: string; take?: number; projectId?: string | null; sequenceClip?: VideoPayload["sequenceClip"]; compile?: VideoPayload["compile"]; vision?: "frames" | "clip"; pictures?: boolean; layout?: VideoPayload["layout"]; holdSec?: number; shotId?: string; takeSet?: VideoPayload["takeSet"] }) {
+async function seed(opts: { dataDir: string; prompt?: string; take?: number; projectId?: string | null; sequenceClip?: VideoPayload["sequenceClip"]; compile?: VideoPayload["compile"]; vision?: "frames" | "clip"; pictures?: boolean; layout?: VideoPayload["layout"]; holdSec?: number; /** Every frame far from the last, as in a clip full of movement. */ lively?: boolean; shotId?: string; takeSet?: VideoPayload["takeSet"] }) {
   const s = openLocal({ dataDir: opts.dataDir, start: false });
   s.secrets.set("replicate", Buffer.from("fake-token"));
   const roles = picksForTier("medium");
   s.settings.set("modelRoles", roles);
   const pick = resolveRole(roles, "qaVision");
-  const clipPath = writeClip(opts.dataDir, opts.holdSec);
+  const clipPath = writeClip(opts.dataDir, opts.holdSec, opts.lively);
   const clipBytes = readFileSync(clipPath);
   const still = fakeStillBytes();
   await s.getStorage().put(
@@ -666,6 +666,23 @@ describe("checks see the whole clip, on every shot", () => {
     expect(measured(talk.result).findings.map((row) => row.kind)).not.toContain("still-action");
     expect(measured(talk.result).action).toBeUndefined();
   }, 60_000);
+
+  it("a take of any other kind is judged as that kind: its own least movement, its own floor, its own words", async () => {
+    const of = (craft: string): VideoPayload["compile"] => ({ prompt: "x", notes: [], dropped: [], flags: [], profileId: "kling-4.5", profileVersion: 2, compileVersion: 1, asWritten: false, check: { spec: { craft, angles: [{ sec: 1, size: "medium-close", camera: "held at arm's length", action: "Maya digs out her socks" }, { sec: 1, size: "medium-close", action: "She clips a pair together" }], camera: { motion: "with the action" }, beats: [], subjects: [], durationSec: 2, aspect: "9:16", userText: "" } as never, rules: [] } });
+    const measured = (result: Record<string, unknown>) => result.measures as { travel: number; action?: true; findings: Array<{ kind: string; of?: string }> };
+    const posed = await run({ dataDir: tmp(), compile: of("ugc-ad"), holdSec: 3 });
+    expect(String(posed.input.prompt)).toContain("This take is an ad somebody filmed of themselves");
+    expect(String(posed.input.prompt)).not.toContain("This take is a fight");
+    // Its cuts go to nearly the same view, so none being seen is no fault; standing still is.
+    expect(measured(posed.result).findings.map((row) => row.kind)).not.toContain("cuts");
+    expect(measured(posed.result).findings).toContainEqual(expect.objectContaining({ kind: "still-action", of: "for a creator's ad" }));
+    expect(measured(posed.result).action).toBeUndefined();
+    expect(posed.result).toMatchObject({ status: "fail" });
+    // A movement score of 60 fails a fight. Somebody talking while their hands work is not asked to be one.
+    const gentle = { lively: true, prompt: `${QA_SCORE_SYSTEM}\nsocks [qa-gentle-motion]` };
+    expect((await run({ ...gentle, dataDir: tmp(), compile: of("ugc-ad") })).result).toMatchObject({ motion: 60, status: "pass" });
+    expect((await run({ ...gentle, dataDir: tmp(), compile: of("sport") })).result).toMatchObject({ motion: 60, status: "fail" });
+  }, 90_000);
 
   it("saves the free measures with the score, and adds frames each side of a planned cut", async () => {
     const layout = { sceneSpec: { cuts: [1] } } as unknown as VideoPayload["layout"];

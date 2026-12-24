@@ -36,7 +36,7 @@ export function fakeTextOutput(scenario: FakeScenario, prompt: string): string {
   if (prompt.includes("[qa-fail]")) return FAKE_QA_FAIL_JSON;
   if (prompt.includes("[qa-weak-motion]")) return '{"identity":86,"style":80,"motion":40}';
   if (prompt.includes("[qa-unreadable]")) return "the identity looks fine";
-  if (prompt.includes("\"adherence\"")) return prompt.includes("[qa-adherence-fail]") ? FAKE_CRITIC_FAIL_JSON : FAKE_CRITIC_JSON;
+  if (prompt.includes("\"adherence\"")) return prompt.includes("[qa-adherence-fail]") ? FAKE_CRITIC_FAIL_JSON : prompt.includes("[qa-gentle-motion]") ? FAKE_CRITIC_JSON.replace(/"motion":\s*\d+/, '"motion":60') : FAKE_CRITIC_JSON;
   if (prompt.includes("[tags]")) return FAKE_TAGS_JSON;
   // The look at a Planner still: clean unless the request carries "[check:duplicate,fused]" (those faults) or "[check-bad]".
   if (prompt.startsWith("You check one generated picture for faults")) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyReshootHint, reshootSeed, weakestAxis } from "./reshoot-hint.js";
+import { applyReshootHint, LIVING, reshootSeed, weakestAxis } from "./reshoot-hint.js";
 
 describe("reshoot hint", () => {
   it("picks the weakest axis, identity first on a tie", () => {
@@ -21,6 +21,13 @@ describe("reshoot hint", () => {
     const next = applyReshootHint("A man lunges.", "motion", { stylePhrase: null, cap: 1000, motion: livelier });
     expect(next).toBe("A man lunges. Faster and harder.");
     expect(applyReshootHint(next, "identity", { stylePhrase: null, cap: 1000, motion: livelier })).toBe("A man lunges. Keep the character's face, hair and outfit as in the reference images.");
+  });
+
+  it("asks a take that stood still for life and not for calm, and one after the other never for both", () => {
+    const still = applyReshootHint("A man waits.", "motion", { stylePhrase: null, cap: 1000, motion: LIVING });
+    expect(still).toBe(`A man waits. ${LIVING}`);
+    expect(LIVING).not.toMatch(/slow|steady/i);
+    expect(applyReshootHint(still, "motion", { stylePhrase: null, cap: 1000 })).toBe("A man waits. Slow, steady, natural movement.");
   });
 
   it("restates the style phrase and skips it when there is none", () => {
