@@ -53,6 +53,10 @@ describe("the brief for a fight", () => {
     // A film that is not a fight is told what its scenes hold as it always was.
     expect(scriptPlanPrompt(scenes, [], ["static"], false, { genre: "drama", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } })).toMatch(/Scene 1 \(at most 2 shots; 6 seconds in all, which its shots add up to\)\n  \[1\] Mara vaults the wall\.\n  \[2\] MARA: "Late\."/);
   });
+  it("keeps a script's lines where its writer put them, and leaves the order of an idea to the planner", () => {
+    for (const source of ["script", "text"] as const) expect(storyboardSystem(ask({ source })), source).toContain("it starts after what is written before it has been seen");
+    expect(storyboardSystem(ask({ source: "idea" }))).not.toContain("it starts after what is written before it");
+  });
   it("asks for one angle a clip where the model is not known to follow a list", () => {
     const said = storyboardSystem(ask({ limits: { min: 4, max: 8, durations: [4, 6, 8], modelId: OTHER } }));
     expect(said).toContain("So a shot here is one angle on one piece of the action.");

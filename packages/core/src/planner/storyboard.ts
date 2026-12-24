@@ -65,7 +65,7 @@ const craftOf = (ask: Pick<StoryboardAsk, "genre" | "stylePackId" | "limits">): 
 function buildingRuns(ask: StoryboardAsk, craft: Craft): string {
   const open = ask.source === "idea"
     ? "HOW TO BUILD THE FILM\n- Decide what the two sides want, what each exchange costs, and how it ends. Give each run of action its own shot."
-    : "HOW TO SHOOT IT\n- The words are the writer's and stay as they are. Everything they say happens, in their order, and nothing is added to the story. How it is fought and filmed is yours: find the moves, the hits and the damage inside their sentences.";
+    : "HOW TO SHOOT IT\n- The words are the writer's and stay as they are. Everything they say happens, in their order, and nothing is added to the story. A line is part of that order: it starts after what is written before it has been seen, so an answer to a blow comes once the blow has landed. How it is fought and filmed is yours: find the moves, the hits and the damage inside their sentences.";
   return [open, ...craft.building.map((rule) => `- ${rule}`)].join("\n");
 }
 
