@@ -46,11 +46,11 @@ describe("the brief for a fight", () => {
       for (const old of ["starting pose", "before anything has happened", "endState", "One simple move at most", "hardly any while someone speaks", "The camera only holds", "one speaker in each shot"]) expect(said, `${source}: ${old}`).not.toContain(old);
     }
   });
-  it("ends a shot on a move and never on someone talking, and its example does", () => {
-    expect(storyboardSystem(ask({ source: "script" }))).toContain("no line starts in its last one");
+  it("opens and ends a shot on a move and never on someone talking, and its example does", () => {
+    expect(storyboardSystem(ask({ source: "script" }))).toContain("no line starts in its first one or its last");
     const example = JSON.parse(storyboardSystem(ask()).split('"shots":').at(-1)!)[0] as { angles: Array<{ says?: string }> };
     expect(example.angles.some((angle) => angle.says)).toBe(true);
-    expect(example.angles.at(-1)).not.toHaveProperty("says");
+    for (const edge of [example.angles[0], example.angles.at(-1)]) expect(edge).not.toHaveProperty("says");
   });
   it("asks for the moves themselves and for the hit on the body, and its example shows both", () => {
     for (const modelId of [KLING, OTHER]) {

@@ -76,8 +76,11 @@ function share(total: number, asked: readonly number[], least: readonly number[]
  */
 const SEEN_WORDS_A_SEC = 15;
 
+/** An angle near enough to show one thing: an eye, a grip, the place a blow lands. However much is told of it, it is seen at once. */
+const DETAIL: ReadonlySet<string | undefined> = new Set(["close", "extreme-close"]);
+
 /** The time an angle asks for: the plan's own, or what the moves told in it take to be seen, whichever is longer. */
-const wanted = (angle: ShotAngle): number => Math.max(angle.sec, (angle.action.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length / SEEN_WORDS_A_SEC);
+const wanted = (angle: ShotAngle): number => DETAIL.has(angle.size) ? angle.sec : Math.max(angle.sec, (angle.action.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length / SEEN_WORDS_A_SEC);
 
 /**
  * The angles timed to fill the clip exactly, each by what the plan asked for it and what happens in it: a plan gives a look and

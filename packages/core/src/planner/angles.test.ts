@@ -74,6 +74,9 @@ describe("timing", () => {
     // A breath that the plan holds is held, however little happens in it. The moves take nothing from what a scene may last.
     expect(timedAngles([{ sec: 2, action: "His hand closes" }, fight[2]!], 3, { leastSec: 0.8 })[0]!.sec).toBeCloseTo(1.9, 1);
     expect(anglesNeed(fight, { leastSec: 0.8 })).toBe(3);
+    // A hit filmed near is one thing to see, and is not held for longer because more is told of it.
+    const hit: ShotAngle = { sec: 0.9, size: "close", action: "The edge lands across his chest: the cloth splits, his whole body folds round the blade, and torn threads and chips of plate whip away to the left of the frame" };
+    expect(timedAngles([hit, { ...fight[1]!, sec: 2.1 }], 3, { leastSec: 0.8 })[0]!.sec).toBeLessThanOrEqual(0.9);
   });
   it("gives way alike where the clip has no room at all", () => {
     expect(sum(timedAngles(RUN, 1.4, { leastSec: 0.8 }))).toBe(1.4);
