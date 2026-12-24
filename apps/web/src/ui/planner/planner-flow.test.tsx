@@ -325,6 +325,20 @@ it("hands over a finished film, with nothing more to pay", async () => {
   await generationOption("Draft clips"); expect(film()).toEqual([]); expect(waits()).toBeNull(); expect(dock()).toContain("Draft clips");
 });
 
+it("hands over the film even when it looks between the last HD clip and the join that follows it", async () => {
+  finishedFilm();
+  const join = data.jobs[0]!, last = data.jobs.find(job => job.id === "h3")!, made = last.result;
+  data.jobs = data.jobs.filter(job => job !== join) as never;
+  Object.assign(last, { status: "running", result: null });
+  await mount(); await click("Board"); expect(film()).toEqual([]);
+  // The clip has ended, and for a moment nothing is at work: the server queues the join just after.
+  Object.assign(last, { status: "succeeded", result: made });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2100); }); expect(film()).toEqual([]);
+  data.jobs = [join, ...data.jobs] as never;
+  await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+  expect(film()[0]!.props.href).toBe("/api/media/film-hd?download=1");
+});
+
 it("carries HD on from where a run stopped, and says which clip failed", async () => {
   const { clip, add } = finishedFilm();
   // As it was partway: the first shot in HD, the second being made, the third not asked for yet.

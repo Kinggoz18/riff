@@ -7,7 +7,7 @@ import { pacingIssue } from "./pacing";
 import { LayoutRedraft } from "@/ui/blocking/layout-redraft";
 import { UploadStatus } from "@/ui/upload-status";
 
-import { watchJobs } from "../job-polling";
+import { madeAgain, watchJobs } from "../job-polling";
 
 import {
   pictureFaultNote,
@@ -615,7 +615,9 @@ export function GenerateStudio({
     setRefs(current => current.some(row => row.use.source.type === "asset" && row.use.source.id === initialRefAssetId) ? current : [...current, { use: { source: { type: "asset", id: initialRefAssetId }, role: "identity", strength: 0.8 }, name: "From Assets", thumb: `/api/media/${initialRefAssetId}?poster=1` }]);
   }, [initialRefAssetId]);
 
-  useEffect(() => watchJobs({ initial: jobs, read: refresh, visible: () => document.visibilityState !== "hidden" }), [jobs, refresh]);
+  // A picture the check finds a fault in is made once more, just after it ends.
+  const workSeen = useRef({ at: 0 });
+  useEffect(() => watchJobs({ initial: jobs, read: refresh, visible: () => document.visibilityState !== "hidden", next: { seen: workSeen.current, leadsOn: rows => rows.some(madeAgain) } }), [jobs, refresh]);
 
   useEffect(() => {
     const done = jobs.filter((job) => job.kind === "image" && job.status === "succeeded" && job.payload.stylePackId);

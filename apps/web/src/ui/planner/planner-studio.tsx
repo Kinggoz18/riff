@@ -5,6 +5,7 @@ import { Menu, MenuList, type MenuGroup } from "../kit/menu";
 import { offerUndo } from "../undo";
 import { copyProject, deleteProject, onProjectChange, registerProjectSave, rememberProject, selectedProject, syncProjectQuery } from "../project-context";
 import { OrderedSave } from "../ordered-save";
+import { newsDue } from "../job-polling";
 import { SaveStatus } from "../save-status";
 import { MediaActions } from "@/ui/media-actions";
 import { type FilmModels, isBlockedShot, layoutPeople, samePerson,
@@ -455,9 +456,9 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     return () => window.removeEventListener("riff:project", changed);
   }, [load, edits]);
 
+  const workSeen = useRef({ at: 0 });
   useEffect(() => {
-    const running = data?.jobs.some((job) => job.status === "queued" || job.status === "running" || job.qa?.status === "running");
-    if (!running) return;
+    if (!newsDue(workSeen.current, data?.jobs ?? [])) return;
     const t = setInterval(() => void load(), 2000);
     return () => clearInterval(t);
   }, [data?.jobs, load]);
