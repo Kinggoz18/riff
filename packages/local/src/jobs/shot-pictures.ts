@@ -266,13 +266,14 @@ async function setPictureJob(opts: PictureOpts & { modelOverride?: { provider: s
 /**
  * A shot picture with a fault is made once more, with the fault named, and the better of the two stays on the shot: a
  * picture that came back as two panels (the free pixel check) or one the picture check found a fault in. Once only: a
- * picture made in place of another is never made again.
+ * picture made in place of another is never made again. Nor is one the person improved: made from the shot's words it would
+ * lose their change, and it is one they did not ask for.
  */
 export async function remakeFaultyPicture(opts: PictureOpts & { job: import("@riff/core").Job }): Promise<boolean> {
   const payload = opts.job.payload as import("@riff/core").ImagePayload;
   const result = opts.job.result as import("@riff/core").ImageResult | null | undefined;
   const faults: PictureFault[] = result?.check?.faults?.length ? result.check.faults : result?.split ? [{ id: "split", what: "" }] : [];
-  if (opts.job.kind !== "image" || opts.job.status !== "succeeded" || payload.shotPicture !== "first" || !payload.shotId || payload.replaces || !faults.length) return false;
+  if (opts.job.kind !== "image" || opts.job.status !== "succeeded" || payload.shotPicture !== "first" || !payload.shotId || payload.replaces || payload.editSource || !faults.length) return false;
   const made = result!.assetIds[0];
   const shot = await opts.repository.getShot(payload.shotId);
   if (!made || !shot || shot.startImageAssetId !== made || isBlockedShot(shot)) return false;

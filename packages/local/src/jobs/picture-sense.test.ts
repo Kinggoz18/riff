@@ -308,6 +308,8 @@ describe("a picture is looked at before it is used", () => {
     const made = (first.result as ImageResult).assetIds[0]!;
     expect((first.result as ImageResult).check!.faults.map((fault) => fault.id)).toEqual(["duplicate", "text"]);
     expect((await t.s.repository.getShot(shot.id))!.spec?.pictureNote).toEqual({ assetId: made, note: "Check this picture: the same person appears twice; lettering or a brand is shown." });
+    // One the person improved is theirs: it is not made again from the shot's words.
+    expect(await remakeFaultyPicture({ ...t.opts, job: { ...first, payload: { ...(first.payload as ImagePayload), editSource: { assetId: "ast_before", sourceJobId: "job_before", change: "warmer light" } } } })).toBe(false);
     expect(await remakeFaultyPicture({ ...t.opts, job: first })).toBe(true);
     const again = (await t.queued())[0]!.payload as ImagePayload;
     expect(again.replaces).toBe(made);
