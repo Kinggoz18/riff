@@ -16,6 +16,7 @@ import { ASPECT_RATIOS, type AspectRatio } from "../types.js";
  */
 export const EDIT_OPS = ["fix", "extend", "bridge", "reframe", "sfx", "speech", "lipsync", "upscale", "music"] as const;
 export type EditOp = (typeof EDIT_OPS)[number];
+export const isEditOp = (value: unknown): value is EditOp => typeof value === "string" && (EDIT_OPS as readonly string[]).includes(value);
 
 export const EDIT_LABELS: Record<EditOp, string> = {
   fix: "Fix an area", extend: "Extend", bridge: "Bridge two clips", reframe: "Reframe", sfx: "Sound effects", speech: "Voiceover", lipsync: "Lip sync", upscale: "Upscale this clip", music: "Music",

@@ -1,5 +1,6 @@
 import {
   jobChoicesOf,
+  jobStartOf,
   isRiffError,
   toRiffError,
   type ClaimedJob,
@@ -29,6 +30,7 @@ import {
 import { logEvent } from "./log.js";
 import { runAsOwner } from "../own-repository.js";
 import { runWithChoices } from "../settings/choice-scope.js";
+import { runStartedFrom } from "../jobs/start-scope.js";
 import { storageCause } from "../storage/errors.js";
 import { exclusiveKinds, handlerFor, modelKinds, visionKinds, type JobHandler, type WorkerCtx } from "./registry.js";
 
@@ -136,7 +138,7 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
     let current = job;
     for (let wait = opts.outageWaitMs ?? OUTAGE_WAIT_MS; ; wait = Math.min(OUTAGE_WAIT_MAX_MS, wait * 2)) {
       try {
-        const result = await runAsOwner(job.ownerId, () => runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal)));
+        const result = await runAsOwner(job.ownerId, () => runStartedFrom(jobStartOf(job.payload), () => runWithChoices(jobChoicesOf(job.payload), () => handler(current, ctx, signal))));
         heard(job, true);
         return result;
       } catch (e) {

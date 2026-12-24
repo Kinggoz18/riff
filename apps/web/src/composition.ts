@@ -2,7 +2,7 @@ import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, Em
 import { EDIT_OPS, EDIT_ROLE, endPicturesDue, isBlockedShot, readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
-import { recastPick, recastLengthIssue, RECAST_TRIM_IN_EDITOR_HINT } from "@riff/core";
+import { recastPick, recastLengthIssue, RECAST_TRIM_IN_EDITOR_HINT, startScreenAt, type StartScreen } from "@riff/core";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail, parseContactLink, contactLinkText } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
@@ -26,7 +26,22 @@ async function runtime(): Promise<LocalRuntime> {
  * place (`next.config.ts`). The steps that run on them are the same in every build.
  */
 export async function getServices() {
-  return (await import("@riff/local/services")).openServices();
+  const shared = await (await import("@riff/local/services")).openServices();
+  if (asked?.shared !== shared) asked = { shared, services: { ...shared, jobQueue: (await runtime()).stampStart(shared.jobQueue, requestStart) } };
+  return asked.services;
+}
+
+/** The services, with a queue that says on every job which page asked for it. One copy for each opening of the services. */
+let asked: { shared: OpenServices; services: OpenServices } | null = null;
+type OpenServices = Awaited<ReturnType<typeof import("@riff/local/services")["openServices"]>>;
+
+/** The screen the request running here came from, read only when it queues a job. Null outside a request. */
+async function requestStart(): Promise<StartScreen | null> {
+  try {
+    return startScreenAt((await (await import("next/headers")).headers()).get("referer"));
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -23,6 +23,11 @@ async function drag(page: Page, area: ReturnType<Page["locator"]>) {
   await page.mouse.up();
 }
 
+/** The screen a job says it was started on. */
+async function startedFrom(page: Page, jobId: string): Promise<unknown> {
+  return ((await (await page.request.get(`/api/jobs/${jobId}`)).json()) as { payload?: { startedFrom?: unknown } }).payload?.startedFrom;
+}
+
 const axe = (page: Page) => new AxeBuilder({ page }).include("dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
 
 test("a Create clip is improved in one marked area between two times, and comes back as a new take", async ({ page }, info) => {
@@ -54,7 +59,9 @@ test("a Create clip is improved in one marked area between two times, and comes 
   await expect(dialog.locator("[data-price-line]").first()).toBeVisible();
   expect((await axe(page)).violations).toEqual([]);
   await snap(page, dir, info, "create-improve-clip");
+  const asked = page.waitForResponse(r => new URL(r.url()).pathname === "/api/improve-take" && r.request().method() === "POST");
   await dialog.getByRole("button", { name: /^let it rip$/i }).click();
+  const improvedId = ((await (await asked).json()) as { id: string }).id;
   await expect(dialog).toBeHidden();
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ change: "the fox turns to look at the camera", startSec: 0, endSec: 0.5 });
@@ -63,6 +70,8 @@ test("a Create clip is improved in one marked area between two times, and comes 
   await expect(page.locator("[data-take]")).toHaveCount(2, { timeout: 30_000 });
   await expect(page.locator("[data-take-status='Ready']")).toHaveCount(2, { timeout: 120_000 });
   await snap(page, dir, info, "create-improved-take");
+  // The job says which screen it was really started on, which is what a failed one's report names.
+  expect(await startedFrom(page, improvedId)).toBe("create");
 });
 
 test("a Board shot's picture and prompt are improved from the shot menu and its Prompt section", async ({ page }, info) => {
@@ -98,6 +107,7 @@ test("a Board shot's picture and prompt are improved from the shot menu and its 
   await expect.poll(async () => (await plannerState(page)).jobs.length).toBeGreaterThan(before);
   const job = (await plannerState(page)).jobs.find((row: { kind: string; payload: { editSource?: { assetId: string } } }) => row.kind === "image" && row.payload.editSource) as { payload: { shotId: string; references: unknown[]; editSource: { assetId: string }; prompt: string } };
   expect(job.payload.shotId).toBe(first.id);
+  expect(job.payload).toMatchObject({ startedFrom: "planner" });
   expect(job.payload.editSource.assetId).toBe(first.startImageAssetId);
   expect(job.payload.references).toEqual([]);
   expect((job.payload as { resolution?: string }).resolution).toBe("4K");

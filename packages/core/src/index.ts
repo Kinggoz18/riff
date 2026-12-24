@@ -683,6 +683,7 @@ export { BEAT_SEC, beatSeconds, orderedMotion, motionLine, crowdedNote } from ".
 export { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./planner/words.js";
 export { EXTENSION_LIMITS, PREFERENCE_KEYS, assertPreferenceValue } from "./stores.js";
 export { CHOICE_DEFAULTS, CHOICE_DEFAULTS_KEY, JOB_CHOICES_KEY, QA_MODES, isQaMode, isQualityTier, jobChoicesOf, parseChoiceDefaults, personChoices, withJobChoices } from "./person-choices.js";
+export { START_SCREENS, JOB_START_KEY, isStartScreen, startScreenAt, jobStartOf, withJobStart, jobWork, jobSource, type StartScreen } from "./job-start.js";
 export type { ChoiceDefaults, PersonChoices, QaMode } from "./person-choices.js";
 export { DEFAULT_HOME_BACKDROP, HOME_BACKDROPS, HOME_BACKDROP_KEY, isHomeBackdrop, parseHomeBackdrop, type HomeBackdropId } from "./home-backdrop.js";
 export type { AgentActor, AgentLog, AgentLogEntry, AgentLogRow, AssetTags, CallLedger, ExtensionData, Gates, QaScoreRow, QaScoreStatus, QaScores, PreferenceKey, Preferences, RecipeRow, Recipes, Reservation, ReservationState, SavedVoices, Secrets, SettingsBackend } from "./stores.js";

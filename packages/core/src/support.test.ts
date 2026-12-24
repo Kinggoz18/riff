@@ -41,22 +41,29 @@ const payload = {
   outputPath: "/srv/riff/out.mp4",
   folder: "C:\\data",
   styleNote: "my own words",
+  startedFrom: "create",
 };
 
 describe("a failed job's report", () => {
   it("names a plan job's tool by what it was for, so Create's Improve is never reported as the Planner's", () => {
     const plan = (payload: Record<string, unknown>) => buildFailureReport({ ...failed(payload), kind: "plan" }, { includePrompt: false }).tool;
-    expect(plan({ mode: "improve", improve: { modelId: null } })).toBe("Create");
-    expect(plan({ mode: "improve", improve: { planner: true } })).toBe("Planner");
-    expect(plan({ short: "A short." })).toBe("Planner");
-    expect(plan({ mode: "scene" })).toBe("Scene blocking");
-    expect(plan({ mode: "tailor" })).toBe("Recast");
+    expect(plan({ mode: "improve", improve: { modelId: null } })).toBe("Create, Improve prompt");
+    expect(plan({ mode: "improve", improve: { planner: true } })).toBe("Planner, Improve prompt");
+    expect(plan({ short: "A short." })).toBe("Planner, Plan");
+    expect(plan({ mode: "scene" })).toBe("Scene blocking, Layout draft");
+    expect(plan({ mode: "tailor" })).toBe("Recast, Tailored direction");
+  });
+  it("names the screen the job was started on and the model it ran on, whatever its kind", () => {
+    const improve = { op: "fix", modelId: "maker/edit-1", take: { sourceJobId: "job_0", shotId: "sht_1", projectId: "prj_1" }, startedFrom: "planner" };
+    const report = buildFailureReport({ ...failed(improve), kind: "edit" }, { includePrompt: false });
+    expect([report.tool, report.model]).toEqual(["Planner, Improve clip", "maker/edit-1"]);
+    expect(failureReportText(report)).toContain("Tool: Planner, Improve clip (edit)");
   });
   it("carries the job, tool, model, error, plain settings and time, and nothing the person wrote unless asked", () => {
     const report = buildFailureReport(failed(payload), { includePrompt: false });
     expect(report).toEqual({
       jobId: "job_1",
-      tool: "Create",
+      tool: "Create, Clip",
       kind: "video",
       model: "fake/video-1",
       error: { code: "provider_rejected", message: "The model could not make this clip." },
@@ -81,7 +88,7 @@ describe("a failed job's report", () => {
     const report = buildFailureReport(failed(payload), { includePrompt: false });
     const url = new URL(failureIssueUrl(report));
     expect(`${url.origin}${url.pathname}`).toBe(`${REPORT_REPOSITORY_URL}/issues/new`);
-    expect(url.searchParams.get("title")).toBe("A Create job failed: provider_rejected");
+    expect(url.searchParams.get("title")).toBe("Create, Clip failed: provider_rejected");
     expect(url.searchParams.get("body")).toContain("Job: job_1");
     expect(url.searchParams.get("body")).not.toContain("A red fox");
     const withPrompt = new URL(failureIssueUrl(buildFailureReport(failed(payload), { includePrompt: true })));

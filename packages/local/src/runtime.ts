@@ -6,8 +6,9 @@ import { loadLayoutPacks } from "./blocking/packs.js";
 import { LATEST_LIBRARY } from "@riff/core";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
+import { runStartedFrom, stampStart } from "./jobs/start-scope.js";
 import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, SupportDesk, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setPaidOutputMeasure, setProviderKeySource, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, jobStartOf, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setPaidOutputMeasure, setProviderKeySource, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
 import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
@@ -238,7 +239,9 @@ export function openRuntime(opts: {
   // Errors raised inside jobs name a provider only where this deployment does (`deployment.providerNames`).
   recordProviderNames(deployment);
   recordPriceUnit(deployment);
-  const { jobQueue, settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
+  const { settings, secrets, usage, gates, ledger, log, qa, voices, tags, artifactRows, extensionStore } = opts.stores;
+  // A job another job leads to says it was started where that one was.
+  const jobQueue = stampStart(opts.stores.jobQueue);
   // Inside a job, every row looked up by its id is its owner's; outside one (upkeep) the store is as it is.
   const repository = ownRepository(opts.stores.repository, scopedOwner);
   bindFakeJobStore(dataDir);
@@ -436,7 +439,7 @@ export function openRuntime(opts: {
             if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync });
           },
           onShutdown: () => opts.onShutdown?.(),
-          onJobTerminal: async (job) => {
+          onJobTerminal: (job) => runStartedFrom(jobStartOf(job.payload), async () => {
             await cleanupTerminalJob({ jobId: job.id, ledger, storage: getStorage(), dataDir });
             await cleanupRecastIntermediates({ job, queue: jobQueue, rows: artifactRows, storage: getStorage() }).catch(() => undefined);
             // A run asked for long ago does not carry on by itself (`STALE_RUN_MS`): no next step that costs money starts, and
@@ -461,7 +464,7 @@ export function openRuntime(opts: {
             await remakeFaultyStill({ job, queue: jobQueue, hash: nodeSha256 }).catch(() => false);
             await remakeFaultyPicture({ job, ownerId: job.ownerId, groupId: job.groupId ?? "", queue: jobQueue, settings, secrets, repository, hash: nodeSha256 }).catch(() => false);
             await rejoinAfterLipSync({ job, queue: jobQueue, repository, hash: nodeSha256, resync }).catch(() => null);
-          },
+          }),
           onRecover: async () => {
             if (upkeepOwner) void backfillVideoPosters(repository, getStorage(), upkeepOwner).catch(() => undefined);
             await sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir });
@@ -485,6 +488,7 @@ export function openRuntime(opts: {
         });
   const services: RuntimeServices = {
     ...opts.stores,
+    jobQueue,
     repository,
     dataDir,
     getStorage,
@@ -563,6 +567,7 @@ export { SqliteSecretBox, billingSecretName, secretSlot, last4FromPlain, ALLOWED
 export { SettingsStore, SqliteSettingsBackend } from "./settings/settings-store.js";
 export { SettingsPreferences } from "./settings/preferences.js";
 export { readPersonChoices } from "./settings/person-choices.js";
+export { runStartedFrom, stampStart } from "./jobs/start-scope.js";
 export { runWithChoices, scopedChoices, scopedProvider, setActiveProvider, stampChoices, watchActiveProvider } from "./settings/choice-scope.js";
 import { watchProviders } from "./settings/pick-provider.js";
 export { onPickProvider, otherProviderFor, reachablePick, rolesWithPick, watchProviders } from "./settings/pick-provider.js";

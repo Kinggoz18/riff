@@ -5,6 +5,7 @@ import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
 import type { AgentLog } from "../ledger/agent-log.js";
 import { enqueueEditJob, readEditChoices } from "../jobs/edit-api.js";
+import { stampStart } from "../jobs/start-scope.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
 import { recastSourceLimits } from "../jobs/recast-length.js";
 import { enqueueCutoutJob } from "../jobs/cutout-api.js";
@@ -557,7 +558,8 @@ export function toolNames(): string[] {
 }
 
 /** The JSON-RPC side of an MCP server: one request in, one response out (null for a notification). */
-export function createMcpHandler(deps: McpDeps, extraTools: Tool[] = []) {
+export function createMcpHandler(given: McpDeps, extraTools: Tool[] = []) {
+  const deps: McpDeps = { ...given, queue: stampStart(given.queue, () => "ai-app") };
   const spending = spendingTools(deps);
   const all = (): Tool[] => [...readTools(), ...(maySpend(deps) ? spending : []), ...extraTools];
   return async function handle(msg: RpcRequest): Promise<RpcResponse | null> {

@@ -1,6 +1,6 @@
 import type { Id, IsoTime, Job, JobKind } from "./types.js";
 import { isId } from "./ids.js";
-import { planJobTool, type DeploymentTool } from "./deployment.js";
+import { JOB_START_KEY, jobSource } from "./job-start.js";
 
 /**
  * How people reach Riff: the contact page, a failed job ("Send this to Riff") and a piece of content (the Report button).
@@ -14,6 +14,7 @@ export const REPORT_REPOSITORY_URL = "https://github.com/Kinggoz18/riff";
 /** A failed job, as reported. `prompt` and `inputs` are there only when the person ticked "Include my prompt and pictures". */
 export type FailureReport = {
   jobId: Id;
+  /** Where the job was started and what it does: "Planner, Improve clip" (`jobSource`). */
   tool: string;
   kind: JobKind;
   model: string | null;
@@ -30,20 +31,6 @@ export type FailureReport = {
 const PRIVATE_SETTING = /prompt|text|words|name|note|script|caption|lyrics|reference|asset|path|url|key|token|secret|file|email|project|shot|group|hash|id$/i;
 const MAX_SETTING_CHARS = 120;
 const MAX_SETTINGS = 40;
-
-const TOOL: Partial<Record<JobKind, string>> = {
-  video: "Create",
-  image: "Create",
-  recast: "Recast",
-  edit: "Editor",
-  trim: "Editor",
-  stitch: "Editor",
-  export: "Editor",
-  cutout: "Assets",
-  plan: "Planner",
-};
-
-const PLAN_TOOL_NAME: Record<DeploymentTool | "create", string> = { planner: "Planner", blocking: "Scene blocking", "recast-guided": "Recast", extensions: "Extensions", create: "Create" };
 
 function inputIds(payload: Record<string, unknown>): string[] {
   const ids = new Set<string>();
@@ -65,17 +52,18 @@ export function buildFailureReport(job: Job, opts: { includePrompt: boolean }): 
   const settings: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(payload)) {
     if (Object.keys(settings).length >= MAX_SETTINGS) break;
-    if (PRIVATE_SETTING.test(key)) continue;
+    // Where it was started is said by `tool`.
+    if (key === JOB_START_KEY || PRIVATE_SETTING.test(key)) continue;
     if (typeof value === "number" && Number.isFinite(value)) settings[key] = value;
     else if (typeof value === "boolean") settings[key] = value;
     else if (typeof value === "string" && value.length <= MAX_SETTING_CHARS && !/[\\/]/.test(value)) settings[key] = value;
   }
-  const model = [payload.model, payload.requestedModel].find((v): v is string => typeof v === "string" && v.length > 0) ?? null;
+  // An edit keeps its model under a name of its own.
+  const model = [payload.model, payload.modelId, payload.requestedModel].find((v): v is string => typeof v === "string" && v.length > 0) ?? null;
   const prompt = [payload.userText, payload.prompt].find((v): v is string => typeof v === "string" && v.trim().length > 0);
   return {
     jobId: job.id,
-    // A plan job is named by what it was for: Create's Improve is Create's, not the Planner's.
-    tool: job.kind === "plan" ? PLAN_TOOL_NAME[planJobTool(payload) ?? "create"] : TOOL[job.kind] ?? job.kind,
+    tool: jobSource(job),
     kind: job.kind,
     model,
     error: job.error ? { code: job.error.code, message: job.error.message } : null,
@@ -107,7 +95,7 @@ export function failureReportText(report: FailureReport, note: string | null = n
 /** A new issue on the free app's repository, filled in with the report, for the person to look over and submit. */
 export function failureIssueUrl(report: FailureReport, opts: { note?: string | null; repositoryUrl?: string } = {}): string {
   const repositoryUrl = opts.repositoryUrl ?? REPORT_REPOSITORY_URL;
-  const title = `A ${report.tool} job failed: ${report.error?.code ?? "unknown error"}`;
+  const title = `${report.tool} failed: ${report.error?.code ?? "unknown error"}`;
   const body = `<!-- Look this over before you submit: remove anything you'd rather not share. -->\n\n\`\`\`\n${failureReportText(report, opts.note ?? null).slice(0, 6000)}\n\`\`\`\n`;
   return `${repositoryUrl}/issues/new?${new URLSearchParams({ title, body })}`;
 }
