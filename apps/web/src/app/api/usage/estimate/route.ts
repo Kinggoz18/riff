@@ -4,6 +4,9 @@ import { httpError, readJobEstimate } from "@/composition";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** The most shots, lengths or cast one quote lists. It only bounds the work of one request: a film cut off at 50 shots was priced below what it costs. */
+const LISTED_MAX = 2000;
+
 function hdMode(value: string | null) {
   return value === "upscale-draft" || value === "rerender" ? value : undefined;
 }
@@ -18,10 +21,10 @@ async function estimate(searchParams: URLSearchParams) {
       await readJobEstimate({
         projectId: searchParams.get("projectId") ?? undefined,
         prompt: searchParams.get("prompt") ?? undefined,
-        castIds: searchParams.get("castIds")?.split(",").filter(Boolean).slice(0, 50),
+        castIds: searchParams.get("castIds")?.split(",").filter(Boolean).slice(0, LISTED_MAX),
         useProject: searchParams.get("useProject") === "1",
         photoreal: searchParams.get("photoreal") === "1",
-        shotIds: searchParams.get("shotIds")?.split(",").filter(Boolean).slice(0, 50),
+        shotIds: searchParams.get("shotIds")?.split(",").filter(Boolean).slice(0, LISTED_MAX),
         jobId: searchParams.get("jobId"),
         motionGuideAssetId: searchParams.get("motionGuideAssetId"),
         rejectedFaceModels: JSON.parse(searchParams.get("rejectedFaceModels") ?? "[]").filter((id: unknown) => typeof id === "string"),
@@ -35,7 +38,7 @@ async function estimate(searchParams: URLSearchParams) {
         resolution: searchParams.get("resolution") ?? undefined,
         imageTask: searchParams.get("imageTask") ?? undefined,
         durationSec: Number(searchParams.get("durationSec") ?? "4"),
-        durationsSec: (searchParams.get("durationsSec") ?? "").split(",").filter(Boolean).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, 50),
+        durationsSec: (searchParams.get("durationsSec") ?? "").split(",").filter(Boolean).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, LISTED_MAX),
         shots: Number(searchParams.get("shots") ?? "1"),
         count: Number(searchParams.get("count") ?? "1"),
         characters: Number(searchParams.get("characters") ?? "0"),
@@ -57,7 +60,7 @@ async function estimate(searchParams: URLSearchParams) {
         modelOverride: (() => { try { return JSON.parse(searchParams.get("modelOverride") ?? "null"); } catch { return null; } })(),
         missing: searchParams.get("missing") === "1",
         op: searchParams.get("op") ?? undefined,
-        takeShotsSec: (searchParams.get("takeShotsSec") ?? "").split(",").filter(Boolean).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, 50),
+        takeShotsSec: (searchParams.get("takeShotsSec") ?? "").split(",").filter(Boolean).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, LISTED_MAX),
         layout: (() => { try { const v = JSON.parse(searchParams.get("layout") ?? "null"); return v && typeof v.durationSec === "number" && Array.isArray(v.cuts) ? { durationSec: v.durationSec, cuts: v.cuts.filter((c: unknown) => typeof c === "number").slice(0, 31) } : undefined; } catch { return undefined; } })(),
       }),
     );
