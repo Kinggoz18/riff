@@ -37,15 +37,30 @@ describe("the brief for a fight", () => {
   it("says what a shot is, and nowhere asks for a pose, a still camera or a last view", () => {
     for (const source of ["idea", "script", "text"] as const) {
       const said = storyboardSystem(ask({ source }));
-      expect(said).toContain("up to 9 angles, each about 1.5 seconds");
+      expect(said).toContain("up to 9 angles, about one for every 1.7 seconds, the exchanges long and the details short");
       expect(said).toContain('"angles":[{"sec"');
       // A view of the empty place is one of a run's angles: a clip that starts from it never learns what anyone looks like.
       expect(said).toContain("a view of the place alone, or of one of them, is a later angle and never a shot of its own");
       for (const old of ["starting pose", "before anything has happened", "endState", "One simple move at most", "hardly any while someone speaks", "The camera only holds", "one speaker in each shot"]) expect(said, `${source}: ${old}`).not.toContain(old);
     }
   });
+  it("asks for the moves themselves and for the hit on the body, and its example shows both", () => {
+    for (const modelId of [KLING, OTHER]) {
+      const said = storyboardSystem(ask({ source: "script", limits: { min: 3, max: modelId === KLING ? 45 : 8, durations: [], modelId } }));
+      expect(said, modelId).toContain("one angle holds three to five linked moves in their order");
+      expect(said, modelId).toContain("The heaviest blow of each exchange is seen where it lands");
+      expect(said, modelId).toContain("move by move in the order it is seen");
+    }
+    const example = JSON.parse(storyboardSystem(ask()).split('"shots":').at(-1)!)[0] as { angles: Array<{ sec: number; size: string; action: string }> };
+    const exchange = example.angles.find((angle) => angle.action.split(";").length >= 4)!, details = example.angles.filter((angle) => angle.sec < 1);
+    expect(exchange).toMatchObject({ size: "medium" });
+    expect(exchange.sec).toBeGreaterThanOrEqual(2);
+    expect(details.length).toBeGreaterThanOrEqual(2);
+    // The blow that ends the exchange is seen on the body it lands on, near.
+    expect(example.angles[example.angles.indexOf(exchange) + 1]).toMatchObject({ size: "close", action: expect.stringMatching(/lands in the side of its head/) });
+  });
   it("says how many angles the seconds hold, so a scene is not cut into more than can be seen", () => {
-    expect(storyboardSystem(ask({ source: "script" }))).toContain("about one for every 1.5 seconds of durationSec and at most 9");
+    expect(storyboardSystem(ask({ source: "script" }))).toContain("about one for every 1.7 seconds of durationSec and at most 9");
     const scenes = [{ text: "Mara vaults the wall.\nMARA: \"Late.\"", durationSec: 6, cut: null, endState: null }] as never;
     const said = scriptPlanPrompt(scenes, [], ["static"], false, { genre: "action", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } });
     expect(said).toContain("Scene 1 (6 seconds in all, room for about 4 angles)");

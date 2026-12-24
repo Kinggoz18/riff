@@ -54,7 +54,7 @@ export function runMaking(craft: Craft): string {
 2. A video model brings that picture to life as one clip of durationSec seconds${many ? ", and cuts inside it from one camera angle to the next, as the list in angles says and at the second each one starts" : ", seen from the one camera angle in angles"}. It is told only this shot's words. It never sees the story or any other shot.
 3. The clips play one after another, each on a hard cut.
 ${many
-    ? `So a shot here is not one view. It is one run of action in one place, cut between several angles, the way a fight is edited: up to ${craft.angles} angles, each about ${craft.angleSec} seconds. A scene of up to about ${craft.runSec} seconds is one shot, and a longer one is two. Split a scene sooner only when the place changes or someone new arrives. The first angle has everyone in the shot in it, since it starts from the picture; a view of the place alone, or of one of them, is a later angle and never a shot of its own.`
+    ? `So a shot here is not one view. It is one run of action in one place, cut between several angles, the way a fight is edited: up to ${craft.angles} angles, about one for every ${craft.angleSec} seconds, the exchanges long and the details short. A scene of up to about ${craft.runSec} seconds is one shot, and a longer one is two. Split a scene sooner only when the place changes or someone new arrives. The first angle has everyone in the shot in it, since it starts from the picture; a view of the place alone, or of one of them, is a later angle and never a shot of its own.`
     : "So a shot here is one angle on one piece of the action. Keep it as short as the video model makes, and cut to the next from another side."}`;
 }
 
@@ -65,7 +65,7 @@ const craftOf = (ask: Pick<StoryboardAsk, "genre" | "stylePackId" | "limits">): 
 function buildingRuns(ask: StoryboardAsk, craft: Craft): string {
   const open = ask.source === "idea"
     ? "HOW TO BUILD THE FILM\n- Decide what the two sides want, what each exchange costs, and how it ends. Give each run of action its own shot."
-    : "HOW TO SHOOT IT\n- The words are the writer's and stay as they are. Everything they say happens, in their order, and nothing is added to the story. A line is part of that order: it starts after what is written before it has been seen, so an answer to a blow comes once the blow has landed. How it is fought and filmed is yours: find the moves, the hits and the damage inside their sentences.";
+    : "HOW TO SHOOT IT\n- The words are the writer's and stay as they are. Everything they say happens, in their order, and nothing is added to the story. A line is part of that order: it starts after what is written before it has been seen, so an answer to a blow comes once the blow has landed. How it is fought and filmed is yours: a sentence gives what happens and how it ends (\"she blocks three and the fourth connects\"), and the moves, the hits and the damage that get there are yours to choreograph.";
   return [open, ...craft.building.map((rule) => `- ${rule}`)].join("\n");
 }
 
@@ -211,7 +211,7 @@ function runFields(ask: StoryboardAsk, craft: Craft): string[] {
   return [
     `- openState${under(ask.fields.blocking, "state")}: the first frame, caught in the middle of the move the first angle begins with, and never a standing pose: where in the frame each one is, what every body is doing, and what flies or streams around them. Wide or medium, with everyone in the shot in it, whole, their faces seen.`,
     "- openPeople: the names of everyone in the shot.",
-    `- angles: the run of action, in order${craft.angles > 1 ? `, about one for every ${craft.angleSec} seconds of durationSec and at most ${craft.angles}` : ": exactly one"}. sec: how long it is on screen; together they fill durationSec. size: one of ${SHOT_TYPES.join(", ")}. camera: where it is and what it does (close to the ground, whipping right with him). action: what happens in it, in one or two sentences${under(ask.fields.beat, "line")}. says: a line spoken in it, word for word as it is in dialogue; leave it out where nobody speaks.`,
+    `- angles: the run of action, in order${craft.angles > 1 ? `, about one for every ${craft.angleSec} seconds of durationSec and at most ${craft.angles}` : ": exactly one"}. sec: how long it is on screen; together they fill durationSec. size: one of ${SHOT_TYPES.join(", ")}. camera: where it is and what it does (close to the ground, whipping right with him). action: what the bodies do in it, move by move in the order it is seen: a sentence for a look or a leap, three or four short ones for an exchange${under(ask.fields.beat, "line")}. says: a line spoken in it, word for word as it is in dialogue; leave it out where nobody speaks.`,
     "- cast: the name of everyone in the shot, as the Cast list or characters write it; an empty array when nobody is.",
   ];
 }
@@ -282,11 +282,11 @@ function runExample(ask: StoryboardAsk, craft: Craft): string {
   const from = ask.source === "idea" ? { prompt: "On the wet rooftop Ines fights her way past the guard dog-robot to the crane, and is thrown through the greenhouse for it." } : ask.source === "script" ? { from: { scene: 1, parts: [1, 2, 3, 4] } } : { start: 1, visual: "Ines fights the guard dog-robot across the wet rooftop and is thrown through the greenhouse." };
   const line = "You should have stayed on your chain.";
   const angles = [
-    { sec: 1.4, size: "wide", camera: "low on the wet roof, whipping left with her", action: "Ines is already sprinting; the dog-robot bursts through the vent behind her in a spray of sheet metal" },
+    { sec: 1.3, size: "wide", camera: "low on the wet roof, whipping left with her", action: "Ines is already sprinting; the dog-robot bursts through the vent behind her in a spray of sheet metal" },
     { sec: 0.9, size: "extreme-close", camera: "snapping in on its red lens", action: "The lens narrows, her yellow raincoat turning to face it, tiny in the glass", says: line },
-    { sec: 1.6, size: "medium", camera: "racing sideways with them", action: "It leaps; she drops under it on her knees, water sheeting up, and rams the wrench into its belly as it passes over" },
-    { sec: 1, size: "close", camera: "shaking with the hit", action: "The wrench tears a row of plates loose; sparks pour over her yellow sleeve" },
-    { sec: 1.7, size: "extreme-wide", camera: "flying back with her", action: "Its tail catches her in the side and she is thrown the length of the roof, straight through the greenhouse, glass bursting out over the street" },
+    { sec: 2.9, size: "medium", camera: "racing sideways with them, then swinging round behind her", action: "It leaps at her throat; she drops under it on her knees, water sheeting up, and hooks its hind leg with the wrench; it crashes down, rolls and snaps at her face; she jams a forearm across its jaws and is driven backwards, boots skidding" },
+    { sec: 0.9, size: "close", camera: "shaking with the hit", action: "The wrench lands in the side of its head: the steel caves in, the red lens bursts, and the head is knocked right round, sparks pouring over her yellow sleeve" },
+    { sec: 1.8, size: "extreme-wide", camera: "flying back with her the length of the roof", action: "Its tail takes her in the ribs and folds her round it; she is thrown backwards straight through the greenhouse, glass bursting out over the street" },
   ];
   const shown = craft.angles > 1 ? angles.slice(0, craft.angles) : angles.slice(0, 1);
   const shot = { ...from, durationSec: Math.max(ask.limits?.min ?? 1, Math.ceil(shown.reduce((sum, angle) => sum + angle.sec, 0))), openState: "Ines frame-right in mid-sprint toward the camera, yellow raincoat flying, one foot off the wet roof; behind her at frame-left the dog-robot is half out of a bursting vent, metal sheets in the air.", openPeople: ["Ines"], angles: shown, cast: ["Ines"], ...(shown.length > 1 ? { dialogue: [{ who: "Ines", line, delivery: "through her teeth, out of breath" }] } : {}), sound: "boots slapping water, tearing metal, glass bursting", cut: "hard", purpose: "The way out costs her" };
