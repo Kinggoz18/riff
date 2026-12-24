@@ -29,7 +29,7 @@ export type PlannerSound = {
   endPicturesDue?: string[];
   /** Clips with no sound of their own that have a sound line or a place sound but no effects yet. */
   effectsMissing?: number;
-  effectsSeconds?: number;
+  effectsSeconds?: number[];
   canEffects?: boolean;
   inputs: { product: boolean; track: boolean };
   voiceLines: number;

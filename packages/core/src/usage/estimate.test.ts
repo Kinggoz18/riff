@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { soundsQuote } from "../planner/film-quotes.js";
 import { combineEstimates, estimate, FILM_CALL_BOUND, listedRateFromRaw, TOKEN_CALL_BOUND, type EstimateJob, type RateTable } from "./estimate.js";
 
 const rates: RateTable = {
@@ -294,6 +295,13 @@ describe("edit quotes for models that bill more than the seconds they make", () 
     // With no size asked, the dearer size's prices: $0.235 a second made and $0.141 a second of clip sent.
     expect(made).toBe(1_175_000);
     expect(withClip).toBe(1_175_000 + 705_000);
+  });
+
+  it("bill the edits of several clips one by one, each for its own seconds and at least the model's least", () => {
+    const sounds = table("mirelo/video-to-sfx-v1.5", { usd_per_second: "0.01", min_billed_seconds: "5", usd_per_request: "0.02" }), of = (clipsSec: number[]) => estimate({ ...soundsQuote(clipsSec), kind: "edit", model: "mirelo/video-to-sfx-v1.5" }, sounds);
+    // Clips of 3.04 and 6.6 seconds are billed as 5 and 7, with the fee twice.
+    expect(of([3.04, 6.6])).toMatchObject({ oneTake: 160_000, lines: [{ label: "Edit", calls: 2, microUsd: 160_000 }] });
+    expect(of([6.6]).oneTake).toBe(90_000);
   });
 
   it("count every sample a sound model makes", () => {

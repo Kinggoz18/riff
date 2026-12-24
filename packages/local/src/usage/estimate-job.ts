@@ -135,7 +135,7 @@ export function jobFromQuery(query: EstimateQuery, roles: Record<string, string>
       // The clip goes to the model with every edit of a clip; Extend's seconds are the ones added, so its clip is the query's own.
       // Each edit asks for one output (a sound model is asked for one sample), so one is quoted.
       const clip = op === "speech" || op === "music" ? 0 : op === "extend" ? query.clipSec ?? 0 : durationSec;
-      return { kind: "edit", model, durationSec, perRun: op === "speech", count, ...(op === "speech" && characters ? { characters } : {}), ...(clip > 0 ? { inputDurationSec: clip } : {}) };
+      return { kind: "edit", model, durationSec, perRun: op === "speech", count, ...(query.durationsSec?.length ? { durationsSec: query.durationsSec } : {}), ...(op === "speech" && characters ? { characters } : {}), ...(clip > 0 ? { inputDurationSec: clip } : {}) };
     }
     case "matte":
       return { kind: "matte", durationSec, model: cutoutPickIn(roster, parseRolePick(roles.image ?? "")?.provider ?? "replicate", "video")?.id ?? "" };

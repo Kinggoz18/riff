@@ -90,7 +90,7 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
     voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceCharacters: voice.missing.reduce((sum, line) => sum + line.text.length, 0), voiceWords: voice.words, voiceDefaults: voice.defaults,
     ...(music && track?.ownerId !== ownerId ? { /** The sound chosen as its music was deleted from the library. */ musicGone: true } : {}), makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"),
     voices: await readSpeechVoices({ settings, secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced,
-    effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures,
+    effectsMissing: effects.missing.length, /** How long each clip that lacks its sound is. */ effectsSeconds: effects.missing.map((line) => line.clipSec), canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures,
     endPicturesDue: endPictures && await draftTakesLastFrame({ settings, secrets, model: draftModelOf(shots) }) ? endPicturesDue(shots, { framesOnly: await framesOnlyShots({ settings, secrets }, shots, project.world), lastFrames: lastAssetId }).map((shot) => shot.id) : [],
   };
   return {

@@ -103,7 +103,7 @@ export type EstimateJob = EnabledCalls & (
     }
   | { kind: "image"; count: number; model: string; /** How many jobs make them. One, unless said. */ jobs?: number }
   | { kind: "matte"; model: string; durationSec: number }
-  | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** A voiceover's words, for a voice billed by the character. */ characters?: number; /** Seconds of clip sent, for a model that also bills the clips it is given. */ inputDurationSec?: number; /** Outputs each edit makes, each billed (a sound model's samples). */ outputs?: number }
+  | { kind: "edit"; model: string; durationSec: number; perRun?: boolean; /** Planner sound runs one edit per line or shot. */ count?: number; /** The seconds of each, where they are of clips of their own lengths. */ durationsSec?: number[]; /** A voiceover's words, for a voice billed by the character. */ characters?: number; /** Seconds of clip sent, for a model that also bills the clips it is given. */ inputDurationSec?: number; /** Outputs each edit makes, each billed (a sound model's samples). */ outputs?: number }
   | { kind: "style-previews"; packs: number; model: string }
   | {
       kind: "plan"; model: string; count?: number;
@@ -279,7 +279,11 @@ function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSett
   }
   if (job.kind === "edit") {
     const calls = Math.max(1, Math.floor(job.count ?? 1));
-    const lines = job.perRun ? priceCallPlan([{ label: "Edit", model: job.model, calls, images: 1, characters: job.characters }], rates) : priceCallPlan([{ label: "Edit", model: job.model, calls, durationSec: Math.max(0, job.durationSec), ...(job.inputDurationSec ? { inputDurationSec: job.inputDurationSec } : {}), ...(job.outputs ? { outputs: job.outputs } : {}) }], rates);
+    const call = (n: number, durationSec: number, sentSec = job.inputDurationSec) => ({ label: "Edit", model: job.model, calls: n, durationSec: Math.max(0, durationSec), ...(sentSec ? { inputDurationSec: sentSec } : {}), ...(job.outputs ? { outputs: job.outputs } : {}) });
+    // Edits of clips of several lengths are billed one by one: a model has its least seconds, and its fee, for each.
+    const each = job.perRun || !job.durationsSec?.length ? null : priceCallPlan(job.durationsSec.map((sec) => call(1, sec, job.inputDurationSec && sec)), rates);
+    const lines = each ? [{ ...each[0]!, calls: each.length, units: each.reduce((sum, line) => sum + (line.units ?? 0), 0), microUsd: sumLines(each) }]
+      : priceCallPlan([job.perRun ? { label: "Edit", model: job.model, calls, images: 1, characters: job.characters } : call(calls, job.durationSec)], rates);
     const oneTake = sumLines(lines);
     return { oneTake, upTo: oneTake, lines };
   }

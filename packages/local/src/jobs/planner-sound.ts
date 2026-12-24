@@ -165,19 +165,20 @@ function waiting(jobs: readonly Job<EditPayload>[], use: "voice" | "lipsync" | "
 }
 
 /** A shot whose clip has no sound of its own, and what should be heard under it. */
-export type EffectLine = { shotId: string; shotIndex: number; clipAssetId: string; text: string; durationSec: number; /** A place's bed: one sound for every silent shot set there, so the room does not change at each cut. */ place?: string; /** The shots a place's bed plays under. */ shots?: string[] };
+export type EffectLine = { shotId: string; shotIndex: number; clipAssetId: string; text: string; durationSec: number; /** How long the clip it is made for is, which its sound is billed for. */ clipSec: number; /** A place's bed: one sound for every silent shot set there, so the room does not change at each cut. */ place?: string; /** The shots a place's bed plays under. */ shots?: string[] };
 
-/** The current clip of each shot, and whether it was made with its own sound. */
-async function currentClips(queue: JobQueue, ownerId: string, shots: readonly Shot[]): Promise<Map<string, { assetId: string; ownSound: boolean }>> {
+type CurrentClip = { assetId: string; ownSound: boolean; seconds: number };
+/** The current clip of each shot, how long it is, and whether it was made with its own sound. */
+async function currentClips(queue: JobQueue, ownerId: string, shots: readonly Shot[]): Promise<Map<string, CurrentClip>> {
   const wanted = new Map(shots.flatMap((shot) => (shot.latestGenerationId ? [[shot.latestGenerationId, shot.id] as const] : [])));
-  const out = new Map<string, { assetId: string; ownSound: boolean }>();
+  const out = new Map<string, CurrentClip>();
   let cursor: string | undefined;
   do {
     const page = await queue.list({ ownerId, kind: ["video"], status: ["succeeded"] }, { limit: 200, cursor });
     for (const job of page.items) {
-      const result = job.result as { generationId?: string; assetId?: string } | null;
+      const result = job.result as { generationId?: string; assetId?: string; durationSec?: number } | null, payload = job.payload as VideoPayload;
       const shotId = result?.generationId ? wanted.get(result.generationId) : undefined;
-      if (shotId && result?.assetId && !out.has(shotId)) out.set(shotId, { assetId: result.assetId, ownSound: (job.payload as VideoPayload).generateAudio === true });
+      if (shotId && result?.assetId && !out.has(shotId)) out.set(shotId, { assetId: result.assetId, ownSound: payload.generateAudio === true, seconds: result.durationSec || payload.durationSec });
     }
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
@@ -204,13 +205,13 @@ export async function shotSpeech(opts: { ownerId: string; project: Project; shot
  * Ambience and effects each silent clip should get: the shot's own sound line, and what is heard in the place it is set in.
  * A clip the video model made with its own sound, or a shot with nothing to hear, gets none.
  */
-export function effectLines(shots: readonly Shot[], clips: ReadonlyMap<string, { assetId: string; ownSound: boolean }>, memory: ProjectMemory | undefined): EffectLine[] {
+export function effectLines(shots: readonly Shot[], clips: ReadonlyMap<string, CurrentClip>, memory: ProjectMemory | undefined): EffectLine[] {
   const clean = (rows: readonly string[]) => rows.map((row) => row.trim().replace(/[.\s]+$/, "")).filter(Boolean).join(", ");
   // What happens in a shot is that shot's own sound.
   const own = shots.flatMap((shot) => {
     const clip = clips.get(shot.id);
     const text = clip && !clip.ownSound ? clean(shot.spec?.sound?.sfx ?? []) : "";
-    return text ? [{ shotId: shot.id, shotIndex: shot.index, clipAssetId: clip!.assetId, text, durationSec: shot.durationSec }] : [];
+    return text ? [{ shotId: shot.id, shotIndex: shot.index, clipAssetId: clip!.assetId, text, durationSec: shot.durationSec, clipSec: clip!.seconds }] : [];
   });
   // What is heard in a place is one bed for every silent shot set there: made once, on the first of them, and laid
   // under all of them in turn. A bed made per shot sounded like a new room at each cut.
@@ -218,7 +219,7 @@ export function effectLines(shots: readonly Shot[], clips: ReadonlyMap<string, {
     if (!place.sound?.trim()) return [];
     const there = shots.filter((shot) => { const clip = clips.get(shot.id); return clip && !clip.ownSound && onePlace(memory?.places ?? [], shot.spec?.setting ?? "", "")[0]?.name === place.name; });
     const first = there[0];
-    return first ? [{ shotId: first.id, shotIndex: first.index, clipAssetId: clips.get(first.id)!.assetId, text: clean([place.sound]), durationSec: there.reduce((sum, shot) => sum + shot.durationSec, 0), place: place.name, shots: there.map((shot) => shot.id) }] : [];
+    return first ? [{ shotId: first.id, shotIndex: first.index, clipAssetId: clips.get(first.id)!.assetId, text: clean([place.sound]), durationSec: there.reduce((sum, shot) => sum + shot.durationSec, 0), clipSec: clips.get(first.id)!.seconds, place: place.name, shots: there.map((shot) => shot.id) }] : [];
   });
   return [...own, ...beds];
 }
@@ -232,12 +233,12 @@ function effectsFor(jobs: readonly Job<EditPayload>[], line: EffectLine): { asse
 
 /** What the ambience and effects still need, for the Dock and its estimate. Nothing while the project has them off. */
 export async function effectsStatus(opts: { ownerId: string; project: Project; shots: readonly Shot[]; queue: JobQueue }) {
-  if (!projectSound(opts.project.world).effects) return { lines: 0, missing: [] as EffectLine[], seconds: 0 };
+  if (!projectSound(opts.project.world).effects) return { lines: 0, missing: [] as EffectLine[] };
   const memory = opts.project.world.memory ?? parseWorld(opts.project.world).memory;
   const lines = effectLines(opts.shots, await currentClips(opts.queue, opts.ownerId, opts.shots), memory);
   const jobs = lines.length ? await plannerEdits(opts.queue, opts.ownerId, opts.project.id) : [];
   const missing = lines.filter((line) => !effectsFor(jobs, line) && !waiting(jobs, "effects", line.shotId, line.place ? 1 : 0));
-  return { lines: lines.length, missing, seconds: missing.reduce((n, line) => n + line.durationSec, 0) };
+  return { lines: lines.length, missing };
 }
 
 /** One sound-effects job per silent clip still without its ambience and effects. */

@@ -1,3 +1,4 @@
+import { editUnits, type EditOp } from "../jobs/edit.js";
 import type { ModelOverride } from "../router/override.js";
 import type { Shot } from "../types.js";
 
@@ -25,10 +26,17 @@ export function clipsQuote(shots: readonly Shot[], film: readonly Shot[], opts: 
   };
 }
 
-/** Ambience and effects for the clips with no sound of their own: how many, and their seconds together. */
-export function soundsQuote(count: number, seconds: number) {
-  return { kind: "edit", op: "sfx", count, durationSec: Math.max(1, Math.round(seconds / Math.max(1, count))) };
+/** One edit for each of several clips, by their lengths: each is billed for its own seconds. */
+function clipEditsQuote(op: EditOp, clipsSec: readonly number[]) {
+  const durationsSec = clipsSec.map((durationSec) => editUnits({ op, seconds: null, durationSec }));
+  return { kind: "edit", op, count: durationsSec.length, durationSec: durationsSec[0] ?? 1, durationsSec };
 }
+
+/** Ambience and effects for the clips with no sound of their own, each as long as the clip it is made for. */
+export const soundsQuote = (clipsSec: readonly number[]) => clipEditsQuote("sfx", clipsSec);
+
+/** Mouths synced to their voices, on clips of these lengths. */
+export const lipSyncsQuote = (clipsSec: readonly number[]) => clipEditsQuote("lipsync", clipsSec);
 
 /** One instrumental bed under the whole cut. */
 export function musicQuote(seconds: number) {

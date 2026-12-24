@@ -223,7 +223,7 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       const count = film.sound.effectsMissing;
       if (needsClips) return plan({ waits: needsClips });
       if (!film.sound.effects) return plan({ done: true, note: "Ambience and effects are off for this film." });
-      return count ? plan({ quotes: [{ ...ASK, ...soundsQuote(count, film.sound.effectsSeconds) }], note: `${count} ${count === 1 ? "clip has" : "clips have"} no sound of ${count === 1 ? "its" : "their"} own.` })
+      return count ? plan({ quotes: [{ ...ASK, ...soundsQuote(film.sound.effectsSeconds) }], note: `${count} ${count === 1 ? "clip has" : "clips have"} no sound of ${count === 1 ? "its" : "their"} own.` })
         : plan({ done: true, note: "Every clip has its sound." });
     }
     case "music":
