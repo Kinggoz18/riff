@@ -679,17 +679,7 @@ describe("plan handler", () => {
   const offBeat = (ms: number) => Math.abs(ms - Math.round(ms / 600) * 600);
 
   it("a music video is cut on its track's beats: shots are made at model lengths and trimmed to a beat", async () => {
-    const { shots, prompts } = await runPlan("[over] A dancer on a roof.", async (s) => {
-      const dir = mkdtempSync(join(tmpdir(), "riff-track-")); dirs.push(dir);
-      const path = join(dir, "track.wav");
-      const made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "aevalsrc='if(lt(mod(t,0.6),0.02),0.9*sin(2*PI*1000*t),0)':s=22050:d=90", path]);
-      expect(made.status).toBe(0);
-      const bytes = readFileSync(path); const key = "assets/local/ast_track/original.wav";
-      await s.getStorage().put(key, (async function* () { yield new Uint8Array(bytes); })(), { contentType: "audio/wav" });
-      await s.repository.saveAsset({ id: "ast_TRACK", ownerId: "local", kind: "audio", source: "upload", storageKey: key, contentType: "audio/wav", bytes: bytes.length, width: null, height: null, durationSec: 90, posterKey: null, createdAt: NOW });
-      const p = await s.repository.saveProject({ id: "prj_track", ownerId: "local", title: "Song", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "music-video", shots: [], sound: { talking: "voice", music: { assetId: "ast_TRACK", volume: 1 }, narratorVoiceId: "" } }, createdAt: NOW, updatedAt: NOW } as never);
-      return { projectId: p.id, format: "music-video" } as never;
-    });
+    const { shots, prompts } = await runPlan("[over] A dancer on a roof.", clicking(90));
     // The track sets the length, so the planner is not also told to keep under 30 seconds.
     expect(prompts[0]).toContain("The film lasts about 90 seconds, the length of its track: plan enough shots to fill it.");
     expect(prompts[0]).not.toContain("so plan at most");
@@ -700,9 +690,28 @@ describe("plan handler", () => {
     let at = 0;
     for (const shot of shots.slice(0, -1)) {
       at += shot.trimOutMs ?? shot.durationSec * 1000;
-      expect(Math.abs(at - Math.round(at / 600) * 600), `cut at ${at} ms`).toBeLessThan(60);
+      expect(offBeat(at), `cut at ${at} ms`).toBeLessThan(60);
       expect(shot.trimOutMs ?? 0).toBeLessThanOrEqual(shot.durationSec * 1000);
     }
+  });
+
+  it("the cuts inside a music video's clips land on the beat as the ones between them do", async () => {
+    const row = (secs: number[], action: string) => ({ prompt: action, durationSec: Math.round(secs.reduce((a, b) => a + b, 0)), openState: `${action}, in the middle of it`, openPeople: [], cast: [], cut: "hard", angles: secs.map((sec, i) => ({ sec, size: i % 2 ? "close" : "medium", camera: "panning right", action: `${action} ${i + 1}` })) });
+    // On a model that takes its cuts to a tenth of a second. One that counts in whole seconds keeps only the cuts between its clips on the beat.
+    const onKling = async (s: ReturnType<typeof openLocal>) => { s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v4.5-preview", videoFinal: "replicate:kwaivgi/kling-v4.5-preview" }); return clicking(24)(s); };
+    const { shots, prompts } = await runPlan("A dancer on a roof.", onKling, JSON.stringify({ story: "", shots: [row([1.6, 1, 1.9, 1.5], "She spins"), row([1.1, 1.4, 0.8, 2.7], "She stamps"), row([1.7, 1.3, 3], "She leaps"), row([2, 2.2, 1.8], "She falls")] }));
+    expect(prompts[0]).toContain("The track leads, and every cut is a hit.");
+    let from = 0;
+    for (const [i, shot] of shots.entries()) {
+      const angles = shot.spec!.angles!, kept = shot.trimOutMs ?? shot.durationSec * 1000;
+      expect(shot.spec!.craft).toBe("music-video");
+      // What the clip is told and what is saved are one and the same, and fill all of it: the last view runs on past the trim.
+      expect(angles.reduce((sum, angle) => sum + angle.sec, 0)).toBeCloseTo(shot.durationSec, 1);
+      let at = from;
+      for (const angle of angles.slice(0, -1)) { at += angle.sec * 1000; expect(offBeat(at), `shot ${i + 1}, ${at} ms`).toBeLessThan(80); }
+      from += kept; if (i < shots.length - 1) expect(offBeat(from), `after shot ${i + 1}`).toBeLessThan(80);
+    }
+    expect(from).toBeCloseTo(24_000, -2);
   });
 
   it("music laid under a format is cut to the edit, so its length does not set the plan's", async () => {

@@ -133,7 +133,7 @@ import { syncVoiceWords } from "../../jobs/cast-voice.js";
 import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { renderFrames } from "../../blocking/render.js";
-import { beatCuts, readTrack, sectionsLine, type TrackRead } from "../../media/beats.js";
+import { beatRuns, readTrack, sectionsLine, type TrackRead } from "../../media/beats.js";
 import { listedCallCost, paidWithEstimate, recordCharge } from "../../usage/record.js";
 import { describeVision } from "../../vision/describe.js";
 import { extractPoster } from "../../ffmpeg/poster.js";
@@ -1110,8 +1110,9 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : written ? shared.map((row) => row.shot) : splitLongLines(parsed.shots, longestShot(limits), pace, inAngles);
     // A short that moves between places gives each shot its own setting instead of one place for all.
     const planPlaces = payload.baseShots?.length || "error" in reply ? [] : reply.places ?? [];
-    // A music video cuts on the beat of its track: each shot is made at a length the model takes and trimmed to a beat.
-    const cuts = track && track.beats.length ? beatCuts(plannedShots.map((shot) => shot.durationSec), track.beats, (seconds) => (limits ? fitDurationToModel(seconds, limits) : seconds)) : null;
+    // A music video cuts on the beat of its track: each shot is made at a length the model takes and trimmed to a beat, and so is
+    // every cut inside it, where the model counts in less than whole seconds.
+    const cuts = track && track.beats.length ? beatRuns(plannedShots, track.beats, (seconds) => (limits ? fitDurationToModel(seconds, limits) : seconds)) : null;
     const existing = await allShots(deps.repository, payload.projectId);
     if (!payload.replace && existing.length > 0 && !payload.replanIndices?.length) {
       throw new RiffError("conflict", "The shot list changed while planning.", "Plan again if you still want a new list.");
@@ -1259,7 +1260,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         // The review may have given a scene more to do before its line than it was timed for: the note says the time it has now.
         : asked !== null && madeSec > planned.durationSec && fromScript.sceneOf.filter((at) => at === source).length === 1 ? lineTimeNote(asked, madeSec) : fromScript.notes[from.at];
       // The angles fill the time the shot is made at, whatever it was planned at.
-      if (planned.angles?.length) planned.angles = timedAngles(withLinesPlaced(planned.angles, dialogue), madeSec, inAngles);
+      const onBeats = craft?.wholeSeconds ? undefined : cuts?.[i]?.angles;
+      if (planned.angles?.length) planned.angles = onBeats ? withLinesPlaced(planned.angles, dialogue).map((angle, k) => ({ ...angle, sec: onBeats[k] ?? angle.sec })) : timedAngles(withLinesPlaced(planned.angles, dialogue), madeSec, inAngles);
       const note = [sceneNote, run ? null : crowdedNote(planned.beats, madeSec, beatSec)].filter(Boolean).join(" ");
       if (note) notes[shotId] = note;
       if (source !== undefined) madeFrom[shotId] = source;

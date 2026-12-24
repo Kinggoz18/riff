@@ -85,9 +85,10 @@ export function detectBeats(samples: Float32Array, sampleRate: number, opts: { m
 
 /**
  * Snap shot cuts to the nearest beat within `toleranceSec`, keeping the total length and every shot at least `minSec`.
- * Returns new durations; a cut with no beat nearby stays where it was.
+ * Returns new durations; a cut with no beat nearby stays where it was. `latest` is the last moment a cut may come, given the ones
+ * before it: a clip is only so long, and one that would have to be longer to reach its beat goes to the beat before.
  */
-export function snapToBeats(durations: readonly number[], beats: readonly number[], opts: { toleranceSec?: number; minSec?: number } = {}): number[] {
+export function snapToBeats(durations: readonly number[], beats: readonly number[], opts: { toleranceSec?: number; minSec?: number; latest?: (cut: number, before: readonly number[]) => number } = {}): number[] {
   const tol = opts.toleranceSec ?? 0.5;
   const min = opts.minSec ?? 1;
   const cuts: number[] = [];
@@ -97,8 +98,10 @@ export function snapToBeats(durations: readonly number[], beats: readonly number
   const snapped: number[] = [];
   let prev = 0;
   for (const cut of cuts) {
-    const near = beats.reduce<number | null>((best, b) => (Math.abs(b - cut) <= tol && (best === null || Math.abs(b - cut) < Math.abs(best - cut)) ? b : best), null);
-    const candidate = near ?? cut;
+    // Where the clip has no room after the cut, a beat is looked for that much further before it.
+    const latest = opts.latest?.(snapped.length, snapped) ?? Number.POSITIVE_INFINITY, wanted = Math.min(cut, latest), to = Math.min(cut + tol, latest);
+    const near = beats.reduce<number | null>((best, b) => (b <= to && b >= to - 2 * tol && (best === null || Math.abs(b - wanted) < Math.abs(best - wanted)) ? b : best), null);
+    const candidate = near ?? wanted;
     const next = Math.max(prev + min, Math.min(candidate, total - min * (durations.length - 1 - snapped.length - 0)));
     snapped.push(next);
     prev = next;
