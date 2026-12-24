@@ -10,7 +10,7 @@ import { nodeSha256 } from "../hash.js";
 import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
 import { createImageHandler } from "../worker/handlers/image.js";
-import { withoutLastPlan } from "../worker/handlers/plan.js";
+import { withoutLastPlan } from "./last-plan.js";
 import { addPlannerShot } from "./shot-authoring.js";
 import { enqueueImageJob, remakeFaultyStill } from "./image-api.js";
 import { enqueueVideoJob } from "./video-api.js";

@@ -5,7 +5,7 @@ import {
 import { readFilm, type FilmRead } from "../jobs/film-read.js";
 import { FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, startFilmStep, type FilmMakeEnv, type FilmStep } from "../jobs/film-steps.js";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
-import { createEmptyPlannerProject, enqueuePlanJob, formatInputs, isPlaceholderTitle, listPlannerProjects, patchPlannerShot, resetPlannerShots, setPlannerSound, setProjectAspect } from "../jobs/plan-api.js";
+import { createEmptyPlannerProject, enqueuePlanJob, formatInputs, isPlaceholderTitle, listPlannerProjects, patchPlannerShot, setPlannerSound, setProjectAspect } from "../jobs/plan-api.js";
 import { projectShots } from "../jobs/sequence-api.js";
 import { addPlannerShot, checkShotPatch, removePlannerShot, renamePlannerProject, setPlannerDefaults } from "../jobs/shot-authoring.js";
 import { linesInWords, linesOf, specWithLines, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
@@ -15,7 +15,8 @@ import { withToolWork } from "../jobs/tool-work.js";
 import { clientForRole } from "../provider/for-role.js";
 import { modelsLine, ownPick, pickModel, standingModel } from "../settings/model-choices.js";
 import { quoteJob } from "../usage/quote-job.js";
-import { SCENE_DESCRIBE_MAX, withoutLastPlan } from "../worker/handlers/plan.js";
+import { clearLastPlan } from "../jobs/last-plan.js";
+import { SCENE_DESCRIBE_MAX } from "../worker/handlers/plan.js";
 import { filmOut, isFilmStep, shotOut, stepsOut } from "./film-view.js";
 import {
   bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, runOf, said, secondsSaid, soon, startGuarded, str, toolError,
@@ -273,12 +274,7 @@ function planTool(deps: McpDeps): Tool {
             try {
               const job = await withToolWork(deps.queue, ownerId, "planner", async () => {
                 if (film) undo = () => putBack(deps, film, shots);
-                if (film && shots.length) {
-                  // A plan from other words is another plan: the people and the place the last one made up go with it.
-                  const mine = withoutLastPlan(film, { short: script });
-                  if (mine !== film) await repository.saveProject(mine);
-                  await resetPlannerShots({ ownerId, projectId: film.id, repository, scriptOnly: true });
-                }
+                if (film && shots.length) await clearLastPlan({ ownerId, project: film, short: script, repository });
                 // A length said above the words is not what the film is about, so it never names it.
                 const title = str(args.title) ?? (isPlaceholderTitle(project.title) ? briefTitle(words) : null);
                 if (title && title !== project.title) await renamePlannerProject({ ownerId, projectId: project.id, title, repository });

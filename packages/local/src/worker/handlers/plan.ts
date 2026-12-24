@@ -1,4 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
+import { withoutLastPlan } from "../../jobs/last-plan.js";
 import { arenaLine, inOneView, inViews, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, partedAngles, sharedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { DEFAULT_SOUND, PLACE_LOOKS_MAX, effectiveTalking, joinSpoken, modelSpeech, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
@@ -449,29 +450,6 @@ async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, refer
   } catch {
     return null;
   }
-}
-
-/** The project as a plan from another brief sees it: without the last plan's own place and people. */
-export function withoutLastPlan(project: import("@riff/core").Project, payload: { short: string; baseShots?: unknown[]; variant?: unknown }): import("@riff/core").Project {
-  const before = project.world.logline?.trim() ?? "";
-  const memory = project.world.memory;
-  if (!memory || !before || before === payload.short.trim() || payload.baseShots?.length || payload.variant) return project;
-  // The people a plan invented go; the person's own stay, without the clothes the last plan put them in.
-  const cast = memory.cast.filter((item) => item.by !== "plan").map((item) => { if (item.wardrobeBy !== "plan") return item; const { wardrobe: _w, wardrobeBy: _b, ...rest } = item; return rest; });
-  const dressed = memory.cast.some((item) => item.by !== "plan" && item.wardrobeBy === "plan");
-  const dropScene = memory.sceneBy === "plan";
-  const places = memory.places?.filter((row) => row.by !== "plan");
-  const props = memory.props?.filter((row) => row.by !== "plan");
-  const dropBible = memory.look.bibleBy === "plan";
-  if (cast.length === memory.cast.length && !dressed && !dropScene && places?.length === memory.places?.length && props?.length === memory.props?.length && !dropBible) return project;
-  const { sceneBy: _by, places: _places, props: _props, ...rest } = memory;
-  const { bible: _bible, bibleBy: _bibleBy, ...plainLook } = memory.look;
-  return { ...project, world: { ...project.world, ...(dropScene ? { scene: null } : {}), memory: {
-    ...rest, cast, revision: memory.revision + 1,
-    ...(dropScene ? { scene: null } : memory.sceneBy ? { sceneBy: memory.sceneBy } : {}),
-    ...(places?.length ? { places } : {}), ...(props?.length ? { props } : {}),
-    look: dropBible ? plainLook : memory.look,
-  } } };
 }
 
 export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {

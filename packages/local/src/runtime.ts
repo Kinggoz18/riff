@@ -647,6 +647,7 @@ export {
   setPlanOptions,
   formatInputs,
 } from "./jobs/plan-api.js";
+export { clearLastPlan } from "./jobs/last-plan.js";
 export { addPlannerShot, duplicatePlannerProject, renamePlannerProject, duplicatePlannerShot, removePlannerShot, movePlannerShot, setPlannerDefaults, checkShotPatch } from "./jobs/shot-authoring.js";
 export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, draftTakesLastFrame, setEndPictures, setFilmModels } from "./jobs/shot-pictures.js";
 export { framesOnlyShots } from "./jobs/end-pictures.js";
