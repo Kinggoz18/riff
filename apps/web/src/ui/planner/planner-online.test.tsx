@@ -141,6 +141,15 @@ describe("credit", () => {
     expect(now.queries.some(query => query.kind === "plan")).toBe(true);
     expect(now.queries.filter(query => query.kind === "plan").every(query => query.film === true)).toBe(true);
   });
+
+  it("prices the looks a plan takes at the pictures it is given", async () => {
+    data.shots = []; data.project.id = "project-with-a-cast";
+    const use = (id: string, role: string) => ({ source: { type: "asset", id }, role, strength: 0.7 }), person = (id: string) => ({ id, kind: "person", name: id, references: [use(id, "identity")], description: "", pin: "named" });
+    (data.project.world as Record<string, unknown>).memory = { revision: 1, cast: [person("mara"), person("olek")], scene: null, sceneReferences: [use("shop", "scene")], sceneNotes: {}, look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [] };
+    await mount(); await primary();
+    // One at the two people side by side, and one at the place.
+    expect(now.queries.filter(query => query.kind === "plan").at(-1)).toMatchObject({ planReview: true, looks: 2 });
+  });
 });
 
 describe("what the service leaves out", () => {

@@ -51,6 +51,7 @@ async function estimate(searchParams: URLSearchParams) {
         reviseScene: searchParams.get("reviseScene") === "1",
         film: searchParams.get("film") === "1",
         planReview: searchParams.get("planReview") === "1",
+        looks: Math.min(20, Math.max(0, Math.floor(Number(searchParams.get("looks") ?? "0")) || 0)) || undefined,
         pictureCheck: searchParams.get("pictureCheck") === "1",
         hdMode: hdMode(searchParams.get("hdMode")),
         modelOverride: (() => { try { return JSON.parse(searchParams.get("modelOverride") ?? "null"); } catch { return null; } })(),

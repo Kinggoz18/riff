@@ -55,6 +55,8 @@ export type EstimateQuery = {
   /** A plan for a film, or Improve on its shot: priced on the planner films are made with. */
   film?: boolean;
   planReview?: boolean;
+  /** A plan: how often it looks at the pictures it is given (`planLooks`). */
+  looks?: number;
   pictureCheck?: boolean;
   /** HD only. */
   hdMode?: "rerender" | "upscale-draft";
@@ -108,6 +110,7 @@ export function estimateParams(query: EstimateQuery): string {
   if (query.reviseScene) params.set("reviseScene", "1");
   if (query.film) params.set("film", "1");
   if (query.planReview) params.set("planReview", "1");
+  if (query.looks) params.set("looks", String(query.looks));
   if (query.pictureCheck) params.set("pictureCheck", "1");
   if (query.op) params.set("op", query.op);
   if (query.layout) params.set("layout", JSON.stringify(query.layout));

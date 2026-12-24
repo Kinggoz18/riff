@@ -1,6 +1,6 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { arenaLine, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, sharedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
-import { joinSpoken, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
+import { arenaLine, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, partedAngles, sharedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { PLACE_LOOKS_MAX, joinSpoken, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
   type PlannedShot,
@@ -169,7 +169,7 @@ export type PlanHandlerDeps = {
 const STILL_CAMERA = /^\s*(?:static|still|locked(?:[- ]off)?|fixed|none|no (?:camera )?(?:move|movement)|holds?(?: still)?|tripod)\b/i;
 
 /** Scene pictures described per plan; more are attached but not looked at. */
-export const SCENE_DESCRIBE_MAX = 4;
+export const SCENE_DESCRIBE_MAX = PLACE_LOOKS_MAX;
 /** Cast pictures looked at together for a film whose shots are cut between angles; anyone past them is told apart by the words alone. */
 const CAST_LOOK_MAX = 6;
 
@@ -537,8 +537,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const lookRoom = Math.max(0, Math.min(SCENE_DESCRIBE_MAX, deps.settings.getBudget().perJobCalls - 2));
     for (const [n, item] of sceneAttached.slice(0, lookRoom).entries()) {
       const id = item.use.source.id;
-      // Every picture and clip of a film cut between angles is told its place from this look, so one that fails is tried once more, as the look at its people is.
-      for (let tries = (planTemplate(format)?.craft ?? genreCraft(genre)) ? 2 : 1; tries > 0 && !sceneNotes[id]; tries -= 1) try {
+      // Every picture and clip of the film is told its place from this look, so one that fails is tried once more, as the look at its people is.
+      for (let tries = 2; tries > 0 && !sceneNotes[id]; tries -= 1) try {
         await mkdir(tmp, { recursive: true });
         const asset = await pictureAsset(deps.repository, job.ownerId, item.use.source);
         if (!asset) break;

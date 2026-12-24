@@ -15,6 +15,7 @@ import { type FilmModels, isBlockedShot, layoutPeople, samePerson,
   GENRES,
   formatBlocker,
   planTemplate,
+  planLooks,
   ASPECT_RATIOS,
   hasPhotorealFace,
   parseRolePick,
@@ -809,7 +810,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       body: { ...(replan && !incomingBrief && changedNow.length && oneShotEach(pieces, shots.map(shot => shot.id), savedScript?.madeFrom) ? { replanIndices: changedNow } : {}), action: alternatives ? "variants" : output === "story" ? "story-help" : "plan", short, format, genre, ...(templateAspect ? { aspectRatio: templateAspect } : {}),
         ...(planPictures.length ? { references: [...(data?.project.world.defaults?.references ?? []), ...planPictures.map(row => row.use)] } : {}),
         ...(startUses.length && !alternatives ? { starts: startUses.map(row => row.use) } : {}) },
-      estimate: { kind: "plan", film: true, count: alternatives ? 3 : 1, ...(alternatives ? {} : { planReview: true }) },
+      estimate: { kind: "plan", film: true, count: alternatives ? 3 : 1, ...(alternatives ? {} : { planReview: true, looks: planLooks([...defaultRefs, ...planPictures.map(row => row.use)], projectContext.memory) }) },
       issue: !canPlan ? keyLine("Add a planning key in Settings.") : !short.trim() ? "Describe the short and plan the shots." : alternatives && !format ? "Choose a format for the three alternatives." : formatBlocked,
     };
   } else if (shouldPicture) {

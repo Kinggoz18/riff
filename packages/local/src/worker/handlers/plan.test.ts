@@ -87,7 +87,7 @@ describe("plan handler", () => {
   /** `reply` replaces what the fake planner answers, for plan shapes the fixtures do not cover. */
   /** The heist calls itself an action animation and is planned as one. Chosen a genre of its own, it is made of single views, which these tests are about. */
   const asThriller = async () => ({ genre: "thriller" }) as { references?: ReferenceUse[] };
-  async function runPlan(short: string, setup?: (s: ReturnType<typeof openLocal>) => Promise<{ references?: ReferenceUse[] }>, reply?: string | ((prompt: string) => string), before?: (s: ReturnType<typeof openLocal>, claimed: { id: string; claimToken: string }) => Promise<void>) {
+  async function runPlan(short: string, setup?: (s: ReturnType<typeof openLocal>) => Promise<{ references?: ReferenceUse[] }>, reply?: string | ((prompt: string) => string), before?: (s: ReturnType<typeof openLocal>, claimed: { id: string; claimToken: string }) => Promise<void>, onSubmit?: (role: string) => void) {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });
     s.secrets.set("replicate", Buffer.from("fake-token"));
@@ -105,7 +105,7 @@ describe("plan handler", () => {
         const pick = resolveRole(roles, role);
         const client = createFakeProvider({ kind: pick.provider === "fal" ? "fal" : "replicate" });
         const submit = client.submit.bind(client);
-        client.submit = (req, signal) => { prompts.push(String((req.input as { prompt?: unknown }).prompt ?? "")); return submit(req, signal); };
+        client.submit = async (req, signal) => { prompts.push(String((req.input as { prompt?: unknown }).prompt ?? "")); onSubmit?.(role); return submit(req, signal); };
         if (reply && role === "planner") {
           const get = client.getPrediction.bind(client);
           client.getPrediction = async (...args) => { const pred = await get(...args); return pred.status === "succeeded" ? { ...pred, output: typeof reply === "string" ? reply : reply(prompts.at(-1) ?? "") } : pred; };
@@ -845,6 +845,15 @@ describe("plan handler", () => {
     expect(project.world.sceneNotes?.ast_01HARBOUR?.places.map((row) => row.name)).toEqual(["lighthouse", "market square"]);
     expect(shots.every((shot) => shot.references.some((use) => use.source.id === "ast_01HARBOUR" && use.role === "scene"))).toBe(true);
     expect(shots.every((shot) => /Setting: Scene 1(: [^\n]+)?\.$/.test(shot.prompt))).toBe(true);
+  });
+
+  it("a look at a place that fails is taken once more, whatever kind of film it is for", async () => {
+    let looks = 0;
+    const { project } = await runPlan("[plan] A paper boat crosses a rainy city.", async (s) => ({ references: await sceneAssets(s, [{ id: "ast_01HARBOUR", stored: true }]) }), undefined, undefined, (role) => {
+      if (role === "describe" && (looks += 1) === 1) throw new RiffError("provider_unavailable", "Could not reach the model.", "Try again.");
+    });
+    expect(looks).toBe(2);
+    expect(project.world.sceneNotes?.ast_01HARBOUR?.places.map((row) => row.name)).toEqual(["lighthouse", "market square"]);
   });
 
   it("a shot that names a place gets it, and a scene that cannot be read is still attached", async () => {
