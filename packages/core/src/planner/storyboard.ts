@@ -277,19 +277,20 @@ function example(ask: StoryboardAsk): string {
   return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it.\n"shots":${JSON.stringify(shots)}`;
 }
 
-/** The same for a film of runs: one shot that opens in the middle of a move, cuts on the hits and throws a line over the action. */
+/** The same for a film of runs: one shot that opens in the middle of a move, cuts on the hits and lays a line over the face it is said to and the blow that answers it. */
 function runExample(ask: StoryboardAsk, craft: Craft): string {
   const from = ask.source === "idea" ? { prompt: "On the wet rooftop Ines fights her way past the guard dog-robot to the crane, and is thrown through the greenhouse for it." } : ask.source === "script" ? { from: { scene: 1, parts: [1, 2, 3, 4] } } : { start: 1, visual: "Ines fights the guard dog-robot across the wet rooftop and is thrown through the greenhouse." };
+  const line = "You should have stayed on your chain.";
   const angles = [
     { sec: 1.4, size: "wide", camera: "low on the wet roof, whipping left with her", action: "Ines is already sprinting; the dog-robot bursts through the vent behind her in a spray of sheet metal" },
-    { sec: 0.8, size: "extreme-close", camera: "snapping in", action: "The robot's red lens narrows, her yellow raincoat running in it" },
-    { sec: 1.6, size: "medium", camera: "racing sideways with them", action: "It leaps; she drops under it on her knees, water sheeting up, and rams the wrench into its belly as it passes over", says: "Sit." },
+    { sec: 0.9, size: "extreme-close", camera: "snapping in on its red lens", action: "The lens narrows, her yellow raincoat turning to face it, tiny in the glass", says: line },
+    { sec: 1.6, size: "medium", camera: "racing sideways with them", action: "It leaps; she drops under it on her knees, water sheeting up, and rams the wrench into its belly as it passes over" },
     { sec: 1, size: "close", camera: "shaking with the hit", action: "The wrench tears a row of plates loose; sparks pour over her yellow sleeve" },
     { sec: 1.7, size: "extreme-wide", camera: "flying back with her", action: "Its tail catches her in the side and she is thrown the length of the roof, straight through the greenhouse, glass bursting out over the street" },
   ];
   const shown = craft.angles > 1 ? angles.slice(0, craft.angles) : angles.slice(0, 1);
-  const shot = { ...from, durationSec: Math.max(ask.limits?.min ?? 1, Math.ceil(shown.reduce((sum, angle) => sum + angle.sec, 0))), openState: "Ines frame-right in mid-sprint toward the camera, yellow raincoat flying, one foot off the wet roof; behind her at frame-left the dog-robot is half out of a bursting vent, metal sheets in the air.", openPeople: ["Ines"], angles: shown, cast: ["Ines"], ...(craft.angles > 2 ? { dialogue: [{ who: "Ines", line: "Sit.", delivery: "through her teeth, out of breath" }] } : {}), sound: "boots slapping water, tearing metal, glass bursting", cut: "hard", purpose: "The way out costs her" };
-  return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it.\n"shots":${JSON.stringify([shot])}`;
+  const shot = { ...from, durationSec: Math.max(ask.limits?.min ?? 1, Math.ceil(shown.reduce((sum, angle) => sum + angle.sec, 0))), openState: "Ines frame-right in mid-sprint toward the camera, yellow raincoat flying, one foot off the wet roof; behind her at frame-left the dog-robot is half out of a bursting vent, metal sheets in the air.", openPeople: ["Ines"], angles: shown, cast: ["Ines"], ...(shown.length > 1 ? { dialogue: [{ who: "Ines", line, delivery: "through her teeth, out of breath" }] } : {}), sound: "boots slapping water, tearing metal, glass bursting", cut: "hard", purpose: "The way out costs her" };
+  return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it. Her line starts over the robot's eye and is still being said while she drops under it.\n"shots":${JSON.stringify([shot])}`;
 }
 
 /** Everything the planner is told before the film's own words. */
