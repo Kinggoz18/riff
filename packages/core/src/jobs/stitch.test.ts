@@ -32,6 +32,15 @@ describe("stitch hash", () => {
     expect(stitchIdempotencyKey(assertStitchPayload({ ...payload, finish: { mode: "natural" } }), assets, hash())).toBe(natural);
   });
 
+  it("changes with the words on a clip, so captions or an end card changed since make a new cut", () => {
+    const clip = { shotId: "sht_a", assetId: "ast_a", inMs: 0, outMs: 400 }, card = (text: string) => ({ id: "end-card", text, startMs: 0, endMs: 400, x: 0.5, y: 0.5, size: 0.06, color: "#ffffff" });
+    const key = (texts?: unknown[]) => stitchIdempotencyKey(assertStitchPayload({ projectId: "prj_1", shotIds: ["sht_a"], clips: [{ ...clip, ...(texts ? { texts } : {}) }] }), ["ast_a"], hash());
+    expect(key([card("Open at six")])).not.toBe(key()); expect(key([card("Open at six")])).not.toBe(key([card("Open at ten")]));
+    expect(key([card("Open at six")])).toBe(key([card("Open at six")]));
+    // A cut with no words on it is known as it was before.
+    expect(key([])).toBe(key()); expect(key()).toBe(stitchIdempotencyKey({ ...emptyStitchPayload(), projectId: "prj_1", shotIds: ["sht_a"] }, ["ast_a"], hash()));
+  });
+
   it("keeps frozen clips on the payload", () => {
     const payload = assertStitchPayload({
       projectId: "prj_1",
