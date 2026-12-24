@@ -20,45 +20,63 @@ export function linesOf(shot: Pick<Shot, "prompt" | "spec">): SpokenLine[] {
 }
 
 /**
+ * Who a line is said by, where the row it stands on begins with what happens: "Mara points at the door. MARA" is MARA. A name
+ * the film knows is taken whole, and so is one that only has a point in it ("DR. KANE").
+ */
+function speakerOf(who: string, known: readonly string[]): string {
+  const names = (name: string) => known.some((one) => same(one, name)), acts = (name: string) => /(?:^|\s)\p{Ll}/u.test(name);
+  const ends = names(who) ? [] : [...who.matchAll(/[.!?…;"”\]]\s+/gu)].map((end) => who.slice(end.index + end[0].length)).filter((name) => name.trim());
+  return ends.find(names) ?? (acts(who) ? ends.find((name) => !acts(name)) ?? ends.at(-1) : undefined) ?? who;
+}
+
+/**
  * The lines a shot's new words set for someone, with how each was said before where it is the same line. In quotation marks
  * under a name it is a line whoever says it; without them, only for someone the film knows (`known`), since "WIDE SHOT: the
  * street at dawn" is a direction and nobody says it.
  */
 export function linesInWords(words: string, before: readonly SpokenLine[], known: readonly string[] = []): SpokenLine[] {
-  const spoken = (row: SpokenLine) => row.who.trim() && (quotes(words, row.line).length > 0 || [...known, ...before.map((old) => old.who)].some((name) => same(name, row.who)));
-  return scriptLines(words).filter(spoken).map((row) => {
+  const people = [...known, ...before.map((old) => old.who)];
+  const spoken = (row: SpokenLine) => row.who.trim() && (quotes(words, row.line).length > 0 || people.some((name) => same(name, row.who)));
+  return scriptLines(words).map((row) => ({ ...row, who: speakerOf(row.who, people) })).filter(spoken).map((row) => {
     const was = before.find((old) => is(old, row)) ?? before.find((old) => same(old.line, row.line));
-    return { who: was && same(was.who, row.who) ? was.who : row.who, line: row.line, ...(was?.delivery ? { delivery: was.delivery } : {}) };
+    // Under the name as the film has it, however the script writes it.
+    return { who: people.find((name) => same(name, row.who)) ?? row.who, line: row.line, ...(was?.delivery ? { delivery: was.delivery } : {}) };
   });
 }
 
-/** Where the words set a line under its own speaker's name, as a script does. The whole line, never the start of a longer one. */
-function lineAt(words: string, row: SpokenLine): { at: number; length: number } | null {
+/** Every place the words set a line under its own speaker's name, as a script does. The whole line, never the start of a longer one. */
+function linesAt(words: string, row: SpokenLine): Array<{ at: number; length: number }> {
   const who = row.who.trim();
-  if (!who || !row.line.trim()) return null;
+  if (!who || !row.line.trim()) return [];
   const names = [...new Set([who, who.toUpperCase(), who.toLowerCase().replace(/(^|\s)\p{L}/gu, (letter) => letter.toUpperCase())])].map(literal).join("|");
   const aside = String.raw`\([^)\n]*\)`, line = literal(row.line);
-  const found = new RegExp(String.raw`(^|\n|[.!?…;"”\]]\s+)([ \t]*(?:${names})(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)(?:["“]${line}["”]|${line}(?=[ \t]*(?:\n|$))))`, "u").exec(words);
-  return found ? { at: found.index + found[1]!.length, length: found[2]!.length } : null;
+  const set = new RegExp(String.raw`(^|\n|[.!?…;"”\]]\s+)([ \t]*(?:${names})(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)(?:["“]${line}["”]|${line}(?=[ \t]*(?:\n|$))))`, "gu");
+  return [...words.matchAll(set)].map((found) => ({ at: found.index + found[1]!.length, length: found[2]!.length }));
 }
+const lineAt = (words: string, row: SpokenLine) => linesAt(words, row)[0] ?? null;
 
 /**
  * A shot's words with its lines changed from `before` to `after`. A line keeps its place in the words: a new one goes where the
- * one it takes the place of stood, in the form the writer gave it, and one that is no longer said goes. Lines the words do not
- * hold are sent beside them, so nothing is written for those. Null when a line stands inside a sentence in a way that only
- * rewriting the sentence can change.
+ * one it takes the place of stood, in the form the writer gave it, else beside the line it comes after; one that is no longer
+ * said goes, and lines given in another order change places. Lines the words do not hold are sent beside them, so nothing is
+ * written for those. Null when a line stands inside a sentence in a way that only rewriting the sentence can change.
  */
 export function wordsWithLines(words: string, before: readonly SpokenLine[], after: readonly SpokenLine[]): string | null {
   let out = words;
   const held = before.some((row) => lineAt(out, row) || quotes(out, row.line).length > 0);
+  // Which new line each old one is, or gives its place to: the same line, else one the same person says, else any that is left.
   // The same line said twice is two lines, so each is matched once.
-  const fresh = [...after], gone = before.filter((row) => { const at = fresh.findIndex((next) => is(row, next)); if (at >= 0) fresh.splice(at, 1); return at < 0; });
-  // A new line takes the place of one the same person said, where there is one.
-  const place = new Map<SpokenLine, SpokenLine>();
-  for (const row of gone) { const at = fresh.findIndex((next) => same(next.who, row.who)); if (at >= 0) place.set(row, fresh.splice(at, 1)[0]!); }
-  for (const row of gone) if (!place.has(row) && fresh.length) place.set(row, fresh.shift()!);
-  for (const row of gone) {
-    const next = place.get(row), set = lineAt(out, row), inside = set ? [] : quotes(out, row.line);
+  const fresh = new Set(after.keys()), to: Array<number | undefined> = before.map(() => undefined);
+  const match = (fits: (row: SpokenLine, next: SpokenLine) => boolean) => before.forEach((row, i) => {
+    const at = to[i] === undefined ? [...fresh].find((n) => fits(row, after[n]!)) : undefined;
+    if (at !== undefined) { to[i] = at; fresh.delete(at); }
+  });
+  match(is);
+  const gone = [...before.entries()].filter(([i]) => to[i] === undefined);
+  match((row, next) => same(next.who, row.who));
+  match(() => true);
+  for (const [i, row] of gone) {
+    const next = after[to[i] ?? -1], set = lineAt(out, row), inside = set ? [] : quotes(out, row.line);
     if (set) {
       const as = out.slice(set.at, set.at + set.length), at = as.lastIndexOf(row.line);
       const put = !next ? "" : same(next.who, row.who) ? `${as.slice(0, at)}${next.line}${as.slice(at + row.line.length)}` : `${/^\s*/.exec(as)![0]}${asScript(next)}`;
@@ -69,12 +87,32 @@ export function wordsWithLines(words: string, before: readonly SpokenLine[], aft
       out = `${out.slice(0, inside[0]!)}${next.line}${out.slice(inside[0]! + row.line.length)}`;
     }
   }
-  if (fresh.length && held) {
+  // How a line is said is changed where the writer put it, beside the name.
+  for (const [i, row] of before.entries()) {
+    const next = after[to[i] ?? -1], set = row.delivery && next?.delivery && next.delivery !== row.delivery ? lineAt(out, next) : null;
+    if (set) out = `${out.slice(0, set.at)}${out.slice(set.at, set.at + set.length).replace(`(${row.delivery})`, () => `(${next!.delivery})`)}${out.slice(set.at + set.length)}`;
+  }
+  for (const i of held ? fresh : []) {
+    const angles = [...out.matchAll(CLOCK)].map((mark, n, all) => ({ from: mark.index + mark[0].length, to: all[n + 1]?.index ?? out.length }));
     // A run of action has its lines in its angles: a new one is said in the first angle that has none, else in the last.
-    for (const row of fresh) {
-      const at = [...out.matchAll(CLOCK)].map((mark, i, all) => ({ from: mark.index + mark[0].length, to: all[i + 1]?.index ?? out.length }));
-      const free = at.length ? at.find((angle) => !/["“]/.test(out.slice(angle.from, angle.to))) ?? at.at(-1)! : null;
-      out = free ? `${out.slice(0, free.to).trimEnd()} ${asScript(row)} ${out.slice(free.to)}` : `${out.trimEnd()}\n${asScript(row)}`;
+    const free = angles.length ? angles.find((angle) => !/["“]/.test(out.slice(angle.from, angle.to))) ?? angles.at(-1)! : null;
+    const last = i > 0 ? lineAt(out, after[i - 1]!) : null, next = !last && after[i + 1] ? lineAt(out, after[i + 1]!) : null;
+    const at = last ? last.at + last.length : next ? next.at : out.trimEnd().length;
+    out = free ? `${out.slice(0, free.to).trimEnd()} ${asScript(after[i]!)} ${out.slice(free.to)}` : `${out.slice(0, at)}\n${asScript(after[i]!)}\n${out.slice(at)}`;
+  }
+  const order = to.flatMap((at) => at ?? []);
+  if (order.some((at, i) => i > 0 && at < order[i - 1]!)) {
+    // Said in another order: each goes to the place in the words that its turn has.
+    const turns = after.flatMap((row, i) => {
+      const set = linesAt(out, row)[after.slice(0, i).filter((other) => is(other, row)).length];
+      return set ? [{ row, ...set, text: out.slice(set.at, set.at + set.length) }] : quotes(out, row.line).length ? [null] : [];
+    });
+    const places = turns.flatMap((turn) => turn ?? []).sort((a, b) => a.at - b.at);
+    if (places.length < turns.length) return null;
+    for (const [i, { at, length }] of [...places.entries()].reverse()) {
+      const { row, text } = turns[i]!, rest = out.slice(at + length);
+      // Without quotation marks a line ends where its row does, so one that moves into a row is given them.
+      out = `${out.slice(0, at)}${/["”]$/.test(text) || /^[ \t]*(?:\n|$)/.test(rest) ? text : asScript(row)}${rest}`;
     }
   }
   return tidy(out);

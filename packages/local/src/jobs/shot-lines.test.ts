@@ -50,9 +50,51 @@ describe("changing what is said in a shot", () => {
     expect(wordsWithLines('Sol says "Run!" and Mara says "Run!" back.', both, [both[0]!, { who: "Mara", line: "Go!" }])).toBeNull();
   });
 
+  it("says the lines in the order they are given, each where its turn stood", () => {
+    const you = { who: "Mara", line: "You first." }, after = { who: "Sol", line: "After you." };
+    const script = 'They face each other.\nMARA (dry): "You first."\nSOL: "After you."\nNobody moves.';
+    expect(wordsWithLines(script, [you, after], [after, you])).toBe('They face each other.\nSOL: "After you."\nMARA (dry): "You first."\nNobody moves.');
+    // One of them changed as well, and one written without quotation marks moved into a row.
+    expect(wordsWithLines(script, [you, after], [after, { who: "Mara", line: "Fine." }])).toBe('They face each other.\nSOL: "After you."\nMARA (dry): "Fine."\nNobody moves.');
+    expect(wordsWithLines('He turns. SOL: "After you." They wait.\nMARA: You first.', [after, you], [you, after])).toBe('He turns. MARA: "You first." They wait.\nSOL: "After you."');
+    // In the angles of a fight.
+    expect(wordsWithLines('Motion: [0-1.4s] Wide shot. MARA: "You first." [1.4-3s] Close-up. SOL: "After you."', [you, after], [after, you])).toBe('Motion: [0-1.4s] Wide shot. SOL: "After you." [1.4-3s] Close-up. MARA: "You first."');
+    // The same line said twice, with another between them.
+    const twice = [you, after, you];
+    expect(wordsWithLines('MARA: "You first."\nSOL: "After you."\nMARA: "You first."', twice, [you, you, after])).toBe('MARA: "You first."\nMARA: "You first."\nSOL: "After you."');
+    // Inside sentences only new sentences can do it. Lines the words do not hold have no order there.
+    expect(wordsWithLines('Mara says "You first." and Sol says "After you." back.', [you, after], [after, you])).toBeNull();
+    expect(wordsWithLines("They face each other.", [you, after], [after, you])).toBe("They face each other.");
+    // The lines came in another order than the words have them in, and nobody asked for a change of it.
+    expect(wordsWithLines('SOL: "After you."\nMARA: "You first."', [you, after], [you, { who: "Sol", line: "No, you." }])).toBe('SOL: "No, you."\nMARA: "You first."');
+  });
+
+  it("changes how a line is said where the script says it", () => {
+    const was = { who: "Mara", line: "You first.", delivery: "softly" };
+    expect(wordsWithLines('Mara turns.\nMARA (softly): "You first."', [was], [{ ...was, delivery: "shouting" }])).toBe('Mara turns.\nMARA (shouting): "You first."');
+    expect(wordsWithLines('Mara turns.\nMARA: "You first."', [was], [{ ...was, delivery: "shouting" }])).toBe('Mara turns.\nMARA: "You first."');
+  });
+
+  it("puts a new line beside the one it is said after, or before", () => {
+    const you = { who: "Mara", line: "You first." }, after = { who: "Sol", line: "After you." }, out = { who: "Mara", line: "Out." };
+    const script = 'They face each other.\nMARA: "You first."\nShe smiles.';
+    expect(wordsWithLines(script, [you], [after, you])).toBe('They face each other.\nSOL: "After you."\nMARA: "You first."\nShe smiles.');
+    expect(wordsWithLines(script, [you], [you, after, out])).toBe('They face each other.\nMARA: "You first."\nSOL: "After you."\nMARA: "Out."\nShe smiles.');
+  });
+
+  it("reads who speaks on a row that begins with what happens", () => {
+    const who = (words: string, known: string[] = []) => linesInWords(words, [], known).map((row) => row.who);
+    expect(who('Mara points at the door. MARA: "Get out."', ["Mara"])).toEqual(["Mara"]);
+    expect(who('Mara points at the door. MARA: "Get out."')).toEqual(["MARA"]);
+    expect(who('Mara sits. Dr. Kane: "Out."')).toEqual(["Dr. Kane"]);
+    expect(who('DR. KANE: "Out."')).toEqual(["DR. KANE"]);
+    expect(who('He turns. The old man: "Out."', ["The old man"])).toEqual(["The old man"]);
+    expect(who('RAIN. MARA: "Out."', ["Mara"])).toEqual(["Mara"]);
+  });
+
   it("takes no direction for speech, and an unquoted line only from someone the film knows", () => {
     for (const words of ["WIDE SHOT: the street at dawn, empty and wet.", "CLOSE-UP: her hands on the wheel.", "POV: the road rushing at us.", "INSERT: the ticking watch.", "ANGLE ON: the door."]) expect(linesInWords(words, [], ["Mara"]), words).toEqual([]);
-    expect(linesInWords("Sol turns.\nMARA: Out of my kitchen.", [], ["Mara"])).toEqual([{ who: "MARA", line: "Out of my kitchen." }]);
+    expect(linesInWords("Sol turns.\nMARA: Out of my kitchen.", [], ["Mara"])).toEqual([{ who: "Mara", line: "Out of my kitchen." }]);
     expect(linesInWords("Sol turns.\nMARA: Out of my kitchen.", [])).toEqual([]);
   });
 

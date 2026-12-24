@@ -389,7 +389,7 @@ describe("reading and changing a film from another app", () => {
     // Words alone: a direction in capitals is nobody's line, and with no line in them what is said stays.
     expect(await say({ shot: 2, words: "WIDE SHOT: the street at dawn. Sol runs." })).toMatchObject({ words: "WIDE SHOT: the street at dawn. Sol runs.", lines: [{ who: "Sol", line: "Go!" }] });
     expect(await say({ shot: 3, words: "Mara points at the door." })).toMatchObject({ lines: [{ who: "MARA", line: "Out." }] });
-    expect(await say({ shot: 2, words: 'Sol runs.\nSOL: "Run!"' })).toMatchObject({ lines: [{ who: "SOL", line: "Run!" }] });
+    expect(await say({ shot: 2, words: 'Sol runs.\nSOL: "Run!"' })).toMatchObject({ lines: [{ who: "Sol", line: "Run!" }] });
     // An empty list makes it silent.
     expect(await say({ shot: 2, lines: [] })).toMatchObject({ words: "Sol runs.", lines: [] }); expect((await shots(filmId))[1]!.spec?.sound?.dialogue ?? []).toEqual([]);
   });
