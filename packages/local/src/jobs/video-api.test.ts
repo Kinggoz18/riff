@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildVideoInput, encodeRolePick, isRiffError, picksForTier, parseWorld, type VideoPayload } from "@riff/core";
+import { buildVideoInput, encodeRolePick, isRiffError, jobStartOf, picksForTier, parseWorld, type VideoPayload } from "@riff/core";
 import { project } from "../../../core/src/contracts/repository.contract.js";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
 import { createVideoHandler } from "../worker/handlers/video.js";
 import { writeRatesCache } from "../usage/rates-cache.js";
 import { SameInputsError } from "./same-inputs.js";
+import { runStartedFrom, stampStart } from "./start-scope.js";
 import { addPlannerShot } from "./shot-authoring.js";
 import { chooseHdMode, enqueueVideoJob } from "./video-api.js";
 
@@ -592,7 +593,9 @@ describe("identical takes", () => {
     s.secrets.set("replicate", Buffer.from("fake-token"));
     s.settings.set("modelRoles", picksForTier("medium"));
     const args = { ownerId: "local", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256 };
-    const first = await enqueueVideoJob({ ...args, body: { prompt: "walk", groupId: "group_one" } });
+    // As the app queues it: a job is saved with the screen it was started on, which a new request does not say yet.
+    const first = await runStartedFrom("create", () => enqueueVideoJob({ ...args, queue: stampStart(s.jobQueue), body: { prompt: "walk", groupId: "group_one" } }));
+    expect(jobStartOf(first.payload)).toBe("create");
     // Not finished yet: nothing to reuse.
     expect((await enqueueVideoJob({ ...args, body: { prompt: "walk", groupId: "group_two" } })).id).not.toBe(first.id);
     const claimed = await s.jobQueue.claim({ kinds: ["video"] });

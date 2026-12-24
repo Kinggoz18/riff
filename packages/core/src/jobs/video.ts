@@ -1,3 +1,4 @@
+import { JOB_START_KEY } from "../job-start.js";
 import { videoSettingsForModel, constrainVideoInput } from "../provider/video-settings.js";
 import { clipDroppable } from "./clip-fit.js";
 import type { ReferenceSnapshot } from "../references/expand.js";
@@ -333,6 +334,8 @@ export function videoIdempotencyKey(payload: VideoPayload, hash: IncrementalHash
 export function videoContentKey(payload: VideoPayload, hash: IncrementalHash, opts: { seedSet: boolean }): string {
   const rest: Partial<VideoPayload> = { ...payload };
   for (const key of ["reshoot", "qaTake", "referenceSnapshot", "faceNote", "routingError", "sequenceClip", "sequence", "hdRun"] as const) delete rest[key];
+  // Noted on a job as it is queued, so a finished take has it and the request it is compared with does not.
+  delete (rest as Record<string, unknown>)[JOB_START_KEY];
   if (!opts.seedSet) delete rest.seed;
   return `content:${hashJson(rest as unknown as Json, hash).slice(0, 32)}`;
 }
