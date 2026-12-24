@@ -15,7 +15,7 @@ import { withToolWork } from "../jobs/tool-work.js";
 import { clientForRole } from "../provider/for-role.js";
 import { modelsLine, ownPick, pickModel, standingModel } from "../settings/model-choices.js";
 import { quoteJob } from "../usage/quote-job.js";
-import { withoutLastPlan } from "../worker/handlers/plan.js";
+import { SCENE_DESCRIBE_MAX, withoutLastPlan } from "../worker/handlers/plan.js";
 import { filmOut, isFilmStep, shotOut, stepsOut } from "./film-view.js";
 import {
   bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, runOf, said, secondsSaid, soon, startGuarded, str, toolError,
@@ -182,6 +182,13 @@ function queueFor(queue: JobQueue, run: string): JobQueue {
   });
 }
 
+/** How often a plan looks at the pictures it is given before it writes, each look a paid call: once at each place, once at a product nobody has described, and once at its people together. */
+function looksAt(refs: readonly ReferenceUse[], film: Project | null): number {
+  const noted = film?.world.memory?.sceneNotes ?? {}, described = (film?.world.memory?.cast ?? []).some((item) => item.kind === "product" && item.description.trim());
+  const places = refs.filter((use) => use.role === "scene" && !noted[use.source.id]).length;
+  return Math.min(places, SCENE_DESCRIBE_MAX) + (refs.some((use) => use.role === "object") && !described ? 1 : 0) + (refs.some((use) => use.role === "identity") ? 1 : 0);
+}
+
 /** Puts a film back as it was before a plan that could not start after all: what was chosen for it, and its shots in their places. */
 async function putBack(deps: McpDeps, film: Project, shots: readonly Shot[]): Promise<void> {
   const there = new Set((await projectShots(deps.repository, film.id)).map((shot) => shot.id));
@@ -255,7 +262,8 @@ function planTool(deps: McpDeps): Tool {
         if (shots.length && args.replace !== true) throw toolError(`This film has a plan of ${shots.length} ${shots.length === 1 ? "shot" : "shots"}${made ? `, ${made} with a clip` : ""}. Send replace: true to plan it again, or leave filmId out to start a new film.`);
         // A missing key is said before anything of the film is touched.
         clientForRole({ roles: settings.getFilmRoles(), role: "planner", getKey: (kind) => deps.spend.secrets.getText(kind) });
-        const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
+        const looks = looksAt([...(cast?.uses ?? film?.world.defaults?.references ?? []), ...(template ? startPictures(template.media, cast?.starts ?? []) : [])], film);
+        const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, looks, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
         return {
           quote, large: true, run: { pictures: 0 },
           async start(): Promise<Started> {

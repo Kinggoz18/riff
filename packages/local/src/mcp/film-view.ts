@@ -3,7 +3,7 @@ import type { FilmRead } from "../jobs/film-read.js";
 import { cutNow, FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep, type FilmStepPlan } from "../jobs/film-steps.js";
 import { linesOf } from "../jobs/shot-lines.js";
 import { needsShotPicture, takesPicture } from "../jobs/shot-pictures.js";
-import { deploymentOf, mediaOut, onceThrough, plain, priceOut, quoteEnv, type Json, type McpDeps, type Quote } from "./tool.js";
+import { deploymentOf, mediaOut, notCounted, onceThrough, plain, priceOut, quoteEnv, type Json, type McpDeps, type Quote } from "./tool.js";
 
 /**
  * A film as an AI app reads it: its scenes and shots with their words, lines, seconds and model, how far each picture and clip
@@ -122,7 +122,7 @@ export async function stepsOut(deps: McpDeps, film: FilmRead): Promise<Json> {
     const { price, most } = quote ? stepPrice(plan, quote) : { price: null, most: null };
     return {
       step: plan.step, shots: plan.shots.length && plan.step !== "cut" ? plan.shots.map((shot) => shot.index + 1) : undefined, ready: !plan.waits, waitsFor: plan.waits ?? undefined, note: plan.note ?? undefined,
-      ...(plan.step === "cut" ? { price: "free" } : price !== null ? { price: priceOut(deps, price), ...(most! > price ? { upTo: priceOut(deps, most) } : {}) } : plan.waits ? {} : { price: "No listed price." }),
+      ...(plan.step === "cut" ? { price: "free" } : price !== null ? { price: priceOut(deps, price), ...(most! > price ? { upTo: priceOut(deps, most) } : {}), ...notCounted(quote!) } : plan.waits ? {} : { price: "No listed price." }),
     };
   })));
 }

@@ -196,16 +196,27 @@ export async function runOf(deps: McpDeps, run: string): Promise<Job[]> {
 
 /** The line's name without how many shots it is for ("Draft · 5 shots"). */
 const labelOf = (label: string) => label.split(" · ")[0]!;
-/** The lines of a quote that make something, by name. The rest look at what was made. */
+/** The lines of a quote that make something, by name. The rest look at what was made, or at what was given. */
 const MAKES: ReadonlySet<string> = new Set(["Plan", "Still", "Draft", "Extra takes", "HD", "Upscale", "Edit", "Background removal", "Join"]);
 
 /**
  * What a job costs once through, its checks included and a later HD left out. Null where something it makes has no listed
- * price; a check with none is left out of the sum, and stays visible in the quote's lines.
+ * price, or where a part of the bill could not be worked out (a line with no model, such as the seconds of a clip that is
+ * sent). A check with no listed price is left out of the sum, and the app is told of it (`notCounted`).
  */
 export function onceThrough(quote: Quote): MicroUsd | null {
   const own = quote.lines.filter((line) => !line.later), makes = own.filter((line) => MAKES.has(labelOf(line.label)));
-  return makes.length > 0 && makes.every((line) => line.microUsd !== null) ? own.reduce((sum, line) => sum + (line.microUsd ?? 0), 0) : null;
+  if (!makes.length || own.some((line) => line.microUsd === null && (line.model === "" || MAKES.has(labelOf(line.label))))) return null;
+  return own.reduce((sum, line) => sum + (line.microUsd ?? 0), 0);
+}
+
+/** A check by what it is for, where a line's own label says it too shortly for someone who has never seen the app. */
+const CHECK_SAYS: Record<string, string> = { QA: "the check of each clip", "Checking the pictures": "the check of each picture", Tags: "the tags it gets in the library" };
+
+/** The checks a price leaves out because no price is listed for them. They are short calls to a model that reads, and are charged as they are used. */
+export function notCounted(quote: Quote): { notCounted?: string } {
+  const names = quote.lines.filter((line) => !line.later && line.microUsd === null && line.model !== "" && !MAKES.has(labelOf(line.label))).map((line) => CHECK_SAYS[labelOf(line.label)] ?? labelOf(line.label).toLowerCase());
+  return names.length ? { notCounted: `No price is listed for ${[...new Set(names)].join(" or ")}, so it is not in this price.` } : {};
 }
 
 /**
@@ -214,7 +225,7 @@ export function onceThrough(quote: Quote): MicroUsd | null {
  */
 export function leastLimit(deps: McpDeps, quote: Quote, times = 1): { [key: string]: Json } {
   const once = onceThrough(quote), amount = once === null ? null : (priceOut(deps, once * times) as { credits?: number; usd?: number });
-  return amount === null ? {} : { [limitName(deps)]: (amount.credits ?? amount.usd)! };
+  return amount === null ? {} : { [limitName(deps)]: (amount.credits ?? amount.usd)!, ...notCounted(quote) };
 }
 
 /**

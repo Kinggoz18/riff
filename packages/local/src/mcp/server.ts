@@ -137,7 +137,7 @@ function readTools(deps: McpDeps): Tool[] {
         if (!role && (args.quality !== undefined || args.model !== undefined)) throw bad(kind === "recast" ? "Recast runs on the Recast model chosen in Settings." : "A reshoot runs on the model of its take: give jobId.");
         const pick = role ? pickFor(deps, role, args) : null;
         if (kind === "video" || kind === "image") return out(await newTakeQuote(deps, kind, { ...(kind === "video" ? { durationSec } : {}), count, modelOverride: pick }));
-        const quote = await priced(deps, { kind: kind!, durationSec: kind === "edit" ? editUnits({ op: op!, seconds: durationSec, durationSec }) : durationSec, count: kind === "hd" ? count : 1, ...(op && kind === "edit" ? { op } : {}), ...(kind === "recast" ? { hasReferences: true, hasGuide: true } : {}), modelOverride: pick });
+        const quote = await priced(deps, { kind: kind!, durationSec: kind === "edit" ? editUnits({ op: op!, seconds: durationSec, durationSec }) : durationSec, count: kind === "hd" ? count : 1, ...(op && kind === "edit" ? { op } : {}), ...(kind === "recast" ? RECAST_SENDS : {}), modelOverride: pick });
         return out({ quote, times: kind === "edit" || kind === "hd" ? 1 : clipTakes(deps.settings.getQa()) });
       },
     },
@@ -170,6 +170,9 @@ function readTools(deps: McpDeps): Tool[] {
 }
 
 const ESTIMATE_KINDS = ["video", "image", "hd", "reshoot", "edit", "recast"] as const;
+
+/** What a recast is priced with: pictures of people, the clip itself, and its sound, whose voice is taken out to be kept. */
+const RECAST_SENDS = { hasReferences: true, hasGuide: true, hasAudio: true } as const;
 
 /** The film a job belongs to and the number of the shot it is for, where it belongs to one of this person's. */
 async function filmOfJob(deps: McpDeps, job: Pick<Job, "payload">): Promise<{ film?: string; shot?: number }> {
@@ -364,7 +367,7 @@ function spendingTools(deps: McpDeps): Tool[] {
           }
           const prompt = str(args.prompt) ?? "";
           const body: EnqueueRecastBody = { mode: model.modes?.[0] ?? "transfer", motionGuide: "fast", sourceAssetId: source.id, references, prompt, replaceRole: null, quality: "draft", durationSec: source.durationSec ?? undefined, groupId: run };
-          const quote = await priced(deps, { kind: "recast", sourceAssetId: source.id, durationSec: source.durationSec ?? 4, hasReferences: true, hasGuide: true });
+          const quote = await priced(deps, { kind: "recast", sourceAssetId: source.id, durationSec: source.durationSec ?? 4, ...RECAST_SENDS });
           const spend = deps.spend!;
           return {
             quote, times: clipTakes(deps.settings.getQa()), large: true,

@@ -135,7 +135,7 @@ describe("MCP server, as the online service answers", () => {
   async function online(opts: { canSpend?: boolean; capMicroUsd?: number | null } = {}) {
     const { s, dataDir } = setup();
     // A clip is priced by its model's own list (5 credits a second for a draft of the model used here); an edit, by these.
-    writeRatesCache(dataDir, { ...perSecond("kwaivgi/kling-o1"), ...perSecond("mirelo/video-to-sfx-v1.5"), "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second" as const, microUsd: 40_000, tariffs: { usd_per_second: "0.04" } } });
+    writeRatesCache(dataDir, { ...perSecond("kwaivgi/kling-o1"), ...perSecond("mirelo/video-to-sfx-v1.5"), "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second" as const, microUsd: 40_000, tariffs: { usd_per_second: "0.04", usd_per_input_second: "0.01" } } });
     // The online service offers only the one-step Recast model.
     s.settings.set("recast", { videoModel: "fal-one-step" });
     const now = new Date().toISOString();
@@ -497,14 +497,18 @@ describe("MCP server, prices and limits that hold in the online service", () => 
 
   it("prices a recast at the size its draft is made at, and a background on the model that takes it out", async () => {
     const { s, dataDir } = setup();
-    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17" } }, "bria/rmbg-3": { model: "bria/rmbg-3", unit: "image", microUsd: 18_000, tariffs: { usd_per_image: "0.018" } } });
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17", min_billed_seconds: "5", usd_per_input_second: "0.1485" } }, "bria/rmbg-3": { model: "bria/rmbg-3", unit: "image", microUsd: 18_000, tariffs: { usd_per_image: "0.018" } } });
     s.settings.set("recast", { videoModel: "fal-one-step" });
     s.settings.set("modelRoster", { roles: {}, cutout: { image: "fal:bria/rmbg-3" } });
     const handle = createMcpHandler({ ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, deployment: ONLINE, canSpend: () => true, spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: nodeSha256 } });
-    expect(text(await handle(call(1, "estimate", { kind: "recast", durationSec: 6 }))).lines.find((line: { label: string }) => line.label === "Draft")).toMatchObject({ price: { credits: 51 } });
+    expect(text(await handle(call(1, "estimate", { kind: "recast", durationSec: 6 }))).lines.find((line: { label: string }) => line.label === "Draft")).toMatchObject({ price: { credits: 140.1 } });
     await s.repository.saveAsset({ id: "still", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/still.png", contentType: "image/png", bytes: 1, width: 1, height: 1, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
     const cut = text(await handle(call(2, "remove_background", { assetId: "still", maxCredits: 5, idempotencyKey: "bg" })));
     expect(cut.estimate.lines[0]).toEqual({ label: "Still", price: { credits: 1.8 } }); expect(cut.job).toMatchObject({ kind: "cutout" });
+    // A model that lists no price for the clip it is sent has no price here either, and nothing is started on it.
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 85_000, tariffs: { usd_per_second: "0.085" } } });
+    await s.repository.saveAsset({ id: "long", ownerId: "local", kind: "video", source: "upload", storageKey: "assets/local/long.mp4", contentType: "video/mp4", bytes: 1, width: 640, height: 360, durationSec: 6, posterKey: null, createdAt: new Date().toISOString() });
+    expect(text(await handle(call(3, "recast_video", { sourceAssetId: "long", people: [{ assetId: "still" }], maxCredits: 5000, idempotencyKey: "rc" }))).refused).toMatch(/No price listed/);
     s.db.close();
   });
 });

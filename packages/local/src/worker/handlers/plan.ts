@@ -169,7 +169,7 @@ export type PlanHandlerDeps = {
 const STILL_CAMERA = /^\s*(?:static|still|locked(?:[- ]off)?|fixed|none|no (?:camera )?(?:move|movement)|holds?(?: still)?|tripod)\b/i;
 
 /** Scene pictures described per plan; more are attached but not looked at. */
-const SCENE_DESCRIBE_MAX = 4;
+export const SCENE_DESCRIBE_MAX = 4;
 /** Cast pictures looked at together for a film whose shots are cut between angles; anyone past them is told apart by the words alone. */
 const CAST_LOOK_MAX = 6;
 
