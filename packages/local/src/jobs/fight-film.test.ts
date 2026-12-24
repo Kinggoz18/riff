@@ -231,11 +231,11 @@ describe("a pasted fight", () => {
     t.s.db.close();
   }, 60_000);
 
-  it("is one angle to a clip on a model that is not known to follow a list of them", async () => {
+  it("is cut as finely as the model it goes to can cut, and no finer", async () => {
     const t = setup("google/veo-3.1");
     const { brief } = await t.planned(FIGHT, RUNS);
-    expect(brief).toContain("So a shot here is one angle on one piece of the action");
-    expect(brief).toContain("exactly one");
+    expect(brief).toContain("up to 4 angles, about one for every 2 seconds, the exchanges long and the details short. A scene of up to about 8 seconds is one shot");
+    expect(brief).toContain("in whole seconds");
     t.s.db.close();
   }, 60_000);
 });
@@ -243,13 +243,21 @@ describe("a pasted fight", () => {
 describe("a script that is not a fight", () => {
   it("is asked for, and planned, as it always was", async () => {
     const t = setup();
-    const { shots, brief, project } = await t.planned(DINNER, JSON.stringify({ story: "", shots: [{ from: { scene: 1, parts: [1, 2, 3] }, durationSec: 8, shotType: "medium", cameraPreset: "static", openState: "Oren stands at the table.", openPeople: ["Oren"], beats: ["Oren puts down the bowl", "Golem sits"], endState: "Golem sits at the table.", cast: ["Oren", "Golem"], cut: "hard" }, { from: { scene: 2, parts: [1] }, durationSec: 6, shotType: "wide", cameraPreset: "static", openState: "The yard stands empty.", openPeople: [], beats: ["Rain falls"], endState: "The yard is wet.", cast: [], cut: "hard" }] }));
+    const { shots, brief, project } = await t.planned(DINNER, JSON.stringify({ story: "", shots: [{ from: { scene: 1, parts: [1, 2, 3] }, durationSec: 8, shotType: "medium", cameraPreset: "static", openState: "Oren stands at the table, Golem beside a chair.", openPeople: ["Oren", "Golem"], beats: ["Oren puts down the bowl", "Golem sits"], endState: "Golem sits at the table.", cast: ["Oren", "Golem"], cut: "hard" }, { from: { scene: 2, parts: [1] }, durationSec: 6, shotType: "wide", cameraPreset: "static", openState: "The yard stands empty.", openPeople: [], beats: ["Rain falls"], endState: "The yard is wet.", cast: [], cut: "hard" }] }));
     expect(brief).toContain("So a shot is one setup: one place, one camera position, one thing to watch.");
     expect(brief).not.toContain("run of action");
     expect(shots[0]!.spec!.angles).toBeUndefined();
     expect(shots[0]!.prompt).toContain("Ends with: Golem sits at the table.");
-    expect(project.world.memory!.cast.every((item) => item.seen === undefined)).toBe(true);
-    expect(t.sent.filter((row) => row.role === "describe")).toHaveLength(1);
+    // This model takes no pictures of people, and nothing written tells the two apart: they are looked at, and the planner is asked as before.
+    expect(project.world.memory!.cast.map((item) => item.seen?.short)).toEqual(["the red-haired knight", "the stone giant"]);
+    expect(brief).not.toContain("What their pictures show");
+    await t.s.repository.updateShot(shots[0]!.id, { startFrom: "image", startImageAssetId: await t.picture("ast_START0") });
+    t.sent.length = 0;
+    await enqueueRenderScope({ ownerId: "local", groupId: "group_FIGHT", projectId: "prj_FIGHT", queue: t.s.jobQueue, settings: t.s.settings, secrets: t.s.secrets, repository: t.s.repository, hash: nodeSha256, storage: t.s.getStorage(), dataDir: t.dataDir, gates: t.s.gates, scope: { kind: "shots", shotIds: [shots[0]!.id] }, joinAfter: false });
+    await t.run("video");
+    const words = String(t.sent.find((row) => row.role.startsWith("video"))!.input.prompt);
+    expect(words).toContain("The red-haired knight puts a bowl on the table.");
+    expect(words).not.toMatch(/\bOren\b|\bGolem\b|the (?:first|second) character/);
     t.s.db.close();
   }, 60_000);
 });

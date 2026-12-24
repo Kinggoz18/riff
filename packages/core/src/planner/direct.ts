@@ -8,6 +8,7 @@ import { briefTone, presenterFormat, speechSeconds, type BriefTone } from "./tem
 import { sidesByShot, spatialFaults, type PlannedLayout } from "./spatial.js";
 import { BEAT_SEC, beatSeconds } from "./beats.js";
 import { withCheckedActions } from "./angles.js";
+import type { Craft } from "./craft.js";
 import { styleCameras, styleProfile } from "../styles/profile.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { cameraMoves, castByWords, coherentShots, FALL, fillsFrame, KNEES, overShoulderLine, planPeople, presence, speakersOf, withoutOffScreen, withoutStillCamera } from "./coherence.js";
@@ -49,8 +50,10 @@ export type DirectionContext = {
   /** The film's style pack: what its medium draws well, and how long an action takes to read in it. */
   stylePackId?: string | null;
   /** How a kind with a way of its own is shot (`craftFor`): its shots are runs of angles, and the rules of a single view are not theirs. */
-  craft?: { bigMoves: boolean } | null;
+  craft?: CraftRules | null;
 };
+/** What the checks read of such a kind. */
+type CraftRules = Pick<Craft, "bigMoves" | "fast" | "delivery">;
 
 /**
  * One line for each thing the checks below hold a plan to, with its reason, so a planner can judge the case in front of it. How
@@ -71,6 +74,7 @@ const RULE = {
   twin: "Nobody is an identical twin or a lookalike of someone else.",
   move: "A still camera suits a gag or a line. In a film of more than six shots, at least one in six has one simple camera move that follows an action (an entrance, a walk, a reveal).",
   stunt: "A whole-body stunt (a flip, a full spin, a drop to the knees, a collapse) warps in this medium: plan a smaller move, such as a half turn, a stagger or kneeling down, or give the shot the fall recipe.",
+  cutStunt: "A whole-body move (a flip, a dive, a fall, a body thrown) warps in this medium where one view has to hold all of it. Cut it: the take-off in one angle, the turn from nearer in the next, the landing in a third.",
 } as const;
 
 /**
@@ -78,8 +82,8 @@ const RULE = {
  * presenter or a track keeps its own framing and pace rules. A medium that draws its faces and its big moves well is not told
  * the limits of footage (`StyleProfile`). `oneShot` leaves out what counts a whole film's shots.
  */
-export function directionLines(style: { format?: string | null; stylePackId?: string | null; /** How a kind with a way of its own is shot (`craftFor`): its own rules stand for the ones about a single, settled view. */ craft?: { bigMoves: boolean } | null } = {}, oneShot = false): string[] {
-  if (style.craft) return [RULE.lead, RULE.feeling, RULE.clock, RULE.slow, RULE.sign, style.craft.bigMoves ? "" : RULE.stunt, RULE.twin].filter(Boolean);
+export function directionLines(style: { format?: string | null; stylePackId?: string | null; /** How a kind with a way of its own is shot (`craftFor`): its own rules stand for the ones about a single, settled view. */ craft?: CraftRules | null } = {}, oneShot = false): string[] {
+  if (style.craft) return [RULE.lead, RULE.feeling, RULE.clock, RULE.slow, RULE.sign, style.craft.bigMoves ? "" : style.craft.fast ? RULE.cutStunt : RULE.stunt, RULE.twin].filter(Boolean);
   const story = STORY_FORMATS.has(style.format ?? "");
   const medium = styleProfile(style.stylePackId);
   return [
@@ -257,6 +261,7 @@ const TONE_WORDS: Record<Exclude<BriefTone, null>, string> = { fast: "quick and 
 function deliveryFor(shot: PlannedShot, ctx: DirectionContext): string {
   const tone = briefTone(ctx.brief);
   if (tone) return TONE_WORDS[tone];
+  if (ctx.craft?.delivery) return ctx.craft.delivery;
   const mood = (shot.mood ?? "").trim().toLowerCase();
   return mood ? `${mood}, at an easy pace` : "plain and conversational, at an easy pace";
 }
@@ -368,9 +373,9 @@ const TWIN_OF = /\s*,?\s*(?:who (?:is|looks) )?(?:identical to|the spitting imag
 const SPIN = /\b(?:rotat\w+|spins?|spinning|twirls?|turns?|whirls?|pirouettes?)\b[^,.;]*?\b(?:360|full[- ](?:circle|turn|spin|rotation)|complete (?:turn|spin|rotation|circle)|all the way (?:a)?round)\b[^,.;]*/i;
 const FLIP = /\b(?:backflips?|cartwheels?|somersaults?|handstands?|flips? (?:over|through the air))\b/i;
 
-/** A whole-body move this medium warps, or null. A fall staged by the fall recipe is the one way a fall is planned. */
+/** A whole-body move this medium warps, or null. A fall staged by the fall recipe is the one way a fall is planned, except in a kind that is made of such moves and cuts them. */
 function stunt(shot: PlannedShot, ctx: DirectionContext): string | null {
-  if (styleProfile(ctx.stylePackId).bigMoves || ctx.craft?.bigMoves) return null;
+  if (styleProfile(ctx.stylePackId).bigMoves || ctx.craft?.bigMoves || ctx.craft?.fast) return null;
   const text = wordsOf(shot, ctx);
   if (SPIN.test(text)) return "A full spin: plan a half turn instead.";
   if (FLIP.test(text)) return "A flip or cartwheel: plan a smaller move.";

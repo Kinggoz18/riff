@@ -691,7 +691,7 @@ describe("plan handler", () => {
     });
     expect(prompts[0]).not.toContain("Track: 90 seconds");
     // The format's own short length sets the plan, not the bed's 90 seconds.
-    expect(prompts[0]).toContain("The film runs 20 seconds to 45 seconds in all, lines included: this kind of film is a short, and the brief states no length. That time is the limit. Films like this usually take 5 to 9 shots");
+    expect(prompts[0]).toContain("The film runs 20 to 45 seconds in all. That time is the limit: share it between the takes.");
     expect(prompts[0]).not.toContain("as many shots as the story needs");
     expect(prompts[0]).not.toContain("90 seconds");
   });
@@ -704,7 +704,7 @@ describe("plan handler", () => {
       const { shots, prompts } = await runPlan('A "day in my life" vlog of a houseplant influencer who takes fame very seriously.', async () => ({ format: format.id }) as never, twenty);
       const held = filmLength(format.id, "no length here");
       if (!held) { expect(shots.length, format.id).toBe(20); continue; }
-      expect(prompts[0], format.id).toContain(`usually take ${held.shots[0]} to ${held.shots[1]} shots`);
+      expect(prompts[0], format.id).toContain(format.craft ? `The film runs ${held.seconds[0]} to ${held.seconds[1]} seconds in all. That time is the limit` : `usually take ${held.shots[0]} to ${held.shots[1]} shots`);
       // The time is held, and as many of the shots as fit in it are kept: quick shots are a pace, not a fault.
       const total = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
       expect(total, format.id).toBeLessThanOrEqual(held.seconds[1]);

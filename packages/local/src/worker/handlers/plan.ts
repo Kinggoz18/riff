@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { arenaLine, CAST_SEEN_PROMPT, parseSeen, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, filmGenre, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { arenaLine, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { joinSpoken, withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -272,7 +272,9 @@ export function withPlannedCharacters(memory: import("@riff/core").ProjectMemory
 function shotSubjects(memory: import("@riff/core").ProjectMemory, uses: readonly ReferenceUse[], planned: PlannedShot): Array<{ castId: string; label: string; action: string }> {
   const said = [...(planned.cast ?? []), ...(planned.dialogue ?? []).map((row) => row.who)];
   const named = { has: (name: string) => said.some((row) => samePerson(row, name)) };
-  return memory.cast.filter((item) => item.kind !== "product" || showsProduct(planned.prompt, item.name)).filter((item) => {
+  // What a shot cut between angles shows is told in them: its own words may only say what it opens on.
+  const words = [planned.prompt, ...(planned.angles ?? []).map((angle) => angle.action)].join(" ");
+  return memory.cast.filter((item) => item.kind !== "product" || showsProduct(words, item.name)).filter((item) => {
     if (item.references.some((ref) => uses.some((use) => use.source.type === ref.source.type && use.source.id === ref.source.id))) return true;
     const where = presence(planned, item.name.trim());
     if (item.kind === "product") return named.has(item.name) || where !== "none";
@@ -294,7 +296,7 @@ function inFrameUses(planned: PlannedShot, uses: ReferenceUse[], cast: ReturnTyp
   });
 }
 
-/** A run of action as it was read: every line in one of its angles, and the angles filling its time. Any other shot as it is. */
+/** A shot cut between angles as it was read: every line in one of its angles, and the angles filling its time. Any other shot as it is. */
 function runTimed(shot: PlannedShot, timing: AngleTiming): PlannedShot {
   if (!shot.angles?.length) return shot;
   const angles: ShotAngle[] = withLinesPlaced(shot.angles, shot.dialogue);
@@ -302,7 +304,7 @@ function runTimed(shot: PlannedShot, timing: AngleTiming): PlannedShot {
 }
 
 /**
- * The light the writer gives the place of a fight, beside the attached picture of it. The picture's own line says what is there
+ * The light the writer gives the place of a shot cut between angles, beside the attached picture of it. The picture's own line says what is there
  * in a sentence ("a murky sky"); a script that says the sky is dark red was heard by the planner alone, and the sky of each
  * shot's picture was its own.
  */
@@ -321,12 +323,15 @@ function longestShot(limits: DurationLimits | null): number | null {
 /**
  * A spoken part longer than the longest clip is split across shots: the next part continues from the same shot (a continue
  * cut), with the same action, so the voice never runs over a different picture. Splits at sentence ends, then at clause
- * ends, never inside a clause: a thought is not cut in two. `pace` is the voice's own once one of its lines is made.
+ * ends, never inside a clause: a thought is not cut in two. `voice` is the voice's own pace once one of its lines is made. A
+ * shot cut between angles says its lines over them, at its kind's pace (`inAngles`), and is parted between its angles first.
  */
-export function splitLongLines(shots: readonly PlannedShot[], maxSec: number | null, pace?: number | null): PlannedShot[] {
+export function splitLongLines(shots: readonly PlannedShot[], maxSec: number | null, voice?: number | null, inAngles?: AngleTiming): PlannedShot[] {
   if (!maxSec) return [...shots];
   const out: PlannedShot[] = [];
-  for (const shot of shots) {
+  for (const shot of shots.flatMap((row) => (inAngles ? partedAngles(row, maxSec, inAngles) : [row]))) {
+    const run = inAngles && shot.angles?.length ? shot.angles : null, pace = run ? inAngles!.pace : voice;
+    if (run && runFits(withLinesPlaced(run, shot.dialogue), maxSec, inAngles!)) { out.push(shot); continue; }
     const lines = shot.dialogue?.length ? shot.dialogue : extractDialogue(shot.prompt).map((row) => ({ who: row.who || "Speaker", line: row.line }));
     if (speechSeconds(lines, pace) <= maxSec) { out.push(shot); continue; }
     type Said = { who: string; line: string; delivery?: string };
@@ -355,7 +360,7 @@ function parseMemoryOf(world: import("@riff/core").Project["world"]): import("@r
  * is timed in its own order, what is written before a line first; an idea's lines are planned over their shot's action.
  */
 function spokenLength(planned: PlannedShot, limits: DurationLimits | null, opts: LineTiming & { written: boolean; timed: boolean; angles: AngleTiming }): number {
-  // A run of action is as long as its angles, with its lines said inside them.
+  // A shot cut between angles is as long as they are, with its lines said inside them.
   if (planned.angles?.length) { const need = Math.max(planned.durationSec, anglesNeed(planned.angles, opts.angles)); return limits ? fitDurationToModel(need, limits) : need; }
   // A shot is also as long as its beats need: three actions in four seconds is what a model drops or freezes.
   const needed = Math.max(opts.written ? scriptLineSeconds(planned, opts) : 0, opts.timed ? 0 : speechSeconds(planned.dialogue ?? [], opts.pace), opts.timed ? 0 : beatSeconds(planned.beats, opts.beatSec));
@@ -363,12 +368,15 @@ function spokenLength(planned: PlannedShot, limits: DurationLimits | null, opts:
   return limits ? fitDurationToModel(needed, limits) : needed;
 }
 
-/** Lens, blocking and how the shot ends have no column of their own: they join the prompt, where the person can edit them. */
-function withDirections(planned: Pick<PlannedShot, "prompt" | "lens" | "blocking" | "motion" | "endState" | "openState" | "beats" | "angles" | "dialogue">, motionRoom?: number | null, pace?: number | null): string {
-  // A run of action is told angle by angle, each with its second and the lines said in it. It ends on the move, so no last view is written.
+/**
+ * Lens, blocking and how the shot ends have no column of their own: they join the prompt, where the person can edit them. `run`
+ * is the film's kind where it has a way of its own (`craftFor`), and the pace its lines are timed at.
+ */
+function withDirections(planned: Pick<PlannedShot, "prompt" | "lens" | "blocking" | "motion" | "endState" | "openState" | "beats" | "angles" | "dialogue">, motionRoom?: number | null, run: { craft: Craft | null; pace?: number | null } = { craft: null }): string {
+  // A shot cut between angles is told angle by angle, each with its second and the lines said in it. It ends on the move, so no last view is written.
   if (planned.angles?.length) {
     const words = withoutPlacedLines(planned.prompt, planned.dialogue ?? []);
-    return [words, planned.openState ? `Opens with: ${planned.openState.replace(/[.\s]+$/, "")}.` : "", `Motion: ${angleWords(planned.angles, planned.dialogue, planned.prompt, pace)}`].filter(Boolean).join(" ");
+    return [words, planned.openState ? `Opens with: ${planned.openState.replace(/[.\s]+$/, "")}.` : "", `Motion: ${angleWords(planned.angles, planned.dialogue, planned.prompt, run.pace, run.craft ? { wide: run.craft.firstFrame.wide, fast: run.craft.fast !== null } : {})}`].filter(Boolean).join(" ");
   }
   // The beats in order are the motion a clip is told.
   const motion = motionLine(planned.beats, planned.motion, motionRoom);
@@ -420,12 +428,12 @@ async function ownedAttachments(repository: Repository, ownerId: string, uses: r
  * on another, shots came out at lengths the second model does not make. Falls back to the Settings model when the route
  * cannot be read; no limits when that cannot be read either.
  */
-async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, references: readonly ReferenceUse[], filmModel: import("@riff/core").ModelOverride | null): Promise<(DurationLimits & { modelId: string; promptMax: number | null }) | null> {
+async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, references: readonly ReferenceUse[], filmModel: import("@riff/core").ModelOverride | null): Promise<(DurationLimits & { modelId: string; promptMax: number | null; framesOnly?: true }) | null> {
   try {
     const route = await routeShot({ settings: deps.settings, secrets: deps.secrets, repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, ownerId }, { startFrame: true, references, durationSec: 4, ...(filmModel ? { model: filmModel, framesShowCast: true } : {}) }, deps.clock);
     if (route.limits) {
-      const { min, max, durations, promptMax, modelId } = route.limits;
-      return min === null && max === null && durations.length === 0 && !promptMax ? null : { min, max, durations, modelId, promptMax };
+      const { min, max, durations, promptMax, modelId, framesOnly } = route.limits;
+      return min === null && max === null && durations.length === 0 && !promptMax ? null : { min, max, durations, modelId, promptMax, ...(framesOnly ? { framesOnly } : {}) };
     }
   } catch { /* the Settings model below */ }
   try {
@@ -433,7 +441,7 @@ async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, refer
     const model = await loadRoleModel(client, pick);
     const { output } = videoLimitsFromSchema(model.schema, pick.id);
     // A model that lists a prompt limit but no lengths still sizes the plan to its prompt.
-    return output.min === null && output.max === null && output.durations.length === 0 && !model.caps.promptMax ? null : { min: output.min, max: output.max, durations: output.durations, modelId: pick.id, promptMax: model.caps.promptMax ?? null };
+    return output.min === null && output.max === null && output.durations.length === 0 && !model.caps.promptMax ? null : { min: output.min, max: output.max, durations: output.durations, modelId: pick.id, promptMax: model.caps.promptMax ?? null, ...(model.caps.referenceImageMax === 0 ? { framesOnly: true as const } : {}) };
   } catch {
     return null;
   }
@@ -505,10 +513,10 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // A drawn, rendered or clay film is staged, timed and checked in its own terms (its style record says how).
     const stylePackId = project.world.memory?.look.stylePackId ?? null;
     const { beatSec } = styleProfile(stylePackId);
-    // The kind of story this is: the person's own choice, else a fight where the words plainly are one. A parody is comedy
-    // played straight, whatever happens in it, so an idea that asks for one is read as that first.
+    // The kind of film this is: what the person chose, else what the words plainly are (a creator's ad, a demo, a match, a
+    // chase, a fight). A parody is comedy played straight, whatever happens in it, so an idea that asks for one is read as that first.
     const parody = read.kind === "brief" && !payload.baseShots?.length ? briefGenre(payload.short) : null;
-    const genre = payload.genre ?? parody ?? filmGenre({ logline: payload.short });
+    const { format, genre } = filmKind({ format: payload.format, genre: payload.genre ?? parody, logline: payload.short });
     const blocks = read.kind === "text" ? read.blocks : null;
 
     const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();
@@ -525,8 +533,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const lookRoom = Math.max(0, Math.min(SCENE_DESCRIBE_MAX, deps.settings.getBudget().perJobCalls - 2));
     for (const [n, item] of sceneAttached.slice(0, lookRoom).entries()) {
       const id = item.use.source.id;
-      // Every picture and clip of a fight is told its place from this look, so one that fails is tried once more, as the look at its people is.
-      for (let tries = genreCraft(genre) ? 2 : 1; tries > 0 && !sceneNotes[id]; tries -= 1) try {
+      // Every picture and clip of a film cut between angles is told its place from this look, so one that fails is tried once more, as the look at its people is.
+      for (let tries = (planTemplate(format)?.craft ?? genreCraft(genre)) ? 2 : 1; tries > 0 && !sceneNotes[id]; tries -= 1) try {
         await mkdir(tmp, { recursive: true });
         const asset = await pictureAsset(deps.repository, job.ownerId, item.use.source);
         if (!asset) break;
@@ -607,34 +615,39 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       scene: [project.world.scene ? JSON.stringify(project.world.scene) : "", sceneLine(sceneSet)].filter(Boolean).join("\n"),
       known: [productNote, knownPeopleLine(project.world.memory)].filter(Boolean).join("\n"),
       // What an open idea leaves out is drawn by the app (seeded by the job), not left to the model's favourites.
-      variety: scenes !== null || blocks !== null || payload.baseShots?.length ? "" : varietyLine({ format: payload.format, seed: job.id, brief: payload.short, hasPresenter: Boolean(castLine(cast)) || Boolean(knownPeopleLine(project.world.memory)) }),
+      variety: scenes !== null || blocks !== null || payload.baseShots?.length ? "" : varietyLine({ format, seed: job.id, brief: payload.short, hasPresenter: Boolean(castLine(cast)) || Boolean(knownPeopleLine(project.world.memory)) }),
       track: payload.baseShots?.length ? "" : [trackLine(trackSec), track ? sectionsLine(track.sections) : ""].filter(Boolean).join("\n"),
     });
     // The story steps' own answers, once they are made: the shots are planned from them.
     const context: string[] = [];
     // Every plan learns the draft model's lengths: a script fits its timing to them, an idea is told them and clamped to them.
     const limits = payload.baseShots?.length ? null : await videoDurationLimits(deps, job.ownerId, payload.references, project.world.models?.clips ?? null);
-    // What the planner is told: the model's lengths, and how long the whole short runs when a track sets it.
     // The length the film is held to: what the brief states, else its format's own short length. A script, a track and a
     // re-plan of chosen shots set their own. An alternative with longer shots has fewer of them, not a longer film.
     // A script that gives none of its scenes a length, but states the film's ("About 30 seconds"), is held to that like an
     // idea is: its scenes are sized by what happens in them, inside the stated time where their action allows.
     const untimedScript = scenes !== null && scenes.every((scene) => scene.durationSec === null) && Boolean(statedLength(payload.short)?.seconds);
-    const film = (scenes === null || untimedScript) && blocks === null && !payload.baseShots?.length && !trackSec && !payload.replanIndices?.length ? filmLength(payload.format, payload.short) : null;
+    const film = (scenes === null || untimedScript) && blocks === null && !payload.baseShots?.length && !trackSec && !payload.replanIndices?.length ? filmLength(format, payload.short) : null;
     // What the finished plan is held to: that length, or the end of the track it is cut to.
     const held = film ?? (trackSec && !payload.replanIndices?.length ? trackLength(trackSec) : null);
-    const planLimits = limits || trackSec || film ? { ...(limits ?? { min: null, max: null }), ...(trackSec ? { targetSec: trackSec } : {}), ...(film ? { film } : {}) } : null;
     // An alternative made from a plan is made at lengths the model takes, so the list shows what will be rendered.
     const variantLimits = payload.baseShots?.length ? await videoDurationLimits(deps, job.ownerId, payload.references, project.world.models?.clips ?? null) : null;
     // How this kind is shot on this model, where it has a way of its own; null for every other film. A film cut to a track keeps the track's.
-    const craft: Craft | null = planTemplate(payload.format)?.sound === "track" ? null : craftFor({ genre, stylePackId, modelId: (limits ?? variantLimits)?.modelId ?? project.world.models?.clips?.id ?? parseRolePick(deps.settings.getModelRoles().videoPreview ?? "")?.id });
+    const clipModel = (limits ?? variantLimits)?.modelId ?? project.world.models?.clips?.id ?? parseRolePick(deps.settings.getModelRoles().videoPreview ?? "")?.id;
+    const craft: Craft | null = planTemplate(payload.format)?.sound === "track" ? null : craftFor({ format, genre, stylePackId, modelId: clipModel, longestSec: longestShot(limits ?? variantLimits) });
+    // What the planner is told: the model's lengths, and how long the whole short runs when a track sets it. An alternative keeps
+    // its plan's lengths and is told none, but how many angles one of its clips may hold is its model's all the same.
+    const planLimits = limits || trackSec || film ? { ...(limits ?? { min: null, max: null }), ...(trackSec ? { targetSec: trackSec } : {}), ...(film ? { film } : {}) } : craft && clipModel ? { min: null, max: null, modelId: clipModel } : null;
     const inAngles = angleTiming(craft, pace);
 
     // A film whose shots are cut between angles has to tell its people apart by sight, so each one's picture is looked at once and
     // what it shows is kept with them. The planner is told it, and so is the clip, in place of a name the video model never gets.
-    if (craft && !payload.mode && !payload.baseShots?.length && project.world.memory) {
+    // On a model that takes no pictures of people that holds for any film, unless their own words already tell them apart.
+    const pictured = (project.world.memory?.cast ?? []).filter((item) => item.kind !== "product" && item.references.length > 0 && !item.missing);
+    const nameless = Boolean(limits?.framesOnly) && seenLabels(pictured).size < pictured.length;
+    if ((craft || nameless) && !payload.mode && !payload.baseShots?.length && project.world.memory) {
       const memoryNow = project.world.memory;
-      const people = memoryNow.cast.filter((item) => item.kind !== "product" && item.references.length > 0 && !item.missing).slice(0, CAST_LOOK_MAX);
+      const people = pictured.slice(0, CAST_LOOK_MAX);
       // Looked at side by side, so each is told by what sets them apart from the others; again only when one of the pictures is new.
       // A look that fails is tried once more, on the same paid call where one was sent; after that they are told apart by the words alone.
       for (let tries = 0; tries < 2 && people.some((item) => memoryNow.cast.find((row) => row.id === item.id)?.seen?.of !== item.references[0]!.source.id); tries += 1) try {
@@ -665,7 +678,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         // Pictures that cannot be read are not a failed plan.
         if (signal.aborted || (error instanceof RiffError && error.code === "cancelled")) throw CANCELLED();
       } finally { await removeDir(tmp); }
-      const shown = seenLine(project.world.memory!.cast);
+      const shown = craft ? seenLine(project.world.memory!.cast) : "";
       if (shown) extras.push(shown);
     }
 
@@ -832,8 +845,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const split = opts.planner ? improvableWords(payload.short, shot?.spec?.sound?.dialogue) : { words: payload.short, rejoin: (text: string) => text };
       const kept = payload.short.length - split.words.length;
       const room = typeof opts.maxChars === "number" ? Math.max(120, opts.maxChars - kept - 1) : null;
-      // A shot cut between angles is a run of fast action, and its words are written as one.
-      const runCraft = shot?.spec?.angles?.length ? craftFor({ genre: "action", stylePackId, modelId: opts.modelId }) : null;
+      // A shot cut between angles is written as the kind of film it was planned as.
+      const runCraft = shotCraftOn(shot?.spec, { stylePackId, modelId: opts.modelId });
       const system = opts.shot
         ? improveShotSystem({ ...opts.shot, context: opts.context, modelId: opts.modelId, maxChars: room, craft: runCraft })
         : improveSystem(resolveProfile(opts.modelId), { ...opts, maxChars: room });
@@ -845,7 +858,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         if (answer.error === "unreadable") return { answer, again: "Previous output was unreadable. Return JSON only." };
         if (!shot || !answer.changed) return { answer, again: "" };
         const held = heldToShot(shot, split.words, answer.prompt, inShot, {
-          brief: project.world.script ? "" : project.world.logline ?? "", format: project.world.format, genre: project.world.genre, stylePackId, who: known, craft: runCraft,
+          brief: project.world.script ? "" : project.world.logline ?? "", format: plannedFormat(project.world.format, shot.spec), genre: project.world.genre, stylePackId, who: known, craft: runCraft,
           people: filmCast.map((item) => ({ name: item.name, look: item.description })), scene: project.world.scene, hasScene: true,
         });
         if (held.faults.length) return { answer: { prompt: split.words, changed: false, error: "unfit" }, again: `YOUR LAST ANSWER COULD NOT BE USED:\n${held.faults.map((fault) => `- ${fault}`).join("\n")}\nWrite the words again without that. Return JSON only.` };
@@ -912,11 +925,11 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       await beat({ checkpoint: { ...after, passes: { ...((after.passes as Record<string, string> | undefined) ?? {}), [name]: answer.text } } });
       return answer;
     }
-    const style = { format: payload.format, genre, tone: briefTone(payload.short), stylePackId, ...(payload.storyHelp ? { tell: true } : {}) };
+    const style = { format, genre, tone: briefTone(payload.short), stylePackId, ...(payload.storyHelp ? { tell: true } : {}) };
     let storyWorld: import("@riff/core").TreatmentWorld | null = null;
     if (useSteps && isIdea) {
       // The steps before the shots know the film they are for: its kind, its style, its length and what it already has.
-      const runs = Boolean(craft && craft.angles > 1);
+      const runs = craft && craft.angles > 1 ? craft : null;
       const about = { facts: filmFacts(style, planLimits), has: extras, drawn: !styleProfile(stylePackId).lensLooks, runs };
       const treatment = parseTreatment((await pass("treatment", treatmentPrompt(payload.short, about))).text);
       storyWorld = treatment?.world ?? null;
@@ -928,7 +941,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // A script keeps its own words whole: the fields added to its scenes get the room the model leaves after the longest scene.
     // Long text with no markers keeps the smallest field sizes.
     const shotRoom = scenes || blocks ? null : shotPromptRoom(limits?.promptMax, limits?.modelId);
-    const fieldSizes = scenes ? scriptFieldRoom(shotPromptRoom(limits?.promptMax, limits?.modelId), Math.max(0, ...scenes.map((scene) => scene.text.length))) : planFieldRoom(shotRoom);
+    const sized = scenes ? scriptFieldRoom(shotPromptRoom(limits?.promptMax, limits?.modelId), Math.max(0, ...scenes.map((scene) => scene.text.length))) : planFieldRoom(shotRoom);
+    const fieldSizes = craft ? runFieldRoom(sized, shotPromptRoom(limits?.promptMax, limits?.modelId), craft.angles) : sized;
     const ask = { ...style, limits: planLimits, sizes: fieldSizes, pace, ...(read.kind === "script" ? { note: read.note } : {}) };
     const shotsPrompt = (repair: boolean) => scenes ? scriptPlanPrompt(scenes, extras, cameras, repair, ask) : blocks ? textPlanPrompt(blocks, extras, cameras, repair, ask) : (repair ? repairPlanPrompt : firstPlanPrompt)(payload.short, cameras, planLimits, style, [...extras, ...context]);
     const firstPrompt = shotsPrompt(false);
@@ -994,7 +1008,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const fields = fieldSizes;
       const places = "error" in reply ? [] : reply.places ?? [];
       let direction = {
-        brief: isIdea ? payload.short : "", format: payload.format, genre, stylePackId, keepWords: !isIdea, keepLengths: Boolean(trackSec || track), limits, pace, craft,
+        brief: isIdea ? payload.short : "", format, genre, stylePackId, keepWords: !isIdea, keepLengths: Boolean(trackSec || track), limits, pace, craft,
         hasScene: Boolean(project.world.scene) || sceneSet.length > 0 || places.length >= 2 || Boolean("scene" in parsed && parsed.scene) || !isIdea,
         // Where everyone stands: the planner's layout, and the shared scene whose props line carries the fixed layout.
         layout: "error" in reply ? undefined : reply.layout,
@@ -1048,7 +1062,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const linesLeft = deps.settings.getBudget().perJobCalls - await deps.ledger.openCount({ jobId: job.id, kind: "call" });
       if (film && isIdea && timed.over > 0 && linesLeft >= 1 && timed.shots.some((shot) => shot.dialogue?.length)) {
         try {
-          const budget = lineBudget(timed.shots, film, { pace: pace ?? SPEECH_PACE_FALLBACK, silentNeed: () => fit(limits?.min ?? 2) });
+          const budget = lineBudget(timed.shots, film, { pace: pace ?? (craft?.fast ? null : inAngles.pace) ?? SPEECH_PACE_FALLBACK, silentNeed: () => fit(limits?.min ?? 2) });
           const asked = await pass("lines", shorterLinesPrompt(timed.shots, budget, film));
           if (asked.paid) lastPaid = asked.paid;
           const shorter = withShorterLines(timed.shots, asked.text);
@@ -1068,7 +1082,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // A new opening is a shot of its own, with its own actions and lines; every other shot is the plan's, lines and all.
     const newOpening = payload.variant?.setting === "hook" ? parsed.shots[0] : undefined;
     const alternative = payload.baseShots?.length ? payload.baseShots.flatMap((base, index): Array<{ shot: PlannedShot; base?: typeof base }> => (index === 0 && newOpening
-      ? splitLongLines([{ ...newOpening, durationSec: madeLength(newOpening.durationSec), cut: base.cut, references: base.references }], longestShot(variantLimits), pace).map((shot) => ({ shot }))
+      ? splitLongLines([{ ...newOpening, durationSec: madeLength(newOpening.durationSec), cut: base.cut, references: base.references }], longestShot(variantLimits), pace, inAngles).map((shot) => ({ shot }))
       : [{ base, shot: {
         prompt: base.prompt, durationSec: payload.variant?.setting === "length" ? madeLength(Math.max(1, Number(payload.variant.value) || base.durationSec)) : base.durationSec,
         cameraPreset: base.cameraPresetId, mood: base.mood, lighting: base.lighting, cut: base.cut, references: base.references,
@@ -1078,10 +1092,10 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // keep the scene it came from, and its note stays on the first. A re-plan of chosen shots keeps their number.
     const written = fromScript ?? fromText;
     const shared = written ? parsed.shots.flatMap((shot, at) => {
-      const rows = payload.replanIndices?.length ? [shot] : splitLongLines([shot], longestShot(limits), pace ?? CLIP_VOICE_PACE);
+      const rows = payload.replanIndices?.length ? [shot] : splitLongLines([shot], longestShot(limits), pace ?? CLIP_VOICE_PACE, inAngles);
       return rows.map((part, n) => ({ at, first: n === 0, shot: rows.length > 1 ? { ...part, durationSec: spokenLength({ ...part, durationSec: limits?.min ?? 2 }, limits, { written: true, timed: true, ...lineTiming }) } : part }));
     }) : [];
-    const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : written ? shared.map((row) => row.shot) : splitLongLines(parsed.shots, longestShot(limits), pace);
+    const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : written ? shared.map((row) => row.shot) : splitLongLines(parsed.shots, longestShot(limits), pace, inAngles);
     // A short that moves between places gives each shot its own setting instead of one place for all.
     const planPlaces = payload.baseShots?.length || "error" in reply ? [] : reply.places ?? [];
     // A music video cuts on the beat of its track: each shot is made at a length the model takes and trimmed to a beat.
@@ -1224,7 +1238,11 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const from = shared[i];
       const source = written && from ? written.sceneOf[from.at] : undefined;
       const asked = fromScript && source !== undefined ? scenes?.[source]?.durationSec ?? null : null;
-      const madeSec = cuts?.[i]?.durationSec ?? spokenLength({ ...planned, dialogue }, limits ?? variantLimits, { written: Boolean(written), timed: asked !== null, ...lineTiming });
+      // A shot an alternative takes over as it is has its angles in its words, timed already. Only a new length is held to what they need.
+      const cutBefore = alternative?.[i]?.base?.spec?.angles;
+      const madeSec = cuts?.[i]?.durationSec ?? (cutBefore?.length
+        ? (payload.variant?.setting === "length" ? madeLength(Math.max(planned.durationSec, anglesNeed(withLinesPlaced(cutBefore, dialogue), inAngles))) : planned.durationSec)
+        : spokenLength({ ...planned, dialogue }, limits ?? variantLimits, { written: Boolean(written), timed: asked !== null, ...lineTiming }));
       const sceneNote = !fromScript || !from?.first ? null
         // The review may have given a scene more to do before its line than it was timed for: the note says the time it has now.
         : asked !== null && madeSec > planned.durationSec && fromScript.sceneOf.filter((at) => at === source).length === 1 ? lineTimeNote(asked, madeSec) : fromScript.notes[from.at];
@@ -1239,7 +1257,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         index,
         title: `Shot ${kept + i + 1}`,
         // The cast sentence takes its own line so a shot's "Ends with:" line, which the next shot continues from, stays clean.
-        prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, inAngles.pace), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run)].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
+        prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, { craft, pace: inAngles.pace }), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run)].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
         // A shot with lines lasts at least as long as they take to say, at a length the model makes.
         durationSec: madeSec,
         cameraPresetId: cameraPreset,
@@ -1250,7 +1268,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         lighting: planned.lighting,
         framing: planned.framing ?? "",
         // A shot carried from the plan an alternative was made from keeps what that plan says of it.
-        spec: alternative?.[i]?.base?.spec ?? { ...plannedChecks(planned), ...(planned.purpose ? { purpose: planned.purpose } : {}), subjects, camera: { motion: planned.cameraMotion ?? "static", lens: planned.lens, viewpoint: planned.viewpoint, ...(cameraPreset ? { presetId: cameraPreset } : {}) }, ...(dialogue.length || planned.sound ? { sound: { ...(dialogue.length ? { dialogue } : {}), ...(planned.sound ? { sfx: [planned.sound] } : {}) } } : {}), ...(place ? { setting: settingWithPlace(place.setting, place), ...(place.lighting ? { light: place.lighting } : {}) } : at.index === null && placed[i] ? { setting: settingWithPlace(placed[i]!.setting, placed[i]!) } : at.index === null && planned.location?.trim() ? { setting: planned.location.trim() } : {}) },
+        spec: alternative?.[i]?.base?.spec ?? { ...plannedChecks(planned), ...(craft && planned.angles?.length ? { craft: craft.id } : {}), ...(planned.purpose ? { purpose: planned.purpose } : {}), subjects, camera: { motion: planned.cameraMotion ?? "static", lens: planned.lens, viewpoint: planned.viewpoint, ...(cameraPreset ? { presetId: cameraPreset } : {}) }, ...(dialogue.length || planned.sound ? { sound: { ...(dialogue.length ? { dialogue } : {}), ...(planned.sound ? { sfx: [planned.sound] } : {}) } } : {}), ...(place ? { setting: settingWithPlace(place.setting, place), ...(place.lighting ? { light: place.lighting } : {}) } : at.index === null && placed[i] ? { setting: settingWithPlace(placed[i]!.setting, placed[i]!) } : at.index === null && planned.location?.trim() ? { setting: planned.location.trim() } : {}) },
         cut,
         references: uses,
         latestGenerationId: null,

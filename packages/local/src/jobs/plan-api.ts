@@ -4,6 +4,7 @@ import { anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
+  SELF_FILMED_FRAMING_STILL,
   isAspectRatio,
   isBlockedShot,
   sentStartPicture,
@@ -381,11 +382,12 @@ export function sequenceForShot(shot: Shot, prior?: SequenceContext, scene?: imp
   return prior ?? { ...(scene ? { scene } : {}), references: [...shot.references], stylePresetId: shot.stylePresetId ?? projectStyle ?? null, mood: shot.mood, lighting: shot.lighting, seedPolicy: "fixed", seed: Math.abs(systemClock.now()) % 2_147_483_647 };
 }
 export function shotWithContext(shot: Shot, context: SequenceContext, format?: string | null): string {
-  // The angles of a run are told by the second, and the shot may have been given another length since.
+  // The angles of a shot are told by the second, and it may have been given another length since.
   if (shot.spec?.angles?.length) shot = { ...shot, prompt: runToSend(shot.prompt, shot.durationSec) };
   // A self-filmed format leads with how the camera frames, so the model reads it before anything else. A product or
-  // detail shot, and a shot drawn from a layout, keep their own framing.
-  const selfFilmed = selfFilmedFormat(format) && !shot.spec?.blocking && shot.framing !== "insert" && shot.framing !== "product" && !shot.prompt.includes(SELF_FILMED_FRAMING) ? SELF_FILMED_FRAMING : "";
+  // detail shot, and a shot drawn from a layout, keep their own framing, and a shot cut between angles has one in each of them.
+  const held = shot.cameraPresetId === "static" ? SELF_FILMED_FRAMING_STILL : SELF_FILMED_FRAMING;
+  const selfFilmed = selfFilmedFormat(format) && !shot.spec?.blocking && !shot.spec?.angles?.length && shot.framing !== "insert" && shot.framing !== "product" && !shot.prompt.includes(SELF_FILMED_FRAMING) ? held : "";
   // A shot set in one of several places carries its own setting and light instead of the sequence's one place.
   const own = shot.spec?.setting?.trim();
   if (own) context = { ...context, ...(context.scene ? { scene: { ...context.scene, setting: own, lighting: shot.spec?.light?.trim() || context.scene.lighting } } : { scene: { setting: own, lighting: shot.spec?.light?.trim() ?? "", props: "", colours: "", camera: "" } }) };
@@ -406,7 +408,7 @@ export function sentSpec(shot: Shot, aspect: import("@riff/core").AspectRatio): 
   const spec = (shot.spec ?? {}) as Record<string, unknown>;
   const camera = { ...((spec.camera as Record<string, unknown> | undefined) ?? { motion: "static" }) };
   if (shot.cameraPresetId) camera.presetId = shot.cameraPresetId; else delete camera.presetId;
-  // A run of action is made from the list of angles in its words, and checked against that list, whoever wrote it last.
+  // A shot cut between angles is made from the list of them in its words, and checked against that list, whoever wrote it last.
   const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue) : null;
   return { ...spec, camera, ...(angles ? { angles } : {}), durationSec: shot.durationSec, aspect };
 }

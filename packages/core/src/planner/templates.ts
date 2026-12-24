@@ -1,6 +1,8 @@
 import type { AspectRatio } from "../types.js";
 import { spokenWords } from "../harness/spoken.js";
+import type { GenreCraft } from "./genres.js";
 import { suitedTo, type FormatMedia, type MediaMix } from "./media.js";
+import { DEMO_CRAFT, INFLUENCER_CRAFT, UGC_CRAFT } from "./selling-crafts.js";
 
 export * from "./media.js";
 
@@ -37,6 +39,13 @@ export type PlanTemplate = {
    * explainer is its own kind of film, and one asked to be a thriller as well is pulled two ways.
    */
   story: boolean;
+  /**
+   * How a film of this format is shot, cut, spoken and checked, where it has a way of its own (`GenreCraft`). It is the format's
+   * and not the genre's: a creator's ad for boxing gloves is a creator's ad. Absent: its genre says, or each step does what it does for all.
+   */
+  craft?: GenreCraft;
+  /** Its words may also say what kind of footage it is, sport or a chase (`filmKind`). A story may be either; a film cut to a track or made of brought photos is shot as its own rules say. */
+  anyKind?: true;
   talking: FormatTalking;
   sound: FormatMusic;
   /** Planner instructions for this format, sent with the brief. Written for live action. */
@@ -70,7 +79,7 @@ const SCRIPT_SPEAKERS = "A line the script gives to a narrator is heard and not 
 
 export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
   {
-    id: "ugc-ad", label: "UGC ad", aspect: "9:16", shots: 5, seconds: [15, 35], needs: ["product", "presenter"], moves: false, story: false, talking: "lines", sound: "bed", captions: false, endCard: true,
+    id: "ugc-ad", label: "UGC ad", aspect: "9:16", shots: 5, seconds: [15, 35], needs: ["product", "presenter"], moves: false, story: false, craft: UGC_CRAFT, talking: "lines", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 1, picture: 3, pictures: 5 }, pictures: "product", clips: null },
     idea: "A short phone-shot ad: a creator shows the product in real life, says what they like about it, and ends on a clear line.",
     otherOpening: "Open on the product already at work, with the first words over it, before the presenter's face is seen.",
@@ -78,7 +87,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: UGC ad. Vertical handheld footage, self-filmed at arm's length, natural light. The first shot is the hook and lands within 2 seconds. One presenter talks straight to camera holding or using the product in most shots, and is heard in most of them. Keep the product exactly as pictured, never redesign it. End on one clear line with the product in frame. Describe the camera only by its framing, distance and movement: whatever films the short is never in the picture.",
   },
   {
-    id: "influencer", label: "Influencer", aspect: "9:16", shots: 6, seconds: [20, 45], needs: ["presenter"], moves: true, story: false, talking: "lines", sound: "bed", captions: false, endCard: false,
+    id: "influencer", label: "Influencer", aspect: "9:16", shots: 6, seconds: [20, 45], needs: ["presenter"], moves: true, story: false, craft: INFLUENCER_CRAFT, talking: "lines", sound: "bed", captions: false, endCard: false,
     media: { suits: { none: 2, picture: 5, pictures: 6 }, pictures: "cast", clips: null },
     idea: "A day-in-the-life clip: the influencer walks and talks through their routine, with quick cuts between places.",
     otherOpening: "Open in the middle of the day's best moment, mid-sentence, then go back to how it began.",
@@ -103,7 +112,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: Music video. A performer in a few striking places, performance shots between story moments. No spoken lines: the track is the only sound. Plan shots that fill the track's length, cutting on the beat, and end on a held final image.",
   },
   {
-    id: "product-demo", label: "Product demo", aspect: "16:9", shots: 5, seconds: [20, 45], needs: ["product"], moves: false, story: false, talking: "narration", sound: "bed", captions: false, endCard: true,
+    id: "product-demo", label: "Product demo", aspect: "16:9", shots: 5, seconds: [20, 45], needs: ["product"], moves: false, story: false, craft: DEMO_CRAFT, talking: "narration", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 5, picture: 2, pictures: 4 }, pictures: "product", clips: null },
     idea: "A product demo: show the item, then each feature in use, then the item again with its name.",
     otherOpening: "Open close on the most surprising feature in use, then show the whole product.",
@@ -111,7 +120,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: Product demo. Open on the product as the hero, then one shot per feature in use, then the product again. Keep the product exactly as pictured in every shot, never redesign it. A narrator is heard and not seen: put each shot's narration in dialogue with who set to Narrator.",
   },
   {
-    id: "short-story", label: "Short story", aspect: "16:9", shots: 6, seconds: [30, 75], needs: [], moves: true, story: true, talking: "lines", sound: "bed", captions: false, endCard: false,
+    id: "short-story", label: "Short story", aspect: "16:9", shots: 6, seconds: [30, 75], needs: [], moves: true, story: true, anyKind: true, talking: "lines", sound: "bed", captions: false, endCard: false,
     media: { suits: { none: 6, picture: 4, pictures: 2 }, pictures: "cast", clips: null },
     idea: "A short story with a beginning, a turning point and an end, told through one character in one place.",
     otherOpening: "Open in the middle of what goes wrong, with nothing explained yet, then let the story catch up.",
@@ -200,6 +209,8 @@ export function selfFilmedFormat(id: string | null | undefined): boolean {
 
 /** How a self-filmed shot is framed. It leads the words of each shot, and says how the camera frames, never what films it. */
 export const SELF_FILMED_FRAMING = "Handheld at arm's length, slightly off level, the holding arm at the frame's edge.";
+/** The same for a shot whose camera is picked to hold still: told both, a clip was asked to sway and to stand still in one breath. */
+export const SELF_FILMED_FRAMING_STILL = SELF_FILMED_FRAMING.replace("Handheld at", "Framed at");
 
 /** What a self-filmed still looks like, so it reads as footage and not as an advert. */
 export const SELF_FILMED_STILL_LINES = [

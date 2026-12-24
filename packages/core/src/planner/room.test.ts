@@ -4,7 +4,7 @@ import { LOOK_PRESETS } from "../looks/presets.js";
 import { layoutClause, MOTION_LINE, resolveProfile } from "../harness/profiles/index.js";
 import { VIDEO_PROMPT_MAX } from "../jobs/limits.js";
 import { parsePlan, plannerSystem } from "./parse.js";
-import { PLAN_FIELD_FLOORS, planFieldRoom, shotPromptReserve, shotPromptRoom, SHOT_ROOM_FLOOR } from "./room.js";
+import { PLAN_FIELD_FLOORS, planFieldRoom, runFieldRoom, shotPromptReserve, shotPromptRoom, SHOT_ROOM_FLOOR } from "./room.js";
 
 // A family that takes a layout clip, and one id no family matches.
 const LAYOUT_MODEL = "minimax/h3-max/3d-to-video";
@@ -89,5 +89,17 @@ describe("the planner hears the model-sized room", () => {
     filled(plain.shots[0]!.motion!, PLAN_FIELD_FLOORS.motion);
     filled(plain.shots[0]!.blocking!, PLAN_FIELD_FLOORS.blocking);
     expect(wide.shots[0]!.motion!.length).toBeGreaterThan(plain.shots[0]!.motion!.length);
+  });
+});
+
+describe("the sizes of a shot told angle by angle", () => {
+  it("leave the angles room on a model with a short prompt, and change nothing where there is room for pages", () => {
+    const short = shotPromptRoom(2_500, "fal-ai/kling-video/o3/standard/reference-to-video"), sized = planFieldRoom(short), run = runFieldRoom(sized, short, 6);
+    expect(run.words!).toBeLessThan(sized.words!);
+    // Six angles, each with its clock and its camera, the words and the first frame fit in the room together.
+    expect(run.words! + run.blocking + 6 * (run.beat + 80)).toBeLessThanOrEqual(short);
+    const long = shotPromptRoom(52_000, "kwaivgi/kling-v4.5-preview");
+    expect(runFieldRoom(planFieldRoom(long), long, 9)).toEqual(planFieldRoom(long));
+    expect(runFieldRoom(planFieldRoom(null), null, 9)).toEqual(planFieldRoom(null));
   });
 });

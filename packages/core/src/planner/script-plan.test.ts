@@ -55,6 +55,24 @@ describe("script planning", () => {
     expect(merged.shots[1]!.motion).toBeUndefined();
   });
 
+  it("a line its writer gave nobody is whoever's the planner says, and quoted words nobody says stay words", () => {
+    const own = readScript('Scene 1 (4s): Selfie, in the car. "Okay stop scrolling."\nScene 2 (4s): The sign over the door reads "OPEN". "This one. Two sprays."');
+    if (own.kind !== "script") throw new Error("not a script");
+    const said = (line: string, who = "Mara") => ({ who, line, delivery: "quick" });
+    const { shots } = mergeScriptPlan(own.scenes, [reply({ from: { scene: 1, parts: [1] }, dialogue: [said("Okay stop scrolling.")] }), reply({ from: { scene: 2, parts: [1] }, dialogue: [said("This one. Two sprays.")] })], null);
+    expect(shots.map((shot) => shot.dialogue)).toEqual([[said("Okay stop scrolling.")], [said("This one. Two sprays.")]]);
+    expect(shots[1]!.prompt).toContain('reads "OPEN"');
+    // With nobody named by either, it stays as the writer has it.
+    expect(mergeScriptPlan(own.scenes, [reply(), reply()], null).shots[0]).not.toHaveProperty("dialogue");
+    // Given back sentence by sentence it is one line still, and one the planner passed over is said all the same. A sign is not.
+    const both = readScript('Scene 1 (8s): She sprays. "Two sprays, flip it over, scrunch it. That is the whole routine, I promise."\nShe laughs at the sign that reads "OPEN". "Link is down there."\nScene 2 (2s): She waves.');
+    if (both.kind !== "script") throw new Error("not a script");
+    expect(mergeScriptPlan(both.scenes.slice(0, 1), [reply({ from: { scene: 1, parts: [1, 2, 3] }, dialogue: [said("Two sprays, flip it over, scrunch it."), said("That is the whole routine, I promise.")] })], null).shots.flatMap((shot) => shot.dialogue ?? [])).toEqual([said("Two sprays, flip it over, scrunch it. That is the whole routine, I promise."), { who: "Mara", line: "Link is down there." }]);
+    // A take of a creator's video puts each line in an angle, and its one person says it.
+    const angles = [{ sec: 2, action: "She holds the bottle up", says: ["Okay stop scrolling."] }, { sec: 2, action: "She twists the cap" }];
+    expect(mergeScriptPlan(own.scenes.slice(0, 1), [reply({ from: { scene: 1, parts: [1] }, cast: ["Mara"], angles })], null).shots[0]).toMatchObject({ dialogue: [{ who: "Mara", line: "Okay stop scrolling." }], angles: [{ says: ["Okay stop scrolling."] }, {}] });
+  });
+
   it("a missing reply still gives one shot per scene", () => {
     const merged = mergeScriptPlan(scenes, [], null);
     expect(merged.shots).toHaveLength(2);
@@ -183,6 +201,12 @@ describe("script planning", () => {
       const filmed = mergeTextPlan(blocks, [at(1, { visual: "A fisher in a yellow coat unties a small boat at a grey harbour at dawn." }), at(3)]);
       expect(filmed.shots[0]!.prompt).toBe("A fisher in a yellow coat unties a small boat at a grey harbour at dawn.\nDawn on the harbour.\n\nA fisher unties a boat.");
       expect(filmed.shots[1]!.prompt).toBe("The boat leaves.\n\nGulls follow it.\n\nFog closes in.");
+    });
+    it("a shot cut between angles knows whose each of the writer's lines is, so it is said in one of them", () => {
+      const own = ["She climbs the wall.", 'MARA: "Late again."', "The guard turns.", "She drops behind him."];
+      const angles = [{ sec: 1, action: "Mara climbs", says: ["Late again."] }, { sec: 1, action: "The guard turns" }];
+      expect(mergeTextPlan(own, [reply({ paragraph: 1, angles })]).shots[0]).toMatchObject({ dialogue: [{ who: "MARA", line: "Late again." }], angles: [{ says: ["Late again."] }, {}] });
+      expect(mergeTextPlan(own, [reply({ paragraph: 1 })]).shots[0]).not.toHaveProperty("dialogue");
     });
     it("an unusable reply groups the paragraphs evenly and loses none", () => {
       for (const reply of [[], [at(undefined)], [at(2), at(3)], [at(1), at(1)], [at(1), at(9)]]) {

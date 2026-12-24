@@ -5,7 +5,8 @@ import { quotedIn, scriptedLine } from "./dialogue.js";
 import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
-import { voiceWordsFor } from "./voice-words.js";
+import { voiceWordsFor, withoutPace } from "./voice-words.js";
+import { shotCraft } from "../planner/craft.js";
 import { plannedLook } from "../planner/filmed-by.js";
 import { placeOnly } from "../planner/picture-rules.js";
 import { namedCast, type ProjectMemory } from "./memory.js";
@@ -265,17 +266,19 @@ export function compileShot(input: CompileInput): CompileResult {
   let longer = 0;
   // Quoted speech is often drawn as captions by a model that makes sound; the negative field keeps them out of the picture.
   const speechAvoid: string[] = [];
-  if (spec.sound?.dialogue?.length) {
+  const lines = spec.angles?.length ? linesNow(text, spec.sound?.dialogue ?? []) : spec.sound?.dialogue ?? [];
+  if (lines.length) {
     if (profile.nativeAudio) {
       // Whose voice it is rides with each speaker's first line in the shot, in the same words in every shot.
       const voiced = new Set<string>();
-      const written = text.length;
-      for (const d of spec.sound.dialogue) {
+      const written = text.length, ownTalk = Boolean(shotCraft(spec)?.delivery);
+      for (const d of lines) {
         // A script sets a line its own way ("JUNO: Leave it alone."). It is sent as every other line is, in its own place, with
         // whose voice it is and how it is said: left as the script has it, the model was told neither.
         const set = scriptedLine(text, d.line);
         const key = d.who.trim().toLowerCase();
-        const words = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, spec.sound.dialogue.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line));
+        const drawn = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, lines.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line));
+        const words = ownTalk ? withoutPace(drawn) : drawn;
         voiced.add(key);
         const voice = words ? ` (${words})` : "";
         // A narrator is heard, not seen: said as a voice off screen, or a model that makes sound draws someone talking to camera.
@@ -296,16 +299,18 @@ export function compileShot(input: CompileInput): CompileResult {
       speechAvoid.push("subtitles", "captions");
     } else {
       // A script's own lines leave the words: a model that does not speak would draw them.
-      for (const d of spec.sound.dialogue) { const set = scriptedLine(text, d.line); if (set) text = `${text.slice(0, set.at)}${text.slice(set.at + set.length)}`.replace(/[ \t]{2,}/g, " ").replace(/\n{2,}/g, "\n").trim(); }
+      for (const d of lines) { const set = scriptedLine(text, d.line); if (set) text = `${text.slice(0, set.at)}${text.slice(set.at + set.length)}`.replace(/[ \t]{2,}/g, " ").replace(/\n{2,}/g, "\n").trim(); }
+      // And so does what is said of a voice nobody hears.
+      if (spec.angles?.length) text = text.replace(/ The voice carries on over the next (?:\d+ )?angles?\./g, "");
       // The voice is added later and lip synced, so the picture still needs the speaker talking, not standing silent.
-      const speakers = [...new Set(spec.sound.dialogue.map((d) => d.who.trim()).filter((who) => who && !/^(?:narrator|speaker|voice ?over|vo)$/i.test(who)))];
+      const speakers = [...new Set(lines.map((d) => d.who.trim()).filter((who) => who && !/^(?:narrator|speaker|voice ?over|vo)$/i.test(who)))];
       // A still has no voice to sync, so it gets no talking cue.
       if (!input.still && speakers.length && !/\b(?:says?|said|speaks?|talks?|tells?|asks?|answers?|replies|whispers?|shouts?)\b/i.test(text)) {
         // The voice is made apart from the clip, so the clip is told how the line is said: the body then acts the delivery.
-        const how = [...new Set(spec.sound.dialogue.filter((d) => !/^(?:narrator|speaker|voice ?over|vo)$/i.test(d.who.trim())).map((d) => safeDelivery(d.delivery)).filter(Boolean))].join("; ");
+        const how = [...new Set(lines.filter((d) => !/^(?:narrator|speaker|voice ?over|vo)$/i.test(d.who.trim())).map((d) => safeDelivery(d.delivery)).filter(Boolean))].join("; ");
         candidates.push({ id: "speaking", text: `${speakers.join(" and ")} ${speakers.length > 1 ? "talk" : "talks"}, mouth moving with the words${how ? `, ${how}` : ""}.`, reason: "Who is talking, for the lip sync" });
       }
-      for (const d of spec.sound.dialogue) base.voiceLines.push({ who: d.who, line: d.line });
+      for (const d of lines) base.voiceLines.push({ who: d.who, line: d.line });
       base.notes.push("This model makes no sound, so the spoken lines go to the Voice track instead of the picture.");
     }
   }

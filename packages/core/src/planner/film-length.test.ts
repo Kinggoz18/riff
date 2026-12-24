@@ -6,6 +6,12 @@ import { PLAN_TEMPLATES } from "./templates.js";
 const BRIEF = 'A "day in my life" vlog of a houseplant influencer who takes fame very seriously.';
 const shots = (n: number, sec: number) => Array.from({ length: n }, (_v, i) => ({ id: i, durationSec: sec }));
 
+it("a length on a labelled row is the film's, whatever the label is called, and one that somebody says is not", () => {
+  for (const row of ["TOTAL RUNTIME: 30 seconds", "RUNNING TIME: 30 seconds", "TRT: 30 seconds", "VIDEO LENGTH: 30 seconds", "LOGLINE: A 30 second film about a widow who finds a box of letters.", "IDEA: 30 seconds, one room."]) expect(statedLength(`THE BOX\n${row}\n\nA widow finds a box of letters.`), row).toEqual({ seconds: 30 });
+  expect(statedLength("SHOT COUNT: 5 shots")).toEqual({ shots: 5 });
+  expect(statedLength("COACH: Ninety seconds. That's all I need from you.")).toBeNull();
+});
+
 describe("a film with no stated length is planned to its format's own short length", () => {
   it("reads a length the brief states, and none where it states none", () => {
     expect(statedLength(BRIEF)).toBeNull();
@@ -18,6 +24,11 @@ describe("a film with no stated length is planned to its format's own short leng
     expect(statedLength("She wakes at 5:30 AM and swims")).toBeNull();
     expect(statedLength('He says "give me 30 seconds" and leaves')).toBeNull();
     expect(statedLength("A woman in her 50s waters 12 plants")).toBeNull();
+    // A script says who speaks before a colon, with or without quotation marks; its own notes say how long it is.
+    expect(statedLength("KITCHEN. She pours coffee.\nZEE: If anyone asks, this took five minutes.")).toBeNull();
+    expect(statedLength("INT. TUNNEL - NIGHT\nCOACH (O.S.): Ninety seconds. That's all I need.")).toBeNull();
+    expect(statedLength("LENGTH: 25 seconds\nZEE: This took five minutes.")).toEqual({ seconds: 25 });
+    expect(statedLength("RUNTIME: 90 seconds\nEXT. GATE - DUSK")).toEqual({ seconds: 90 });
   });
   it("every format has a short length, and the planner is told it when the brief states none", () => {
     for (const format of PLAN_TEMPLATES) {
@@ -26,8 +37,10 @@ describe("a film with no stated length is planned to its format's own short leng
       expect(length, format.id).toMatchObject({ from: "format", shots: [format.shots - 1, format.shots + 3] });
       expect(length!.seconds[1], format.id).toBeLessThanOrEqual(90);
       const told = plannerSystem(["static"], { limits: { min: 3, max: 15, film: length }, format: format.id });
-      expect(told, format.id).toContain(lengthLine(length!).trim());
       expect(told, format.id).not.toContain("as many shots as the story needs");
+      // A kind whose shots are cut between angles is held to the time, and shares it between them.
+      if (format.craft) { expect(told, format.id).toContain(`The film runs ${length!.seconds[0]} to ${length!.seconds[1]} seconds in all. That time is the limit: share it between the ${format.craft.noun[1]}.`); continue; }
+      expect(told, format.id).toContain(lengthLine(length!).trim());
       // The count is a pace to plan by; the time is what is held.
       expect(told, format.id).toMatch(/That time is the limit\. Films like this usually take \d+ to \d+ shots; take more when the action is quick/);
     }

@@ -60,7 +60,7 @@ function firstObject(text: string): Record<string, unknown> | null {
 const str = (v: unknown, max: number) => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), max) : "");
 
 /** What a step before the storyboard knows of its film: what it is held to (`filmFacts`), and what it already has. */
-export type StepFilm = { facts?: readonly string[]; has?: readonly string[]; /** Its style sets how a picture is finished, so its look is only colours and light. */ drawn?: boolean; /** Its shots are runs of action cut between angles, each holding several beats. */ runs?: boolean };
+export type StepFilm = { facts?: readonly string[]; has?: readonly string[]; /** Its style sets how a picture is finished, so its look is only colours and light. */ drawn?: boolean; /** How a kind with a way of its own is shot (`craftFor`), where one of its shots is cut between angles and holds several beats. */ runs?: Pick<Craft, "noun" | "shot" | "sharesTime"> | null };
 const filmBlocks = (brief: string, film: StepFilm) =>
   [...(film.facts?.length ? [`THIS FILM\n${film.facts.map((fact) => `- ${fact}`).join("\n")}`] : []), ...hasBlock(film.has ?? []), briefBlock(brief)].join("\n\n");
 
@@ -86,7 +86,7 @@ export function parseTreatment(text: string): Treatment | null {
 
 /** `moments` is how many the film has room to show (`momentsIn`). */
 export function beatsPrompt(brief: string, t: Treatment, film: StepFilm = {}, moments: readonly [number, number] | null = null): string {
-  const room = moments ? ` ${film.runs ? "Its shots are runs of action that hold several beats each, and" : "Most beats get one shot of their own, so"} a film of this length has room for ${moments[0] === moments[1] ? moments[1] : `${moments[0]} to ${moments[1]}`} of them: choose the ones it cannot do without.` : "";
+  const room = moments ? ` ${film.runs ? `Its shots are ${film.runs.noun[1]} that hold several beats each, and` : "Most beats get one shot of their own, so"} a film of this length has room for ${moments[0] === moments[1] ? moments[1] : `${moments[0]} to ${moments[1]}`} ${film.runs?.sharesTime ? "beats" : "of them"}: choose the ones it cannot do without.` : "";
   return `Break this treatment into beats: the moments, in order, that the audience must see or hear. A beat is one thing that happens and can be filmed, not a mood or a summary. Each beat belongs to one scene.${room} ${NOTES_FIRST}
 JSON: {"beats":[{"scene":"","beat":"","feeling":""}]}
 Example: {"beats":[{"scene":"Depot","beat":"The ring box is handed over with a time scrawled on it","feeling":"pressure"},{"scene":"The ride","beat":"First drops hit her visor as she swerves through traffic","feeling":"urgency"}]}
@@ -106,12 +106,12 @@ export function parseBeats(text: string): Beat[] | null {
 }
 
 /** What the shots pass is told on top of the planner's own rules: the treatment, the beats, and how to cover each scene. */
-export function shotsContext(t: Treatment, beats: readonly Beat[], runs = false): string {
+export function shotsContext(t: Treatment, beats: readonly Beat[], runs: StepFilm["runs"] = null): string {
   return [
     `Treatment: ${t.treatment}`,
     t.tone ? `Tone: ${t.tone}` : "",
     `Beats, in order (the feeling in brackets is for the audience: show it by what happens, never name it in a shot):\n${beats.map((b, i) => `${i + 1}. [${b.scene}] ${b.beat}${b.feeling ? ` (${b.feeling})` : ""}`).join("\n")}`,
-    `The film shows every beat, in this order, inside its time. ${runs ? "Beats that follow one another in one place are one run of action, with an angle or two to each." : "A beat that needs two views is two shots; beats that read in one view share a shot."} The treatment and the beats say what happens: how it is shot is yours, by everything said above.`,
+    `The film shows every beat, in this order, inside its time. ${runs ? runs.shot.beats : "A beat that needs two views is two shots; beats that read in one view share a shot."} The treatment and the beats say what happens: how it is shot is yours, by everything said above.`,
   ].filter(Boolean).join("\n");
 }
 
@@ -139,7 +139,7 @@ export function planLints(shots: readonly PlannedShot[]): PlanLint[] {
     const n = i + 1;
     const place = (shot.location ?? shot.scene ?? shot.place ?? "").toLowerCase();
     const prev = shots[i - 1];
-    // A run of action holds many sizes, sides and speakers: none of the checks of a single view is about it.
+    // A run holds many sizes, sides and speakers: none of the checks of a single view is about it.
     if (shot.angles?.length) return;
     if (prev && shot.cut === "hard" && shot.shotType && shot.shotType === prev.shotType && (shot.viewpoint ?? "") === (prev.viewpoint ?? "") && (prev.location ?? prev.scene ?? prev.place ?? "").toLowerCase() === place) {
       out.push({ shot: n, problem: `Same size and angle as shot ${i} in the same place, so the cut reads as a jump.` });
@@ -164,10 +164,10 @@ export function planLints(shots: readonly PlannedShot[]): PlanLint[] {
 }
 
 /** The fields a review may change, by shot number. */
-export type PlanEdit = { shot: number; prompt?: string; shotType?: string; cameraMotion?: string; viewpoint?: string; motion?: string; blocking?: string; endState?: string; /** Riff's own fields, set for a script too. */ beats?: string[]; /** Every angle of a run of action, in order. */ angles?: ShotAngle[]; openState?: string; durationSec?: number; /** Every spoken line of the shot, in order, with a rewrite of one that sounded written. */ lines?: Array<{ who: string; line: string; delivery?: string }>; purpose?: string };
+export type PlanEdit = { shot: number; prompt?: string; shotType?: string; cameraMotion?: string; viewpoint?: string; motion?: string; blocking?: string; endState?: string; /** Riff's own fields, set for a script too. */ beats?: string[]; /** Every angle of a run, in order. */ angles?: ShotAngle[]; openState?: string; durationSec?: number; /** Every spoken line of the shot, in order, with a rewrite of one that sounded written. */ lines?: Array<{ who: string; line: string; delivery?: string }>; purpose?: string };
 
 /** What the review is asked to hold a plan to, on top of the editing rules. A script's words and timing are not its to change. */
-export type ReviewOpts = { /** What the plan was written to, a rule to a line (`filmRules`). */ rules?: readonly string[]; keepWords?: boolean; /** The plan has no shared place yet: the review may write one. */ needScene?: boolean; /** The person's brief, so the review can hold the plan to its tone. */ brief?: string; /** People in the shots whom nobody listed: the review may give each a look. */ newPeople?: readonly string[]; /** Where everyone stands, as Riff read it, for the review to hold the shots to or correct. */ layout?: string; /** How a kind with a way of its own is shot (`craftFor`): its shots are read as runs of action. */ craft?: Craft | null };
+export type ReviewOpts = { /** What the plan was written to, a rule to a line (`filmRules`). */ rules?: readonly string[]; keepWords?: boolean; /** The plan has no shared place yet: the review may write one. */ needScene?: boolean; /** The person's brief, so the review can hold the plan to its tone. */ brief?: string; /** People in the shots whom nobody listed: the review may give each a look. */ newPeople?: readonly string[]; /** Where everyone stands, as Riff read it, for the review to hold the shots to or correct. */ layout?: string; /** How a kind with a way of its own is shot (`craftFor`): its shots are read as the runs they are. */ craft?: Craft | null };
 
 /** How the request for a review opens. A stand-in provider knows the request by it. */
 export const REVIEW_OPENING = "You are the editor of a short film, and its script supervisor.";
@@ -184,7 +184,7 @@ export function reviewPrompt(shots: readonly PlannedShot[], lints: readonly Plan
   const older = [...(shots.some((s) => s.motion) ? [`motion (under ${room.motion} characters)`] : []), ...(shots.some((s) => s.blocking) ? [`blocking (under ${room.blocking ?? 120} characters)`] : [])];
   const fields = [
     ...(opts.keepWords ? [] : [`prompt${room.words ? ` (under ${room.words} characters)` : ""}`, "durationSec (whole seconds)"]),
-    ...(craft ? ["openState (the first frame, caught in the middle of a move, with everyone in the shot in it)", "angles (the shot's whole list again, in order: sec, size, camera, action, says)", "purpose (a few words: why the shot is in the film)"] : [
+    ...(craft ? [`openState (${craft.firstFrame.short})`, "angles (the shot's whole list again, in order: sec, size, camera, action, says)", "purpose (a few words: why the shot is in the film)"] : [
     `shotType (one of: ${SHOT_TYPES.join(", ")})`, "cameraMotion", "viewpoint", `openState and endState (the first and the last frame, under ${room.blocking ?? 120} characters each)`,
     "beats (every action in the order it happens, one subject doing one thing in each)", ...older, "purpose (a few words: why the shot is in the film)",
     ]),
@@ -200,11 +200,8 @@ export function reviewPrompt(shots: readonly PlannedShot[], lints: readonly Plan
     craft ? [
       "WHAT TO LOOK FOR, in this order",
       "1. Each problem already found, listed below: fix it.",
-      "2. An angle where anyone stands, poses, waits or only talks: give it a body in motion and a camera that moves with it.",
-      "3. A blow that lands on nothing: it starts in one angle, hits in the next, and does something to a body or to the place.",
-      "4. Two angles in a row of the same size, a run with no wide angle, a close angle that does not say whose eye, hand or boot it is, or more angles than the seconds hold.",
-      "5. A first frame that is a pose, or that leaves out someone who is in the shot.",
-      opts.keepWords ? "6. The lines are the writer's, and everything the writer says happens: never change a line or drop a moment." : "6. The spoken lines, read aloud: quote one that sounds written in your notes and leave it.",
+      ...craft.review.map((line, i) => `${i + 2}. ${line}`),
+      `${craft.review.length + 2}. ${opts.keepWords ? "The lines are the writer's, and everything the writer says happens: never change a line or drop a moment." : "The spoken lines, read aloud: quote one that sounds written in your notes and leave it."}`,
     ].join("\n") : [
       "WHAT TO LOOK FOR, in this order",
       "1. Each problem already found, listed below: fix it.",

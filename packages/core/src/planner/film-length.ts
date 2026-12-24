@@ -1,3 +1,4 @@
+import { withoutSpeech } from "../harness/dialogue.js";
 import { spokenWords } from "../harness/spoken.js";
 import { planTemplate } from "./templates.js";
 
@@ -24,9 +25,9 @@ const N = "(\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|tw
 
 /** The length a brief asks for in its own words: seconds or minutes, a clock time, or a number of shots. Null when it states none. */
 export function statedLength(brief: string): { seconds?: number; shots?: number } | null {
-  // Spoken words say what people say, not how long the film is.
+  // Spoken words say what people say, not how long the film is: "this took five minutes" made one of five minutes.
   // Nor does an age ("in her 50s", "late 20s") or a decade ("the 80s").
-  const text = brief.replace(/"[^"]*"|“[^”]*”/g, " ").replace(/\b(?:in (?:her|his|their|my|your|the)|early|mid|late|the)[ -]+\d0s\b/gi, " ");
+  const text = withoutSpeech(brief).replace(/\b(?:in (?:her|his|their|my|your|the)|early|mid|late|the)[ -]+\d0s\b/gi, " ");
   const out: { seconds?: number; shots?: number } = {};
   const clock = /\b(\d{1,2}):([0-5]\d)\b(?!\s*(?:am|pm|a\.m|p\.m))/i.exec(text);
   const minutes = new RegExp(`\\b${N}(?:\\s*-\\s*|\\s+)?(?:min(?:ute)?s?)\\b`, "i").exec(text);

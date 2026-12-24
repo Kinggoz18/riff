@@ -44,6 +44,9 @@ export function pickVoiceWords(who: { name: string; description?: string }, take
 
 /** How fast someone speaks, in one word. */
 export const VOICE_PACES = ["unhurried", "even", "brisk"] as const;
+const DRAWN_PACE = new RegExp(`, (?:${VOICE_PACES.join("|")}) pace$`);
+/** The same words without a pace Riff drew: where a kind of film has its own way of talking, "unhurried" fights every line of it. */
+export const withoutPace = (words: string): string => words.replace(DRAWN_PACE, "");
 /** The accent a voice is given when nothing written about the person names one and their lines are in Latin letters. Named so the choice is in one place; the person can change the words on the cast. */
 export const VOICE_ACCENT_FALLBACK = "General American accent";
 

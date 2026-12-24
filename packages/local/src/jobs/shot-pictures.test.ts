@@ -432,7 +432,7 @@ describe("shot pictures", () => {
     it("a line a script writes without quotation marks is not in the picture's words: a picture model draws it", () => {
       const said = "Calculating. No. Smashing.";
       const talks = (row: string) => pictureBrief({ ...shot(`Volt squares his fists toward the drone.\n${row} Opens with: Volt stands frame-left.`, []), spec: { subjects: cast.map((item) => ({ castId: item.id, label: item.name, action: "" })), sound: { dialogue: [{ who: "Volt", line: said }] } } } as never, project).words;
-      for (const row of [`VOLT: ${said}`, `VOLT: "${said}"`, `VOLT\n${said}`]) { expect(talks(row), row).not.toContain("Smashing"); expect(talks(row), row).not.toContain("VOLT"); expect(talks(row), row).toContain("Volt squares his fists toward the drone."); }
+      for (const row of [`VOLT: ${said}`, `VOLT: "${said}"`, `VOLT\n${said}`]) { expect(talks(row), row).not.toContain("Smashing"); expect(talks(row), row).not.toContain("VOLT"); expect(talks(row), row).toMatch(/^Volt stands frame-left\./); }
     });
 
     it("a shot with nobody marked is pictured as before: everyone it lists, each with their picture", () => {
@@ -467,6 +467,8 @@ describe("shot pictures", () => {
       // The format decides for a film with no script: an ad in one room stays, a story or a music video moves.
       expect(["ugc-ad", "product-demo"].map((format) => scenesApart({ world: { format } }))).toEqual([false, false]);
       expect(["short-story", "music-video", "influencer", "explainer"].map((format) => scenesApart({ world: { format } }))).toEqual([true, true, true, true]);
+      // With no format chosen, its shots say what it was planned as.
+      expect([["influencer"], ["ugc-ad"], ["sport"], []].map((crafts) => scenesApart({ world: {} }, crafts.map((craft) => ({ spec: { craft } as never }))))).toEqual([true, false, false, false]);
       expect(scenesApart({ world: { format: "short-story", scene: { setting: "A lighthouse" } } })).toBe(false);
       const shots = film([null, null, null, null, null, null], [0]);
       expect(placeAnchor(shots[3]!, shots, false)).toBe("ast_1");

@@ -223,3 +223,36 @@ About 20 seconds, 3 shots.`;
     for (const text of ["CAMERA: slow push in.", "MUSIC: upbeat", "TITLE: The Bakery", "ACTION: One turns and walks away.", "INT. KITCHEN - DAY", "THE BAKERY\nWheat bends in the wind.\nA mill turns."]) expect(scriptLines(text).filter((row) => row.who !== "THE BAKERY"), text).toEqual([]);
   });
 });
+
+describe("scripts people write for their own videos", () => {
+  const scenesOf = (text: string) => { const read = readScript(text); if (read.kind !== "script") throw new Error(`read as a ${read.kind}`); return read; };
+  it("the parts of an ad are its scenes, with their seconds, and what each part is called is no word of it", () => {
+    const ad = scenesOf('[HOOK - 0-3s] Selfie, in the car.\n"Stop scrolling."\n[PROBLEM - 3-8s] Her hair falls flat.\n[SOLUTION - 8-16s] She sprays the roots.\n[CTA - 16-20s] She taps the bottle.\n"Link\'s down there."');
+    expect(ad.scenes.map((scene) => [scene.part, scene.durationSec, scene.text])).toEqual([["hook", 3, 'Selfie, in the car.\n"Stop scrolling."'], ["problem", 5, "Her hair falls flat."], ["solution", 8, "She sprays the roots."], ["call to action", 4, 'She taps the bottle.\n"Link\'s down there."']]);
+    expect(ad.scriptSec).toBe(20);
+    for (const text of ["Hook (0-3s): She holds up the can.\nProblem (3-8s): It is empty.\nCTA (8-12s): She points down.", "**Hook 0-3s**\nShe holds up the can.\n**Problem 3-8s**\nIt is empty.\n**CTA 8-12s**\nShe points down."]) expect(scenesOf(text).scenes.map((scene) => [scene.part, scene.durationSec, scene.text]), text).toEqual([["hook", 3, "She holds up the can."], ["problem", 5, "It is empty."], ["call to action", 4, "She points down."]]);
+    // With no seconds written, the planner gives each its time.
+    expect(scenesOf("HOOK: She holds up the can.\nSOLUTION: One sheet.\nCTA: She points down.").scenes.map((scene) => scene.durationSec)).toEqual([null, null, null]);
+    expect(scriptLines("PROBLEM: The can is empty.")).toEqual([]);
+  });
+  it("the same parts are notes in a request for an ad, and lines in a song, and no scenes in either", () => {
+    const asked = "Write me a funny UGC ad for a posture strap.\n\nProblem: people slouch at their desk all day\nSolution: a strap that buzzes when you slouch\nHook: something about shrimp\nCTA: link in bio\nTone: dry, British";
+    for (const text of [asked, asked.replace("Write me a funny", "A funny"), "Hook: something about shrimp\nProblem: people slouch\nCTA: link in bio", "[Verse 1]\nThe rain came down on Sunday.\n[Hook]\nOh, let it rain.\n[Outro]\nLet it rain."]) expect(readScript(text).kind, text).not.toBe("script");
+    // Its seconds make it a script, whoever asked. A person of that name is only a person.
+    expect(readScript("Make this ad.\nHook (0-3s): something about shrimp\nProblem (3-8s): people slouch").kind).toBe("script");
+    const pirates = readScript("INT. CABIN - NIGHT\nHOOK: Bring me the boy.\nSMEE: Yes, Captain.\nEXT. DECK - NIGHT\nHOOK: Where is he?");
+    expect(pirates.kind === "script" && pirates.scenes.map((scene) => scene.text)).toEqual(["Interior, cabin, night.\nHOOK: Bring me the boy.\nSMEE: Yes, Captain.", "Exterior, deck, night.\nHOOK: Where is he?"]);
+  });
+  it("a long run of spaces is read as quickly as one", () => {
+    const from = Date.now();
+    readScript(`Hook${" ".repeat(3_000)}x\n${" ".repeat(3_000)}CTA`);
+    expect(Date.now() - from).toBeLessThan(500);
+  });
+  it("a place in capitals at the start of a line opens a scene, and stays its place", () => {
+    const vlog = scenesOf("GRWM for my first day, talking to camera\n\nBEDROOM, MORNING. Zee props the camera on the dresser.\nZEE: I have changed my mind four times.\nSTREET. She walks fast.\nZEE: Wish me luck.");
+    expect(vlog.scenes.map((scene) => scene.text)).toEqual(["Bedroom, morning. Zee props the camera on the dresser.\nZEE: I have changed my mind four times.", "Street. She walks fast.\nZEE: Wish me luck."]);
+    expect(vlog.note).toBe("GRWM for my first day, talking to camera");
+    // A noise or a shout in capitals is not a place, and one place is no script.
+    for (const text of ["BANG. The door goes.\nCRASH. The glass follows.", "KITCHEN. She pours coffee.\nShe misses."]) expect(readScript(text).kind, text).toBe("brief");
+  });
+});

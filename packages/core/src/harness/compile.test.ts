@@ -90,7 +90,7 @@ describe("compile", () => {
 
   it("gives an unknown model the generic profile", () => {
     expect(resolveProfile("someone/new-model").id).toBe("generic");
-    expect(resolveProfile("kwaivgi/kling-v4.0").id).toBe("kling");
+    expect(resolveProfile("kwaivgi/kling-v4.0").id).toBe("kling-4");
     expect(resolveProfile(null).id).toBe("generic");
   });
 });
@@ -118,4 +118,38 @@ describe("improve", () => {
     expect(improveSystem(p, { imageToVideo: true, castNames: ["Mara"] })).toMatch(/only motion and change[\s\S]*Mara/);
     expect(improveSystem(p, { imageToVideo: false, castNames: [] })).toMatch(/Start with the action[\s\S]*Do not name/);
   });
+});
+
+describe("a planned shot of one view on a model that cuts a clip by itself", () => {
+  const one = (modelId: string, over: Partial<Parameters<typeof compileShot>[0]> = {}) => compileShot({ userText: "Maya pours the tea.", spec: {}, modelId, scope: "project", room: 2000, ...over }).prompt;
+  it("is asked to stay in one, before anything else", () => {
+    for (const id of ["kwaivgi/kling-v4.0", "kwaivgi/kling-v4-flash", "alibaba/wan-3.0/reference-to-video", "bytedance/seedance-2.5/reference-to-video"]) expect(one(id), id).toMatch(/^One continuous (?:shot|take)[^.]*\. Maya pours the tea\./);
+    for (const id of ["kwaivgi/kling-v4.5-preview", "google/veo-3.1", "bytedance/seedance-2.0", "acme/other"]) expect(one(id), id).toBe("Maya pours the tea.");
+  });
+  it("is left alone where it is cut between angles, where its words ask for a cut, and outside a plan", () => {
+    const id = "kwaivgi/kling-v4.0", angles = [{ sec: 1, action: "a" }, { sec: 2, action: "b" }];
+    expect(one(id, { spec: { angles } })).toBe("Maya pours the tea.");
+    expect(one(id, { spec: { angles: angles.slice(0, 1) } })).toMatch(/^One continuous shot/);
+    for (const userText of ["Maya pours, then cut to the cup.", "[0-2s] Wide: she pours. [2-4s] Close: the cup.", "A montage of tea.", "Quick cuts between the kettle, the toast and her feet."]) expect(one(id, { userText })).toBe(userText);
+    for (const scope of ["own", "tied"] as const) expect(one(id, { scope })).toBe("Maya pours the tea.");
+    expect(one(id, { sendAsWritten: true })).toBe("Maya pours the tea.");
+  });
+});
+
+it("a line somebody rewrote in a shot's words is told as they wrote it, in its speaker's own voice, and the plan's is gone", () => {
+  const spec = { angles: [{ sec: 2, action: "Noor sprays her roots", says: ["This one. Two sprays."] }, { sec: 2, action: "Mist lands" }], sound: { dialogue: [{ who: "Noor", line: "This one. Two sprays.", delivery: "half laughing" }] } } as never;
+  const told = (line: string) => compileShot({ spec, scope: "project", room: 4000, modelId: "kwaivgi/kling-v4.5-preview", userText: `Motion: [0-2s] Close-up: Noor sprays her roots. ${line} [2-4s] Close-up: Mist lands.` }).prompt;
+  expect(told('NOOR: "This one. Three sprays."')).toMatch(/Noor sprays her roots\. Noor(?: \([^)]*\))? says, half laughing: "This one\. Three sprays\." \[2-4s\]/);
+  expect(told('NOOR: "This one. Three sprays."')).not.toContain("Two sprays");
+  expect(told('NOOR: "This one. Two sprays."').match(/Two sprays/g)).toHaveLength(1);
+});
+
+it("a clip on a model that does not speak is told neither a line nor that a voice carries on over its angles", () => {
+  const userText = 'Opens with: Maya mid-word. Motion: [0-1.6s] Medium close-up: Maya drags socks up. MAYA: "Eleven of them." The voice carries on over the next 2 angles. [1.6-3.2s] Close-up: Her fingers snap a clip. [3.2-5s] Medium shot: She throws them.';
+  const talk = { spec: { angles: [{ sec: 1.6, action: "Maya drags socks up", says: ["Eleven of them."] }, { sec: 1.6, action: "Her fingers snap a clip" }, { sec: 1.8, action: "She throws them" }], sound: { dialogue: [{ who: "Maya", line: "Eleven of them." }] } } as never, scope: "project" as const, room: 4000, userText };
+  const mute = compileShot({ ...talk, modelId: "minimax/h3-max/reference-to-video" });
+  expect(mute.voiceLines).toEqual([{ who: "Maya", line: "Eleven of them." }]);
+  expect(mute.prompt).toContain("[0-1.6s] Medium close-up: Maya drags socks up. [1.6-3.2s] Close-up: Her fingers snap a clip.");
+  expect(mute.prompt).not.toMatch(/Eleven of them|voice carries on/);
+  expect(compileShot({ ...talk, modelId: "kwaivgi/kling-v4.5-preview" }).prompt).toMatch(/"Eleven of them\." The voice carries on over the next 2 angles\./);
 });

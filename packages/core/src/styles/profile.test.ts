@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { genreCraft } from "../planner/genres.js";
+import { planTemplate } from "../planner/templates.js";
 import { compileShot } from "../harness/compile.js";
 import { MOTION_LINE } from "../harness/profiles/index.js";
 import { STYLE_PACKS } from "./packs.js";
@@ -44,7 +46,7 @@ describe("the steps use the record", () => {
 
   it("sends a drawn take with no layout its own motion words and avoid list", () => {
     const style = styleProfile("clay");
-    const out = compileShot({ userText: "Volt lifts the pearl.", room: 6000, modelId: KLING, style, styleWords: "clay figures, soft studio light" });
+    const out = compileShot({ userText: "Volt lifts the pearl.", room: 6000, modelId: KLING, features: { negativeField: true }, style, styleWords: "clay figures, soft studio light" });
     expect(out.prompt).toContain(style.clipMotion);
     expect(out.negative ?? "").toContain("smooth digital motion");
     expect(out.negative ?? "").not.toMatch(/clay/);
@@ -129,26 +131,43 @@ describe("each style moves the way that kind of animation moves", () => {
 });
 
 describe("a style in a fight", () => {
-  const fighting = ["cel", "comic", "caricature", "realistic-3d"];
+  const fighting = ["cel", "comic", "caricature", "realistic-3d"], fight = genreCraft("action")!;
   it("keeps its line and colour, and drops its held poses and its flat camera", () => {
     for (const id of fighting) {
-      const still = styleProfile(id), fast = styleInAction(id, true);
+      const still = styleProfile(id), fast = styleInAction(id, fight);
       expect(takesFastAction(id), id).toBe(true);
       expect(fast, id).toMatchObject({ id, flatCamera: false, cameras: null, drawings: 24 });
       expect(fast.clipMotion, id).not.toMatch(/hold a clear key pose|poses held|held pose|only holds, pans/);
       expect(fast.clipMotion, id).toMatch(/camera (?:whips|races)/);
       expect(fast.staging, id).toMatch(/fight/);
       // Asked for nothing fast, it is the record every other film reads.
-      expect(styleInAction(id, false), id).toEqual(still);
+      expect(styleInAction(id, null), id).toEqual(still);
     }
-    expect(styleInAction(null, true).clipMotion).toMatch(/camera is in it/);
+    expect(styleInAction(null, fight).clipMotion).toMatch(/camera is in it/);
     for (const id of ["watercolor", "painterly", "clay", "pixel"]) expect(takesFastAction(id), id).toBe(false);
   });
   it("is slowed only where the writer asks for it", () => {
     for (const id of [...fighting, null]) {
-      expect(styleInAction(id, true, "Mara flips through the beams.").clipMotion).toMatch(/ No slow motion\.$/);
-      const slowed = styleInAction(id, true, "Mara flips through the beams in slow motion.");
+      expect(styleInAction(id, fight, "Mara flips through the beams.").clipMotion).toMatch(/ No slow motion\.$/);
+      const slowed = styleInAction(id, fight, "Mara flips through the beams in slow motion.");
       expect(`${slowed.clipMotion} ${slowed.avoid.join(" ")}`).not.toMatch(/slow motion/);
     }
+  });
+  it("moves the same way in sport and in a chase, and calls each what it is", () => {
+    for (const id of fighting) for (const genre of ["sport", "chase"]) {
+      const { is, with: beside } = genreCraft(genre)!.fast!, { staging, clipMotion } = styleInAction(id, genreCraft(genre));
+      expect(`${staging} ${clipMotion}`, `${id} ${genre}`).toContain(is);
+      if (id === "cel" || id === "comic") expect(clipMotion, `${id} ${genre}`).toContain(beside);
+      expect(`${staging} ${clipMotion}`, `${id} ${genre}`).not.toMatch(/blows?\b/);
+      expect(clipMotion).toMatch(/ No slow motion\.$/);
+    }
+  });
+  it("is told how a kind with no fast action in it moves beside its own way, and may be slow where that kind is", () => {
+    const ugc = planTemplate("ugc-ad")!.craft!, ad = genreCraft("commercial")!;
+    expect(styleInAction(null, ugc).clipMotion).toBe(`${ugc.motion} No slow motion.`);
+    expect(styleInAction(null, ad).clipMotion).toBe(ad.motion);
+    const render = styleInAction("realistic-3d", ad);
+    expect(render.clipMotion).toBe(`${styleProfile("realistic-3d").clipMotion} ${ad.motion}`);
+    expect(render.staging).toBe(styleProfile("realistic-3d").staging);
   });
 });

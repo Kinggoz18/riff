@@ -11,7 +11,7 @@ export type ShotType = (typeof SHOT_TYPES)[number];
 export type AssetRef = { assetId: string };
 
 /**
- * One camera angle of a shot whose clip cuts between several, as an action scene is edited. `sec` is how long it is on screen;
+ * One camera angle of a shot whose clip cuts between several, as a fight or somebody's own video is edited. `sec` is how long it is on screen;
  * `says` holds the lines spoken in it, word for word.
  */
 export type ShotAngle = { sec: number; size?: ShotType; camera?: string; action: string; says?: string[] };
@@ -23,6 +23,8 @@ export interface ShotSpec {
   beats: string[];
   /** The angles its clip cuts between, in order. Only a kind of film that is shot this way has them (`GenreCraft`); absent, the shot is one view. */
   angles?: ShotAngle[];
+  /** Which such kind it was planned as (`GenreCraft.id`), so every later step reads that record. */
+  craft?: string;
   shotType?: ShotType;
   camera: { motion: string; viewpoint?: string; lens?: string; presetId?: string };
   setting?: string;
@@ -112,6 +114,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
       : [],
     beats: strList(rec.beats),
     ...(angles.length ? { angles } : {}),
+    ...(typeof rec.craft === "string" && /^[a-z][a-z-]{1,40}$/.test(rec.craft) ? { craft: rec.craft } : {}),
     ...(shotType ? { shotType } : {}),
     camera: {
       motion: str(cam.motion) ?? "static",
@@ -165,8 +168,8 @@ export function plannedChecks(shot: Pick<PlannedShot, "shotType" | "framing" | "
  */
 export function plannedParts(spec: Partial<ShotSpec> | undefined): Partial<ShotSpec> | undefined {
   if (!spec) return undefined;
-  const { shotType, beats, angles, subjects, camera, setting, light, sound, recipe, purpose } = spec;
-  return Object.fromEntries(Object.entries({ shotType, beats, angles, subjects, camera, setting, light, sound, recipe, purpose }).filter(([, value]) => value !== undefined)) as Partial<ShotSpec>;
+  const { shotType, beats, angles, craft, subjects, camera, setting, light, sound, recipe, purpose } = spec;
+  return Object.fromEntries(Object.entries({ shotType, beats, angles, craft, subjects, camera, setting, light, sound, recipe, purpose }).filter(([, value]) => value !== undefined)) as Partial<ShotSpec>;
 }
 
 /** A planner shot becomes a spec. Its prompt is the user's words; framing, lens, blocking and end state map to spec fields. */

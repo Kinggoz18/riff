@@ -281,7 +281,7 @@ describe("enqueueVideoJob compile", () => {
     const payload = shaped.payload as VideoPayload;
     expect(payload.prompt).toContain("A fox runs.");
     expect(payload.prompt).toContain("Wide shot.");
-    expect(payload.compile).toMatchObject({ profileId: "kling", profileVersion: 2, asWritten: false, added: ["Wide shot."] });
+    expect(payload.compile).toMatchObject({ profileId: "kling-4", profileVersion: 1, asWritten: false, added: ["Wide shot."] });
     expect(payload.specHash).toMatch(/^[0-9a-f]{64}$/);
     s.db.close();
   });
@@ -296,8 +296,11 @@ describe("enqueueVideoJob compile", () => {
     for (const [i, model] of ["google/veo-3.1", "kwaivgi/kling-v4.0", "kwaivgi/kling-v4.5-preview"].entries()) {
       s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: `replicate:${model}` });
       const talks = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: `c-dlg-b${i}`, shotId: `sht_dlg2${i}`, projectId: "prj_dlg" } });
-      // The line is sent once, word for word and in its own place, with whose voice it is; the rest is the person's own words.
-      expect((talks.payload as VideoPayload).prompt, model).toMatch(/^MARA \([^)]+\) says: "We leave at dawn\." She looks out\.$/);
+      // The line is sent once, word for word and in its own place, with whose voice it is; the rest is the person's own words, after
+      // the one thing a model that cuts a clip by itself is told of a planned shot.
+      const one = model === "kwaivgi/kling-v4.0" ? "One continuous shot from start to end, with no cuts. " : "";
+      expect((talks.payload as VideoPayload).prompt.startsWith(`${one}MARA (`), model).toBe(true);
+      expect((talks.payload as VideoPayload).prompt.slice(one.length), model).toMatch(/^MARA \([^)]+\) says: "We leave at dawn\." She looks out\.$/);
       expect((talks.payload as VideoPayload).compile?.voice, model).toBeUndefined();
       // The take says it was made with sound whenever its model always makes some, though nobody asked for it.
       expect((talks.payload as VideoPayload).generateAudio, model).toBe(model !== "google/veo-3.1");

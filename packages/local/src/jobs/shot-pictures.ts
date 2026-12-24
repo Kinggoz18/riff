@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, MID_MOVE, openingOf, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -46,6 +46,8 @@ export { ONE_FRAME, FRAME_LINE };
 
 /** Said on a close shot, which is sent no picture of the place: the place is still behind the person. */
 export const CLOSE_BACKGROUND = "The background is the place itself, out of focus behind the person, never a plain or white backdrop.";
+/** The same where somebody films themselves: a phone keeps the room behind them sharp, and the picture is told so (`SELF_FILMED_STILL_LINES`). */
+export const CLOSE_BACKGROUND_SHARP = "The background is the place itself, never a plain or white backdrop.";
 
 const CLOSE_PICTURE = new Set(["close", "extreme-close", "medium-close"]);
 const isClosePicture = (shot: Shot) => CLOSE_PICTURE.has(shot.spec?.shotType ?? "") || ["close-up", "extreme-close-up"].includes(shot.framing);
@@ -64,6 +66,9 @@ function pictureWords(shot: Shot, project: OwnedProject): string {
   const scene = project.world.scene ? { ...project.world.scene, setting: placeOnly(project.world.scene.setting, names), props: placeOnly(project.world.scene.props, names) } : undefined;
   return stillWords(withoutSpokenLines(withoutShownWords(shotWithContext(shot, sequenceForShot(shot, undefined, scene, project.world.memory?.look.stylePackId), project.world.format)), shot.spec?.sound?.dialogue));
 }
+
+/** Whether the people in a shot film themselves: by the film's format, or by what the shot was planned as. */
+const selfFilmed = (shot: Shot, project: OwnedProject): boolean => selfFilmedFormat(plannedFormat(project.world.format, shot.spec));
 
 const THING_RULES = new Set([OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE]);
 
@@ -91,13 +96,13 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   // A plan made before openings were cleaned keeps its figures clause: when nobody is in the first frame it goes here too.
   const lateIds = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.enters && subject.castId ? [subject.castId] : [])));
   const peopleListed = cast.filter((item) => PEOPLE.has(item.kind) && listed.has(item.id));
-  // A run of action opens in the middle of a move, with everyone in it: its picture is told that and nothing that comes later.
-  const run = shot.spec?.angles?.length ? shot.spec.angles : null;
-  if (run) shot = { ...shot, prompt: openingOf(shot.prompt, run[0]) };
+  // A shot cut between angles opens in the middle of something, with everyone in it: its picture is told that and nothing that comes later.
+  const run = shot.spec?.angles?.length ? shot.spec.angles : null, craft = shotCraft(shot.spec);
+  if (run) shot = { ...shot, prompt: openingOf(shot.prompt, run[0], { wide: craft?.firstFrame.wide ?? true, people: peopleListed.length > 0 }) };
   if (peopleListed.length && peopleListed.every((item) => lateIds.has(item.id))) shot = { ...shot, prompt: withEmptyOpening(shot.prompt) };
   const said = stillWords(withoutSpokenLines(withoutShownWords(shot.prompt), shot.spec?.sound?.dialogue));
   let words = pictureWords(shot, project);
-  if (run) words = words.replace(FIRST_MOMENT, MID_MOVE);
+  if (craft) words = words.replace(FIRST_MOMENT, craft.firstFrame.picture);
   const backs: string[] = [];
   const gone = new Set<string>();
   let full = 0;
@@ -131,7 +136,7 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   return {
     words,
     // A self-filmed format's still reads as footage: a visible background, plain light, a lived-in place, a person mid-sentence.
-    rules: [...pictureRuleLines({ words, full, backs, object, identity }), ...(selfFilmedFormat(project.world.format) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
+    rules: [...pictureRuleLines({ words, full, backs, object, identity }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
     spec: { ...shot.spec, subjects, durationSec: shot.durationSec, aspect: project.aspectRatio },
     // A picture whose people all arrive later is checked for showing nobody.
     people: full + backs.length > 0 ? headCount(words, full, backs.length) : late.length ? 0 : null,
@@ -150,12 +155,12 @@ export function placeOf(shot: Shot): string {
  * Whether a film's shots with no named place are each their own place. It depends on the kind of film, never one rule for
  * all: a film with one scene set stays in it; a film planned from a pasted script moves (the writer's scene break is a
  * change of place or time unless the plan names a place two scenes share); otherwise its format says (`formatMoves`: a
- * short story or a music video moves, a UGC ad or a product demo stays in one room). A shot list with no format reads as
- * one place, as it always did.
+ * short story or a music video moves, a UGC ad or a product demo stays in one room), or what its shots were planned as. A
+ * shot list with neither reads as one place, as it always did.
  */
-export function scenesApart(project: { world: { scene?: { setting?: string } | null; memory?: { scene?: unknown } | null; script?: { text: string } | null; format?: string | null } }): boolean {
+export function scenesApart(project: { world: { scene?: { setting?: string } | null; memory?: { scene?: unknown } | null; script?: { text: string } | null; format?: string | null } }, shots: ReadonlyArray<Pick<Shot, "spec">> = []): boolean {
   if (project.world.scene?.setting?.trim() || project.world.memory?.scene) return false;
-  return Boolean(project.world.script?.text?.trim()) || formatMoves(project.world.format);
+  return Boolean(project.world.script?.text?.trim()) || formatMoves(plannedFormat(project.world.format, shots.find((shot) => shot.spec?.craft)?.spec));
 }
 
 const DAY_PART: Record<string, string> = { dawn: "dawn", sunrise: "dawn", daybreak: "dawn", morning: "day", noon: "day", midday: "day", afternoon: "day", daylight: "day", dusk: "dusk", sunset: "dusk", twilight: "dusk", evening: "dusk", night: "night", midnight: "night" };
@@ -327,7 +332,7 @@ export async function enqueueShotPicture(opts: PictureOpts & { shotId: string; m
   // Without a cast picture, a new picture keeps the people already pictured in this plan instead of inventing new faces, and
   // a shot set where another is already pictured keeps that place, so a scene's shots look like one room, light and time.
   const anchor = await pictureAnchor(opts.repository, opts.ownerId, shot, shots, project.id);
-  const place = placeAnchor(shot, shots, scenesApart(project));
+  const place = placeAnchor(shot, shots, scenesApart(project, shots));
   const tries: Array<[string | null, string | null]> = [[anchor, place], [anchor, null], [null, null]];
   const seen = new Set<string>();
   for (const [people, where] of tries) {
@@ -380,7 +385,7 @@ async function shotPictureJob(opts: PictureOpts & { shotId: string; modelOverrid
   return enqueueImageJob({
     ownerId: opts.ownerId,
     body: {
-      prompt: [brief.words, ...(anchor ? [SAME_PEOPLE] : []), ...(place ? [SAME_PLACE] : []), ...(isClosePicture(shot) ? [CLOSE_BACKGROUND] : []), uses.length ? ONE_FRAME : FRAME_LINE, ...(await framedLines(opts.repository, uses, null, (shot.stylePresetId ?? project.world.memory?.look.stylePackId ?? null))), NO_TEXT_LINE].join(" "),
+      prompt: [brief.words, ...(anchor ? [SAME_PEOPLE] : []), ...(place ? [SAME_PLACE] : []), ...(isClosePicture(shot) ? [selfFilmed(shot, project) ? CLOSE_BACKGROUND_SHARP : CLOSE_BACKGROUND] : []), uses.length ? ONE_FRAME : FRAME_LINE, ...(await framedLines(opts.repository, uses, null, (shot.stylePresetId ?? project.world.memory?.look.stylePackId ?? null))), NO_TEXT_LINE].join(" "),
       // What went wrong last time comes first, then this picture's own rules.
       rules: [...(opts.priorFaults?.length ? [remakeLine(opts.priorFaults)] : []), ...brief.rules],
       check: { kind: "shot", people: brief.people },
@@ -552,7 +557,7 @@ export async function enqueueMissingPictures(opts: PictureOpts & { projectId?: s
   // A shot whose place another shot already pictures goes now, made from that picture: it is waiting for nothing (it was
   // never started before, so Make pictures did nothing and said nothing).
   // A script's scenes with no named place are each their own place, so none of them waits for another's picture.
-  const apart = scenesApart(project);
+  const apart = scenesApart(project, shots);
   const at = (shot: Shot) => placeOf(shot) || (apart ? `scene:${shot.id}` : "");
   const pictured = (shot: Shot) => shots.some((row) => row.id !== shot.id && takesPicture(row) && row.startImageAssetId && !missing.some((m) => m.id === row.id) && at(row) === at(shot));
   const leads = opts.placesFirst === false ? missing : missing.filter((shot, i) => pictured(shot) || !missing.slice(0, i).some((row) => at(row) === at(shot) && !pictured(row)));

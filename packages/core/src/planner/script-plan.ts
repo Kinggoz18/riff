@@ -6,7 +6,7 @@ import { fitDurationToModel } from "./fit.js";
 import { scriptLineSeconds, type LineTiming } from "./line-time.js";
 import { usualLengthLine } from "./film-length.js";
 import { partsText, scriptLines, scriptParts, type ScriptPart, type ScriptScene } from "./script.js";
-import { storyboardSystem } from "./storyboard.js";
+import { filled as numbersIn, storyboardSystem } from "./storyboard.js";
 
 export type DurationLimits = { min: number | null; max: number | null; durations: readonly number[] };
 
@@ -64,8 +64,12 @@ function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null
     scene.durationSec !== null ? `${scene.durationSec} seconds in all${angleSec ? `, room for about ${Math.max(1, Math.round(scene.durationSec / angleSec))} angles` : most === 1 ? "" : ", which its shots add up to"}` : "",
     scene.cut ? "starts on a hard cut" : "",
   ].filter(Boolean);
-  return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing, angleSec !== null), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
+  return [`Scene ${i + 1}${scene.part ? `, the ${scene.part}` : ""}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing, angleSec !== null && timing?.fast === true), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
 }
+
+/** Said where the writer quotes a line and names nobody beside it, as people do in a script for their own video. */
+const WHO_SAYS = "Some quoted lines have no name beside them. In dialogue, give each one that is spoken to whoever says it.";
+const namesNobody = (text: string): boolean => scriptLines(text).some((row) => !row.who);
 
 const REPAIR = ["Previous output was unreadable. Return JSON only."];
 
@@ -77,7 +81,7 @@ const REPAIR = ["Previous output was unreadable. Return JSON only."];
 export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, ask: ScriptAsk = {}): string {
   const limits = ask.limits ? { min: ask.limits.min, max: ask.limits.max, durations: ask.limits.durations ?? [] } : null;
   const one = scenes.every((scene) => mostShots(scene, limits) === 1);
-  const craft = craftFor({ genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId });
+  const craft = craftFor({ format: ask.format, genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId, longestSec: ask.limits?.max });
   return [
     storyboardSystem({ ...ask, source: "script", cameras: cameraIds, fields: ask.sizes ?? planFieldRoom(null), limits: ask.limits ?? null }),
     ...(repair ? REPAIR : []),
@@ -88,8 +92,9 @@ export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonl
       one
         ? "Return one shot for each scene, in order."
         : craft && craft.angles > 1
-        ? `Shoot the scenes in order. A scene is one shot, a run of action that shows all its parts in their order, one or more to an angle. A scene longer than about ${craft.runSec} seconds, one where someone new arrives, or one whose blows need more than ${craft.angles} angles, is two. Show every part. Keep any time, cut and ending a scene gives.`
+        ? `Shoot the scenes in order. A scene is one shot, a ${craft.noun[0]} that shows all its parts in their order, one or more to an angle. A scene ${[`longer than about ${craft.runSec} seconds`, ...craft.shot.splitIf.map((when) => numbersIn(when, craft))].join(", ").replace(/, (?=[^,]*$)/, ", or ")}, is two. Show every part. Keep any time, cut and ending a scene gives.`
         : "Shoot the scenes in order. A scene with one moment is one shot. A scene where several things happen, several people act or two people talk is several shots, each with its own part of it. Show every part in at least one shot. Keep any time, cut and ending a scene gives.",
+      ...(scenes.some((scene) => namesNobody(scene.text)) ? [WHO_SAYS] : []),
       ...(ask.limits?.film || scenes.some((scene) => scene.durationSec !== null) ? [] : [usualLengthLine(ask.format)].filter(Boolean)),
       ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), craft && craft.angles > 1 ? craft.angleSec : null)),
     ].join("\n"),
@@ -165,6 +170,27 @@ function wordsOf(parts: readonly ScriptPart[], rows: readonly Row[]): Array<{ te
   });
 }
 
+/** One line, or a piece of it: a planner may give a long one back sentence by sentence. */
+const samePiece = (a: string, b: string): boolean => { const [x, y] = [norm(a), norm(b)].sort((p, q) => p.length - q.length) as [string, string]; return x === y || (x.includes(" ") && ` ${y} `.includes(` ${x} `)); };
+
+/**
+ * The lines of a shot with who says each and how. The words are always the writer's. Where the writer names nobody, as in a
+ * creator's own script, it is whoever the planner gave the line to, or a part of it: with no speaker it went to the clip as a
+ * bare quotation, in nobody's voice. A line the planner passed over is still said, by whoever else speaks in the shot or is
+ * alone in it. Only words quoted inside a sentence that nobody was given (a sign, a title) are not a line.
+ */
+function spokenBy(lines: ReadonlyArray<{ who: string; line: string }>, model: PlannedShot | undefined, words: string): Array<{ who: string; line: string; delivery?: string }> {
+  const speakers = [...new Set((model?.dialogue ?? []).map((row) => row.who.trim()).filter(Boolean))];
+  const only = speakers.length === 1 ? speakers[0]! : !speakers.length && model?.cast?.length === 1 ? model.cast[0]! : "";
+  const found = lines.map((row) => {
+    const said = model?.dialogue?.find((other) => samePiece(other.line, row.line)), given = model?.angles?.some((angle) => angle.says?.some((piece) => samePiece(piece, row.line)));
+    const at = words.indexOf(row.line), before = words.slice(0, Math.max(0, at)).replace(/["“]\s*$/, ""), alone = /(?:^|\n|[.!?…:]["”]?)\s*$/.test(before);
+    return { who: row.who || said?.who?.trim() || (given || alone ? only : ""), line: row.line, alone, ...(said?.delivery ? { delivery: said.delivery } : {}) };
+  });
+  // With a speaker for none of them, the lines stay as the writer has them, for the step that reads a shot's own words.
+  return found.some((row) => row.who) ? found.flatMap(({ alone, ...row }) => (row.who || alone ? [{ ...row, who: row.who || "Speaker" }] : [])) : [];
+}
+
 /** What the planner fills in beside a shot's words, whichever text the words came from. */
 function filled(model: PlannedShot | undefined): Partial<PlannedShot> {
   if (!model) return {};
@@ -231,8 +257,7 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
       const model = row.model;
       const last = i === kept.length - 1;
       const endState = (last && scene.endState) || model?.endState || "";
-      // Every line is the writer's, word for word; how it is said is the planner's.
-      const dialogue = words.lines.map((row) => { const delivery = model?.dialogue?.find((said) => norm(said.line) === norm(row.line))?.delivery; return { ...row, ...(delivery ? { delivery } : {}) }; });
+      const dialogue = spokenBy(words.lines, model, scene.text);
       return {
         prompt: words.text,
         // A length the scene does not give is the model's guess, made at a length the video model takes.
@@ -246,7 +271,7 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
         references: model?.references ?? [],
         ...filled(model),
         ...(endState && !model?.angles?.length ? { endState } : {}),
-        ...(dialogue.length && dialogue.every((row) => row.who) ? { dialogue } : {}),
+        ...(dialogue.length ? { dialogue } : {}),
         ...(model?.angles?.length ? { angles: withLinesPlaced(model.angles, dialogue) } : {}),
       };
     });
@@ -291,7 +316,7 @@ function textParts(blocks: readonly string[]): { parts: ScriptPart[]; starts: nu
 /** Long writing with no markers: the model only says where each shot starts. The app keeps the wording. */
 export function textPlanPrompt(blocks: readonly string[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, ask: ScriptAsk = {}): string {
   const { parts, starts } = textParts(blocks);
-  const craft = craftFor({ genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId });
+  const craft = craftFor({ format: ask.format, genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId, longestSec: ask.limits?.max });
   return [
     storyboardSystem({ ...ask, source: "text", cameras: cameraIds, fields: ask.sizes ?? planFieldRoom(null), limits: ask.limits ?? null }),
     ...(repair ? REPAIR : []),
@@ -299,9 +324,10 @@ export function textPlanPrompt(blocks: readonly string[], extras: readonly strin
     [
       `THE TEXT, in ${parts.length} numbered parts`,
       craft && craft.angles > 1
-        ? `Shoot it in order. The first shot starts at part 1, and the numbers only go up. Keep together the parts that are one run of action, up to about ${craft.runSec} seconds of it, and show them in their order in its angles.`
+        ? `Shoot it in order. The first shot starts at part 1, and the numbers only go up. Keep together the parts that are one ${craft.noun[0]}, up to about ${craft.runSec} seconds of it, and show them in their order in its angles.`
         : "Shoot it in order. The first shot starts at part 1, and the numbers only go up. Give a part its own shot when it is a moment of its own, and keep parts together when they are one.",
-      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1, craft && angleTiming(craft, ask.pace), (craft?.angles ?? 1) > 1)),
+      ...(craft && blocks.some(namesNobody) ? [WHO_SAYS] : []),
+      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1, craft && angleTiming(craft, ask.pace), Boolean(craft?.fast) && craft!.angles > 1)),
     ].join("\n"),
   ].join("\n\n");
 }
@@ -322,6 +348,8 @@ export function mergeTextPlan(blocks: readonly string[], reply: readonly Planned
     // Prose says what someone remembers or feels; a video model needs what is seen. The filmable line goes first, and the
     // writer's own words follow, so nothing they wrote is lost.
     const words = partsText(parts, Array.from({ length: end - first + 1 }, (_v, k) => first + k));
+    // In a shot cut between angles a line is said in one of them, so it has to be known for one.
+    const dialogue = model?.angles?.length ? spokenBy(scriptLines(words), model, words) : [];
     return {
       prompt: model?.visual ? `${model.visual}\n${words}` : words,
       durationSec: model?.durationSec ?? 4,
@@ -331,6 +359,8 @@ export function mergeTextPlan(blocks: readonly string[], reply: readonly Planned
       cut: model?.cut ?? "hard",
       references: [],
       ...filled(model),
+      ...(dialogue.length ? { dialogue } : {}),
+      ...(model?.angles?.length ? { angles: withLinesPlaced(model.angles, dialogue) } : {}),
       ...(model?.endState ? { endState: model.endState } : {}),
     };
   });

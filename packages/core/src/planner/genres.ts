@@ -1,3 +1,6 @@
+import { ACTION_CRAFT, CHASE_CRAFT, SPORT_CRAFT } from "./moving-crafts.js";
+import { AD_CRAFT } from "./selling-crafts.js";
+
 /**
  * Film grammar per genre: how long shots run, which sizes and moves carry it, and its light. One plan follows one genre. The
  * person may choose it; otherwise the planner picks the one that fits the brief. The same planner engine runs every genre.
@@ -9,63 +12,122 @@ export type Genre = {
   /** The check passes or fails a take on its motion as well as its look. Action is about the movement: a take with the right
    *  people and the wrong or frozen motion has missed the shot. Every other genre gates motion as Settings say. */
   motionGates?: true;
-  /** What this kind asks of the steps where it differs from every other kind. Absent: each step does what it does for all. */
+  /** What this kind asks of the steps where it differs from the others. Absent: each step does what it does for all. */
   craft?: GenreCraft;
 };
 
 /**
- * How a kind of story is shot, cut and judged. The same steps run for every kind, in the same order; each reads its answer
- * here. Only fast action has one: a talk, a joke or a quiet scene is made of single views that begin and end at rest, and a
- * fight made that way is a row of posed pictures.
+ * How a kind of film is shot, cut, spoken and judged. The same steps run for every kind, in the same order; each reads its answer
+ * here. A quiet story is made of single views that begin and end at rest, and has none: a fight, a match or someone filming
+ * themselves, made that way, is a row of posed pictures.
  *
- * A shot of this kind is a run of action seen from several camera angles in turn, cut inside its one clip, on a video model
- * that follows a list of them (`ModelPlaybook.clipShotsMax`). On any other model it is one angle.
+ * A shot of such a kind is cut between several camera angles inside its one clip, on a video model that follows a list of them
+ * (`ModelPlaybook.clipShotsMax`). On any other model it is one angle, and the cutting is between the clips.
+ *
+ * It belongs to a genre (a fight, a chase, sport, a product ad) or to a format (`PlanTemplate.craft`: a creator's ad, a vlog, a demo).
  */
 export interface GenreCraft {
+  /** What a shot planned by it keeps (`ShotSpec.craft`), so its pictures, its clip, its check and Improve read the same record. */
+  id: string;
   /** About how long one angle stays on screen, and the shortest one is asked to be, in seconds: the pace of the cutting. */
   angleSec: number;
   angleLeastSec: number;
-  /** Words a second its lines are said at, before any voice of the film is known: thrown over a blow, not performed in a pause. */
+  /**
+   * Its lines run on over its angles, so a film's time is shared between its shots and not counted out in lines and single views.
+   * The steps that write a film before its storyboard are told so too. Absent: they are told what every other film is.
+   */
+  sharesTime?: true;
+  /** Words a second its lines are said at, before any voice of the film is known. */
   linePace: number;
-  /** About how long one run of action is worth keeping in one clip, in seconds, where the model makes one that long. */
+  /** About how long one shot is worth keeping in one clip, in seconds, where the model makes one that long. */
   runSec: number;
-  /** How such a scene is built and cut, told to the planner a line to a rule in place of how other scenes are. */
+  /** What its genre is in a line where it is shot this way, in place of the genre's own (`Genre.rules`), which a style that cannot carry it keeps. */
+  line?: string;
+  /** One shot of it, and several, as they are spoken of: "run of action", "runs of action". */
+  noun: readonly [one: string, many: string];
+  /** What one shot is, told to the planner before anything else. */
+  shot: {
+    /** Cut between angles inside its clip: what it is, and what it is cut like. */
+    is: string;
+    /** How long its angles are beside each other, after how many there may be; `{sec}` is `angleSec`. Absent: each about that long. */
+    lengths?: string;
+    /** When a scene is a second shot before its time is up, and the same as conditions, each in a few words; `{angles}` is how many angles a clip may hold. */
+    split: string; splitIf: readonly string[];
+    /** What the first angle holds, since the clip starts from its picture. */
+    first: string;
+    /** On a model that makes one view to a clip. */
+    alone: string;
+    /** How the beats a film was first written in become such shots. */
+    beats: string;
+  };
+  /** Where the planner starts: from an idea, and from words that are the writer's. */
+  open: { idea: string; written: string };
+  /** How such a film is built and cut, told to the planner a line to a rule in place of how other scenes are. */
   building: readonly string[];
+  /** The same, only for footage: what holds in life and not in a drawing. */
+  inLife?: readonly string[];
+  /** Its first frame: what the planner is asked for, the same in a few words, and what its picture is told. */
+  firstFrame: {
+    ask: string; short: string; picture: string;
+    /** It is drawn wide whatever the first angle is, because it is where the video model learns everybody. Otherwise it is drawn at the first angle's own size. */
+    wide: boolean;
+  };
+  /** What is asked of an angle's action. Absent: what happens in it, in a sentence or two. */
+  actionAsk?: string;
+  /** Where an angle's camera may be, as an example of how to write one. */
+  cameraLike: string;
+  /** One shot written well, from no film anybody asked for, and what to notice in it. */
+  example: CraftExample;
+  /** What whoever reads the plan over looks for, after the faults already found. */
+  review: readonly string[];
+  /** What Improve is asked for when it writes a shot's words again. */
+  improve: string;
+  /** How footage of it moves, told to every clip. A drawn or rendered film moves as its style says (`StyleProfile.inAction`). */
+  motion: string;
+  /** Slowed only where its writer asks for that. */
+  fullSpeed: boolean;
+  /**
+   * Bodies are thrown about in it. It is made only in a style that can carry that (`takesFastAction`) and moves the way the style
+   * does in a fight, and a whole-body move (a flip, a fall) is cut across angles where a video model warps it, never made smaller.
+   * A wide angle is of the bodies in it and told as a full shot, an angle is on screen for as long as the moves told in it take to be
+   * seen, and a line is cut away from while it is said.
+   */
+  fast: null | {
+    /** What the film is, in the middle of a sentence; what the camera moves with; and the hardest moment or two in it. */
+    is: string; with: string; peak: string;
+    /** What bodies do in it, for a style that is modelled and not drawn: told to the planner, and to the clip. */
+    bodies: { feature: string; clip: string };
+  };
+  /** How a line is said that nobody gave a manner. Absent: by the film's tone, or plainly. */
+  delivery?: string;
+  /** What fights it, for a model that takes a list of what to leave out. */
+  avoid: readonly string[];
   /** What the check is told is how this kind is made, and what it is to look for instead. */
   checks: string;
-  /** What the next take is asked for when this one moved too little. */
+  /** The movement score under which a take of it fails. Absent: the one in Settings, as for a take that is all movement. */
+  motionFloor?: number;
+  /** What the next take is asked for when this one moved too little, and what the person is told of this one. */
   livelier: string;
+  still: string;
+  /** Its cuts often go to nearly the same view, which no measure of the picture sees as a cut. */
+  jumpCuts?: true;
   /**
-   * The least a finished clip may move, by the free measure (`ClipMeasures.travel`), before the check calls it still: a run of
-   * angles, and one angle alone, which may be a breath between blows. Measured on a fight made well, any six seconds of it move
-   * more than 5 and its quietest shots 2 to 3; clips of people posed to talk moved under 2.
+   * The least a finished clip may move, by the free measure (`ClipMeasures.travel`), before the check calls it still: a clip cut
+   * between angles, and one angle alone, which may be a breath.
    */
   leastTravel: { run: number; alone: number };
-  /**
-   * Its clips are joined at their own frame rate where they all share one. At the app's (`SEQUENCE_FPS`) one frame in five of a
-   * 24-frame clip is shown twice, which a calm film hides and fast action does not.
-   */
-  joinsAtOwnRate: boolean;
 }
 
-const ACTION_CRAFT: GenreCraft = {
-  angleSec: 1.7, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: { run: 4, alone: 2 }, joinsAtOwnRate: true,
-  building: [
-    "Somebody is always moving. An angle opens on a body already in motion, or coiled for half a second and then gone in a smear, and cuts away before it has come to rest. Nobody stands facing anybody: where people only talk or arrive, they walk, circle, draw or turn, while cloth, hair and dust stream and the camera travels. Where the writer has someone stand still, everything round them moves, and so does the camera.",
-    "Fight it move by move, and never sum it up. While two are in reach of each other, one angle holds three to five linked moves in their order, with no gap between them, and never more: what follows is the next angle. Each says the limb or the weapon, where it goes and how it is met: she drives the point at his chest; he beats it down with his forearm and turns inside it; his elbow takes her jaw; she rides it round and hooks his leg from under him. \"They clash\", \"a devastating strike\" and \"blocks three\" show nobody anything. That angle is a medium one with both bodies filling the height of the frame, lasts two to three and a half seconds, and travels with them. A chase is the same, with what is jumped, smashed or slid under in place of the blows.",
-    "Show the hit on the body. The heaviest blow of each exchange is seen where it lands, near enough to fill the frame: the fist in the cheek, the edge through the cloth, the body folding round it and giving way, held for up to a second. One black-and-white frame may flash as it touches. A ring of light, a burst or a puff of dust never stands in for the hit. Cut on the blow: it swings in one angle, and it lands in the picture of the next, from nearer or from the other side, never between the two. Then show what it did, to the body first and then to the place.",
-    "Lengths differ, and that is the rhythm. An exchange, or a body thrown across the whole place, takes two to three and a half seconds. An eye, a grip, a hit or a heel digging in takes a second or less. Count them: a shot of ten seconds holds about six. Where more than that happens, the small things share one angle, wide enough to see them all, and the blows never do.",
-    "Change the size hard at every cut: extreme-close on an eye, a fist or a heel digging in; medium for the exchange; wide for a leap, a throw or a wreck, with the camera flying beside the body so that it still fills a third of the frame; from straight above; from the ground. Every few angles, for a second, one is wide enough to see where everyone is. A blow or a throw seen as a speck on an empty plain shows nobody anything.",
-    "The camera is in the fight and goes with the bodies for the whole of an angle, not only as it starts: it whips after a launch, races beside a charge, swings round a clash, flies back with whoever is thrown, snaps in on an eye, shakes with a hit. Say who it follows and which way. It is still only for a held breath.",
-    "Keep one map of the place. Whoever attacks drives the same way across the frame until an angle shows them pass, or thrown past, the other. The fighters are the clearest thing in every picture, light against dark or dark against light, with plain ground or open sky behind them: what fills the place stays far off, and only what a blow throws up comes near.",
-    "Climb: each exchange costs more than the last (a block, then a broken guard, then a body through a wall), and what breaks stays broken.",
-    "Breathe once or twice in the film, for a second or two, just before the heaviest blow or just after it: an eye, a hand closing, dust coming down. A breath has fight on both sides of it. Only the end of the film may stay quiet for longer.",
-    "Lines are thrown over the action: said while they circle, clash or fly. No line stops the fight, and none gets an angle of someone standing and talking. A line starts on its speaker in the middle of a move, seen from the side, from behind or from far off, and within a second or so the picture cuts away while the voice carries on: to the face that hears it, a hand closing, a boot digging in, the two of them from above. So a line of more than two seconds has one or two silent angles after it. Where a shot has several angles, no line starts in its first one or its last: it opens on a move, and it ends on one with the end of the voice over it. The voice is done a second before the shot is. A line takes about a second for every four words, or every six characters in a language written without spaces.",
-    "Join the shots as well: where the next one carries on in the same place, this one ends in the middle of a move and the next opens on that move a moment later, from another side. Never begin in one shot what only happens in a later one.",
-    "Give every move its force and its direction (drives a shoulder through the guard; is torn off his feet and skips across the stone). In a close angle, say whose eye, hand or boot it is by what is seen of them (black hair across the eyes, a white sleeve): the video model knows them only from the first picture.",
-  ],
-  checks: "This take is a fight, or other fast action, and is cut like one. Cuts inside the clip, a camera that whips, races, circles or shakes, smears, speed lines, flying debris and black-and-white frames on a hit are how it is made, never faults. Score motion on force: bodies that drive at each other, blows that land and throw someone, action that carries from one angle into the next. A take where people stand, pose or hold still scores under 50.",
-  livelier: "Faster and harder: every body keeps moving, blows land and throw people, and the camera moves with them.",
+/** A shot as a planner should write one: its words by where they come from, and the rest as it is returned. */
+export type CraftExample = {
+  /** What to notice in it. */
+  note: string;
+  prompt: string; parts: readonly number[]; visual: string;
+  openState: string; openPeople: readonly string[];
+  angles: ReadonlyArray<{ sec: number; size: string; camera: string; action: string; says?: string }>;
+  cast: readonly string[];
+  dialogue?: ReadonlyArray<{ who: string; line: string; delivery: string }>;
+  sound: string; purpose: string;
 };
 
 export const GENRES: readonly Genre[] = [
@@ -78,13 +140,33 @@ export const GENRES: readonly Genre[] = [
   { id: "romance", label: "Romance", gist: "the two of them in one frame, warm soft light, gentle moves, one close shot kept for the key look", rules: "Romance: two-shots and medium shots with shallow depth of field, a close shot kept for the key look; warm, soft light such as golden hour or lamps; gentle moves; the feeling is carried by what the two do together (sharing an umbrella, passing a cup), with one simple touch staged wide." },
   { id: "documentary", label: "Documentary", gist: "eye level, real places and ordinary actions, the light that is there; nobody poses", rules: "Documentary: observational handheld at eye level; natural available light; real places, textures and ordinary actions; no posed or staged looks into the lens unless someone is interviewed." },
   { id: "sci-fi", label: "Sci-fi or fantasy", gist: "a wide shot of the world's scale first, then closer; one design, one set of colours, smooth gliding moves", rules: "Sci-fi or fantasy: open on a wide shot that shows the world's scale, then go closer; keep the world's design, colours and light the same in every shot; slow, smooth, gliding moves." },
-  { id: "commercial", label: "Commercial", gist: "the product or person is the hero of every shot; clean bright light, simple moves; it ends on the product", rules: "Commercial: hook within 2 seconds; clean, bright, well-lit frames; the product or person is the clear hero of every shot; smooth simple moves; end on the product or the message." },
+  { id: "commercial", label: "Commercial", gist: "the product or person is the hero of every shot; clean bright light, simple moves; it ends on the product",
+    rules: "Commercial: hook within 2 seconds; clean, bright, well-lit frames; the product or person is the clear hero of every shot; smooth simple moves; end on the product or the message.",
+    craft: AD_CRAFT },
 ];
 
-const BY_ID = new Map(GENRES.map((row) => [row.id, row]));
+/**
+ * Kinds Riff reads from a film's own words (`filmKind`) and no screen offers. Nobody is asked to pick one, and none is offered
+ * to a planner that still has to pick.
+ */
+export const READ_GENRES: readonly Genre[] = [
+  { id: "sport", label: "Sport", motionGates: true, gist: "real athletes at full stretch; a wait, a burst, a contact and what it did, always the same way across the frame",
+    rules: "Sport: athletes at full stretch, with real weight. Each piece of play is a wait, a burst, a contact and what it did, and it always goes the same way across the frame. Nobody stops to pose.",
+    craft: SPORT_CRAFT },
+  { id: "chase", label: "Chase", motionGates: true, gist: "somebody has to get away, or get there first, and nearly does not; every obstacle costs something",
+    rules: "Chase: somebody has to get away, or get there first, and nearly does not. Every obstacle costs something, what follows gets nearer, and nobody stops.",
+    craft: CHASE_CRAFT },
+];
 
+/** Said after what a format or a genre asks for in general, where the film's kind says how its shots are made. */
+export const SHOT_ITS_WAY = "Where that and how a shot is made here disagree, how a shot is made wins.";
+
+const BY_ID = new Map([...GENRES, ...READ_GENRES].map((row) => [row.id, row]));
+const OFFERED = new Set(GENRES.map((row) => row.id));
+
+/** Whether this is a genre a person can choose. */
 export function isGenreId(id: unknown): id is string {
-  return typeof id === "string" && BY_ID.has(id);
+  return typeof id === "string" && OFFERED.has(id);
 }
 
 export function genreOf(id: string | null | undefined): Genre | null {
@@ -96,9 +178,12 @@ export function genreCraft(id: string | null | undefined): GenreCraft | null {
   return genreOf(id)?.craft ?? null;
 }
 
-/** The planner line for a chosen genre, or a line on each to pick from when none is chosen. */
-export function genreLine(id: string | null | undefined): string {
+/**
+ * The planner line for a chosen genre, or a line on each to pick from when none is chosen. `craft` is how the film is shot, where
+ * its kind has a way of its own: a funny phone ad is still held in a hand, whatever camera a comedy likes.
+ */
+export function genreLine(id: string | null | undefined, craft: Pick<GenreCraft, "id" | "line"> | null = null): string {
   const chosen = genreOf(id);
-  if (chosen) return `Genre: ${chosen.rules}`;
+  if (chosen) return `Genre: ${!craft ? chosen.rules : craft.id === chosen.craft?.id ? craft.line ?? chosen.rules : `${chosen.rules} ${SHOT_ITS_WAY}`}`;
   return `Decide which one kind of story this is and film it that way throughout. ${GENRES.map((row) => `${row.label}: ${row.gist}.`).join(" ")}`;
 }

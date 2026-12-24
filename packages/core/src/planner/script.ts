@@ -1,5 +1,5 @@
 import type { ShotCut } from "./world.js";
-import { extractDialogue } from "../harness/dialogue.js";
+import { extractDialogue, NOT_A_SPEAKER } from "../harness/dialogue.js";
 import { statedLength } from "./film-length.js";
 
 /** One scene read from a pasted script. `text` is the scene's own wording; nothing here is rewritten. */
@@ -21,6 +21,8 @@ export interface ScriptScene {
    * shot in as many shots as it takes.
    */
   single?: boolean;
+  /** What the writer calls this part of an ad ("hook", "problem", "call to action"): told to the planner, and never sent to a model as words. */
+  part?: string;
 }
 
 /** `text` is writing with no scene markers that is long enough to be split into shots, kept paragraph by paragraph. */
@@ -48,6 +50,41 @@ const INTERFACE = /^\s*(?:copy|copy code|copied|edit|share|regenerate|retry|like
 
 /** A line that is nothing but the film's length, its shot count, or both. */
 const FILM_NOTE = /^\s*(?:(?:about|around|roughly|approx(?:imately)?\.?|total(?:\s+(?:length|runtime|run time))?|length|runtime|run time|duration)[\s:]*)?(?:(?:\d+(?:\.\d+)?\s*(?:s|secs?|seconds?|min(?:ute)?s?)|\d{1,2}:\d{2})(?:\s+(?:long|in all|total))?|\d+\s*(?:shots?|scenes?|clips?))(?:\s*(?:,|and|in|over|;|\/)\s*(?:about\s+)?(?:\d+(?:\.\d+)?\s*(?:s|secs?|seconds?|min(?:ute)?s?)|\d+\s*(?:shots?|scenes?|clips?)))?\s*\.?\s*$/i;
+
+/** The parts an ad for a feed is written in, with or without their seconds: "[HOOK - 0-3s]", "Problem (3-8s):", "CTA:". */
+const AD_PART = String.raw`hook|problem|pain(?: point)?|agitat(?:e|ion)|solution|product(?: intro| reveal)?|demo|benefits?|features?|proof|social proof|results?|testimonial|objection|offer|payoff|intro|outro|cta|call to action`;
+const PART_TIME = String.raw`[\[(]? ?\d+(?:[:.]\d+)? ?s? ?(?:[-–—]|to) ?\d+(?:[:.]\d+)? ?(?:s(?:ec(?:onds?)?)?)? ?[\])]?`;
+/** Read from a row whose spaces are single ones (`adSection`), so no two parts of it can share a run of them. */
+const AD_SECTION = new RegExp(String.raw`^(?:\*\*|#{1,4} ?)?[\[(]? ?(${AD_PART})(?: \d+)?(?: ?[-–—|:,])? ?(${PART_TIME})? ?(?:[\])]|:|[-–—] |(?:\*\*)?$)[\]) :*]*`, "i");
+/** The part of an ad a row opens: what it is called, whether its seconds are given, the words that say so and the row without them. */
+function adSection(row: string): { part: string; timed: boolean; heading: string; rest: string } | null {
+  const line = row.replace(/\s+/g, " ").trim(), hit = AD_SECTION.exec(line);
+  return hit ? { part: hit[1]!.toLowerCase().replace(/^cta$/, "call to action"), timed: Boolean(hit[2]), heading: hit[0], rest: line.slice(hit[0].length) } : null;
+}
+/** Songs are written in parts as well, and one of theirs is a hook. */
+const SONG_PART = /^\s*[\[(]?\s*(?:verse|chorus|pre-?chorus|refrain|bridge)\b/im;
+/** Someone asking for an ad, or telling what it should be like: what they list under its parts are notes, and the script is the planner's to write. */
+const ASKED_FOR = /^\s*(?:please |hi,? |hey,? )?(?:write|make|create|generate|give|plan|come up|i(?:'d| would)? (?:want|need|like)|we(?:'d| would)? (?:want|need|like)|can you|could you|help|looking for)\b|^\s*(?:tone|audience|brand|brand voice|goal|objective|key message|platform|vibe)\s*:/im;
+/** Something shown or said, as a script puts it: whole sentences, or a line in quotation marks. "Something about shrimp" is a note. */
+const WRITTEN_OUT = /["“][^"”]{2,}["”]|\S [^\n]*[.!?]$/u;
+/**
+ * Whether a text is a script set out in such parts: two different ones at least, one of which only an ad for a feed has, with
+ * their seconds or with what happens in them written out.
+ */
+export function inAdSections(text: string): boolean {
+  const parts: Array<{ part: string; timed: boolean; written: boolean }> = [];
+  for (const row of text.split("\n")) {
+    const found = adSection(row), last = found ? parts[parts.push({ part: found.part, timed: found.timed, written: false }) - 1] : parts.at(-1);
+    if (last && WRITTEN_OUT.test((found?.rest ?? row).trim())) last.written = true;
+  }
+  if (new Set(parts.map((row) => row.part)).size < 2 || !parts.some((row) => row.part === "hook" || row.part === "call to action") || SONG_PART.test(text)) return false;
+  return parts.filter((row) => row.timed).length >= 2 || (!ASKED_FOR.test(text) && parts.every((row) => row.written));
+}
+
+/** A place at the start of a line in capitals, as people note where the next bit of their own video is: "BATHROOM. She ...", "CAR, EVENING. He ...". */
+const PLACE_ROW = /^\s*(\p{Lu}[\p{Lu} '’&/-]{2,30}(?:,\s*\p{Lu}[\p{Lu} '’-]{2,20})?)\.\s+(?=\p{Lu}[\p{Ll}’']*\s)/u;
+const A_PLACE = /\b(?:MORNING|DAY|NIGHT|EVENING|DAWN|DUSK|SUNRISE|SUNSET|AFTERNOON|NOON|LATER|BEDROOM|BATHROOM|KITCHEN|LIVING ROOM|LOUNGE|HALLWAY|HALL|STAIRS|GARAGE|GARDEN|BALCONY|PORCH|ROOFTOP|HOUSE|HOME|FLAT|APARTMENT|OFFICE|DESK|STUDIO|GYM|CAR|TAXI|BUS|TRAIN|STATION|PLATFORM|AIRPORT|PLANE|STREET|PARK|BEACH|FOREST|SHOP|STORE|SUPERMARKET|MARKET|CAFE|CAFÉ|COFFEE SHOP|RESTAURANT|BAR|HOTEL|LOBBY|LIFT|ELEVATOR|SCHOOL|CLASSROOM|LIBRARY|HOSPITAL|SALON|CHANGING ROOM|LOCKER ROOM|POOL|OUTSIDE|INSIDE)\b/;
+const opensPlace = (line: string): boolean => { const place = PLACE_ROW.exec(line)?.[1]; return Boolean(place && A_PLACE.test(place)); };
 
 function clockSec(value: string): number {
   const parts = value.split(":").map(Number);
@@ -79,7 +116,7 @@ const SHOT_HEADING = /^\s*(?:#{1,4}\s*)?(?:shot|take|clip|frame|panel)\s*\d+\b/i
 /** A scene that asks for several cuts inside it. */
 const ASKS_CUTS = /\b(?:fast|quick|rapid|jump|smash|sharp)[- ](?:cuts?|cutting)\b|\bmontage\b|\bintercut\w*\b|\bcut(?:s|ting)? (?:back and forth|between)\b/i;
 
-type Draft = { shot?: boolean; lines: string[]; camera: string[]; end: string[]; startSec: number | null; endSec: number | null; lengthSec: number | null; title: string; hard: boolean };
+type Draft = { shot?: boolean; part?: string; lines: string[]; camera: string[]; end: string[]; startSec: number | null; endSec: number | null; lengthSec: number | null; title: string; hard: boolean };
 
 /**
  * A scene heading (`INT. KITCHEN - NIGHT`) in plain words a video model reads as a place and a time: `Interior, kitchen, night.`
@@ -100,16 +137,17 @@ const LONE_CUT = /^[\s(\[*_-]*(?:hard cut|cut to)[\s:)\].*_-]*$/i;
 /** A heading that only names the scene: a few words, no sentence. */
 const isTitle = (text: string): boolean => text.length > 0 && text.split(/\s+/).length <= 6 && !/[.!?]$/.test(text);
 
-function opensScene(line: string): boolean {
-  return HEADING.test(line) || NUMBERED.test(line) || SLUG.test(line) || TIME_START.test(line);
-}
+const opensAnyScene = (line: string): boolean => HEADING.test(line) || NUMBERED.test(line) || SLUG.test(line) || TIME_START.test(line);
 
 /**
  * Reads pasted text as either a brief or a script. A script has at least two scene openings (numbered scenes,
- * scene headings, timestamps), or labelled parts such as OPEN / ACTION / CAMERA / END. Each scene's wording is kept.
+ * scene headings, timestamps, the parts of an ad, or places in capitals), or labelled parts such as OPEN / ACTION / CAMERA /
+ * END. Each scene's wording is kept.
  */
 export function readScript(input: string): ScriptRead {
   const lines = input.replace(/\r\n?/g, "\n").split("\n").map(plain).filter((line) => !INTERFACE.test(line));
+  const parts = inAdSections(input), places = !parts && !lines.some(opensAnyScene) && lines.filter(opensPlace).length >= 2;
+  const opensScene = (line: string) => (parts && adSection(line) !== null) || (places && opensPlace(line)) || opensAnyScene(line);
   const openings = lines.filter(opensScene).length;
   const labelled = lines.filter((line) => LABEL.test(line)).length;
   const opens = lines.filter((line) => /^\s*(?:\*\*)?\s*(OPEN|OPENING)\s*(?:\*\*)?\s*:/i.test(line)).length;
@@ -137,7 +175,16 @@ export function readScript(input: string): ScriptRead {
     if (!current && !heading && !newOpen && openings >= 2) { if (tidy(line)) said.push(tidy(line)); continue; }
     if (heading || newOpen || !current) current = heading || newOpen ? start() : current ?? start();
     if (heading && SHOT_HEADING.test(raw)) current.shot = true;
-    if (heading) {
+    const part: ReturnType<typeof adSection> = heading && parts ? adSection(line) : null;
+    if (part) {
+      // What the part is called, and its seconds, are the writer's note on it and nothing anybody sees.
+      const time = timing(part.heading);
+      current.part = part.part; current.startSec = time.startSec; current.endSec = time.endSec; current.lengthSec = time.lengthSec;
+      line = part.rest;
+    } else if (heading && places && opensPlace(line)) {
+      const place = PLACE_ROW.exec(line)!;
+      line = `${place[1]!.toLowerCase().replace(/^\p{Ll}/u, (letter) => letter.toUpperCase())}. ${line.slice(place[0].length)}`;
+    } else if (heading) {
       line = line.replace(HEADING, "").replace(NUMBERED, "").replace(/^[\s*]+/, "");
     }
     const time = timing(line);
@@ -188,6 +235,7 @@ export function readScript(input: string): ScriptRead {
         endState: draft.end.join(" "),
         cut: draft.hard || /\b(?:hard cut|cut to)\b/i.test(text) ? "hard" : null,
         ...(draft.shot ? { single: true } : {}),
+        ...(draft.part ? { part: draft.part } : {}),
       };
     })
     .filter((scene) => scene.text || scene.endState);
@@ -205,8 +253,6 @@ export type ScriptPart = { text: string; /** What stood between it and the piece
 
 /** A labelled line that says one thing, however many sentences it takes. */
 const WHOLE_LABEL = /^\s*(?:CAMERA|CAM|SHOT|AUDIO|SOUND|SFX|VO|DIALOGUE|LIGHT(?:ING)?|MOOD)\s*:/i;
-/** What a script writes in capitals before a colon that is not a person speaking. */
-const NOT_A_SPEAKER = /^(?:open(?:ing)?|action|camera|cam|ends?|close|shot|visuals?|audio|sound|sfx|fx|vfx|dialogue|light(?:ing)?|mood|scene|setting|location|place|time|title|super|text|caption|logo|graphic|music|style|look|tone|note|notes|cut to|fade (?:in|out)|smash cut|int|ext|format|length|duration|cast|characters?|props?|colou?rs?|transition|montage|cta|hook)$/i;
 const NAME = String.raw`\p{Lu}[\p{Lu}\d.'’ -]{0,30}?`;
 const AFTER_NAME = String.raw`(?:\s*\([^)\n]*\))?`;
 /** `JUNO: Leave it alone.` A script writes its lines with quotation marks or without them. */

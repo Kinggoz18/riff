@@ -419,7 +419,7 @@ export {
 export type { PlanLimits } from "./planner/parse.js";
 export { CLIP_SECONDS_FALLBACK, COMPILE_LEGEND_RESERVE, EDIT_PROMPT_MAX, longestClipSec, SPEECH_TEXT_MAX } from "./jobs/limits.js";
 export { recastLengthLimits, recastLengthIssue, recastLengthRange, recastSourceRefusal, asksEditorTrim, withoutEditorTrim, RECAST_TRIM_IN_EDITOR_HINT, type RecastLengthLimits, type RecastLengthIssue } from "./jobs/recast-length.js";
-export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, scriptFieldRoom, SHOT_ROOM_FLOOR, PLAN_FIELD_FLOORS, type PlanFieldRoom } from "./planner/room.js";
+export { shotPromptRoom, shotPromptReserve, shotPromptMax, planFieldRoom, runFieldRoom, scriptFieldRoom, SHOT_ROOM_FLOOR, PLAN_FIELD_FLOORS, type PlanFieldRoom } from "./planner/room.js";
 export { clipText } from "./planner/clip.js";
 export { clipDroppable, directionLine } from "./jobs/clip-fit.js";
 export { learnPictureLimit, learnedEndFrameRoom, forgetLearnedLimits, END_FRAME_PICTURES_HINT } from "./provider/learned-limits.js";
@@ -442,10 +442,11 @@ export { SHOT_INVARIANTS, shotIncoherence, coherentShots, cameraPresetForWords, 
 export { spatialPlans, spatialLine, spatialFaults, parseLayout, type PlannedLayout, type SpatialPlan, type Side } from "./planner/spatial.js";
 export { briefGenre, directionLints, directShots, directionLines, sceneFromShots, withoutShownWords, type DirectionLint, type DirectionKind, type DirectionContext } from "./planner/direct.js";
 export { GENRES, genreCraft, genreLine, genreOf, isGenreId, type Genre, type GenreCraft } from "./planner/genres.js";
-export { filmGenre, readsAsFight } from "./planner/fight.js";
+export { readsAsFight } from "./planner/fight.js";
+export { filmKind, readFormat, readsAsAd, readsAsChase, readsAsSport, type FilmKind } from "./planner/kind.js";
 export { CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, type Seen } from "./planner/seen.js";
-export { angleTiming, craftFor, type Craft } from "./planner/craft.js";
-export { anglesAsWritten, anglesNeed, angleWords, hasAngles, MID_MOVE, openingOf, runToSend, timedAngles, withLinesPlaced, withoutPlacedLines, type AngleTiming } from "./planner/angles.js";
+export { angleTiming, craftFor, plannedFormat, shotCraft, shotCraftOn, type Craft } from "./planner/craft.js";
+export { angleCuts, anglesAsWritten, anglesNeed, angleWords, hasAngles, openingOf, partedAngles, runFits, runToSend, timedAngles, withLinesPlaced, withoutPlacedLines, type AngleTiming } from "./planner/angles.js";
 export type { PlanStyle } from "./planner/parse.js";
 export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
 export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAngles, parseShotSpec, plannedChecks, plannedParts, serialiseShotSpec, type ShotAngle } from "../harness/spec.js";
-import { anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, runToSend, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
+import { angleCuts, anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, partedAngles, runToSend, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
 
 const RUN: ShotAngle[] = [
   { sec: 1.5, size: "wide", camera: "low, whipping right with her", action: "Mara vaults the wall" },
@@ -61,26 +61,83 @@ describe("timing", () => {
     expect(told).toContain(`MARA: "${long}" The voice carries on over the next 2 angles. [`);
     expect(told).toContain('GIANT: "Try." [');
   });
+  it("the same words said twice are two lines, each in its own angle, also where the shot is parted", () => {
+    const run: ShotAngle[] = [{ sec: 2, action: "Emil hauls Jonas along", says: ["Run!"] }, { sec: 2, action: "Jonas's boot goes through", says: ["My foot is stuck in the ice, Emil, I can't pull it out!"] }, { sec: 2, action: "They leap for the reeds", says: ["Run!"] }, { sec: 2, action: "They roll into the mud" }];
+    const lines = [{ who: "Emil", line: "Run!" }, { who: "Jonas", line: "My foot is stuck in the ice, Emil, I can't pull it out!" }, { who: "Emil", line: "Run!" }];
+    expect(withLinesPlaced(run, lines).map((angle) => angle.says ?? [])).toEqual([["Run!"], [lines[1]!.line], ["Run!"], []]);
+    const parts = partedAngles({ prompt: "They run.", durationSec: 8, cameraPreset: null, mood: "", lighting: "", cut: "hard", references: [], dialogue: lines, angles: run }, 6, { leastSec: 1.5, pace: 3 });
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.flatMap((part) => part.dialogue ?? [])).toEqual(lines);
+  });
+  it("a line the plan gave in pieces is said where its first piece is", () => {
+    const line = "Two sprays, flip it over, scrunch it. That is the whole routine, I promise.";
+    const angles: ShotAngle[] = [{ sec: 2, action: "She lifts the bottle" }, { sec: 2, action: "She sprays", says: ["Two sprays, flip it over, scrunch it."] }, { sec: 2, action: "She laughs", says: ["That is the whole routine, I promise."] }];
+    expect(withLinesPlaced(angles, [{ who: "Noor", line }]).map((angle) => angle.says)).toEqual([undefined, [line], undefined]);
+  });
+  it("counts whole seconds without giving a line one of nothing for a breath it is over by", () => {
+    // Ten words at three a second take 3.5 seconds with a breath, and 4.3 with the one the last line is given.
+    const steps: ShotAngle[] = [{ sec: 2, action: "A thumb pushes the hinge", says: ["one two three four five six seven eight nine ten"] }, { sec: 2, action: "The handle folds" }, { sec: 2, action: "The pan slides in the pocket", says: ["ten nine eight seven six five four three two one"] }, { sec: 2, action: "He walks off" }];
+    const whole = { leastSec: 2, pace: 3, whole: true };
+    expect(anglesNeed(steps, whole)).toBe(8);
+    expect(timedAngles(steps, 8, whole).map((angle) => angle.sec)).toEqual([2, 2, 2, 2]);
+  });
   it("gives an exchange of blows the time its moves take to be seen, and a look no more than it was planned", () => {
     const fight: ShotAngle[] = [
       { sec: 1, size: "medium", action: "She circles as his blades fan out" },
       { sec: 0.9, size: "medium", action: "The giant sweeps the chain at her knee; she vaults it, lands on his forearm and drives the wrench down through his guard. The edge goes in at the shoulder and his whole arm drops" },
       { sec: 1.1, size: "wide", action: "Dust closes over them" },
     ];
-    const timed = timedAngles(fight, 4, { leastSec: 0.8 });
+    const timed = timedAngles(fight, 4, { leastSec: 0.8, fast: true });
     expect(sum(timed)).toBe(4);
     expect(timed[1]!.sec).toBeGreaterThanOrEqual(1.9);
     expect(timed[0]!.sec).toBeLessThanOrEqual(1);
     // A breath that the plan holds is held, however little happens in it. The moves take nothing from what a scene may last.
-    expect(timedAngles([{ sec: 2, action: "His hand closes" }, fight[2]!], 3, { leastSec: 0.8 })[0]!.sec).toBeCloseTo(1.9, 1);
+    expect(timedAngles([{ sec: 2, action: "His hand closes" }, fight[2]!], 3, { leastSec: 0.8, fast: true })[0]!.sec).toBeCloseTo(1.9, 1);
     expect(anglesNeed(fight, { leastSec: 0.8 })).toBe(3);
     // A hit filmed near is one thing to see, and is not held for longer because more is told of it.
     const hit: ShotAngle = { sec: 0.9, size: "close", action: "The edge lands across his chest: the cloth splits, his whole body folds round the blade, and torn threads and chips of plate whip away to the left of the frame" };
-    expect(timedAngles([hit, { ...fight[1]!, sec: 2.1 }], 3, { leastSec: 0.8 })[0]!.sec).toBeLessThanOrEqual(0.9);
+    expect(timedAngles([hit, { ...fight[1]!, sec: 2.1 }], 3, { leastSec: 0.8, fast: true })[0]!.sec).toBeLessThanOrEqual(0.9);
+    // Where nobody is thrown about, an angle is as long as it was planned, however much is told of it.
+    expect(timedAngles(fight, 4, { leastSec: 0.8 })[1]!.sec).toBeLessThan(1.4);
   });
   it("gives way alike where the clip has no room at all", () => {
     expect(sum(timedAngles(RUN, 1.4, { leastSec: 0.8 }))).toBe(1.4);
     expect(timedAngles([], 5, { leastSec: 0.8 })).toEqual([]);
+  });
+});
+
+it("a line its angle carries leaves the shot's words, with whatever only led up to it", () => {
+  const line = { who: "Noor", line: "Okay stop scrolling." }, without = (words: string) => withoutPlacedLines(words, [line]);
+  expect(without('Selfie, in the car.\nTo camera: "Okay stop scrolling."')).toBe("Selfie, in the car.\nTo camera.");
+  expect(without('She taps the bottle - "Okay stop scrolling." She winks.')).toBe("She taps the bottle. She winks.");
+  expect(without('She sprays, laughing: "Okay stop scrolling."\nShe flips her hair.')).toBe("She sprays, laughing.\nShe flips her hair.");
+  expect(without('"Okay stop scrolling." She winks.')).toBe("She winks.");
+});
+
+describe("a shot that outlasts the longest clip", () => {
+  const say = (n: number) => Array.from({ length: n }, (_v, i) => `word${i}`).join(" ") + ".";
+  const shot = { prompt: "Maya digs out her socks.", durationSec: 16, cameraPreset: null, mood: "", lighting: "", cut: "hard" as const, references: [], openState: "Maya's face frame-left.", cast: ["Maya"],
+    dialogue: [{ who: "Maya", line: say(17), delivery: "fast" }, { who: "Maya", line: `And ${say(17)}` }, { who: "Maya", line: `So ${say(16)}` }],
+    angles: [{ sec: 2, action: "Maya drags socks up", says: [say(17)] }, { sec: 2, action: "Her fingers snap a clip" }, { sec: 3, action: "She throws them", says: [`And ${say(17)}`] }, { sec: 3, action: "The drum turns" }, { sec: 3, action: "She backs out of the door", says: [`So ${say(16)}`] }, { sec: 3, action: "The light goes" }] };
+  const timing = { leastSec: 1, pace: 3.5 };
+  it("is the clips it takes, parted where a line starts, with every angle and every line in one of them", () => {
+    const parts = partedAngles(shot, 14, timing);
+    expect(parts.map((part) => part.angles!.map((angle) => angle.action))).toEqual([["Maya drags socks up", "Her fingers snap a clip", "She throws them", "The drum turns"], ["She backs out of the door", "The light goes"]]);
+    expect(parts.map((part) => part.dialogue!.length)).toEqual([2, 1]);
+    for (const part of parts) { expect(part.durationSec).toBeLessThanOrEqual(14); expect(anglesNeed(part.angles!, timing)).toBeLessThanOrEqual(part.durationSec); }
+    // Each is told what happens in it, and opens on the move it begins with.
+    expect(parts.map((part) => [part.prompt, part.openState, part.cut])).toEqual([["Maya drags socks up.", "Maya's face frame-left.", "hard"], ["She backs out of the door.", "She backs out of the door.", "hard"]]);
+    expect(partedAngles(shot, 8, timing)).toHaveLength(3);
+  });
+  it("is left whole where it fits, and where one line is all of it", () => {
+    expect(partedAngles(shot, 20, timing)).toEqual([shot]);
+    // Its 52 words take 14.9 seconds. The breaths Riff would like around them are not worth a second clip of ten.
+    expect(anglesNeed(withLinesPlaced(shot.angles, shot.dialogue), timing)).toBeGreaterThan(15);
+    expect(partedAngles(shot, 15, timing)).toEqual([shot]);
+    const one = { ...shot, dialogue: shot.dialogue.slice(0, 1), angles: shot.angles.slice(0, 2) };
+    expect(partedAngles(one, 4, timing)).toEqual([one]);
+    const { angles: _angles, ...view } = shot;
+    expect(partedAngles(view, 4, timing)).toEqual([view]);
   });
 });
 
@@ -89,6 +146,13 @@ it("a shot made at another length keeps every word, and its clock follows", () =
   expect(clockedTo(told, 8)).toBe("Mara runs. Motion: [0-3s] Wide shot: she vaults [the] wall. [3-8s] Close-up: her hand.");
   expect(clockedTo(told, 4)).toBe(told);
   expect(clockedTo("Mara runs for 4 seconds.", 8)).toBe("Mara runs for 4 seconds.");
+});
+
+it("a clip is cut at the end of every angle but the last, over the whole of a clip made longer than its shot", () => {
+  const three = [{ sec: 1.5 }, { sec: 0.5 }, { sec: 2 }];
+  expect(angleCuts(three, 4)).toEqual([1.5, 2]);
+  expect(angleCuts(three, 8)).toEqual([3, 4]);
+  expect(angleCuts([], 8)).toEqual([]);
 });
 
 describe("a run's words, by what they are for", () => {
@@ -101,6 +165,10 @@ describe("a run's words, by what they are for", () => {
   it("its clip is told what happens, then the angles as the cut they are, at the length it is made at", () => {
     expect(runToSend(words, 8)).toBe('What happens, in short: Exterior, a rooftop. Mara raises one hand. A meteor falls. Opens with: Mara frame-left in mid-leap, dust flying. It is cut between these camera angles, each at its second: [0-3s] Wide shot: she vaults the wall. [3-8s] Close-up: her hand. MARA: "Late."\nPeople in frame are limited to Mara. Setting: A rooftop.');
     expect(runToSend("Mara runs.", 4)).toBe("Mara runs.");
+    // A part of a longer run has its first angle's words in all three places: they are said once, at their second.
+    const part = "Mara vaults the wall. Opens with: Mara vaults the wall. Motion: [0-2s] Wide shot, low: Mara vaults the wall. [2-4s] Close-up: Her boot skids.";
+    expect(runToSend(part, 4)).toBe("It is cut between these camera angles, each at its second: [0-2s] Wide shot, low: Mara vaults the wall. [2-4s] Close-up: Her boot skids.");
+    expect(runToSend(part.replace("Opens with: Mara vaults the wall.", "Opens with: Mara mid-leap, frame-left."), 4)).toMatch(/^Opens with: Mara mid-leap, frame-left\. It is cut between/);
   });
 });
 
@@ -117,9 +185,15 @@ describe("spoken lines", () => {
     const told = angleWords(timedAngles(RUN, 4, { leastSec: 0.8 }), LINES.slice(0, 1), words);
     expect(told).toMatch(/^\[0-[\d.]+s\] Full shot, whole bodies filling the height of the frame, low, whipping right with her: Mara vaults the wall\. \[[\d.]+-[\d.]+s\] Extreme close-up, snapping in: The giant's eye finds her\. \[[\d.]+-4s\] Medium shot: She slides between its feet\. MARA \(in Welsh, hoarse\): "You are slow\."$/);
     expect(withoutPlacedLines(words, LINES)).toBe("Mara runs.\nShe slides under it.");
+    // People leave their own name out of a script for their own video, and the line is still said once.
+    expect(withoutPlacedLines('Selfie, in the car. "You are slow."\nShe grins.\n"Stand still."', LINES)).toBe("Selfie, in the car.\nShe grins.");
+    expect(withoutPlacedLines('Mara leans in and says, "You are slow." Then she runs.', LINES)).toBe("Mara leans in and speaks. Then she runs.");
+    expect(withoutPlacedLines('The sign reads "OPEN". Mara runs.', LINES)).toBe('The sign reads "OPEN". Mara runs.');
     expect(angleWords([RUN[2]!], [LINES[0]!])).toBe('Medium shot: She slides between its feet. MARA: "You are slow."');
     // A clip begins on its wide first picture, so a run that opens on an eye is told to get there from it.
     expect(angleWords([RUN[1]!, RUN[0]!])).toMatch(/^\[0-0\.5s\] From the first frame into an extreme close-up, snapping in: The giant's eye finds her\. \[0\.5-2s\] Full shot, whole bodies filling the height of the frame, low/);
+    // Of a watch or a person at their sink a wide view is a wide shot, and it is no body filling the frame.
+    expect(angleWords([{ sec: 1, size: "wide", action: "The watch stands on black slate" }], [], "", null, { fast: false })).toBe("Wide shot: The watch stands on black slate.");
     // Only a view of the place itself is a wide shot: told as one, an exchange came back as two specks on a plain.
     expect(angleWords([{ sec: 1, size: "extreme-wide", action: "The gate falls" }])).toBe("Wide shot: The gate falls.");
   });

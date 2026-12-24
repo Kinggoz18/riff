@@ -81,6 +81,24 @@ export function planFieldRoom(room?: number | null): PlanFieldRoom {
   return { words: Math.max(1, room - motion - 3 * blocking - DIRECTION_LABELS), motion, blocking, beat: side("beat"), sound: side("sound"), visual: side("visual"), delivery: side("delivery") };
 }
 
+/** How a shot told angle by angle shares its room. It carries its events twice, in a few words and then angle by angle, and the angles are what its clip is. */
+const RUN_SHARE = { words: 0.15, angles: 0.65 } as const;
+/** What stands in an angle beside what happens in it: its seconds, its size and where the camera is. */
+const ANGLE_LABELS = 80;
+/** As much as either ever needs: with more room than this nobody is told a size. */
+const RUN_ENOUGH = { words: 600, beat: 240 } as const;
+const ANGLE_LEAST = 60;
+
+/**
+ * The same sizes for a shot cut between up to `angles` angles. On a model with room for pages nothing changes; on one that takes
+ * 2,500 characters, angles as long as a single view's actions left no room for the last of them.
+ */
+export function runFieldRoom(sized: PlanFieldRoom, room: number | null | undefined, angles: number): PlanFieldRoom {
+  if (typeof room !== "number" || !Number.isFinite(room) || room <= 0) return sized;
+  const words = Math.floor(room * RUN_SHARE.words), beat = Math.floor((room * RUN_SHARE.angles) / Math.max(1, angles)) - ANGLE_LABELS;
+  return { ...sized, ...(sized.words !== null && words < RUN_ENOUGH.words ? { words: Math.min(sized.words, words) } : {}), ...(beat < RUN_ENOUGH.beat ? { beat: Math.min(sized.beat, Math.max(ANGLE_LEAST, beat)) } : {}) };
+}
+
 /**
  * Sizes for the fields Riff adds to a pasted script's scenes. The scene's own words are never sized or cut, so the directions
  * get what the model's room leaves after the longest scene, in the same shares as a planned shot, and never less than the

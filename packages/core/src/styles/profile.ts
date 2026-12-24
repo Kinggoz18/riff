@@ -1,5 +1,6 @@
 import { MOTION_LINE } from "../harness/profiles/index.js";
 import { BEAT_SEC } from "../planner/beats.js";
+import type { GenreCraft } from "../planner/genres.js";
 import { STYLE_PACKS } from "./packs.js";
 
 /**
@@ -63,11 +64,14 @@ export interface StyleProfile {
   /** Told to the check: what is the style here and so not a fault. Empty for live action. */
   checks: string;
   /**
-   * How the same style moves in a fight or other fast action, where that is not how it moves in a talk. A style that has none
-   * here moves the one way it knows.
+   * How the same style moves in a fight, a chase or sport, where that is not how it moves in a talk: `film` says which of them it
+   * is (`GenreCraft.fast`). A style that has none here moves the one way it knows.
    */
-  inAction?: Partial<Pick<StyleProfile, "clipMotion" | "staging" | "flatCamera" | "cameras" | "drawings" | "avoid" | "checks">>;
+  inAction?: (film: FastFilm) => Partial<Pick<StyleProfile, "clipMotion" | "staging" | "flatCamera" | "cameras" | "drawings" | "avoid" | "checks">>;
 }
+type FastFilm = NonNullable<GenreCraft["fast"]>;
+/** Said in two styles of a fight and a chase alike; any other kind is called what it is. */
+const fightOrChase = (film: FastFilm) => (film.is === "a fight" ? "a fight or a chase" : film.is);
 
 const LIVE: StyleProfile = { id: "live", medium: "live", photoreal: true, lensLooks: true, realFaces: true, layoutMotion: MOTION_LINE, clipMotion: "", flatCamera: false, staging: "", beatSec: BEAT_SEC, drawings: 24, cameras: null, bigMoves: false, drawnFaces: false, avoid: [], checks: "" };
 
@@ -94,13 +98,13 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 12, bigMoves: true, drawnFaces: true,
     staging: `The film is drawn cel animation: about twelve drawings a second over still painted backgrounds. It moves in strong poses: a wind-up, a fast smear, the hit, then a held pose while only hair, cloth or a mouth moves. Give a shot one clear change of pose, cut on the hit, and make the first and last pose of each shot easy to read as a silhouette. It is good at leaps, clashes, impacts, speed lines, big reactions and a face in close-up. It is poor at slow turns of a head or body, long walks seen in full, and crowds that all move, so cut around those. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "plastic 3D render", "heavy gradients", "soft airbrushed shading", "3D camera moves", "motion blur"],
-    inAction: {
+    inAction: (film) => ({
       ...FREE_CAMERA,
-      staging: `The film is hand-drawn 2D anime, and it is a fight: extreme poses hit at full speed, smears, speed lines, after-images, flying debris and dust, and a black-and-white impact frame on the heaviest blow or two of a shot. In all of it, ${NO_LENS}.`,
-      clipMotion: "Hand-drawn 2D anime action: bodies snap from one extreme pose to the next through smears, speed lines, after-images and flying debris, and never stop to pose. Clean ink lines and flat cel colour stay the same in every angle. The camera whips, races, circles and shakes with the blows. No look of a 3D render.",
+      staging: `The film is hand-drawn 2D anime, and it is ${film.is}: extreme poses hit at full speed, smears, speed lines, after-images, flying debris and dust, and a black-and-white impact frame on ${film.peak} of a shot. In all of it, ${NO_LENS}.`,
+      clipMotion: `Hand-drawn 2D anime action: bodies snap from one extreme pose to the next through smears, speed lines, after-images and flying debris, and never stop to pose. Clean ink lines and flat cel colour stay the same in every angle. The camera whips, races, circles and shakes ${film.with}. No look of a 3D render.`,
       avoid: ["photographic skin", "plastic 3D render", "soft airbrushed shading", "slow motion", "standing still"],
       checks: "This take is drawn: thin even outlines, flat colour, a few clear shadow shapes, and visible steps from one drawing to the next are the style, not faults. Judge it against the style and the references, not against a photograph.",
-    },
+    }),
     checks: `This take is drawn: thin even outlines, flat colour and a few clear shadow shapes are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   comic: {
@@ -110,13 +114,13 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 12, bigMoves: true, drawnFaces: true,
     staging: `The film is a printed comic that moves: bold poses held like panels, with a hard snap from one to the next. Plan each shot as one panel, its action caught at the peak, and cut from panel to panel often. It is good at strong angles, big shapes, silhouettes, impact bursts and a face in close-up. It is poor at long flowing movement and small acting. No lettering, sound words or speech balloons in the picture. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "plastic 3D render", "3D camera moves", "motion blur", "speech balloons"],
-    inAction: {
+    inAction: (film) => ({
       ...FREE_CAMERA,
-      staging: `The film is a printed comic at full tilt, and it is a fight: bold angles, silhouettes, bodies caught at the peak of a move and snapped to the next, speed lines and impact bursts. No lettering, sound words or speech balloons in the picture. In all of it, ${NO_LENS}.`,
-      clipMotion: "Hand-drawn 2D comic art in a fight: bold poses snapped from one to the next through speed lines and impact bursts, and nobody stops to pose. Ink shapes and flat colour stay the same in every angle. The camera whips, races and shakes with the blows. No lettering or speech balloons.",
+      staging: `The film is a printed comic at full tilt, and it is ${film.is}: bold angles, silhouettes, bodies caught at the peak of a move and snapped to the next, speed lines and impact bursts. No lettering, sound words or speech balloons in the picture. In all of it, ${NO_LENS}.`,
+      clipMotion: `Hand-drawn 2D comic art in ${film.is}: bold poses snapped from one to the next through speed lines and impact bursts, and nobody stops to pose. Ink shapes and flat colour stay the same in every angle. The camera whips, races and shakes ${film.with}. No lettering or speech balloons.`,
       avoid: ["photographic skin", "plastic 3D render", "slow motion", "standing still", "speech balloons"],
       checks: "This take is drawn as a comic: bold ink shapes, flat colour, and visible steps from one drawing to the next are the style, not faults. Judge it against the style and the references, not against a photograph.",
-    },
+    }),
     checks: `This take is drawn as a comic: bold ink shapes and flat colour are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   caricature: {
@@ -126,13 +130,13 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 12, bigMoves: true, drawnFaces: true,
     staging: `The film is a broad cartoon caricature, and the joke is in the pose: a big wind-up, a fast move that overshoots, then a held take the audience can enjoy. Give a shot one gag, landing at its end, in a frame wide enough to see all of it. It is good at double takes, falls, squash and stretch, and a face that fills the frame. It is poor at subtle, natural behaviour. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "3D camera moves"],
-    inAction: {
+    inAction: (film) => ({
       ...FREE_CAMERA,
-      staging: `The film is a broad cartoon caricature, and it is a fight or a chase: big wind-ups, moves that overshoot, bodies that stretch and squash, and every hit bigger than the last. In all of it, ${NO_LENS}.`,
+      staging: `The film is a broad cartoon caricature, and it is ${fightOrChase(film)}: big wind-ups, moves that overshoot, bodies that stretch and squash, and every hit bigger than the last. In all of it, ${NO_LENS}.`,
       clipMotion: "Hand-drawn 2D cartoon action: a big wind-up, a fast move that overshoots, a hit that squashes, and straight into the next. Shapes stretch but keep each character's features. The camera whips and races with them. No look of a 3D render.",
       avoid: ["photographic skin", "slow motion", "standing still"],
       checks: "This take is a caricature: exaggerated features, clean shapes, stretch and squash, and visible steps from one drawing to the next are the style, not faults. Judge likeness by the features the references stress, not against a photograph.",
-    },
+    }),
     checks: `This take is a caricature: exaggerated features and clean shapes are the style, not faults. ${HELD} Judge likeness by the features the references stress, not against a photograph.`,
   },
   watercolor: {
@@ -170,11 +174,11 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: false, cameras: null, beatSec: 1.5, drawings: 24, bigMoves: true, drawnFaces: true,
     staging: "The film is a 3D animated feature: full, smooth movement with weight. A body prepares, moves and settles, and hair and cloth follow a moment later. It is good at appealing characters, expressive faces, atmosphere and a camera that travels through the space for a reason. It looks wrong when people float, slide or stand idle, so give everyone in frame something to do. Describe staging and camera moves as moves through a real space, with no film stock, grain or camera brands.",
     avoid: ["photographic skin pores", "waxy shine"],
-    inAction: {
-      staging: "The film is a 3D animated feature, and it is a fight or a chase: full-speed movement with real weight. Bodies wind up, drive through each other and are thrown, and hair, cloth and debris follow. The camera races through the space with them. No film stock, grain or camera brands.",
-      clipMotion: "3D animated action at full speed, with weight: bodies wind up, hit through and are thrown; hair, cloth and debris follow a moment later. The camera races, swings and shakes with them. No floating, nobody standing idle.",
+    inAction: (film) => ({
+      staging: `The film is a 3D animated feature, and it is ${fightOrChase(film)}: full-speed movement with real weight. ${film.bodies.feature} The camera races through the space with them. No film stock, grain or camera brands.`,
+      clipMotion: `3D animated action at full speed, with weight: ${film.bodies.clip} The camera races, swings and shakes with them. No floating, nobody standing idle.`,
       avoid: ["photographic skin pores", "waxy shine", "slow motion", "standing still"],
-    },
+    }),
     checks: "This take is a 3D render: clean modelled surfaces and studio light are the style, not faults. Judge it against the style and the references, not against a photograph.",
   },
   clay: {
@@ -204,21 +208,22 @@ export function styleProfile(stylePackId: string | null | undefined): StyleProfi
 /** A writer who wants a moment slowed says so, and is given it. */
 const ASKS_SLOW = /\bslow(?:ed)?[- ]?mo(?:tion)?\b/i;
 /**
- * The same record for a shot of fast action: how the style moves in a fight, where it has a way of its own for that. A shot of
- * such a film carries its angles (`ShotSpec.angles`), which is how a step tells. Live action has no words of its own to swap,
- * and gets a line on how a fight moves. Nothing in it is slowed unless the shot's own `words` ask for that.
+ * The same record for a kind of film with a way of its own (`GenreCraft`), null being any other. Footage has no motion of its own
+ * and is told how that kind moves. A drawn or modelled style says itself how it moves in a fight, a chase or sport, and is told
+ * the rest beside its own words. Nothing is slowed in a kind that is made at full speed unless the shot's own `words` ask for it.
  */
-export function styleInAction(stylePackId: string | null | undefined, action: boolean, words = ""): StyleProfile {
+export function styleInAction(stylePackId: string | null | undefined, craft: Pick<GenreCraft, "fast" | "motion" | "avoid" | "fullSpeed"> | null, words = ""): StyleProfile {
   const style = styleProfile(stylePackId);
-  if (!action) return style;
-  const fast = { ...style, ...(style.medium === "live" ? { clipMotion: LIVE_ACTION_MOTION } : {}), ...style.inAction };
-  return ASKS_SLOW.test(words) ? { ...fast, avoid: fast.avoid.filter((term) => term !== "slow motion") } : { ...fast, clipMotion: fast.clipMotion && `${fast.clipMotion} No slow motion.` };
+  if (!craft) return style;
+  const moved: StyleProfile = style.medium === "live" ? { ...style, clipMotion: craft.motion, avoid: [...style.avoid, ...craft.avoid] }
+    : craft.fast ? { ...style, ...style.inAction?.(craft.fast) } : { ...style, clipMotion: `${style.clipMotion} ${craft.motion}`.trim() };
+  if (!craft.fullSpeed) return moved;
+  return ASKS_SLOW.test(words) ? { ...moved, avoid: moved.avoid.filter((term) => term !== "slow motion") } : { ...moved, clipMotion: moved.clipMotion && `${moved.clipMotion} No slow motion.` };
 }
-const LIVE_ACTION_MOTION = "Fast action with real weight: bodies wind up, hit through and are thrown, feet dig in, cloth, dust and debris follow. The camera is in it: it whips, races and shakes with the blows. Nobody stands idle.";
 
 /**
- * Whether a style can carry a fight at a fight's pace: live action, and a style that has a way of its own for one. One that is
- * good only at slow, small movement, or that is seen from one fixed side, stages a fight as it stages everything.
+ * Whether a style can carry a fight, a chase or sport at its own pace: live action, and a style that has a way of its own for one.
+ * One that is good only at slow, small movement, or that is seen from one fixed side, stages it as it stages everything.
  */
 export function takesFastAction(stylePackId: string | null | undefined): boolean {
   const { medium, inAction } = styleProfile(stylePackId);

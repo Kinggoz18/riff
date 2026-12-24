@@ -504,7 +504,8 @@ describe("manual reshoot", () => {
     const job = await enqueueReshootShot({ ownerId: "local", groupId: "group_test", shotId: "sht_b", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256 });
     expect(job.payload.startImageAssetId).toBe("ast_last");
     expect(job.payload.mode).toBe("image");
-    expect(job.payload.prompt.startsWith("Continues directly from the previous shot: the boat tips over.")).toBe(true);
+    // Before it only what keeps a model that cuts by itself to one view.
+    expect(job.payload.prompt).toMatch(/^(?:One continuous shot[^.]*\. )?Continues directly from the previous shot: the boat tips over\./);
     s.db.close();
   });
 

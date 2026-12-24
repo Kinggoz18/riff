@@ -23,6 +23,16 @@ describe("a line too long for one clip is shared by two", () => {
     expect(out.length).toBeGreaterThan(1);
     expect(out.map((row) => row.dialogue![0]!.line).join("")).toBe(line);
   });
+  it("a shot cut between angles is parted between them at its own kind's pace, and never said or shown twice", () => {
+    // Forty words are eleven seconds the way people talk in their own videos, and sixteen the way a narrator does.
+    const words = (n: number, from: number) => `${Array.from({ length: n }, (_v, i) => `word${from + i}`).join(" ")}.`;
+    const lines = [words(20, 0), words(20, 20)], run: PlannedShot = { ...shot(""), prompt: "Maya digs out her socks.", durationSec: 13, dialogue: lines.map((line) => ({ who: "Maya", line })), angles: [{ sec: 3, action: "She digs", says: [lines[0]!] }, { sec: 3, action: "Her fingers" }, { sec: 4, action: "She throws", says: [lines[1]!] }, { sec: 3, action: "The drum" }] };
+    const timing = { leastSec: 1, pace: 3.5 };
+    expect(splitLongLines([run], 15, null, timing)).toEqual([run]);
+    const parts = splitLongLines([run], 8, null, timing);
+    expect(parts.map((part) => part.angles!.map((angle) => angle.action))).toEqual([["She digs", "Her fingers"], ["She throws", "The drum"]]);
+    expect(parts.flatMap((part) => part.dialogue!.map((row) => row.line))).toEqual(lines);
+  });
   it("captions show a Japanese line a few words at a time and lose none of it; English ones are as they were", () => {
     const line = "同じ感覚を、永遠に繰り返す。".repeat(8);
     const pieces = captionChunks(line);

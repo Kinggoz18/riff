@@ -44,7 +44,8 @@ import {
   type UsageMeter,
   type VideoPayload,
   styleInAction,
-  genreCraft,
+  angleCuts,
+  shotCraft,
   genreOf,
 } from "@riff/core";
 import { clientForRole as defaultClientForRole } from "../../provider/for-role.js";
@@ -148,11 +149,11 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       const source = await deps.queue.get(payload.sourceJobId);
       // Recast keeps its own three frames and four pictures; it is out of this change.
       const videoTake = source?.kind === "video";
-      // A shot of fast action says its own cuts: one at the end of every angle but the last. How such a film is judged is its kind's.
-      const angles = videoTake ? (source.payload as VideoPayload).compile?.check?.spec.angles ?? [] : [];
-      const craft = angles.length ? genreCraft("action") : null;
+      // A shot cut between angles says its own cuts: one at the end of every angle but the last. How it is judged is its kind's.
+      const planned = videoTake ? (source.payload as VideoPayload).compile?.check?.spec : undefined;
+      const angles = planned?.angles ?? [], craft = shotCraft(planned);
       const leastTravel = craft ? (angles.length > 1 ? craft.leastTravel.run : craft.leastTravel.alone) : 0;
-      const plannedCuts = videoTake ? (source.payload as VideoPayload).layout?.sceneSpec.cuts ?? angles.slice(0, -1).map(((at) => (angle) => (at += angle.sec))(0)) : [];
+      const plannedCuts = videoTake ? (source.payload as VideoPayload).layout?.sceneSpec.cuts ?? angleCuts(angles, (source.payload as VideoPayload).durationSec) : [];
       // Free local measures first: they are saved with the score whatever the vision model says.
       const measured = videoTake ? await measureClip({ inputPath: clipPath, workDir: join(tmp, "measure") }).then((m) => ({ m }), () => ({ error: "The take could not be measured on this computer." })) : null;
       const vision = videoTake ? await visionModelInfo({ role: "qaVision", settings: deps.settings, secrets: deps.secrets, clientFor: deps.clientFor }) : null;
@@ -196,7 +197,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       // A shot that asks for talking in place is meant to move little: it is judged on the face and hands.
       const performance = videoTake && !craft && asksForPerformance((source.payload as VideoPayload).prompt ?? generation.prompt, check?.spec.sound?.dialogue?.length ?? 0);
       // A drawn, painted, rendered or clay take is judged against its style: what the style is made of is not a fault.
-      const takeStyle = source?.kind === "video" || source?.kind === "image" ? styleInAction((source.payload as VideoPayload).stylePresetId, angles.length > 0) : null;
+      const takeStyle = source?.kind === "video" || source?.kind === "image" ? styleInAction((source.payload as VideoPayload).stylePresetId, craft) : null;
       const styleCheck = takeStyle?.checks ?? "";
       const systemFor = (clip: boolean) => [base, hasPictures ? "" : NO_PICTURES_LINE, clip ? WHOLE_CLIP_LINE : "", performance ? PERFORMANCE_LINE : "", styleCheck, craft?.checks ?? ""].filter(Boolean).join("\n");
       let prompt = `${systemFor(wholeClip)}\n${generation.prompt}`;
