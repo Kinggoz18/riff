@@ -133,7 +133,7 @@ describe("a drawn film's cast is not a real face", () => {
     expect(hasPhotorealFace([{ role: "identity" }], null)).toBe(true);
     expect(hasPhotorealFace([{ role: "identity" }], "realistic")).toBe(true);
     expect(hasPhotorealFace([{ role: "identity" }], "style_custom_1")).toBe(true);
-    for (const id of ["cel", "comic", "caricature", "watercolor", "painterly", "pixel", "realistic-3d", "clay"]) expect(hasPhotorealFace([{ role: "identity" }], id), id).toBe(false);
+    for (const id of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel", "realistic-3d", "clay"]) expect(hasPhotorealFace([{ role: "identity" }], id), id).toBe(false);
   });
 
   it("keeps a drawn cast on a model that takes no real faces, and still moves a live cast off it", async () => {

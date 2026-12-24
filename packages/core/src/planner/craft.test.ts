@@ -38,7 +38,7 @@ describe("how a kind of film is shot", () => {
   it("needs footage, or a render that moves as smoothly, for a hand-held camera, sliding light or hands at work", () => {
     for (const film of [{ format: "ugc-ad" }, { format: "influencer" }, { format: "product-demo" }, { genre: "commercial" }]) {
       for (const stylePackId of [null, "realistic", "realistic-3d"]) expect(craftFor({ ...film, stylePackId, modelId: KLING }), `${JSON.stringify(film)} ${stylePackId}`).not.toBeNull();
-      for (const stylePackId of ["cel", "comic", "caricature", "watercolor", "painterly", "pixel", "clay"]) expect(craftFor({ ...film, stylePackId, modelId: KLING }), `${JSON.stringify(film)} ${stylePackId}`).toBeNull();
+      for (const stylePackId of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel", "clay"]) expect(craftFor({ ...film, stylePackId, modelId: KLING }), `${JSON.stringify(film)} ${stylePackId}`).toBeNull();
     }
     // Sport and a chase are carried by whatever carries a fight.
     for (const genre of ["sport", "chase"]) { expect(craftFor({ genre, stylePackId: "cel", modelId: KLING })).not.toBeNull(); expect(craftFor({ genre, stylePackId: "clay", modelId: KLING })).toBeNull(); }

@@ -107,6 +107,24 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     }),
     checks: `This take is drawn: thin even outlines, flat colour and a few clear shadow shapes are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
+  // Cel is anime as it was painted by hand on film. This is anime as it is made now: drawn the same way, then lit and put together
+  // on a computer, so figures step while light, weather and the camera run smoothly, and no finished clip has its frames held.
+  anime: {
+    medium: "drawn",
+    layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the anime style: clear poses and silhouettes, moves that read at a glance, held poses between actions, steady framing; no live-action shake or lens blur.",
+    clipMotion: "Modern 2D anime: characters are drawn, about twelve drawings a second, over detailed painted backgrounds, while light, weather and the camera move smoothly. Characters hold a clear key pose, then snap to the next with a smear frame; in a hold hair, cloth, eyes and light keep moving. Crisp line art and two-tone shading stay the same from frame to frame. No smooth 3D in-between motion, no depth blur, no look of a 3D render. The camera only holds, pans, tilts or pushes in on the artwork, and in a pan the layers of the background slide gently past each other.",
+    flatCamera: true, cameras: FLAT, beatSec: 1.5, drawings: 24, bigMoves: true, drawnFaces: true,
+    staging: `The film is modern anime: crisp line art, two-tone shading and soft glowing light over detailed painted backgrounds. It moves in strong poses: a wind-up, a fast smear, the hit, then a held pose while hair, cloth, eyes and light keep moving. Give a shot one clear change of pose, and make the first and last pose of each shot easy to read as a silhouette. Let the light tell the time and the mood: a low sun through a window, a rim of light on hair, rain on glass, a wide sky. It is good at leaps, clashes, impacts, big reactions, a face in close-up, and a quiet picture of a place before or after them. It is poor at slow turns of a head or body, long walks seen in full, and crowds where everyone does something different. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
+    avoid: ["photographic skin", "plastic 3D render", "film grain", "rough hand-painted texture", "3D camera moves"],
+    inAction: (film) => ({
+      ...FREE_CAMERA,
+      staging: `The film is modern anime, and it is ${film.is}: extreme poses hit at full speed, smears, speed lines, after-images, trails and flares of light, flying debris and dust, and a black-and-white impact frame on ${film.peak} of a shot. In all of it, ${NO_LENS}.`,
+      clipMotion: `Modern 2D anime action: bodies snap from one extreme pose to the next through smears, speed lines, after-images and flying debris, and never stop to pose. Crisp line art, two-tone shading and glowing light stay the same in every angle. The camera whips, races, circles and shakes ${film.with}. No look of a 3D render.`,
+      avoid: ["photographic skin", "plastic 3D render", "film grain", "slow motion", "standing still"],
+      checks: "This take is modern anime: crisp outlines, two-tone shading, glow and light trails, and visible steps from one drawing to the next are the style, not faults. Judge it against the style and the references, not against a photograph.",
+    }),
+    checks: `This take is modern anime: crisp outlines, two-tone shading, soft gradients and glowing light are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
+  },
   comic: {
     medium: "drawn",
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the comic style: bold poses and silhouettes, moves that read at a glance, held poses between actions; no live-action shake or lens blur.",

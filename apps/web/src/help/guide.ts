@@ -298,7 +298,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         title: "What a pack does",
         summary: "One pack changes the still and the shot the same way.",
         body: [
-          "Choose a pack in the project pane's Look tab to use it in every shot, or in Create's Look section, under Override for this take, for one take. Packs are hidden when avatars are attached. The built-in packs are: Cel, Watercolor, Clay, Comic, Pixel, Painterly, Caricature, Realistic 3D, and Realistic.",
+          "Choose a pack in the project pane's Look tab to use it in every shot, or in Create's Look section, under Override for this take, for one take. Packs are hidden when avatars are attached. The built-in packs are: Cel, Anime, Watercolor, Clay, Comic, Pixel, Painterly, Caricature, Realistic 3D, and Realistic.",
           "Each pack has a short phrase. The phrase is added after your prompt, after a camera move if you picked one.",
           "A pack moves as well as looks its part. The Planner stages and paces each shot the way that kind of animation is made, and a clip in a drawn, painted, pixel or clay pack holds each picture for as long as that style does while the camera is still.",
           "None is selected at first. Tap the selected pack to clear it.",

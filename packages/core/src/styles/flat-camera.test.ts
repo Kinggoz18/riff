@@ -4,7 +4,7 @@ import { STYLE_PACKS } from "./packs.js";
 import { styleCamera, styleCameras, styleProfile } from "./profile.js";
 
 const DEPTH = ["orbit-left", "orbit-right", "crane-up", "crane-down", "dolly-zoom", "handheld", "handheld-subtle", "phone-vertical"];
-const FLAT_STYLES = ["cel", "comic", "caricature", "watercolor", "painterly", "pixel"];
+const FLAT_STYLES = ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel"];
 
 describe("a film of flat artwork is made with flat camera moves", () => {
   it("every drawn, painted and pixel style is flat; live action, the 3D render and clay are not", () => {
@@ -47,7 +47,7 @@ describe("a film of flat artwork is made with flat camera moves", () => {
       expect(profile.clipMotion, id).toMatch(/only holds, pans, tilts or pushes in|a fixed frame or a flat sideways scroll only: no zoom, push in, orbit/i);
       expect(profile.staging, id).toMatch(/only holds, pans, tilts or pushes in on the flat artwork|holds still or scrolls sideways, and never moves closer/);
     }
-    for (const id of ["cel", "comic", "caricature"]) expect(styleProfile(id).clipMotion).toMatch(/hold a clear key pose|poses held|then a held pose/);
+    for (const id of ["cel", "anime", "comic", "caricature"]) expect(styleProfile(id).clipMotion).toMatch(/hold a clear key pose|poses held|then a held pose/);
     expect(styleProfile("cel").clipMotion).toMatch(/snap to the next with a smear frame/);
     expect(styleProfile("cel").clipMotion).not.toMatch(/steady framing/);
   });

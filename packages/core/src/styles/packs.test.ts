@@ -3,13 +3,13 @@ import { isRiffError } from "../errors.js";
 import { applyLook, applyStyle, stylePack, stylePhrase, STYLE_PACKS } from "./packs.js";
 
 describe("style packs", () => {
-  it("nine pack ids", () => {
+  it("ten pack ids", () => {
     const ids = STYLE_PACKS.map((row) => row.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(STYLE_PACKS.filter((row) => row.cover)).toHaveLength(9);
+    expect(STYLE_PACKS.filter((row) => row.cover)).toHaveLength(10);
     expect(STYLE_PACKS.map((row) => row.cover)).toEqual(ids.map((id) => `/styles/${id}.webp`));
-    expect(ids).toEqual(["cel", "watercolor", "clay", "comic", "pixel", "painterly", "caricature", "realistic-3d", "realistic"]);
-    expect(STYLE_PACKS.map((row) => row.label)).toEqual(["Cel", "Watercolor", "Clay", "Comic", "Pixel", "Painterly", "Caricature", "Realistic 3D", "Realistic"]);
+    expect(ids).toEqual(["cel", "anime", "watercolor", "clay", "comic", "pixel", "painterly", "caricature", "realistic-3d", "realistic"]);
+    expect(STYLE_PACKS.map((row) => row.label)).toEqual(["Cel", "Anime", "Watercolor", "Clay", "Comic", "Pixel", "Painterly", "Caricature", "Realistic 3D", "Realistic"]);
     expect(stylePack("cel")?.label).toBe("Cel");
     expect(stylePhrase(null)).toBeNull();
     expect(stylePhrase("nope")).toBeNull();

@@ -4,6 +4,7 @@ import { invalidInput, RiffError } from "../errors.js";
 
 export const STYLE_PACKS: readonly { id: string; label: string; phrase: string; cover: string }[] = [
   { id: "cel", cover: "/styles/cel.webp", label: "Cel", phrase: "clean ink lines, flat color, cel look" },
+  { id: "anime", cover: "/styles/anime.webp", label: "Anime", phrase: "modern anime, crisp line art, two-tone shading, soft glow" },
   { id: "watercolor", cover: "/styles/watercolor.webp", label: "Watercolor", phrase: "soft watercolor washes on paper" },
   { id: "clay", cover: "/styles/clay.webp", label: "Clay", phrase: "clay figures, soft studio light" },
   { id: "comic", cover: "/styles/comic.webp", label: "Comic", phrase: "printed comic, bold ink shapes, flat color" },

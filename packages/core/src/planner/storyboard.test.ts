@@ -67,7 +67,7 @@ describe("each style is told its own craft and offered only what it can make", (
     }
   });
   it("never offers a staged move a flat style is told not to make", () => {
-    for (const id of ["cel", "comic", "caricature", "watercolor", "painterly", "pixel"]) {
+    for (const id of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel"]) {
       const picks = storyboardSystem(ask({ stylePackId: id })).split("recipe, a staged move (")[1]!;
       expect(picks, id).not.toMatch(/circle-round|object-orbit|orbit-then-push|crane-into-follow|come-down|close-handheld/);
     }

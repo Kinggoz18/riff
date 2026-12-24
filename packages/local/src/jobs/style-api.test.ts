@@ -95,7 +95,7 @@ it("uses each shipped cover as style only until Library images exist", async () 
   const { prepareReferences, bindPreparedReferences } = await import("../worker/handlers/reference-snapshot.js");
   const { readFile } = await import("node:fs/promises");
   const s = openLocal({ dataDir: tmp(), start: false });
-  expect(STYLE_PACKS.filter((row) => row.cover)).toHaveLength(9);
+  expect(STYLE_PACKS.filter((row) => row.cover)).toHaveLength(10);
   for (const pack of STYLE_PACKS) {
     const use = await stylePackReferenceUse({ id: pack.id, ownerId: "local", repository: s.repository });
     expect(use?.role).toBe("style");
