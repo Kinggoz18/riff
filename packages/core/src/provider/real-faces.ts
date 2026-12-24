@@ -1,7 +1,7 @@
 import { invalidInput } from "../errors.js";
 import { splitModelRef, taskTwin, type ProviderKind } from "./models.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
-import { runningProviderNames } from "./model-label.js";
+import { modelName, runningProviderNames } from "./model-label.js";
 import { providerPresets, type PresetRow, type QualityTier } from "./presets.js";
 import { styleProfile } from "../styles/profile.js";
 import type { ModelRole } from "./roles.js";
@@ -110,6 +110,8 @@ export function shortModelName(id: string, fallback = ""): string {
   if (/wan-3/i.test(key)) return "Wan 3.0";
   if (/veo-3\.1/i.test(key)) return "Veo 3.1";
   if (fallback) return fallback;
+  // Where nothing of a model is told but its name, no part of its id is either.
+  if (runningProviderNames().providerNames === "hidden") return modelName(runningProviderNames(), { id: key });
   const parts = key.split("/").filter(Boolean);
   return parts.slice(-2).join(" / ") || key;
 }

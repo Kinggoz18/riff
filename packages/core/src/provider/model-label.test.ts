@@ -4,7 +4,7 @@ import { shortModelName } from "./real-faces.js";
 import { jobModel, missingKeyLine, modelLabel, modelLabelParts, modelName, recordProviderNames, runningProviderNames } from "./model-label.js";
 import { recastModelName, recastUsesLine } from "../jobs/recast-models.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
-import { presetByPick } from "./presets.js";
+import { presetByPick, providerPresets } from "./presets.js";
 import { missingProviderMessage } from "../router/role.js";
 
 const NAMES = /\b(fal|replicate)\b|fal\.ai|fal-ai/i;
@@ -53,6 +53,13 @@ describe("a model's name on screen", () => {
     expect(shortModelName("minimax/h3-max/recast")).toBe("Recast");
     expect(shortModelName("fal-ai/kling-video/o3/pro/video-to-video/edit")).toBe("Recast");
     expect(shortModelName("fal-ai/kling-video/o3/pro/reference-to-video")).toBe("Kling O3");
+  });
+
+  it("says a model in an error raised inside a job by its name online, never by a part of its id", () => {
+    expect(shortModelName("topazlabs/video-upscale")).toBe("topazlabs / video-upscale");
+    recordProviderNames(ONLINE);
+    expect(shortModelName("topazlabs/video-upscale")).toBe("Topaz Video Upscale"); expect(shortModelName("topazlabs/video-upscale", "The upscaler")).toBe("The upscaler");
+    for (const pin of providerPresets()) { const said = shortModelName(pin.id); expect(said, pin.id).not.toMatch(NAMES); expect(said, pin.id).not.toMatch(/\//); }
   });
 
   it("calls Recast just Recast online, naming no model underneath, and keeps the free app's model names", () => {
