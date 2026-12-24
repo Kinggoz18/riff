@@ -9,7 +9,7 @@ import { mkdirSync } from "node:fs";
 import { runStartedFrom, stampStart } from "./jobs/start-scope.js";
 import { placedRepository } from "./jobs/place-scope.js";
 import type { AccountService, ArtifactRowStore, BillingService, Clock, Deployment, EngagementService, JobQueue, McpHttpServices, Preferences, Repository, SupportDesk, Storage, UsageMeter } from "@riff/core";
-import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, jobStartOf, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setPaidOutputMeasure, setProviderKeySource, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
+import { ArtifactStore, BUNDLED_PROVIDERS, createProviderClient, deploymentFor, jobChoicesOf, jobStartOf, parseRolePick, PROVIDER_EVENT_ROUTE, recordPriceUnit, recordProviderNames, setPaidOutputMeasure, setProviderKeySource, setProviderWebhook, SINGLE_USER, systemClock, toolShown } from "@riff/core";
 import { SqliteArtifactRows } from "./artifacts/sqlite-rows.js";
 import { nodeSha256 } from "./hash.js";
 import { SqliteGateStore, type GateStore } from "./ledger/gates.js";
@@ -65,7 +65,7 @@ import { SqliteExtensionStore, type ExtensionStore } from "./extensions/store.js
 import { bundledExtensionIds, installBundledExtensions, removeExtensionFolder } from "./extensions/bundled-install.js";
 import { providerEvents, providerReportsVerifiable, type ProviderEvents, type ProviderEventSecrets } from "./provider/provider-events.js";
 import { storedOutputMeasure } from "./usage/measure.js";
-import { watchActiveProvider } from "./settings/choice-scope.js";
+import { runWithChoices, watchActiveProvider } from "./settings/choice-scope.js";
 
 /** Every store the runtime reads and writes. The free app keeps them in its SQLite file; another build may keep them elsewhere. */
 export type RuntimeStores = {
@@ -440,7 +440,8 @@ export function openRuntime(opts: {
             if (upkeepOwner) void reconcilePlannerFinals({ ownerId: upkeepOwner, queue: jobQueue, repository, hash: nodeSha256, resync: upkeepResync });
           },
           onShutdown: () => opts.onShutdown?.(),
-          onJobTerminal: (job) => runStartedFrom(jobStartOf(job.payload), async () => {
+          // What a job leads to runs as that job was priced: on its owner's Models level and Quality, and started where it was.
+          onJobTerminal: (job) => runStartedFrom(jobStartOf(job.payload), () => runWithChoices(jobChoicesOf(job.payload), async () => {
             await cleanupTerminalJob({ jobId: job.id, ledger, storage: getStorage(), dataDir });
             await cleanupRecastIntermediates({ job, queue: jobQueue, rows: artifactRows, storage: getStorage() }).catch(() => undefined);
             // A run asked for long ago does not carry on by itself (`STALE_RUN_MS`): no next step that costs money starts, and
@@ -465,7 +466,7 @@ export function openRuntime(opts: {
             await remakeFaultyStill({ job, queue: jobQueue, hash: nodeSha256 }).catch(() => false);
             await remakeFaultyPicture({ job, ownerId: job.ownerId, groupId: job.groupId ?? "", queue: jobQueue, settings, secrets, repository, hash: nodeSha256 }).catch(() => false);
             await rejoinAfterLipSync({ job, queue: jobQueue, repository, hash: nodeSha256, resync }).catch(() => null);
-          }),
+          })),
           onRecover: async () => {
             if (upkeepOwner) void backfillVideoPosters(repository, getStorage(), upkeepOwner).catch(() => undefined);
             await sweepTerminalJobs({ ledger, queue: jobQueue, storage: getStorage(), dataDir });

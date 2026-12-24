@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clipsQuote, conflict, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, picksForTier, picturesQuote, readScript, scriptLines, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
+import { clipsQuote, conflict, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject } from "../jobs/plan-api.js";
 import { addPlannerShot } from "../jobs/shot-authoring.js";
 import { forgetRoutes } from "../jobs/shot-route.js";
-import { openLocal } from "../runtime.js";
+import { openLocal, openRuntime } from "../runtime.js";
+import { stampChoices } from "../settings/choice-scope.js";
 import { quoteJob } from "../usage/quote-job.js";
 import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
@@ -622,6 +623,24 @@ describe("films from another app, in the online service", () => {
     left.free.left = 3;
     expect((await ask("make_film", { filmId, step: "pictures", maxCredits: 5000, idempotencyKey: "p" })).jobs.length).toBeGreaterThan(0);
   });
+
+  it("makes every picture of a film as its person chose, the ones Riff starts by itself included", async () => {
+    const mine = { tier: "low", qa: "fast", provider: "replicate" } as const;
+    const at = studio({ deployment: ONLINE, queue: (queue) => stampChoices(queue, mine) }), { s, as, settled, jobs } = at;
+    // The service's own worker: its queue saves on each job the choices of the job that led to it.
+    const { worker } = openRuntime({ stores: { ...s, jobQueue: stampChoices(s.jobQueue) }, dataDir: at.dataDir, clock: systemClock, deployment: ONLINE, start: true });
+    open.unshift(() => worker.stop());
+    const ask = as({ settings: s.settings.withChoices(mine), canSpend: () => true });
+    const { filmId } = await planned(at, [{ prompt: "Mara stops in the doorway of the bakery." }, { prompt: "Mara opens the oven of the bakery." }, { prompt: "Sol runs out of the bakery." }]);
+    const step = stepOf(await ask("get_film", { filmId }), "pictures"), made = await ask("make_film", { filmId, step: "pictures", maxCredits: 500, idempotencyKey: "p" });
+    // One is made first, and the rest follow it by themselves, so that a scene looks like one place.
+    expect(made.jobs.length).toBeLessThan(3);
+    await settled(filmId);
+    const pictures = (await jobs("image")).map((job) => job.payload as { personChoices?: unknown; model?: string; check?: unknown });
+    expect(pictures).toHaveLength(3); expect(new Set(pictures.map((row) => row.model)).size).toBe(1);
+    for (const row of pictures) { expect(row.personChoices).toEqual(mine); expect(row.check).toBeUndefined(); }
+    expect((await s.usage.total("local", {})) / MICRO_USD_PER_CREDIT).toBeLessThanOrEqual(step.price.credits + 0.01);
+  }, 60_000);
 
   it("counts a plan's looks at the pictures it is given, and says which small checks have no listed price", async () => {
     const at = await service(), { ask, s } = at, plan = { script: "A mug that never spills.", idempotencyKey: "p", maxCredits: 0 };
