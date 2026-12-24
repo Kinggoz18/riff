@@ -6,6 +6,7 @@ import { recipeById } from "../blocking/recipes/index.js";
 import { fitDurationToModel } from "./fit.js";
 import { speechSeconds } from "./templates.js";
 import { samePerson } from "./people.js";
+import { readForName } from "./everyday-names.js";
 import { scriptedLine, withoutSpokenLines } from "../harness/dialogue.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { sidesByShot, spatialFaults, spatialRepair, type PlannedLayout } from "./spatial.js";
@@ -130,7 +131,9 @@ export function onlyHeard(shot: PlannedShot, name: string): boolean {
   const lines = (shot.dialogue ?? []).filter((row) => samePerson(row.who, name)), listed = (rows?: readonly string[]) => (rows ?? []).some((row) => samePerson(row, name));
   if (!lines.length || listed(shot.openPeople)) return false;
   const words = [withoutSpokenLines(shot.prompt, lines), shot.openState, ...(shot.beats ?? []), ...(shot.angles ?? []).map((angle) => angle.action)].join(" ");
-  if (new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "iu").test(words)) return false;
+  // "A mark on the glass" does not put Mark in the room.
+  const others = [...(shot.cast ?? []), ...(shot.openPeople ?? []), ...(shot.dialogue ?? []).map((row) => row.who)];
+  if (new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "iu").test(readForName(words, name, others))) return false;
   return lines.every((row) => scriptedLine(shot.prompt, row.line)?.offScreen === true || HEARD_ONLY.test(row.delivery ?? "")) || (Boolean(shot.angles?.length) && shot.cast !== undefined && !listed(shot.cast));
 }
 
