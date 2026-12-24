@@ -207,8 +207,10 @@ export function klingO3Schema(): OpenApiSchema {
             duration: { type: "string", enum: ["3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] },
             aspect_ratio: { type: "string", enum: ["16:9", "9:16", "1:1"] },
             generate_audio: { type: "boolean" },
+            // The shots of a clip in place of its prompt, as the model's own schema has them: one of the two is sent, so neither is required.
+            multi_prompt: { anyOf: [{ type: "array", items: { type: "object", properties: { prompt: { type: "string" }, duration: { type: "string", enum: Array.from({ length: 15 }, (_v, i) => String(i + 1)) } } } }, { type: "null" }], description: "List of prompts for multi-shot video generation." },
+            shot_type: { type: "string", enum: ["customize", "intelligent"], default: "customize" },
           },
-          required: ["prompt"],
         },
         Output: { type: "object", properties: { video: uri } },
       },

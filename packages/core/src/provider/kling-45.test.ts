@@ -54,7 +54,7 @@ describe("Kling 4.5: every limit is read from its recorded schema", () => {
     expect(resolveProfile(FAL_IMAGE).id).toBe("kling-4.5");
     expect(playbookFor(REPLICATE)).toMatchObject({ clipShotsMax: 10, clipSecondsMax: 45, bigMoves: true, speech: "native" });
     // The models before it keep their own.
-    for (const id of ["kwaivgi/kling-v4.0", "kwaivgi/kling-v4-flash", "kwaivgi/kling-v3-omni-video"]) expect(resolveProfile(id).id, id).toBe("kling");
+    for (const [id, own] of [["kwaivgi/kling-v4.0", "kling-4"], ["kwaivgi/kling-v4-flash", "kling-4-flash"], ["kwaivgi/kling-v3-omni-video", "kling-3"], ["kwaivgi/kling-v2.5-turbo-pro", "kling"]] as const) expect(resolveProfile(id).id, id).toBe(own);
   });
 
   it("is priced by the size asked for, from each provider's page", () => {

@@ -92,6 +92,7 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
     // As the model's own schema has it: the limit is stated in words and no number is listed (read 2026-11-18).
     props.prompt = { type: "string", description: "Text prompt for video generation. Supports <<<image_1>>>, <<<video_1>>> template references. Max 2500 characters." };
     props.duration = { type: "integer", minimum: 3, maximum: 15 };
+    props.multi_prompt = { type: "string", nullable: true, description: "JSON array of shot definitions for multi-shot mode. Max 6 shots, min duration 1s per shot, total must equal duration." } as JsonSchema;
     props.reference_video = { type: "string", format: "uri", description: "Reference video (.mp4/.mov, 3-10s, max 200MB, 720-2160 pixels; unavailable at 4k)" };
   }
   if (pin.id === "kwaivgi/kling-v4.0") {

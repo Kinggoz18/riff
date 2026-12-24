@@ -6,9 +6,9 @@ exports[`compile > snapshot for alibaba/wan-3.0/reference-to-video, text-to-vide
     "Shot type from your shot settings.",
     "Camera motion from your shot settings.",
   ],
-  "profile": "wan",
+  "profile": "wan-3",
   "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
-  "version": 2,
+  "version": 1,
 }
 `;
 
@@ -28,9 +28,9 @@ exports[`compile > snapshot for bytedance/seedance-2.0, text-to-video and image-
     "Shot type from your shot settings.",
     "Camera motion from your shot settings.",
   ],
-  "profile": "seedance",
+  "profile": "seedance-2",
   "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
-  "version": 2,
+  "version": 1,
 }
 `;
 
@@ -50,7 +50,7 @@ exports[`compile > snapshot for google/veo-3.1, text-to-video and image-to-video
     "Shot type from your shot settings.",
     "Camera motion from your shot settings.",
   ],
-  "profile": "veo",
+  "profile": "veo-3.1",
   "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
   "version": 1,
 }
@@ -72,9 +72,9 @@ exports[`compile > snapshot for kwaivgi/kling-v4.0, text-to-video and image-to-v
     "Shot type from your shot settings.",
     "Camera motion from your shot settings.",
   ],
-  "profile": "kling",
+  "profile": "kling-4",
   "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
-  "version": 2,
+  "version": 1,
 }
 `;
 
@@ -96,7 +96,7 @@ exports[`compile > snapshot for lightricks/ltx-2, text-to-video and image-to-vid
   ],
   "profile": "ltx",
   "text": "A fox runs across a snowy field. Medium shot. Camera: slow dolly back.",
-  "version": 1,
+  "version": 2,
 }
 `;
 

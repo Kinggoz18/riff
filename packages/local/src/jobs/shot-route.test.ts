@@ -326,6 +326,14 @@ describe("the send follows the route", () => {
     t.s.db.close();
   }, 60_000);
 
+  it("a model that makes one length only beside pictures gives the plan that length and no other", async () => {
+    const t = setup(START_LIST);
+    const veo = { provider: "replicate" as const, id: "google/veo-3.1" };
+    expect((await routeShot(t.env, { startFrame: true, references: [], durationSec: 4, model: veo })).limits).toMatchObject({ durations: [4, 6, 8] });
+    expect(await routeShot(t.env, { startFrame: true, references: await t.refs(1), durationSec: 4, model: veo })).toMatchObject({ durationSec: 8, limits: { min: 8, max: 8, durations: [8] } });
+    t.s.db.close();
+  }, 60_000);
+
   it("a model picked on a shot that cannot make it is a problem on the shot, not a silent move to another model", async () => {
     const t = setup(START_LIST);
     // FEW makes 4, 6 or 8 s only; a 30 s shot is past its longest clip.

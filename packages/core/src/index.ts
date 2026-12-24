@@ -203,6 +203,7 @@ export { hdGateValid, hdNote, openTweak, pickResolutions } from "./draft/pick.js
 export type { DraftPicks, NewDraft } from "./draft/pick.js";
 export { capableModel, modelGone, resolveRole, loadRoleModel, videoRoleForQuality, draftPlan, hdPlan, shotPlan, usageFromPaid, missingProviderMessage } from "./router/role.js";
 export type { RolePick } from "./router/role.js";
+export { withShotsAsTold } from "./jobs/clip-shots.js";
 export {
   assertVideoPayload,
   buildVideoInput,

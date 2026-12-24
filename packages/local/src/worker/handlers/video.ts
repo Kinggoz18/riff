@@ -9,7 +9,7 @@ import { join } from "node:path";
 import {
   assertInputFits,
   applyLook,
-  videoReferenceRoom, referencesWithEndFrame, sendsFramesAlone, picturesBeforeReferences, lookFromLastFrame, productFromFirstFrame,
+  videoReferenceRoom, withShotsAsTold, referencesWithEndFrame, sendsFramesAlone, picturesBeforeReferences, lookFromLastFrame, productFromFirstFrame,
   compactIdentityMap,
   assertVideoPayload,
   assertVideoModel,
@@ -270,13 +270,15 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         build: (slots, snapshot) => buildVideoInput(model.schema, { ...payload, referenceSnapshot: undefined, prompt: withoutReferenceLegend(hidden, savedSnapshot?.legend) }, { start: startUrl, last: lastUrl, guide: guideUrl, slots, legend: snapshot.legend, splitStyle: snapshot.splitStyle, promptCap: cap, droppable }),
       });
       const referenceSnapshot = bound.snapshot;
-      const input = bound.input;
+      let input = bound.input;
       // A take whose model makes the speech sends each speaker's saved voice, by what the model's schema takes.
       if (deps.voices && payload.generateAudio && input && typeof input === "object" && !Array.isArray(input)) {
         await sendSavedVoices({ ownerId: job.ownerId, jobId: job.id, projectId: payload.projectId, shotId: payload.shotId, role, input: input as { [key: string]: import("@riff/core").Json }, schema: model.schema, slots: bound.slots,
           client, pick, repository: deps.repository, storage: deps.storage, voices: deps.voices, queue: deps.queue, ledger: deps.ledger, settings: deps.settings, usage: deps.usage, log: deps.log, clock: deps.clock,
           sleep: deps.sleep ?? sleep, heartbeat: (update) => ctx.heartbeat(update), startedAt: job.startedAt ? Date.parse(job.startedAt) : deps.clock.now(), timeoutMs: job.timeoutMs, signal });
       }
+      // A planned shot's list of angles goes as this model takes one. What is saved of the take keeps it as Riff writes it.
+      if ((payload.compile?.check?.spec.angles?.length ?? 0) > 1 && !payload.compile?.asWritten) input = withShotsAsTold(input, { schema: model.schema, modelId: pick.id, seconds: payload.durationSec, added: droppable });
       need.identity = bound.slots;
       if (bound.note) deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: bound.note } });
       const prevSnapshot = (await deps.queue.get(job.id))?.checkpoint as Record<string, unknown> | null;

@@ -101,6 +101,18 @@ export interface CompileInput {
   rules?: readonly string[];
 }
 
+/**
+ * The lines of a shot cut between angles, as its words have them now. A person changes one where it stands, in the list: it is
+ * still that speaker's, said the same way, and the plan's own words for it are gone.
+ */
+function linesNow(text: string, planned: ReadonlyArray<{ who: string; line: string; delivery?: string }>): Array<{ who: string; line: string; delivery?: string }> {
+  const changed = quotedIn(text).filter((said) => !planned.some((row) => row.line.trim() === said));
+  return planned.map((row) => { const now = text.includes(row.line) ? undefined : changed.shift(); return now ? { ...row, line: now } : row; });
+}
+
+/** Words that ask for several shots in one clip, whoever wrote them. */
+const ASKS_FOR_CUTS = /\b(?:cuts? (?:to|between)|cutting between|intercut\w*|(?:hard|smash|jump|quick|fast|rapid|match|sharp)[- ]cuts?|montage|split[- ]screen)\b|\[\d[\d.:]*\s*-\s*\d[\d.:]*\s*s?\]|\bshot \d+\b/i;
+
 /** Said whenever a product picture is attached, so the model keeps it as it is and the right size. */
 export const PRODUCT_KEEP_LINE = "Keep the product in its attached picture exactly as it looks, at its real size, used as what it is.";
 
@@ -303,6 +315,9 @@ export function compileShot(input: CompileInput): CompileResult {
   }
   if (spec.setting && !has(text, spec.setting)) candidates.push({ id: "shot-setting", text: `Setting: ${spec.setting.replace(/[.\s]+$/, "")}${spec.light ? `, ${spec.light.replace(/[.\s]+$/, "")}` : ""}.`, reason: "This shot's place" });
   if (!layoutGuide && !input.still && input.style?.clipMotion) candidates.push({ id: "style-motion", text: input.style.clipMotion, reason: "How things move in this style" });
+  // A model that cuts a clip into shots by itself is asked to keep a planned shot of one view in one, unless its words ask for a cut.
+  const { oneTake } = playbookOf(profile);
+  if (oneTake && input.scope === "project" && !layoutGuide && !input.still && (spec.angles?.length ?? 0) < 2 && !ASKS_FOR_CUTS.test(text)) candidates.push({ id: "one-take", text: oneTake, reason: "This model cuts a clip by itself unless it is told not to" });
   if (input.photoreal) candidates.push({ id: "photoreal", text: input.still ? PHOTOREAL_STILL_PHRASE : PHOTOREAL_PHRASE, reason: "Photoreal look is on" });
   const memory = input.memory;
   if (memory) {
@@ -414,7 +429,9 @@ export function compileShot(input: CompileInput): CompileResult {
     for (const row of avoidWords) if (wordPattern(row.word).test(input.userText)) base.flags.push(`"${row.word}" tends to go wrong on ${profile.label}. "${row.use}" usually works better. Your words were not changed.`);
   }
   base.additions = kept;
-  base.prompt = [prefix, text, ...kept.map((a) => a.text)].filter(Boolean).join(" ");
+  // What a clip is comes before what is in it: a maker asks for it on the first line.
+  const isOne = (a: Addition) => a.id === "one-take";
+  base.prompt = [prefix, ...kept.filter(isOne).map((a) => a.text), text, ...kept.filter((a) => !isOne(a)).map((a) => a.text)].filter(Boolean).join(" ");
   if (prefix) base.additions = [{ id: "look-prefix", text: prefix, reason: "Avatar look" }, ...base.additions];
   for (const a of kept) base.notes.push(`${a.reason}.`);
   for (const r of base.removed) base.notes.push(`Removed "${r.text}": ${r.reason.toLowerCase()}.`);
@@ -463,7 +480,7 @@ export interface FrozenCompile {
  * compiler's own fit and for the last step before a clip is sent (`clipDroppable`).
  */
 export function additionRank(a: { id: string }): number {
-  return (a.id.startsWith("rule-") ? 0 : a.id === "photoreal" || a.id === "sound" || a.id === "layout-timeline" || a.id === "layout-notes" ? 1 : a.id === "layout-performance" || a.id === "style-motion" ? 5 : a.id.startsWith("cast-") || a.id === "layout-guide" ? 4 : a.id === "shot-setting" || a.id === "world-scene" || a.id.startsWith("place-") || a.id === "layout-subjects" || a.id === "layout-beats" ? 3 : 2);
+  return (a.id.startsWith("rule-") ? 0 : a.id === "photoreal" || a.id === "sound" || a.id === "layout-timeline" || a.id === "layout-notes" ? 1 : a.id === "layout-performance" || a.id === "style-motion" || a.id === "one-take" ? 5 : a.id.startsWith("cast-") || a.id === "layout-guide" ? 4 : a.id === "shot-setting" || a.id === "world-scene" || a.id.startsWith("place-") || a.id === "layout-subjects" || a.id === "layout-beats" ? 3 : 2);
 }
 
 /** The compiled output frozen into a take's payload so Sent can show it and no later change alters the take. */

@@ -61,7 +61,7 @@ describe("layout profiles", () => {
   });
   it("the other MiniMax route keeps its profile and gains a layout style", () => {
     const p = resolveProfile("minimax/h3-max/reference-to-video");
-    expect(p.id).toBe("minimax");
+    expect(p.id).toBe("minimax-h3-max");
     expect(p.layout?.reference).toBe("numbered");
   });
   it("a model with no layout style gets none", () => {

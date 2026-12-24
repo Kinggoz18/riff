@@ -29,7 +29,7 @@ export type ShotRoute = {
   /** Why the draft is not on the model asked for, in plain words. Null when it is. */
   reason: string | null;
   /** The routed model's own limits: what the plan and the request are fitted to. */
-  limits: { min: number | null; max: number | null; durations: readonly number[]; promptMax: number | null; modelId: string } | null;
+  limits: { min: number | null; max: number | null; durations: readonly number[]; promptMax: number | null; modelId: string; /** It takes no pictures of people: it meets them in the clip's first frame, and is sent words for them and never a name. */ framesOnly?: true } | null;
   /** The length the clip is made at on this model. */
   durationSec: number;
   /** Set when the shot cannot be made as it is: what is wrong and what to change. */
@@ -151,6 +151,8 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   // job, and it is said as that: "takes no reference pictures" read as a fault someone had to put right.
   const why = (reason: string | null | undefined, name: string) => (reason && ask.startFrame && !ask.layout && !ask.framesShowCast && NO_CAST_PICTURES.test(reason) ? `someone comes in partway, and ${name} can be shown their picture` : reason ?? null);
   const output = checked.limits.output;
+  // Sent pictures beside the first frame, some models make one length and no other: a plan of shorter shots came out longer.
+  const only = references.length ? output.referenceSettings?.durationSec : undefined;
   const madeSec = ask.layout ? ask.layout.durationSec : checked.durationSec;
   // A clip can be trimmed down to its shot, never stretched up to it.
   const longest = output.max ?? (output.durations.length ? Math.max(...output.durations) : null);
@@ -176,7 +178,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   return {
     model, name: shortModelName(checked.model), requested, via,
     reason: !chosen ? null : why(checked.routeReason, shortModelName(checked.model)) ?? (checked.model !== requested.slice(requested.indexOf(":") + 1) ? `${pinName(requested)} cannot take these inputs` : via === "layout" && settingsPick && checked.model !== settingsPick.id ? layoutReason : null),
-    limits: { min: output.min, max: output.max, durations: output.durations, promptMax: checked.limits.promptMax ?? null, modelId: checked.model },
+    limits: { min: only ?? output.min, max: only ?? output.max, durations: only ? [only] : output.durations, promptMax: checked.limits.promptMax ?? null, modelId: checked.model, ...(checked.limits.referenceImageMax === 0 ? { framesOnly: true as const } : {}) },
     durationSec: madeSec,
     problem,
     final,
