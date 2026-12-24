@@ -14,6 +14,7 @@ import { withToolWork } from "../jobs/tool-work.js";
 import { enqueueVideoJob } from "../jobs/video-api.js";
 import { modelsLine, pickModel } from "../settings/model-choices.js";
 import { quoteJob, type JobQuoteQuery } from "../usage/quote-job.js";
+import { clipLimitsLine, filmReadTools, filmSpendTools } from "./films.js";
 import {
   bad, CONFIRM_TTL_MS, guardWords, hasFilms, jobOut, limitName, limitProps, maySpend, mediaOut, mediaWords, offMessage, ownAsset, ownFilm, pageLimit, placeOut, plain, priceOut, qualityOf, quoteEnv, quoteOut, requestId, said, secondsSaid, soon, startGuarded, str, toolError,
   type Json, type McpBalance, type McpCallerCap, type McpDeps, type Quote, type Tool,
@@ -101,6 +102,7 @@ function readTools(deps: McpDeps): Tool[] {
         });
       },
     },
+    ...filmReadTools(deps),
     {
       name: "estimate",
       description: [
@@ -211,6 +213,7 @@ function spendingTools(deps: McpDeps): Tool[] {
   const clips = env ? modelsLine(env, "videoPreview") : "", pictures = env ? modelsLine(env, "image") : "";
   const films = hasFilms(deps);
   return [
+    ...filmSpendTools(deps),
     {
       name: "create_job",
       description: [`Start one video or image job.${films ? " For a film of several shots, use plan_film." : ""}`, ...guardWords(deps, "create_job")].join(" "),
@@ -482,7 +485,7 @@ export function createMcpHandler(given: McpDeps, extraTools: Tool[] = []) {
   // Built for each request: the models a description names follow the person's keys and Settings, which can change meanwhile.
   const offered = (): Tool[] => [...readTools(deps), ...(maySpend(deps) ? spendingTools(deps) : []), ...extraTools];
   /** What a tool's words add from the models in use now. */
-  const more: Record<string, (deps: McpDeps) => Promise<string>> = { edit_clip: partLimitsLine };
+  const more: Record<string, (deps: McpDeps) => Promise<string>> = { edit_clip: partLimitsLine, plan_film: clipLimitsLine };
   return async function handle(msg: RpcRequest): Promise<RpcResponse | null> {
     const id = msg.id ?? null;
     const ok = (result: Json): RpcResponse => ({ jsonrpc: "2.0", id, result });

@@ -2713,6 +2713,11 @@ export async function mcpHttpRequest(req: Request, meta: { ip: string }): Promis
     cap: { claim: (key, upTo) => mcp.access.claimSpend(caller, key, upTo), release: (key) => mcp.access.releaseSpend(caller, key), dailyCapMicroUsd: caller.dailyCapMicroUsd },
     ...(above === null ? {} : { confirm: { secret: mcp.confirmSecret, aboveMicroUsd: above, now: () => Date.now() } }),
     spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: rt.nodeSha256 },
+    film: { voices: s.voices, qa: s.qa },
+    balance: async () => {
+      const summary = await s.billing?.summary(caller.userId);
+      return summary ? { availableMicroUsd: summary.credits.availableMicroUsd, free: summary.freeImages } : null;
+    },
   });
   return rt.serveMcpHttp(req, { allowedOrigins: mcp.allowedOrigins, serverInfo: { name: "riff", version: "1" }, handle: (msg) => handle(msg) });
 }

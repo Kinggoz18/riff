@@ -43,7 +43,11 @@ try {
 } catch (e) {
   problem(`Riff could not open its data folder at ${dataDir} (${e instanceof Error ? e.message : String(e)}). Run npm run setup in the Riff folder, then try again.`);
 }
-const handle = createMcpHandler({ ownerId: "local", dataDir: s!.dataDir, repository: s!.repository, queue: s!.jobQueue, settings: s!.settings, spend: { secrets: s!.secrets, gates: s!.gates, ledger: s!.ledger, storage: s!.getStorage(), log: s!.log, hash: nodeSha256 } });
+const handle = createMcpHandler({
+  ownerId: "local", dataDir: s!.dataDir, repository: s!.repository, queue: s!.jobQueue, settings: s!.settings, usage: s!.usage,
+  spend: { secrets: s!.secrets, gates: s!.gates, ledger: s!.ledger, storage: s!.getStorage(), log: s!.log, hash: nodeSha256 },
+  film: { voices: s!.voices, qa: s!.qa },
+});
 
 if (flag === "--check") {
   await handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
