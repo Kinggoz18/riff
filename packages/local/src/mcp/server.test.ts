@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { ManualClock, ONLINE, picksForTier } from "@riff/core";
+import { ManualClock, ONLINE, picksForTier, type EditPayload, type ImagePayload, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess, MemoryUsageMeter } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { writeRatesCache } from "../usage/rates-cache.js";
 import { openLocal } from "../runtime.js";
-import { createMcpHandler, serveStdio, toolNames, type RpcRequest } from "./server.js";
+import { createMcpHandler, serveStdio, type RpcRequest } from "./server.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -31,7 +31,6 @@ describe("MCP server", () => {
     expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
     const list = await handle({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect((list!.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(["list_assets", "get_asset", "estimate", "job_status"]);
-    expect(toolNames()).not.toContain("create_job");
     expect((await handle({ jsonrpc: "2.0", id: 3, method: "nope" }))!.error?.code).toBe(-32601);
     s.db.close();
   });
@@ -69,8 +68,7 @@ describe("MCP server", () => {
   });
 
   it("keeps the spending tools off until the switch is on, then refuses a price above maxUsd and replays by key", async () => {
-    const { handle, s, dataDir } = setup();
-    writeRatesCache(dataDir, { "alibaba/wan-3.0/reference-to-video": { model: "alibaba/wan-3.0/reference-to-video", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
+    const { handle, s } = setup();
     const names = async () => ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
     expect(await names()).not.toContain("create_job");
     const off = await handle(call(2, "create_job", { kind: "video", prompt: "a boat", maxUsd: 5, idempotencyKey: "k1" }));
@@ -85,7 +83,8 @@ describe("MCP server", () => {
     }
     const tooMuch = text(await handle(call(4, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 0.1, idempotencyKey: "k2" })));
     expect(tooMuch.refused).toMatch(/above maxUsd/);
-    expect(tooMuch.estimate.lines[0]).toMatchObject({ label: "Draft", microUsd: 400000 });
+    // The price of the draft it makes (480p), as Create shows it, not of the largest clip the model can make.
+    expect(tooMuch.estimate.lines[0]).toMatchObject({ label: "Draft", microUsd: 200000 });
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
 
     const made = text(await handle(call(5, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 1, idempotencyKey: "k3" })));
@@ -121,7 +120,8 @@ describe("MCP server, as the online service answers", () => {
   const perSecond = (model: string) => ({ [model]: { model, unit: "second" as const, microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
   async function online(opts: { canSpend?: boolean; capMicroUsd?: number | null } = {}) {
     const { s, dataDir } = setup();
-    writeRatesCache(dataDir, { ...perSecond("alibaba/wan-3.0/reference-to-video"), ...perSecond("kwaivgi/kling-o1"), ...perSecond("mirelo/video-to-sfx-v1.5"), "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second" as const, microUsd: 40_000, tariffs: { usd_per_second: "0.04" } } });
+    // A clip is priced by its model's own list (5 credits a second for a draft of the model used here); an edit, by these.
+    writeRatesCache(dataDir, { ...perSecond("kwaivgi/kling-o1"), ...perSecond("mirelo/video-to-sfx-v1.5"), "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second" as const, microUsd: 40_000, tariffs: { usd_per_second: "0.04" } } });
     // The online service offers only the one-step Recast model.
     s.settings.set("recast", { videoModel: "fal-one-step" });
     const now = new Date().toISOString();
@@ -156,7 +156,7 @@ describe("MCP server, as the online service answers", () => {
     expect(create.inputSchema.properties).toHaveProperty("confirmToken");
     const raw = (await handle(call(2, "estimate", { kind: "video", durationSec: 4 })))!;
     const quote = text(raw);
-    expect(quote.lines[0]).toEqual({ label: "Draft", price: { credits: 40 } });
+    expect(quote.lines[0]).toEqual({ label: "Draft", price: { credits: 20 } });
     expect(JSON.stringify(raw)).not.toMatch(/model|alibaba|wan|fal|replicate|microUsd/i);
     const tooMuch = text(await handle(call(3, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxCredits: 10, idempotencyKey: "k1" })));
     expect(tooMuch.refused).toMatch(/above maxCredits/);
@@ -166,7 +166,7 @@ describe("MCP server, as the online service answers", () => {
 
   it("holds a clip above the set price until the app sends back the confirmation for that same request", async () => {
     const { s, handle, clock } = await online();
-    const args = { kind: "video", prompt: "a boat", durationSec: 4, maxCredits: 100, idempotencyKey: "big" };
+    const args = { kind: "video", prompt: "a boat", durationSec: 8, maxCredits: 100, idempotencyKey: "big" };
     const ask = text(await handle(call(1, "create_job", args)));
     expect(ask.needsConfirmation).toMatchObject({ price: { credits: 40 }, expiresInSec: 600 });
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
@@ -184,11 +184,11 @@ describe("MCP server, as the online service answers", () => {
 
   it("keeps a key within its daily limit and reports what a job has cost, in credits", async () => {
     const { s, handle, usage } = await online({ capMicroUsd: 500_000 });
-    const first = text(await handle(call(1, "create_job", { kind: "video", prompt: "one", durationSec: 2, maxCredits: 100, idempotencyKey: "a" })));
+    const first = text(await handle(call(1, "create_job", { kind: "video", prompt: "one", durationSec: 4, maxCredits: 100, idempotencyKey: "a" })));
     expect(first.job.status).toBe("queued");
-    const second = text(await handle(call(2, "create_job", { kind: "video", prompt: "two", durationSec: 2, maxCredits: 100, idempotencyKey: "b" })));
+    const second = text(await handle(call(2, "create_job", { kind: "video", prompt: "two", durationSec: 4, maxCredits: 100, idempotencyKey: "b" })));
     expect(second.job.status).toBe("queued");
-    const third = text(await handle(call(3, "create_job", { kind: "video", prompt: "three", durationSec: 2, maxCredits: 100, idempotencyKey: "c" })));
+    const third = text(await handle(call(3, "create_job", { kind: "video", prompt: "three", durationSec: 4, maxCredits: 100, idempotencyKey: "c" })));
     expect(third.refused).toMatch(/daily limit/);
     expect(third.spentToday).toEqual({ credits: 40 });
     expect(third.dailyLimit).toEqual({ credits: 50 });
@@ -301,6 +301,133 @@ describe("MCP server, as the online service answers", () => {
     expect(over.refused).toMatch(/daily limit/);
     expect(over.spentToday).toEqual({ credits: 200 });
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(2);
+    s.db.close();
+  });
+});
+
+describe("MCP server, level with Riff's own screens", () => {
+  /** The free app with its spending tools on, and a call that answers in JSON, or with `failed`, the words the app is told. */
+  function studio() {
+    const { s, handle, dataDir } = setup();
+    s.settings.set("mcpSpend", true);
+    let id = 0;
+    const ask = async (name: string, args: Record<string, unknown> = {}) => {
+      const res = (await handle(call(++id, name, args)))!;
+      if (res.error) return { failed: res.error.message };
+      const result = res.result as { content: Array<{ text: string }>; isError?: boolean };
+      return result.isError ? { failed: result.content[0]!.text } : JSON.parse(result.content[0]!.text);
+    };
+    const jobs = async () => (await s.jobQueue.list({ ownerId: "local" }, { limit: 100 })).items.reverse();
+    const asset = (id: string, kind: "video" | "image", durationSec: number | null = null, extra: Record<string, unknown> = {}) => s.repository.saveAsset({ id, ownerId: "local", kind, source: "generated", storageKey: `assets/local/${id}/original.${kind === "video" ? "mp4" : "png"}`, contentType: kind === "video" ? "video/mp4" : "image/png", bytes: 10, width: 640, height: 360, durationSec, posterKey: null, createdAt: new Date().toISOString(), ...extra });
+    /** The oldest job that waits, done. */
+    const done = async (result: unknown) => { const claimed = (await s.jobQueue.claim())!; await s.jobQueue.complete(claimed.id, claimed.claimToken, result as never); return claimed.id; };
+    return { s, dataDir, ask, jobs, asset, done };
+  }
+
+  it("makes a clip or a picture at the quality or on the model asked for, at that model's price", async () => {
+    const { s, ask, jobs } = studio(), clip = { kind: "video", prompt: "a boat", durationSec: 5, maxUsd: 9 };
+    const usual = await ask("create_job", { ...clip, idempotencyKey: "a" }), named = await ask("create_job", { ...clip, model: "kling 4.5", idempotencyKey: "b" }), high = await ask("create_job", { ...clip, quality: "high", idempotencyKey: "c" });
+    expect([usual, named, high].map((made) => made.estimate.lines[0].microUsd)).toEqual([250_000, 330_000, 1_209_500]);
+    await ask("create_job", { kind: "image", prompt: "a boat", quality: "high", maxUsd: 1, idempotencyKey: "d" });
+    expect((await jobs()).map((job) => (job.payload as VideoPayload | ImagePayload).modelOverride?.id)).toEqual([undefined, "kling/v4.5-preview/image-to-video", "bytedance/seedance-2.0/fast/reference-to-video", "bytedance/seedream-5-pro"]);
+    // The same question to `estimate` has the same answer, and a wrong name is answered with the right ones.
+    expect((await ask("estimate", { kind: "video", durationSec: 5, model: "Kling 4.5" })).lines[0].microUsd).toBe(330_000);
+    expect((await ask("create_job", { ...clip, model: "Kling 9", idempotencyKey: "e" })).failed).toMatch(/No model for this is called Kling 9\. Use one of: .*Kling 4\.5 · Fal/);
+    expect((await ask("create_job", { ...clip, quality: "best", idempotencyKey: "f" })).failed).toMatch(/quality must be low, medium or high/);
+    expect((await ask("create_job", { ...clip, quality: "low", model: "Kling 4.5", idempotencyKey: "g" })).failed).toMatch(/not on the Low level/);
+    expect(await jobs()).toHaveLength(4);
+    s.db.close();
+  });
+
+  it("prices the seconds Extend adds, not the clip it adds them to, and only seconds its model makes", async () => {
+    const { s, dataDir, ask, jobs, asset } = studio();
+    writeRatesCache(dataDir, Object.fromEntries(["kwaivgi/kling-o1", "google/gemini-omni-1.2-flash"].map((model) => [model, { model, unit: "second" as const, microUsd: 100_000, tariffs: { usd_per_second: "0.1" } }])));
+    await asset("short", "video", 2);
+    const extend = { op: "extend", assetId: "short", seconds: 10 };
+    expect((await ask("edit_clip", { ...extend, maxUsd: 0.5, idempotencyKey: "a" })).refused).toMatch(/above maxUsd/);
+    const made = await ask("edit_clip", { ...extend, maxUsd: 1, idempotencyKey: "a" });
+    expect(made.estimate.lines[0]).toMatchObject({ label: "Edit", microUsd: 1_000_000 });
+    expect((await ask("edit_clip", { ...extend, seconds: 1, maxUsd: 1, idempotencyKey: "b" })).failed).toMatch(/This edit adds .* s, not 1 s/);
+    // On the model asked for, whose own limits it is then held to.
+    await ask("edit_clip", { op: "reframe", assetId: "short", aspectRatio: "9:16", quality: "low", maxUsd: 1, idempotencyKey: "c" });
+    expect((await jobs()).map((job) => (job.payload as EditPayload).modelId)).toEqual(["kwaivgi/kling-o1", "google/gemini-omni-1.2-flash"]);
+    s.db.close();
+  });
+
+  it("makes a take again, and part of one, on the model it was made on, and prices it there", async () => {
+    const { s, ask, jobs, asset, done } = studio();
+    await asset("clip", "video", 5); await asset("still", "image"); await asset("other", "video", 5);
+    await ask("create_job", { kind: "video", prompt: "a boat", durationSec: 5, model: "Kling 4.5", maxUsd: 1, idempotencyKey: "a" }); const clip = await done({ assetId: "clip" });
+    await ask("create_job", { kind: "image", prompt: "a boat", quality: "high", maxUsd: 1, idempotencyKey: "b" }); const still = await done({ assetIds: ["still"] });
+    await ask("create_job", { kind: "video", prompt: "a boat", durationSec: 5, model: "Kling O3 Standard", maxUsd: 1, idempotencyKey: "c" }); const other = await done({ assetId: "other" });
+    expect((await ask("estimate", { kind: "reshoot", jobId: clip })).lines[0]).toMatchObject({ model: "kling/v4.5-preview/text-to-video", microUsd: 330_000 });
+    expect((await ask("reshoot", { jobId: clip, maxUsd: 1, idempotencyKey: "d" })).estimate.lines[0].microUsd).toBe(330_000);
+    expect((await ask("reshoot", { jobId: still, maxUsd: 1, idempotencyKey: "e" })).estimate.lines[0]).toMatchObject({ model: "bytedance/seedream-5-pro", microUsd: 45_000 });
+    expect((await jobs()).slice(3).map((job) => (job.payload as VideoPayload | ImagePayload).modelOverride?.id)).toEqual(["kling/v4.5-preview/image-to-video", "bytedance/seedream-5-pro"]);
+    // Seconds that move wrong are made again on the take's model too, not on the one that edits clips.
+    const motion = await ask("improve_take", { jobId: other, kind: "motion", change: "he waves", startSec: 1, endSec: 4, maxUsd: 5, idempotencyKey: "f" });
+    expect(motion.estimate.lines[0]).toMatchObject({ label: "Edit", model: "fal-ai/kling-video/o3/standard/reference-to-video", microUsd: 252_000 });
+    expect((await jobs()).at(-1)!.payload).toMatchObject({ modelId: "fal-ai/kling-video/o3/standard/reference-to-video", fixKind: "motion" });
+    s.db.close();
+  });
+
+  it("lists who can be cast page by page, says which film a file is from, and where the file is", async () => {
+    const { s, dataDir, ask, asset } = studio(), now = new Date().toISOString();
+    for (const n of [1, 2]) await s.repository.saveAvatar({ id: `avt_${n}`, ownerId: "local", name: `Person ${n}`, look: "red coat", locked: true, views: [], createdAt: now, updatedAt: now });
+    for (const [id, kind] of [["ref_mug", "object"], ["ref_ink", "style"]] as const) await s.repository.saveReference({ id, ownerId: "local", kind, name: id, notes: "", assetIds: [], createdAt: now, updatedAt: now });
+    await s.repository.saveAvatar({ id: "avt_theirs", ownerId: "u2", name: "Not mine", look: "red coat", locked: true, views: [], createdAt: now, updatedAt: now });
+    const seen: string[] = []; let cursor: string | undefined;
+    do { const page = await ask("list_assets", { kind: "cast", limit: 1, ...(cursor ? { cursor } : {}) }); expect(page.items.length).toBeLessThanOrEqual(1); seen.push(...page.items.map((row: { id: string; is: string }) => `${row.id} ${row.is}`)); cursor = page.nextCursor ?? undefined; } while (cursor);
+    expect(seen.sort()).toEqual(["avt_1 person", "avt_2 person", "ref_ink style", "ref_mug product"]);
+    expect((await ask("list_assets", { kind: "cast" })).items).toHaveLength(4);
+
+    await asset("loose", "image");
+    expect(await ask("get_asset", { id: "loose" })).toMatchObject({ file: join(dataDir, "files", "assets/local/loose/original.png") });
+    expect((await ask("list_assets")).items[0]).not.toHaveProperty("film");
+    s.db.close();
+  });
+});
+
+describe("MCP server, prices and limits that hold in the online service", () => {
+  it("gives a link to a file that lasts an hour, to its owner alone", async () => {
+    const { s, dataDir } = setup(), now = new Date().toISOString(), signed: Array<[string, number | undefined]> = [];
+    const storage = { presignGet: async (key: string, ttl?: number) => { signed.push([key, ttl]); return `https://files.example.test/${key}?sig=1`; } };
+    const handle = createMcpHandler({ ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, deployment: ONLINE, spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: storage as never, log: s.log, hash: nodeSha256 } });
+    for (const [id, ownerId] of [["mine", "local"], ["theirs", "u2"]] as const) await s.repository.saveAsset({ id, ownerId, kind: "image", source: "upload", storageKey: `assets/${ownerId}/${id}.png`, contentType: "image/png", bytes: 1, width: 1, height: 1, durationSec: null, posterKey: null, createdAt: now });
+    expect(text(await handle(call(1, "get_asset", { id: "mine" })))).toMatchObject({ link: "https://files.example.test/assets/local/mine.png?sig=1", linkExpiresInSec: 3600 });
+    expect((await handle(call(2, "get_asset", { id: "theirs" })))!.result).toMatchObject({ isError: true });
+    expect(signed).toEqual([["assets/local/mine.png", 3600]]);
+    s.db.close();
+  });
+
+  it("counts every edit toward an app's daily limit, though each is sent under the same key", async () => {
+    const { s, dataDir } = setup(), clock = new ManualClock(), access = new MemoryMcpAccess(clock), now = new Date().toISOString();
+    writeRatesCache(dataDir, { "kwaivgi/kling-o1": { model: "kwaivgi/kling-o1", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
+    const made = await access.createKey("local", { name: "Agent", scopes: ["riff.read", "riff.spend"], dailyCapMicroUsd: 500_000 }), caller = (await access.authenticate(made.secret, "https://mcp.example.test/mcp"))!;
+    const handle = createMcpHandler({
+      ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, deployment: ONLINE, canSpend: () => true,
+      cap: { claim: (key, upTo) => access.claimSpend(caller, key, upTo), release: (key) => access.releaseSpend(caller, key), dailyCapMicroUsd: caller.dailyCapMicroUsd },
+      spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: nodeSha256 },
+    });
+    await s.repository.saveAsset({ id: "clip", ownerId: "local", kind: "video", source: "generated", storageKey: "assets/local/clip.mp4", contentType: "video/mp4", bytes: 1, width: 640, height: 360, durationSec: 2, posterKey: null, createdAt: now });
+    const edit = (aspectRatio: string) => handle(call(1, "edit_clip", { op: "reframe", assetId: "clip", aspectRatio, maxCredits: 100, idempotencyKey: "one-key" }));
+    expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("1:1")).job.kind).toBe("edit");
+    const third = text(await edit("16:9"));
+    expect(third.refused).toMatch(/daily limit/); expect(third.spentToday).toEqual({ credits: 40 });
+    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(2);
+    s.db.close();
+  });
+
+  it("prices a recast at the size its draft is made at, and a background on the model that takes it out", async () => {
+    const { s, dataDir } = setup();
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17" } }, "bria/rmbg-3": { model: "bria/rmbg-3", unit: "image", microUsd: 18_000, tariffs: { usd_per_image: "0.018" } } });
+    s.settings.set("recast", { videoModel: "fal-one-step" });
+    s.settings.set("modelRoster", { roles: {}, cutout: { image: "fal:bria/rmbg-3" } });
+    const handle = createMcpHandler({ ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, deployment: ONLINE, canSpend: () => true, spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: nodeSha256 } });
+    expect(text(await handle(call(1, "estimate", { kind: "recast", durationSec: 6 }))).lines.find((line: { label: string }) => line.label === "Draft")).toMatchObject({ price: { credits: 51 } });
+    await s.repository.saveAsset({ id: "still", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/still.png", contentType: "image/png", bytes: 1, width: 1, height: 1, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
+    const cut = text(await handle(call(2, "remove_background", { assetId: "still", maxCredits: 5, idempotencyKey: "bg" })));
+    expect(cut.estimate.lines[0]).toEqual({ label: "Still", price: { credits: 1.8 } }); expect(cut.job).toMatchObject({ kind: "cutout" });
     s.db.close();
   });
 });

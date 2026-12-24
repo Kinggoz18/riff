@@ -50,6 +50,12 @@ export class LocalStorage implements Storage {
   private usageCache: { at: number; value: { bytesUsed: number; bytesFree: number | null } } | null = null;
   constructor(private readonly root: string) {}
 
+  /** Where an object's file is on this computer, for the one person whose computer it is. */
+  filePath(key: string): string {
+    assertStorageKey(key);
+    return objectPath(this.root, key);
+  }
+
   async put(key: string, body: ByteStream | Uint8Array, opts: { contentType: string; contentLength?: number }): Promise<ObjectInfo> {
     assertStorageKey(key);
     assertContentType(opts.contentType);

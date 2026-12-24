@@ -181,7 +181,7 @@ export async function enqueueImproveTake(opts: Deps & {
     });
   }
   // Seconds that move wrong are re-made on the model the take itself was made on (the same look), found on the take's own job.
-  const madeOn = fixKind === "motion" ? takeModel(take.job.kind === "edit" ? await opts.queue.get((take.job.payload as { take?: { sourceJobId?: string } }).take?.sourceJobId ?? "") : take.job) : null;
+  const madeOn = fixKind === "motion" ? await takeMadeOn(opts.queue, take.job) : null;
   if (fixKind === "motion" && !span) throw invalidInput("Mark the seconds that move wrong.", "To make the whole clip again, use Reshoot.");
   return enqueueEditJob({
     ownerId: opts.ownerId, groupId: opts.groupId, again: !opts.replayKey, onModel: madeOn,
@@ -202,6 +202,11 @@ export function takeModel(job: { payload: unknown; checkpoint?: unknown; result?
   if (ran?.id && typeof ran.provider === "string" && isProviderKind(ran.provider)) return { provider: ran.provider, id: ran.id };
   const asked = parseRolePick(String((job?.payload as { model?: string } | null)?.model ?? ""));
   return asked ? { provider: asked.provider, id: asked.id } : null;
+}
+
+/** The model a take was made on; an improved clip's is the one of the take it came from. */
+export async function takeMadeOn(queue: JobQueue, job: Pick<Job, "kind" | "payload" | "checkpoint" | "result"> | null): Promise<{ provider: ProviderKind; id: string } | null> {
+  return takeModel(job?.kind === "edit" ? await queue.get((job.payload as { take?: { sourceJobId?: string } }).take?.sourceJobId ?? "") : job);
 }
 
 /**
