@@ -98,7 +98,11 @@ export function timedAngles(angles: readonly ShotAngle[], durationSec: number, t
   return angles.map((angle, i) => { from += secs[i]!; const end = i === angles.length - 1 ? durationSec : tenth(from); const sec = tenth(end - used); used = tenth(used + sec); return { ...angle, sec }; });
 }
 
-const SIZE_SAID: Record<ShotType, string> = { "extreme-wide": "Extreme wide shot", wide: "Wide shot", medium: "Medium shot", "medium-close": "Medium close-up", close: "Close-up", "extreme-close": "Extreme close-up" };
+/**
+ * How an angle's size is said to the video model. A model takes "wide shot" for a view of the place: whole exchanges and throws
+ * came back as two specks on a plain. Whoever is in a wide angle of a run is what it is of, so it is told as a full shot.
+ */
+const SIZE_SAID: Record<ShotType, string> = { "extreme-wide": "Wide shot", wide: "Full shot, whole bodies filling the height of the frame", medium: "Medium shot", "medium-close": "Medium close-up", close: "Close-up", "extreme-close": "Extreme close-up" };
 const plain = (text: string) => text.trim().replace(/[.;,\s]+$/, "");
 const clock = (n: number) => String(tenth(n));
 

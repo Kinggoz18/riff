@@ -115,18 +115,20 @@ describe("spoken lines", () => {
   it("are told where they are said, in their writer's own form, and nowhere else", () => {
     const words = 'Mara runs.\nMARA (in Welsh, hoarse): "You are slow."\nShe slides under it.';
     const told = angleWords(timedAngles(RUN, 4, { leastSec: 0.8 }), LINES.slice(0, 1), words);
-    expect(told).toMatch(/^\[0-[\d.]+s\] Wide shot, low, whipping right with her: Mara vaults the wall\. \[[\d.]+-[\d.]+s\] Extreme close-up, snapping in: The giant's eye finds her\. \[[\d.]+-4s\] Medium shot: She slides between its feet\. MARA \(in Welsh, hoarse\): "You are slow\."$/);
+    expect(told).toMatch(/^\[0-[\d.]+s\] Full shot, whole bodies filling the height of the frame, low, whipping right with her: Mara vaults the wall\. \[[\d.]+-[\d.]+s\] Extreme close-up, snapping in: The giant's eye finds her\. \[[\d.]+-4s\] Medium shot: She slides between its feet\. MARA \(in Welsh, hoarse\): "You are slow\."$/);
     expect(withoutPlacedLines(words, LINES)).toBe("Mara runs.\nShe slides under it.");
     expect(angleWords([RUN[2]!], [LINES[0]!])).toBe('Medium shot: She slides between its feet. MARA: "You are slow."');
     // A clip begins on its wide first picture, so a run that opens on an eye is told to get there from it.
-    expect(angleWords([RUN[1]!, RUN[0]!])).toMatch(/^\[0-0\.5s\] From the first frame into an extreme close-up, snapping in: The giant's eye finds her\. \[0\.5-2s\] Wide shot, low/);
+    expect(angleWords([RUN[1]!, RUN[0]!])).toMatch(/^\[0-0\.5s\] From the first frame into an extreme close-up, snapping in: The giant's eye finds her\. \[0\.5-2s\] Full shot, whole bodies filling the height of the frame, low/);
+    // Only a view of the place itself is a wide shot: told as one, an exchange came back as two specks on a plain.
+    expect(angleWords([{ sec: 1, size: "extreme-wide", action: "The gate falls" }])).toBe("Wide shot: The gate falls.");
   });
 });
 
 it("a clip is checked against the angles its words list now, as planned or as a person rewrote them", () => {
   const timed = timedAngles(RUN, 4, { leastSec: 0.8 }), words = `Mara runs. Motion: ${angleWords(timed, LINES)}\nPeople in frame are limited to Mara.`;
   expect(anglesAsWritten(words, timed, LINES)).toEqual(timed);
-  const edited = words.replace(/\[0-[\d.]+s\] Wide shot, low, whipping right with her: Mara vaults the wall\./, '[0-1s] Mara falls off the wall. MARA: "You are slow." The voice carries on over the next angle.');
+  const edited = words.replace(/\[0-[\d.]+s\] Full shot, whole bodies filling the height of the frame, low, whipping right with her: Mara vaults the wall\./, '[0-1s] Mara falls off the wall. MARA: "You are slow." The voice carries on over the next angle.');
   expect(anglesAsWritten(edited, timed, LINES)[0]).toEqual({ sec: 1, action: "Mara falls off the wall", says: ["You are slow."] });
   expect(anglesAsWritten("Mara runs.", timed)).toEqual(timed);
 });

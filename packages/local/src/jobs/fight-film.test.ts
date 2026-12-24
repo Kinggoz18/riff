@@ -136,7 +136,7 @@ describe("a pasted fight", () => {
     expect(first!.spec!.angles!.reduce((sum, row) => sum + row.sec, 0)).toBeCloseTo(10, 5);
     expect(first!.spec!.angles!.map((row) => row.says ?? [])).toEqual([[], [], ["You are slow."], []]);
     // Told angle by angle, the line in its writer's own form and once; no last pose, no clock on a person, no still camera.
-    expect(first!.prompt).toMatch(/Motion: \[0-[\d.]+s\] Wide shot, low, whipping right with the fist: Golem's fist comes down; Oren is already under it\. \[/);
+    expect(first!.prompt).toMatch(/Motion: \[0-[\d.]+s\] Full shot, whole bodies filling the height of the frame, low, whipping right with the fist: Golem's fist comes down; Oren is already under it\. \[/);
     expect(first!.prompt).toContain('OREN (hoarse, amused): "You are slow."');
     expect(first!.prompt.split("You are slow.").length).toBe(2);
     expect(first!.prompt).toContain("The giant kicks him through a wall.");
@@ -219,7 +219,7 @@ describe("a pasted fight", () => {
     expect(input).toMatchObject({ duration: 10, resolution: "480p" });
     expect(input).not.toHaveProperty("end_image");
     const words = String(input.prompt);
-    expect(words).toMatch(/\[0-[\d.]+s\] Wide shot, low, whipping right with the fist: The stone giant's fist comes down; the red-haired knight is already under it\./);
+    expect(words).toMatch(/\[0-[\d.]+s\] Full shot, whole bodies filling the height of the frame, low, whipping right with the fist: The stone giant's fist comes down; the red-haired knight is already under it\./);
     expect(words).toMatch(/The red-haired knight[^"]*says, hoarse, amused[^"]*: "You are slow\."/);
     // What the writer says happens and the timed cut of it are told apart, so neither is played on top of the other.
     expect(words).toMatch(/^What happens, in short: .*The giant kicks him through a wall\. Opens with: .* It is cut between these camera angles, each at its second: \[0-/);
