@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compileShot } from "../harness/compile.js";
 import { MOTION_LINE } from "../harness/profiles/index.js";
 import { STYLE_PACKS } from "./packs.js";
-import { heldDrawings, photorealWithStyle, styleProfile } from "./profile.js";
+import { heldDrawings, photorealWithStyle, styleInAction, styleProfile, takesFastAction } from "./profile.js";
 
 const KLING = "fal-ai/kling-video/o3/standard/reference-to-video";
 
@@ -125,5 +125,30 @@ describe("each style moves the way that kind of animation moves", () => {
   it("tells the check that a held pose is the style and not a frozen take", () => {
     for (const style of drawn.filter((row) => row.flatCamera)) expect(style.checks, style.id).toMatch(/A pose that holds still .* not a frozen or broken take/);
     expect(styleProfile("clay").checks).toMatch(/hold completely still between moves are the style, not faults/);
+  });
+});
+
+describe("a style in a fight", () => {
+  const fighting = ["cel", "comic", "caricature", "realistic-3d"];
+  it("keeps its line and colour, and drops its held poses and its flat camera", () => {
+    for (const id of fighting) {
+      const still = styleProfile(id), fast = styleInAction(id, true);
+      expect(takesFastAction(id), id).toBe(true);
+      expect(fast, id).toMatchObject({ id, flatCamera: false, cameras: null, drawings: 24 });
+      expect(fast.clipMotion, id).not.toMatch(/hold a clear key pose|poses held|held pose|only holds, pans/);
+      expect(fast.clipMotion, id).toMatch(/camera (?:whips|races)/);
+      expect(fast.staging, id).toMatch(/fight/);
+      // Asked for nothing fast, it is the record every other film reads.
+      expect(styleInAction(id, false), id).toEqual(still);
+    }
+    expect(styleInAction(null, true).clipMotion).toMatch(/camera is in it/);
+    for (const id of ["watercolor", "painterly", "clay", "pixel"]) expect(takesFastAction(id), id).toBe(false);
+  });
+  it("is slowed only where the writer asks for it", () => {
+    for (const id of [...fighting, null]) {
+      expect(styleInAction(id, true, "Mara flips through the beams.").clipMotion).toMatch(/ No slow motion\.$/);
+      const slowed = styleInAction(id, true, "Mara flips through the beams in slow motion.");
+      expect(`${slowed.clipMotion} ${slowed.avoid.join(" ")}`).not.toMatch(/slow motion/);
+    }
   });
 });

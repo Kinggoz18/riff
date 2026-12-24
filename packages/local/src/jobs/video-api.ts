@@ -579,7 +579,7 @@ export async function enqueueVideoJob(opts: {
     const stylePhraseText = await resolveStylePhrase({ id: stylePresetId, repository: opts.repository });
     // The film's style decides what each step adds: a drawn style takes no lens or film-stock look.
     // A shot of fast action is told how the style moves in a fight.
-    const style = styleInAction(stylePresetId, Boolean(parseShotSpec(opts.body.spec ?? {}).angles?.length));
+    const style = styleInAction(stylePresetId, Boolean(parseShotSpec(opts.body.spec ?? {}).angles?.length), String(opts.body.prompt ?? ""));
     const lookId = !style.lensLooks ? null : "lookPresetId" in opts.body ? (isLookPresetId(opts.body.lookPresetId) ? opts.body.lookPresetId! : null) : (inheritedPayload?.lookPresetId ?? projectData.memory?.look.lookPresetId ?? null);
     const cap = promptCap;
     const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });

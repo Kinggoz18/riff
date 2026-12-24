@@ -19,9 +19,9 @@ describe("how a kind of film is shot", () => {
     expect(craftFor({ genre: "action", stylePackId: null, modelId: OTHER })).toMatchObject({ bigMoves: false });
     expect(craftFor({ genre: "action", stylePackId: null, modelId: KLING })).toMatchObject({ bigMoves: true });
   });
-  it("is left to the step for every other genre, and for a style that is good only at small, slow movement", () => {
+  it("is left to the step for every other genre, and for a style with no way of its own to fight", () => {
     for (const genre of ["drama", "comedy", "thriller", "romance", "documentary", "sci-fi", "commercial", null]) expect(craftFor({ genre, stylePackId: "cel", modelId: KLING }), String(genre)).toBeNull();
-    for (const stylePackId of ["watercolor", "painterly", "clay"]) expect(craftFor({ genre: "action", stylePackId, modelId: KLING }), stylePackId).toBeNull();
+    for (const stylePackId of ["watercolor", "painterly", "clay", "pixel"]) expect(craftFor({ genre: "action", stylePackId, modelId: KLING }), stylePackId).toBeNull();
   });
 });
 
