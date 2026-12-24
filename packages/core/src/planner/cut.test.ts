@@ -93,6 +93,18 @@ describe("what Make it HD makes", () => {
     expect(planHd(now, jobs)).toMatchObject({ cut: { id: "cut1" }, make: ["b", "c"], run: [{ shotId: "a", draftJobId: "a1", kept: "file-ha" }, { shotId: "b", draftJobId: "b1" }, { shotId: "c", draftJobId: "c1" }] });
   });
 
+  it("makes only the shots asked for, and leaves the others the drafts they are", () => {
+    const jobs = [...drafts, first];
+    expect(planHd(asDrafted, jobs, new Set(["b"]))).toMatchObject({ make: ["b"], run: [{ shotId: "a", left: true }, { shotId: "b", draftJobId: "b1" }, { shotId: "c", left: true }] });
+    // One of them in HD: asked for again it says so, and the last two asked for together leave nothing over, so the film is joined.
+    const partway = [...jobs, hd("hb", "b", "b1")], now = film({ a: "a1", b: "hb", c: "c1" });
+    expect(planHd(now, partway, new Set(["b"]))).toEqual({ problem: { message: "Shot 2 is in HD already.", hint: "Choose shots that are not in HD yet." } });
+    const rest = planHd(now, partway, new Set(["c", "a"]));
+    expect(rest).toMatchObject({ make: ["a", "c"], run: [{ shotId: "a" }, { shotId: "b", kept: "file-hb" }, { shotId: "c" }] });
+    expect(rest.problem ? [] : rest.run.filter((row) => row.left)).toEqual([]);
+    expect(filmCut(now, partway)).toMatchObject({ current: { id: "cut1" }, finished: false });
+  });
+
   it("nothing from a cut a shot has moved on from, saying which and what to do", () => {
     expect(planHd(asDrafted, drafts)).toEqual({ problem: { message: "Join the cut first.", hint: "Then make it HD." } });
     expect(planHd(film({ a: "a2", b: "b1", c: "c2" }), [...drafts, first, draft("a2", "a"), draft("c2", "c")])).toEqual({ problem: { message: "Shots 1 and 3 changed since the cut was joined.", hint: "Join the cut again, then make it HD." } });

@@ -42,10 +42,11 @@ export type SequenceContext = {
 };
 /**
  * The HD of a joined cut: its shots in order, each from its draft. `kept` is the file of one in HD already, joined as it is and
- * not made again. `within` marks a shot that is part of an earlier one's clip (several shots sent as one), made with it. `id`
- * tells a later run of the same cut from its first.
+ * not made again. `within` marks a shot that is part of an earlier one's clip (several shots sent as one), made with it.
+ * `left` marks one the run was not asked for: it stays the draft it is, and no HD film is joined until every shot is in HD.
+ * `id` tells a later run of the same cut from its first.
  */
-export type HdRun = { cutId: string; id?: string; shots: Array<{ shotId: string; draftJobId: string; inMs: number; outMs: number | null; kept?: string; within?: true }> };
+export type HdRun = { cutId: string; id?: string; shots: Array<{ shotId: string; draftJobId: string; inMs: number; outMs: number | null; kept?: string; within?: true; left?: true }> };
 
 /** One of several drafts of the same shot made at once. The checks pick the keeper; the others stay as versions. */
 export type TakeSet = { id: string; index: number; count: number };

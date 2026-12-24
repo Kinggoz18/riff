@@ -93,9 +93,9 @@ export async function enqueueChainedShot(opts: {
   const startAsset = continuityShot.startImageAssetId ? await opts.repository.getAsset(continuityShot.startImageAssetId) : null;
   const shots = await allShots(opts.repository, project.id);
   const previousShot = shots.find((row) => row.index === shot.index - 1) ?? null;
-  // An HD run leaves out the shots already in HD, so it can come here from further back: this shot still carries on from the
-  // clip right before it.
-  const kept = previousShot?.latestGenerationId && hdRun?.shots.some(row => row.shotId === previousShot.id && row.kept) ? await opts.repository.getGeneration(previousShot.latestGenerationId) : null;
+  // An HD run leaves out the shots already in HD, and those it was not asked for, so it can come here from further back: this
+  // shot still carries on from the clip right before it.
+  const kept = previousShot?.latestGenerationId && hdRun?.shots.some(row => row.shotId === previousShot.id && (row.kept || row.left)) ? await opts.repository.getGeneration(previousShot.latestGenerationId) : null;
   const before = kept ?? previous;
   const lastAssetId = kept ? (kept.params as { lastAssetId?: string | null } | undefined)?.lastAssetId ?? null : opts.lastAssetId;
   const start = nextPayload({ generationId: before?.id ?? opts.previousGenerationId, lastAssetId }, continuityShot, startAsset ? { id: startAsset.id, source: startAsset.source } : null);
@@ -103,7 +103,7 @@ export async function enqueueChainedShot(opts: {
   // from its words alone starts from them again, and the run goes on.
   if (!start && opts.quality !== "final") return null;
   const inputs = framedInputs(references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId);
-  const order = hdRun?.shots.filter(row => !row.kept && !row.within).map(row => row.shotId) ?? shots.map(row => row.id);
+  const order = hdRun?.shots.filter(row => !row.kept && !row.within && !row.left).map(row => row.shotId) ?? shots.map(row => row.id);
   const followingId = order[order.indexOf(shot.id) + 1] ?? null;
   // Drafts carry on only into a shot that continues from this one; a hard cut was started with the render.
   const followingShot = followingId ? shots.find(row => row.id === followingId) : undefined;

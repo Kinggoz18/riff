@@ -157,6 +157,8 @@ export async function enqueuePlannerHd(opts: {
   projectId?: string;
   groupId: string;
   generateAudio?: boolean;
+  /** Only these shots, when not the whole cut. The film is joined again once every shot is in HD. */
+  shotIds?: readonly string[];
   queue: JobQueue;
   settings: SettingsStore;
   storage?: Storage;
@@ -170,8 +172,9 @@ export async function enqueuePlannerHd(opts: {
   if (!project) throw invalidInput("Plan the shots first.", "");
   const shots = await allShots(opts.repository, project.id);
   if (!shots.length) throw invalidInput("Plan the shots first.", "");
+  if (opts.shotIds?.some(id => !shots.some(shot => shot.id === id))) throw invalidInput("A chosen shot was not found.", "Reload the page.");
   const jobs = await allJobs(opts.queue, opts.ownerId, ["video", "edit", "stitch"]);
-  const plan = planHd(shots, jobs.filter(job => job.kind !== "stitch" || (job.payload as StitchPayload).projectId === project.id));
+  const plan = planHd(shots, jobs.filter(job => job.kind !== "stitch" || (job.payload as StitchPayload).projectId === project.id), opts.shotIds?.length ? new Set(opts.shotIds) : undefined);
   if (plan.problem) throw invalidInput(plan.problem.message, plan.problem.hint);
   const { cut, run, make } = plan;
   const frozen = run.filter(row => make.includes(row.shotId));
@@ -209,7 +212,8 @@ export async function enqueueFinalStitch(opts: {
   const jobs = await allJobs(opts.queue, opts.ownerId, ["video"]);
   const run = opts.hdRun ?? jobs.filter(job => (job.payload as VideoPayload).projectId === project.id).map(job => (job.payload as VideoPayload).hdRun).find(Boolean);
   const selected: Array<Pick<HdRun["shots"][number], "shotId" | "inMs" | "outMs" | "kept">> = run?.shots ?? (await allShots(opts.repository, project.id)).map(shot => ({ shotId: shot.id, inMs: shot.trimInMs, outMs: shot.trimOutMs }));
-  if (selected.length === 0) return null;
+  // A run asked for some of the shots leaves the others as drafts: there is no HD film to join yet.
+  if (selected.length === 0 || run?.shots.some(shot => shot.left)) return null;
   const clips: StitchFrozenClip[] = [];
   for (const shot of selected) {
     if (shot.kept) { clips.push({ shotId: shot.shotId, assetId: shot.kept, inMs: shot.inMs, outMs: shot.outMs }); continue; }

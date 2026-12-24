@@ -135,6 +135,31 @@ describe("a film from its drafts to HD, and one shot changed after it", () => {
     t.s.db.close();
   }, 120_000);
 
+  it("makes only the shots asked for in HD, and joins the film once every shot is", async () => {
+    const t = await setup();
+    const { common, projectId, ferry, passes, night, told } = t;
+    await enqueueRenderScope({ ...common, projectId, scope: { kind: "all" }, joinAfter: false });
+    const drafts = await t.clips(); await enqueueStitchJob({ ...common, projectId }); await t.joined();
+    // The second shot carries on from the first, which stays a draft: it starts on that draft's own last frame.
+    await enqueuePlannerHd({ ...common, projectId, shotIds: [passes] });
+    const one = await t.clips();
+    expect(told(one)).toEqual([[passes, "final"]]);
+    const before = await t.s.repository.getGeneration((drafts.find((job) => job.payload.shotId === ferry)!.result as unknown as { generationId: string }).generationId);
+    expect(one[0]!.payload.startImageAssetId).toBe((before!.params as { lastAssetId: string }).lastAssetId);
+    expect(await reconcilePlannerFinals({ ...common })).toBe(0);
+    await expect(enqueuePlannerHd({ ...common, projectId, shotIds: [passes] })).rejects.toThrow("Shot 2 is in HD already.");
+    await expect(enqueuePlannerHd({ ...common, projectId, shotIds: ["shot_nobody"] })).rejects.toThrow("A chosen shot was not found.");
+    // The other two asked for: nothing is left a draft, so the film is joined with the one made before.
+    await enqueuePlannerHd({ ...common, projectId, shotIds: [ferry, night] });
+    const rest = await t.clips();
+    expect(told(rest)).toEqual([[ferry, "final"], [night, "final"]]);
+    expect(await reconcilePlannerFinals({ ...common })).toBe(1);
+    const film = await t.joined();
+    expect(film.payload.clips!.map((clip) => clip.assetId)).toEqual([rest[0], one[0], rest[1]].map(t.fileOf));
+    expect(filmCut(await t.shots(), await t.jobs())).toMatchObject({ current: { id: film.id }, finished: true });
+    t.s.db.close();
+  }, 120_000);
+
   it("carries on after a clip of the HD run failed, and never starts a second run beside one that is going", async () => {
     const t = await setup();
     const { common, projectId, ferry, passes, night } = t;
