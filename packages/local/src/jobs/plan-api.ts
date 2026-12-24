@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { shotClipModel, arrivingOf, withEmptyOpening,
+import { runToSend, shotClipModel, arrivingOf, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -381,6 +381,8 @@ export function sequenceForShot(shot: Shot, prior?: SequenceContext, scene?: imp
   return prior ?? { ...(scene ? { scene } : {}), references: [...shot.references], stylePresetId: shot.stylePresetId ?? projectStyle ?? null, mood: shot.mood, lighting: shot.lighting, seedPolicy: "fixed", seed: Math.abs(systemClock.now()) % 2_147_483_647 };
 }
 export function shotWithContext(shot: Shot, context: SequenceContext, format?: string | null): string {
+  // The angles of a run are told by the second, and the shot may have been given another length since.
+  if (shot.spec?.angles?.length) shot = { ...shot, prompt: runToSend(shot.prompt, shot.durationSec) };
   // A self-filmed format leads with how the camera frames, so the model reads it before anything else. A product or
   // detail shot, and a shot drawn from a layout, keep their own framing.
   const selfFilmed = selfFilmedFormat(format) && !shot.spec?.blocking && shot.framing !== "insert" && shot.framing !== "product" && !shot.prompt.includes(SELF_FILMED_FRAMING) ? SELF_FILMED_FRAMING : "";
@@ -466,7 +468,7 @@ async function enqueueShotAt(opts: ShotRunOpts, index: number, inherited?: impor
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir, log: opts.log, ...(opts.ledger ? { ledger: opts.ledger } : {}),
     ownerId: opts.ownerId,
     body: {
-      prompt: [words, ...(await framedLines(opts.repository, uses, start, sequence.stylePresetId, group ? null : arrivingOf(shot.spec?.subjects)))].join(" "),
+      prompt: [words, ...(await framedLines(opts.repository, uses, start, sequence.stylePresetId, group ? null : shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" "),
       shotCut: shot.cut,
       // The model the person chose for this shot, when they chose one: it stands, and nothing is routed in its place.
       ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
@@ -902,7 +904,7 @@ export async function enqueueReshootShot(opts: {
   }))];
   const note = typeof opts.note === "string" ? opts.note.trim() : "";
   const base = shotWithContext(arrivingOf(shot.spec?.subjects) === "all" ? { ...shot, prompt: withEmptyOpening(shot.prompt) } : shot, sequence, project.world.format);
-  const prompt = [`${continuity}${note ? `${base}. ${note}` : base}`, ...(await framedLines(opts.repository, references, startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId, arrivingOf(shot.spec?.subjects)))].join(" ");
+  const prompt = [`${continuity}${note ? `${base}. ${note}` : base}`, ...(await framedLines(opts.repository, references, startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" ");
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir, log: opts.log, ...(opts.ledger ? { ledger: opts.ledger } : {}),
     ownerId: opts.ownerId,
     body: {

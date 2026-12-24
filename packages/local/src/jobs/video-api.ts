@@ -87,7 +87,7 @@ import { noRoomHint, styleCamera,
   type VideoResult,
   FALLBACK_MAX_SEC,
 } from "@riff/core";
-import { parseSceneSpec, parseWorld as parseProjectWorld, photorealWithStyle, styleProfile, withCastBodies, type BodySource } from "@riff/core";
+import { parseSceneSpec, parseWorld as parseProjectWorld, photorealWithStyle, styleInAction, withCastBodies, type BodySource } from "@riff/core";
 import { matchingReferenceSnapshot, resolveStylePhrase, resolveStylePresetId } from "./style-api.js";
 import { clientForRole } from "../provider/for-role.js";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -578,7 +578,8 @@ export async function enqueueVideoJob(opts: {
     if (opts.body.mode === "style" && !stylePresetId) throw invalidInput("Choose a style pack on Look.", "");
     const stylePhraseText = await resolveStylePhrase({ id: stylePresetId, repository: opts.repository });
     // The film's style decides what each step adds: a drawn style takes no lens or film-stock look.
-    const style = styleProfile(stylePresetId);
+    // A shot of fast action is told how the style moves in a fight.
+    const style = styleInAction(stylePresetId, Boolean(parseShotSpec(opts.body.spec ?? {}).angles?.length));
     const lookId = !style.lensLooks ? null : "lookPresetId" in opts.body ? (isLookPresetId(opts.body.lookPresetId) ? opts.body.lookPresetId! : null) : (inheritedPayload?.lookPresetId ?? projectData.memory?.look.lookPresetId ?? null);
     const cap = promptCap;
     const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });

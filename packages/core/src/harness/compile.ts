@@ -234,13 +234,14 @@ export function compileShot(input: CompileInput): CompileResult {
   if (spec.shotType && !startsFromPicture && !layoutGuide && !has(text, SHOT_TYPE_PHRASE[spec.shotType]) && !SHOT_TYPES.some((t) => has(text, t.replace("-", " ")))) {
     candidates.push({ id: "shot-type", text: SHOT_TYPE_PHRASE[spec.shotType], reason: "Shot type from your shot settings" });
   }
-  if (!layoutGuide && !input.still && spec.camera?.motion && spec.camera.motion !== "static" && !spec.camera.presetId && !has(text, spec.camera.motion)) {
+  // A shot cut between angles says its camera and its view in each of them.
+  if (!layoutGuide && !input.still && !spec.angles?.length && spec.camera?.motion && spec.camera.motion !== "static" && !spec.camera.presetId && !has(text, spec.camera.motion)) {
     candidates.push({ id: "camera", text: `Camera: ${spec.camera.motion}.`, reason: "Camera motion from your shot settings" });
   }
   if (!layoutGuide && spec.camera?.lens && !has(text, spec.camera.lens)) {
     candidates.push({ id: "lens", text: `${spec.camera.lens} lens.`, reason: "Lens from your shot settings" });
   }
-  if (!layoutGuide && spec.camera?.viewpoint && !has(text, spec.camera.viewpoint)) {
+  if (!layoutGuide && !spec.angles?.length && spec.camera?.viewpoint && !has(text, spec.camera.viewpoint)) {
     candidates.push({ id: "viewpoint", text: `${spec.camera.viewpoint[0]!.toUpperCase()}${spec.camera.viewpoint.slice(1)} view.`, reason: "Viewpoint from your shot settings" });
   }
   // How much longer the words are once a script's lines say who speaks and how: that much less is left for the rest.
@@ -263,7 +264,8 @@ export function compileShot(input: CompileInput): CompileResult {
         // A narrator is heard, not seen: said as a voice off screen, or a model that makes sound draws someone talking to camera.
         // How the line is said rides with it, so the voice, the mouth and the body are one performance.
         // The manner of the whole line only: a word singled out in the note is said oddly by a model that makes speech.
-        const manner = [set?.manner, safeDelivery(d.delivery)].filter(Boolean).join(", ");
+        // Thrown over a fight, a line has no room for being told twice how it is said: the writer's own word on it is enough.
+        const manner = (spec.angles?.length && set?.manner ? [set.manner] : [set?.manner, safeDelivery(d.delivery)]).filter(Boolean).join(", ");
         const say = (voice: string, how: string) => (/^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : set?.offScreen ? `${d.who}'s voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`);
         const line = say(voice, manner ? `, ${manner}` : "");
         if (set) {
@@ -326,7 +328,8 @@ export function compileShot(input: CompileInput): CompileResult {
     for (const c of used) {
       if (c.missing || (withPicture.includes(c) && !kept.has(c.id))) continue;
       if (!withPicture.includes(c)) base.notes.push(`No picture for ${c.name}, so the model only reads the description.`);
-      const line = c.description.trim().replace(/\.$/, "");
+      // A clip cut between angles meets its people in one frame only, so it is told what their pictures show.
+      const line = (spec.angles?.length && !input.still && c.seen ? c.seen.look : c.description).trim().replace(/\.$/, "");
       if (line && !has(text, line)) candidates.push({ id: `cast-${c.id}`, text: `${c.name}: ${line}.`, reason: chosen.has(c.name.toLowerCase()) || c.pin !== "always" ? "This project's cast: named or picked in this take" : "This project's cast: pinned to every shot" });
       // The saved outfit is the default, not an override: someone who swims, washes, sleeps, trains or is at a formal occasion
       // wears what that calls for, named by the shot or, failing that, here. Whoever stands by keeps their own clothes.

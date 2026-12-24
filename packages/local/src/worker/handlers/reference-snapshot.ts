@@ -1,4 +1,4 @@
-import { invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, inputProps, orderReferenceSlots, picturesBeforeReferences, referenceRoomLine, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
+import { invalidInput, fitReferenceSlots, sendsStyleCover, legacyLegend, referenceLegend, referenceHandles, hideCastNames, seenLabels, inputProps, orderReferenceSlots, picturesBeforeReferences, referenceRoomLine, schemaTakesVisuals, type ReferenceSnapshot, type ReferenceUse, type Repository, type Storage, type CatalogModel, type ImageSlot, type VisualNeed, type Json } from "@riff/core";
 import { freezeReferenceUses, sameFrozenReferences } from "../../jobs/library-api.js";
 import { resolveReferenceSlots } from "./input-urls.js";
 
@@ -79,8 +79,10 @@ export async function hideNamesIn(opts: { repository: Repository; uses: readonly
   const shot = opts.shotId ? await opts.repository.getShot(opts.shotId) : null;
   const names = await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]);
   if (!names.length) return opts.prompt;
+  // In a clip cut between angles "the first character" could be anyone: whoever's picture was read is called by what it shows.
+  const cast = shot?.spec?.angles?.length ? (await opts.repository.getProject(shot.projectId))?.world.memory?.cast ?? [] : [];
   return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id, opts.before ?? 0), names,
-    (shot?.spec?.sound?.dialogue ?? []).map((row) => row.line));
+    (shot?.spec?.sound?.dialogue ?? []).map((row) => row.line), seenLabels(cast));
 }
 
 /** Covers can only use space on the selected model, after the real references. */

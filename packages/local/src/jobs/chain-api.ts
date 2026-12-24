@@ -147,7 +147,7 @@ export async function enqueueChainedShot(opts: {
       body: {
         ...(quality !== "final" && shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
         // A shot that picks up from the last frame also carries on the motion: where the shot before ended and how its camera moved.
-        prompt: [start?.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId, arrivingOf(shot.spec?.subjects)))].join(" "),
+        prompt: [start?.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" "),
         shotCut: shot.cut,
         // The shot's own spec (speakers, setting, camera, what the critic checks), as for the first shot of a run. Its cast list
         // stays out: the frame already carries the people, and naming them would attach their pictures beside the frame.

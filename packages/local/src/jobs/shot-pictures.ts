@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, MID_MOVE, openingOf, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -91,9 +91,13 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   // A plan made before openings were cleaned keeps its figures clause: when nobody is in the first frame it goes here too.
   const lateIds = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.enters && subject.castId ? [subject.castId] : [])));
   const peopleListed = cast.filter((item) => PEOPLE.has(item.kind) && listed.has(item.id));
+  // A run of action opens in the middle of a move, with everyone in it: its picture is told that and nothing that comes later.
+  const run = shot.spec?.angles?.length ? shot.spec.angles : null;
+  if (run) shot = { ...shot, prompt: openingOf(shot.prompt, run[0]) };
   if (peopleListed.length && peopleListed.every((item) => lateIds.has(item.id))) shot = { ...shot, prompt: withEmptyOpening(shot.prompt) };
   const said = stillWords(withoutSpokenLines(withoutShownWords(shot.prompt), shot.spec?.sound?.dialogue));
   let words = pictureWords(shot, project);
+  if (run) words = words.replace(FIRST_MOMENT, MID_MOVE);
   const backs: string[] = [];
   const gone = new Set<string>();
   let full = 0;
@@ -113,7 +117,8 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   for (const item of cast) {
     if (!PEOPLE.has(item.kind)) continue;
     if (entering.has(item.id)) { gone.add(item.id); continue; }
-    const part = inPicture(said, item.name, listed.has(item.id));
+    // The clip meets its people in this one frame, so a back turned to the camera in a run is still a whole person in it.
+    const part = run && listed.has(item.id) ? "full" : inPicture(said, item.name, listed.has(item.id));
     if (part === "full") { full += 1; identity = identity || item.references.length > 0; continue; }
     if (!part) continue;
     gone.add(item.id);
@@ -172,9 +177,12 @@ export function dayPartOf(shot: Shot): string | null {
  * the place of whichever picture was made first: a vault drawn on an open deck in a storm, a corridor's drones hanging in
  * the next room. Two shots whose own words give different times of day are not one picture's place either (a hull at
  * night, then at dawn).
+ *
+ * A picture of the place stands for all of this in most films. A shot of fast action (one with angles) is made beside an
+ * earlier picture as well: its fight stays in one arena, and drawn from the place's picture alone each shot found its own sky.
  */
 export function placeAnchor(shot: Shot, shots: readonly Shot[], apart = false): string | null {
-  if (shot.references.some((use) => use.role === "scene")) return null;
+  if (!shot.spec?.angles?.length && shot.references.some((use) => use.role === "scene")) return null;
   // A detail (hands, an object) shows almost none of the place; a wide picture of it pulled the frame back out to the room.
   if (["extreme-close-up", "insert", "product"].includes(shot.framing) || shot.spec?.shotType === "extreme-close") return null;
   const place = placeOf(shot);
