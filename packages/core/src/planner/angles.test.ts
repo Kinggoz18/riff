@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAngles, parseShotSpec, plannedChecks, plannedParts, serialiseShotSpec, type ShotAngle } from "../harness/spec.js";
-import { anglesNeed, angleWords, clockedTo, openingOf, runToSend, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
+import { anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, runToSend, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
 
 const RUN: ShotAngle[] = [
   { sec: 1.5, size: "wide", camera: "low, whipping right with her", action: "Mara vaults the wall" },
@@ -104,6 +104,14 @@ describe("spoken lines", () => {
     // A clip begins on its wide first picture, so a run that opens on an eye is told to get there from it.
     expect(angleWords([RUN[1]!, RUN[0]!])).toMatch(/^\[0-0\.5s\] From the first frame into an extreme close-up, snapping in: The giant's eye finds her\. \[0\.5-2s\] Wide shot, low/);
   });
+});
+
+it("a clip is checked against the angles its words list now, as planned or as a person rewrote them", () => {
+  const timed = timedAngles(RUN, 4, { leastSec: 0.8 }), words = `Mara runs. Motion: ${angleWords(timed, LINES)}\nPeople in frame are limited to Mara.`;
+  expect(anglesAsWritten(words, timed, LINES)).toEqual(timed);
+  const edited = words.replace(/\[0-[\d.]+s\] Wide shot, low, whipping right with her: Mara vaults the wall\./, '[0-1s] Mara falls off the wall. MARA: "You are slow." The voice carries on over the next angle.');
+  expect(anglesAsWritten(edited, timed, LINES)[0]).toEqual({ sec: 1, action: "Mara falls off the wall", says: ["You are slow."] });
+  expect(anglesAsWritten("Mara runs.", timed)).toEqual(timed);
 });
 
 it("a correction the checks made to a shot's actions reaches its angles", () => {

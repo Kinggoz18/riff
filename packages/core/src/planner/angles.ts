@@ -129,6 +129,23 @@ export function clockedTo(words: string, durationSec: number): string {
   return words.replace(CLOCK, (_all, from: string, to: string) => `[${clock((Number(from) * durationSec) / last)}-${clock((Number(to) * durationSec) / last)}s]`);
 }
 
+/**
+ * The angles a shot is made with, as its words list them now. A person may have rewritten the list since it was planned: the
+ * clip is made from the words, so it is judged by them too. An angle left as it was planned keeps its size and its camera.
+ */
+export function anglesAsWritten(words: string, planned: readonly ShotAngle[], dialogue: readonly Line[] = []): ShotAngle[] {
+  const marks = [...words.matchAll(CLOCK)];
+  if (!marks.length) return [...planned];
+  return marks.map((mark, i) => {
+    const from = mark.index + mark[0].length, next = marks[i + 1]?.index ?? words.length;
+    const text = words.slice(from, next).split("\n")[0]!, sec = tenth(Number(mark[2]) - Number(mark[1]));
+    const known = planned.find((angle) => text.includes(plain(angle.action)));
+    const says = dialogue.filter((row) => text.includes(row.line)).map((row) => row.line);
+    if (known) { const { says: _says, ...rest } = known; return { ...rest, sec, ...(says.length ? { says } : {}) }; }
+    return { sec, action: plain(withoutPlacedLines(text, dialogue).replace(/\s*The voice carries on over the next (?:\d+ )?angles?\./, "")), ...(says.length ? { says } : {}) };
+  }).filter((angle) => angle.action);
+}
+
 /** The words of a shot without the lines its angles already carry, so nobody says one twice. */
 export function withoutPlacedLines(words: string, dialogue: readonly Line[]): string {
   let out = words;

@@ -444,7 +444,7 @@ export { GENRES, genreCraft, genreLine, genreOf, isGenreId, type Genre, type Gen
 export { filmGenre, readsAsFight } from "./planner/fight.js";
 export { CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, type Seen } from "./planner/seen.js";
 export { angleTiming, craftFor, type Craft } from "./planner/craft.js";
-export { anglesNeed, angleWords, hasAngles, MID_MOVE, openingOf, runToSend, timedAngles, withLinesPlaced, withoutPlacedLines, type AngleTiming } from "./planner/angles.js";
+export { anglesAsWritten, anglesNeed, angleWords, hasAngles, MID_MOVE, openingOf, runToSend, timedAngles, withLinesPlaced, withoutPlacedLines, type AngleTiming } from "./planner/angles.js";
 export type { PlanStyle } from "./planner/parse.js";
 export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
 export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";

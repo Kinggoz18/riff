@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { runToSend, shotClipModel, arrivingOf, withEmptyOpening,
+import { anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -406,7 +406,9 @@ export function sentSpec(shot: Shot, aspect: import("@riff/core").AspectRatio): 
   const spec = (shot.spec ?? {}) as Record<string, unknown>;
   const camera = { ...((spec.camera as Record<string, unknown> | undefined) ?? { motion: "static" }) };
   if (shot.cameraPresetId) camera.presetId = shot.cameraPresetId; else delete camera.presetId;
-  return { ...spec, camera, durationSec: shot.durationSec, aspect };
+  // A run of action is made from the list of angles in its words, and checked against that list, whoever wrote it last.
+  const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue) : null;
+  return { ...spec, camera, ...(angles ? { angles } : {}), durationSec: shot.durationSec, aspect };
 }
 
 type ShotRunOpts = {
