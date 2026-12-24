@@ -1,3 +1,4 @@
+import { spokenWords } from "../harness/spoken.js";
 import { planTemplate } from "./templates.js";
 
 /**
@@ -167,7 +168,8 @@ export function filmLengthLine(shots: ReadonlyArray<{ durationSec: number }>): s
 }
 
 type Spoken = { durationSec: number; dialogue?: ReadonlyArray<{ who: string; line: string; delivery?: string }> };
-const wordsIn = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+/** The most a line may hold, as the planner can count it: in words, or in characters where the writing has no spaces. */
+const mostOf = (line: string, words: number) => { const has = spokenWords(line); return has === line.trim().split(/\s+/).length ? `${words} words` : `${Math.floor((line.trim().length * Math.min(words, has)) / has)} characters`; };
 
 /**
  * A film brought inside its time without touching a word: each shot comes down towards what it needs (its lines,
@@ -198,7 +200,7 @@ export function fitSeconds<T extends Spoken>(shots: readonly T[], length: FilmLe
  * none. Never more than the shot says now: this only shortens.
  */
 export function lineBudget<T extends Spoken>(shots: readonly T[], length: FilmLength, opts: { pace: number; silentNeed: (shot: T) => number }): number[] {
-  const said = shots.map((shot) => (shot.dialogue ?? []).reduce((sum, row) => sum + wordsIn(row.line), 0));
+  const said = shots.map((shot) => (shot.dialogue ?? []).reduce((sum, row) => sum + spokenWords(row.line), 0));
   const talking = said.filter((n) => n > 0).length;
   if (!talking) return said;
   const silent = shots.reduce((sum, shot, i) => sum + (said[i] ? 0 : opts.silentNeed(shot)), 0);
@@ -214,9 +216,9 @@ export function lineBudget<T extends Spoken>(shots: readonly T[], length: FilmLe
 export function shorterLinesPrompt<T extends Spoken>(shots: readonly T[], budget: readonly number[], length: FilmLength): string {
   const rows = shots.flatMap((shot, i) => (shot.dialogue ?? []).map((row, line) => ({ shot: i + 1, line, who: row.who, text: row.line, max: budget[i] ?? 0 }))).filter((row) => row.max > 0);
   return [
-    `This short must run ${length.seconds[0]} to ${length.seconds[1]} seconds in all, and its spoken lines make it too long. Shorten each line to at most the words given, keeping what it means, its voice and its joke. Keep the speaker. Never add a line.`,
+    `This short must run ${length.seconds[0]} to ${length.seconds[1]} seconds in all, and its spoken lines make it too long. Shorten each line to at most the words or characters given, keeping what it means, its voice and its joke. Keep the speaker. Never add a line.`,
     "Lines:",
-    ...rows.map((row) => `${row.shot}.${row.line} (${row.who}, at most ${row.max} words): "${row.text}"`),
+    ...rows.map((row) => `${row.shot}.${row.line} (${row.who}, at most ${mostOf(row.text, row.max)}): "${row.text}"`),
     'Return JSON only: {"lines":[{"shot":1,"line":0,"text":""}]}',
   ].join("\n");
 }
@@ -238,7 +240,7 @@ export function withShorterLines<T extends Spoken>(shots: readonly T[], reply: s
     const dialogue = shot.dialogue.map((row, line) => {
       const hit = rows.find((r) => r.shot === i + 1 && r.line === line);
       const text = typeof hit?.text === "string" ? hit.text.replace(/\s+/g, " ").trim().replace(/^["“]|["”]$/g, "") : "";
-      if (!text || wordsIn(text) >= wordsIn(row.line)) return row;
+      if (!text || spokenWords(text) >= spokenWords(row.line)) return row;
       changed += 1;
       return { ...row, line: text };
     });

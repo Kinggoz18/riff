@@ -117,7 +117,7 @@ export async function keepApprovedVoices(opts: CastVoiceDeps & { project: Projec
     const speech = await shotSpeech({ ownerId: opts.ownerId, project: opts.project, shot, queue: opts.queue, own });
     if (!speech) continue;
     try {
-      const voice = await saveCastVoice({ ...opts, key, name: item.name, assetId: speech, words: saved?.words || item.voice || voiceWordsFor(memory, item.name), by: "approved", append: Boolean(saved?.assetId) });
+      const voice = await saveCastVoice({ ...opts, key, name: item.name, assetId: speech, words: saved?.words || item.voice || voiceWordsFor(memory, item.name, (shot.spec?.sound?.dialogue ?? []).map((row) => row.line)), by: "approved", append: Boolean(saved?.assetId) });
       if (voice) out.push(voice);
     } catch { /* a sample that cannot be cut leaves the person as they were */ }
   }

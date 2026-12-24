@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { parseTexts, type ClipText } from "@riff/core";
-import { textFontsDir, textSvg } from "./text-image.js";
+import { textFontsDir, textSvg, wrapText } from "./text-image.js";
 
 const base: ClipText = { id: "t", text: "Hello iii", startMs: 0, endMs: 1000, x: 0.5, y: 0.5, size: 0.12, color: "#ffffff" };
 const dir = textFontsDir()!;
@@ -48,6 +48,20 @@ describe("text in an export", () => {
   it("draws a letter the font lacks with the machine's own font, in its place", () => {
     const svg = textSvg({ ...base, text: "Ẹ̀kọ́" }, 640, 360, dir);
     expect(svg).toContain("<text");
+  });
+
+  it("wraps Japanese, which has no spaces, inside the picture, and gives each letter its full width", () => {
+    const text = "お前は、オレの予想通りのものしか見せない。";
+    const at = [...textSvg({ ...base, text, size: 0.1, style: "plain" }, 360, 640, dir).matchAll(/<text x="([\d.]+)" y="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+    expect(at).toHaveLength([...text].length);
+    expect(new Set(at.map(([, y]) => y)).size).toBeGreaterThan(2);
+    for (const [i, [x, y]] of at.entries()) {
+      expect(x).toBeGreaterThan(0); expect(x + 64).toBeLessThan(361);
+      if (i && at[i - 1]![1] === y) expect(x - at[i - 1]![0]).toBeCloseTo(64, 0);
+    }
+    expect(wrapText(text, 12).join("")).toBe(text);
+    expect(wrapText(text, 12).length).toBeGreaterThan(2);
+    expect(wrapText("one two three", 8)).toEqual(["one two", "three"]);
   });
 
   it("keeps a text's font and style, and leaves out the defaults, as saved before they could be chosen", () => {

@@ -659,6 +659,7 @@ export { SCOREBOARD_VERSION, SHEET_AXES, emptySheet, parseScoreboard, scoreboard
 export { liveBenchGate, parseLiveApproval, type LiveApproval, type LiveBenchAsk } from "./harness/bench/live.js";
 export { isBlockedShot, hasSetPicture, sentStartPicture, blockedNeedsPicture, layoutPeople, layoutCastLooks, SET_PICTURE_LINE, SET_EDIT_LINE } from "./planner/blocked-pictures.js";
 export { withoutFilmingDevice, lookWithoutDevice, namesFilmingDevice, LOOK_DEVICE_RULE } from "./planner/filmed-by.js";
+export { spokenWords, joinSpoken, textPieces, wrapLines, wideLetter, writtenLanguage } from "./harness/spoken.js";
 export { voiceWordsFor, withVoiceWords, pickVoiceWords, VOICE_TIMBRES, VOICE_PACES, VOICE_ACCENT_FALLBACK } from "./harness/voice-words.js";
 export { stillShare, frozenTake, asksForPerformance, FROZEN_SHARE, PERFORMANCE_LINE } from "./qa/measures.js";
 export { endCardStart, placeEndCard, firstSpeechMs, END_CARD_MS, END_CARD_MIN_MS, END_CARD_ID } from "./qa/sound.js";

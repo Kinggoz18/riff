@@ -1,4 +1,5 @@
 import type { Json } from "../json.js";
+import { joinSpoken } from "../harness/spoken.js";
 import { collectEnum, inputProps, type JsonSchema, type OpenApiSchema } from "../provider/schema.js";
 
 /**
@@ -269,7 +270,7 @@ export function voicedSeconds(voiceMs: readonly number[]): number {
   return Math.ceil(voicedMs(voiceMs) / 1000);
 }
 
-const CLAUSE_END = /[,;:—–]$/;
+const CLAUSE_END = /[,;:—–、，；：]$/;
 /**
  * A long line in parts that can each be said in `maxSec`: split at sentence ends first, then at clause ends (a comma, a
  * semicolon, a dash, or before "and", "but", "because", "so", "which"), never in the middle of a clause. A clause that
@@ -278,12 +279,12 @@ const CLAUSE_END = /[,;:—–]$/;
 export function speakableParts(line: string, fits: (text: string) => boolean): string[] {
   const text = line.trim().replace(/\s+/g, " ");
   if (!text || fits(text)) return text ? [text] : [];
-  const sentences = text.match(/[^.!?…]+(?:[.!?…]+["”']?|$)/g)?.map((row) => row.trim()).filter(Boolean) ?? [text];
+  const sentences = text.match(/[^.!?…。！？]+(?:[.!?…。！？]+["”'」』]?|$)/g)?.map((row) => row.trim()).filter(Boolean) ?? [text];
   const units = sentences.flatMap((sentence) => (fits(sentence) ? [sentence] : clauses(sentence)));
   const parts: string[] = [];
   for (const unit of units) {
     const last = parts[parts.length - 1];
-    if (last !== undefined && fits(`${last} ${unit}`)) parts[parts.length - 1] = `${last} ${unit}`;
+    if (last !== undefined && fits(joinSpoken(last, unit))) parts[parts.length - 1] = joinSpoken(last, unit);
     else parts.push(unit);
   }
   return parts;
@@ -292,7 +293,7 @@ export function speakableParts(line: string, fits: (text: string) => boolean): s
 function clauses(sentence: string): string[] {
   const out: string[] = [];
   let current = "";
-  for (const word of sentence.split(" ")) {
+  for (const word of sentence.split(" ").flatMap((token) => token.split(/(?<=[、，；：])/))) {
     const joins = /^(?:and|but|because|so|which|while|although|then)$/i.test(word) && current.split(" ").length >= 4;
     if (joins) { out.push(current); current = word; continue; }
     current = current ? `${current} ${word}` : word;

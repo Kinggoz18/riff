@@ -2,19 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import nodeModule from "node:module";
 import { dirname, join } from "node:path";
-import { type ClipText, type TextFont, type TextStyle } from "@riff/core";
+import { wideLetter, wrapLines, type ClipText, type TextFont, type TextStyle } from "@riff/core";
 
 const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Word-wraps on a rough character budget so long lines stay inside the picture. */
 export function wrapText(text: string, maxChars: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const word of text.split(" ")) {
-    if (line && `${line} ${word}`.length > maxChars) { lines.push(line); line = word; } else line = line ? `${line} ${word}` : word;
-  }
-  if (line) lines.push(line);
-  return lines;
+  // A wide letter takes the room of nearly two others.
+  return wrapLines(text, (row) => [...row].reduce((n, letter) => n + (wideLetter(letter) ? 1.8 : letter.length), 0) <= maxChars);
 }
 
 /** One font's letter shapes (`scripts/fonts/text-glyphs.py`): outlines in font units, advances, and kerning by letter pair. */
@@ -43,15 +38,15 @@ function glyphsOf(dir: string, font: TextFont): Glyphs {
   return found;
 }
 
-/** A letter the font lacks takes about this much of an em, and is drawn with the machine's own font. */
-const MISSING_ADVANCE = 0.6;
+/** A letter the font lacks takes about this much of an em, or a whole one when it is wide, and is drawn with the machine's own font. */
+const missingAdvance = (letter: string) => (wideLetter(letter) ? 1 : 0.6);
 
 /** How wide a run of text is, in font units, with its kerning. */
 function runWidth(g: Glyphs, text: string): number {
   let width = 0;
   const letters = [...text];
   letters.forEach((ch, i) => {
-    width += g.glyphs[ch]?.[0] ?? MISSING_ADVANCE * g.unitsPerEm;
+    width += g.glyphs[ch]?.[0] ?? missingAdvance(ch) * g.unitsPerEm;
     const next = letters[i + 1];
     if (next) width += g.kern[ch + next] ?? 0;
   });
@@ -60,14 +55,7 @@ function runWidth(g: Glyphs, text: string): number {
 
 /** Words into lines no wider than `max` (font units); a word longer than a line stays whole on its own line. */
 function wrapGlyphs(g: Glyphs, text: string, max: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const word of text.split(" ")) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && runWidth(g, next) > max) { lines.push(line); line = word; } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
+  return wrapLines(text, (row) => runWidth(g, row) <= max);
 }
 
 /**
@@ -96,7 +84,7 @@ function layout(g: Glyphs, text: string, fontSize: number, width: number, height
       } else if (ch.trim()) {
         fallback.push(`<text x="${x.toFixed(2)}" y="${baseline.toFixed(2)}" font-size="${fontSize}" font-family="sans-serif" font-weight="700">${escapeXml(ch)}</text>`);
       }
-      x += (glyph?.[0] ?? MISSING_ADVANCE * g.unitsPerEm) * scale;
+      x += (glyph?.[0] ?? missingAdvance(ch) * g.unitsPerEm) * scale;
       const next = letters[j + 1];
       if (next) x += (g.kern[ch + next] ?? 0) * scale;
     });

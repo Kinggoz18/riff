@@ -1,4 +1,5 @@
 import { scriptedLine } from "../harness/dialogue.js";
+import { spokenWords } from "../harness/spoken.js";
 import { BEAT_SEC } from "./beats.js";
 import type { PlannedShot } from "./parse.js";
 import { personKey } from "./people.js";
@@ -46,7 +47,7 @@ function saidInView(shot: Spoken, row: { who: string; line: string }): boolean {
  */
 export function scriptLineSeconds(shot: Spoken, opts: LineTiming = {}): number {
   const lines = shot.dialogue ?? [];
-  const words = lines.reduce((n, row) => n + row.line.trim().split(/\s+/).filter(Boolean).length, 0);
+  const words = lines.reduce((n, row) => n + spokenWords(row.line), 0);
   const speech = words ? words / (opts.pace && opts.pace > 0 ? opts.pace : CLIP_VOICE_PACE) + BREATH_SEC : 0;
   const seen = new Set(lines.filter((row) => saidInView(shot, row)).map((row) => row.line.trim()));
   if (!speech || !seen.size) return Math.ceil(speech);

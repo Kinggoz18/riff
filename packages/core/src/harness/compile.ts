@@ -257,7 +257,7 @@ export function compileShot(input: CompileInput): CompileResult {
         // whose voice it is and how it is said: left as the script has it, the model was told neither.
         const set = scriptedLine(text, d.line);
         const key = d.who.trim().toLowerCase();
-        const words = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who);
+        const words = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, spec.sound.dialogue.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line));
         voiced.add(key);
         const voice = words ? ` (${words})` : "";
         // A narrator is heard, not seen: said as a voice off screen, or a model that makes sound draws someone talking to camera.

@@ -1,6 +1,6 @@
 import { withContinuity } from "../../blocking/continuity.js";
 import { withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
-import { withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
+import { joinSpoken, withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
   type PlannedShot,
@@ -316,7 +316,7 @@ export function splitLongLines(shots: readonly PlannedShot[], maxSec: number | n
       for (const unit of speakableParts(row.line, (text) => speechSeconds([{ line: text }], pace) <= maxSec)) {
         const current = pieces[pieces.length - 1]!;
         if (current.length && speechSeconds([...current, said(unit)], pace) > maxSec) pieces.push([said(unit)]);
-        else if (current.length && current[current.length - 1]!.who === row.who) current[current.length - 1] = said(`${current[current.length - 1]!.line} ${unit}`);
+        else if (current.length && current[current.length - 1]!.who === row.who) current[current.length - 1] = said(joinSpoken(current[current.length - 1]!.line, unit));
         else current.push(said(unit));
       }
     }
@@ -1214,8 +1214,9 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const planned = await deps.repository.getProject(payload.projectId);
       const memory = planned?.world.memory;
       if (planned && memory) {
-        const speakers = (await allShots(deps.repository, payload.projectId)).flatMap((shot) => (shot.spec?.sound?.dialogue ?? []).map((row) => row.who));
-        const next = withVoiceWords(memory, speakers);
+        const said = (await allShots(deps.repository, payload.projectId)).flatMap((shot) => shot.spec?.sound?.dialogue ?? []);
+        const speakers = said.map((row) => row.who);
+        const next = withVoiceWords(memory, speakers, said);
         if (next !== memory) await deps.repository.saveProject({ ...planned, world: { ...planned.world, memory: next }, updatedAt: iso(deps.clock.now()) });
         // A Library person who already has a voice keeps its words here too: one description in every plan and project.
         if (deps.voices) await syncVoiceWords({ ownerId: job.ownerId, repository: deps.repository, voices: deps.voices, clock: deps.clock, project: (await deps.repository.getProject(payload.projectId)) ?? planned, speakers });

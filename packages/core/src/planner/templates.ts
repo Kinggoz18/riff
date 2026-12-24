@@ -1,4 +1,5 @@
 import type { AspectRatio } from "../types.js";
+import { spokenWords } from "../harness/spoken.js";
 import { suitedTo, type FormatMedia, type MediaMix } from "./media.js";
 
 export * from "./media.js";
@@ -175,7 +176,7 @@ export const SPEECH_PACE_FALLBACK = 2.6;
  * pace is the chosen voice's own once one of its lines has been made (`pace`), else the named fallback.
  */
 export function speechSeconds(lines: ReadonlyArray<{ line: string }>, pace?: number | null): number {
-  const words = lines.reduce((n, row) => n + row.line.trim().split(/\s+/).filter(Boolean).length, 0);
+  const words = lines.reduce((n, row) => n + spokenWords(row.line), 0);
   if (!words) return 0;
   return Math.max(2, Math.ceil(words / (pace && pace > 0 ? pace : SPEECH_PACE_FALLBACK) + 0.6));
 }

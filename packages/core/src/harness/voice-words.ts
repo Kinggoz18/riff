@@ -1,6 +1,7 @@
 import { notAPerson } from "../blocking/body-plan.js";
 import { samePerson } from "../planner/people.js";
 import type { ProjectMemory } from "./memory.js";
+import { writtenLanguage } from "./spoken.js";
 
 /**
  * When the video model makes the speech, nothing but words tells it whose voice it is. So each speaker has one short
@@ -26,29 +27,41 @@ function hash(text: string): number {
 
 /**
  * One description for a speaker with none written: a timbre no other speaker has yet, and whose voice it is when their
- * own description says. The same name always gets the same words.
+ * own description says. The same name always gets the same words. `lines` are what they say: the accent follows their language.
  */
-export function pickVoiceWords(who: { name: string; description?: string }, taken: readonly string[] = []): string {
+export function pickVoiceWords(who: { name: string; description?: string }, taken: readonly string[] = [], lines: readonly string[] = []): string {
   const about = `${who.name} ${who.description ?? ""}`;
   // A voice the description itself gives ("flat, metallic voice") is theirs: no timbre is drawn over it.
   const written = /(?:^|[.;:]\s*|\b(?:with|in|has|speaks in|speaks with)\s+)(?:an?\s+)?((?:[a-z-]+,?\s+(?:and\s+)?){1,4})voice\b/i.exec(who.description ?? "")?.[1]?.trim().replace(/,$/, "").toLowerCase();
   const being = notAPerson({ kind: "person", name: who.name, description: who.description });
-  if (written) return [`a ${written} voice`, being ? "" : voiceAge(about), voiceAccent(about), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
+  if (written) return [`a ${written} voice`, being ? "" : voiceAge(about), voiceAccent(about, lines), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
   const whose = WOMAN.test(about) ? "woman's " : MAN.test(about) ? "man's " : "";
   const start = hash(who.name) % VOICE_TIMBRES.length;
   const free = VOICE_TIMBRES.map((_t, i) => VOICE_TIMBRES[(start + i) % VOICE_TIMBRES.length]!).find((timbre) => !taken.some((words) => words.toLowerCase().includes(timbre)));
   // Pitch and texture, whose voice, age, accent, pace: enough for a model with no voice input to hold one voice.
-  return [`a ${free ?? VOICE_TIMBRES[start]!} ${whose}voice`, being ? "" : voiceAge(about), voiceAccent(about), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
+  return [`a ${free ?? VOICE_TIMBRES[start]!} ${whose}voice`, being ? "" : voiceAge(about), voiceAccent(about, lines), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
 }
 
 /** How fast someone speaks, in one word. */
 export const VOICE_PACES = ["unhurried", "even", "brisk"] as const;
-/** The accent a voice is given when nothing written about the person names one. Named so the choice is in one place; the person can change the words on the cast. */
+/** The accent a voice is given when nothing written about the person names one and their lines are in Latin letters. Named so the choice is in one place; the person can change the words on the cast. */
 export const VOICE_ACCENT_FALLBACK = "General American accent";
 
-function voiceAccent(about: string): string {
+/**
+ * The accent for lines nobody gave one for. A line in another language said with an American accent is two orders at once, so
+ * it gets a native speaker of its own language, or no accent where its letters do not say which language it is.
+ */
+function accentOf(lines: readonly string[]): string {
+  const language = writtenLanguage(lines.join(" "));
+  return language === null ? VOICE_ACCENT_FALLBACK : language === "other" ? "" : `native ${language} speaker`;
+}
+
+/** Words Riff picked, with the accent it chose: `a deep, calm voice, adult, General American accent, even pace`. */
+const PICKED = new RegExp(`^(an? [^.;]+ voice(?:, [^,]+)?), (?:${VOICE_ACCENT_FALLBACK}|native \\w+ speaker), ((?:${VOICE_PACES.join("|")}) pace)$`);
+
+function voiceAccent(about: string, lines: readonly string[]): string {
   const said = /\b([A-Z][a-z]+(?:[ -][A-Z][a-z]+)?|[a-z]+) accent\b/.exec(about);
-  return said && !/^(?:an?|the|with|strong|slight|thick|light|heavy|soft)$/i.test(said[1]!) ? `${said[1]} accent` : VOICE_ACCENT_FALLBACK;
+  return said && !/^(?:an?|the|with|strong|slight|thick|light|heavy|soft)$/i.test(said[1]!) ? `${said[1]} accent` : accentOf(lines);
 }
 
 function voiceAge(about: string): string {
@@ -62,26 +75,32 @@ function voiceAge(about: string): string {
   return "adult";
 }
 
-/** The voice words a speaker's lines carry: what is saved on the cast, else the pick for that name. A narrator has one too. */
-export function voiceWordsFor(memory: ProjectMemory | null | undefined, who: string): string {
+/**
+ * The voice words a speaker's lines carry: what is saved on the cast, else the pick for that name. A narrator has one too.
+ * One person can speak English in one film and Japanese in the next, so an accent Riff chose follows `lines`; one a person
+ * or the plan wrote stays.
+ */
+export function voiceWordsFor(memory: ProjectMemory | null | undefined, who: string, lines: readonly string[] = []): string {
   const name = who.trim();
   if (!name) return "";
-  if (NARRATOR.test(name)) return pickVoiceWords({ name: "narrator" });
+  if (NARRATOR.test(name)) return pickVoiceWords({ name: "narrator" }, [], lines);
   const person = memory?.cast.find((item) => speaks(item, name));
   const saved = person?.voice?.trim().replace(/[.\s]+$/, "");
-  return saved || pickVoiceWords({ name: person?.name ?? name, description: person?.description });
+  if (saved) return lines.length ? saved.replace(PICKED, (_all, voice: string, pace: string) => [voice, accentOf(lines), pace].filter(Boolean).join(", ")) : saved;
+  return pickVoiceWords({ name: person?.name ?? name, description: person?.description }, [], lines);
 }
 
 /**
  * The memory with voice words saved for every speaker who has none, so they stay the same when another speaker joins.
- * Words the person or the plan wrote are never replaced. Returns the same memory when nothing was added.
+ * Words the person or the plan wrote are never replaced. Returns the same memory when nothing was added. `said` is the film's
+ * lines, so each voice is saved in the language it speaks.
  */
-export function withVoiceWords(memory: ProjectMemory, speakers: readonly string[]): ProjectMemory {
+export function withVoiceWords(memory: ProjectMemory, speakers: readonly string[], said: ReadonlyArray<{ who: string; line: string }> = []): ProjectMemory {
   const taken = memory.cast.flatMap((item) => (item.voice?.trim() ? [item.voice] : []));
   let changed = false;
   const cast = memory.cast.map((item) => {
     if (item.voice?.trim() || !speakers.some((who) => speaks(item, who))) return item;
-    const voice = pickVoiceWords({ name: item.name, description: item.description }, taken);
+    const voice = pickVoiceWords({ name: item.name, description: item.description }, taken, said.filter((row) => speaks(item, row.who)).map((row) => row.line));
     taken.push(voice);
     changed = true;
     return { ...item, voice };

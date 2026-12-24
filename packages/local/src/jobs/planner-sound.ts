@@ -4,6 +4,9 @@ import {
   musicBrief,
   onePlace,
   placeCaptions,
+  spokenWords,
+  textPieces,
+  voiceWordsFor,
   placeEndCard,
   endCardStart,
   firstSpeechMs,
@@ -127,7 +130,7 @@ export function voiceLines(shots: readonly Shot[], memory: ProjectMemory | undef
       const last = out[out.length - 1];
       if (last && last.shotId === shot.id && samePerson(last.who, row.who)) { last.text = `${last.text} ${text}`; last.delivery ||= row.delivery?.trim() ?? ""; return; }
       const person = speakerOf(memory, row.who);
-      out.push({ shotId: shot.id, shotIndex: shot.index, line, who: row.who, text, voiceId: person?.voiceId ?? (NARRATOR.test(row.who) ? narratorVoiceId : ""), delivery: row.delivery?.trim() ?? "", voiceNote: person?.voice ?? "", before: (last?.text ?? "").slice(-300) });
+      out.push({ shotId: shot.id, shotIndex: shot.index, line, who: row.who, text, voiceId: person?.voiceId ?? (NARRATOR.test(row.who) ? narratorVoiceId : ""), delivery: row.delivery?.trim() ?? "", voiceNote: person?.voice ? voiceWordsFor(memory, person.name, [text]) : "", before: (last?.text ?? "").slice(-300) });
     });
   }
   return out;
@@ -278,7 +281,7 @@ export function voicePace(lines: readonly VoiceLine[], jobs: readonly Job<EditPa
   for (const line of lines) {
     const voice = voiceFor(jobs, line);
     if (!voice?.durationMs) continue;
-    words += line.text.split(/\s+/).filter(Boolean).length;
+    words += spokenWords(line.text);
     ms += voice.durationMs;
   }
   return words >= 3 && ms > 0 ? Math.round((words / (ms / 1000)) * 100) / 100 : null;
@@ -645,12 +648,18 @@ export async function readSpeechVoices(opts: { settings: SettingsStore; secrets:
   return (await readSpeechChoices(opts)).voices.map((voice) => voice.id).slice(0, 60);
 }
 
-/** Short caption pieces, six words or fewer, so each one is readable at a glance. */
+/** Short caption pieces, six words or fewer (or what takes as long to say), so each one is readable at a glance. */
 export function captionChunks(text: string, maxWords = 6): string[] {
-  const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const out: string[] = [];
-  for (let i = 0; i < words.length; i += maxWords) out.push(words.slice(i, i + maxWords).join(" ").slice(0, 80));
-  return out;
+  for (const piece of textPieces(text.replace(/\s+/g, " ").trim())) {
+    if (!piece.text) continue;
+    const last = out[out.length - 1];
+    const longer = last === undefined ? "" : `${last}${piece.gap}${piece.text}`;
+    // Writing without spaces is read a sentence at a time: the next one starts its own caption.
+    if (longer && spokenWords(longer) <= maxWords && !/[。！？]$/.test(last!)) out[out.length - 1] = longer;
+    else out.push(piece.text);
+  }
+  return out.map((row) => row.slice(0, 80));
 }
 
 const CAPTION = { x: 0.5, y: 0.82, size: 0.05, color: "#ffffff" } as const;
