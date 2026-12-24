@@ -233,7 +233,7 @@ Once paid jobs are on:
 | `plan_film` | Plans a film from a script or an idea, with the choices the Planner offers: kind of film, style, genre, shape, length, quality, model and a cast from your library. A script's lines stay word for word. |
 | `edit_plan` | Changes a plan for free: a shot's words, lines, seconds, model or cut, shots added or taken out, captions, an end card and music. |
 | `make_film` | Makes one step of a film: pictures, clips, sounds, music, the joined cut (free) or HD, for the whole film, chosen shots or one scene. |
-| `create_job`, `reshoot` | One picture or clip, at the quality or on the model you name; or a take made again on its own model. |
+| `create_job`, `reshoot` | One picture or clip, at the quality or on the model you name; or a take made again, on the model picked for it. |
 | `edit_clip` | The Editor's generative edits on a whole clip or a part of it, except Voiceover and Lip sync, which need your own word that the voice or face may be used. |
 | `improve_take`, `remove_background`, `recast_video` | The Improve fixes (how it looks, how it moves, a free cut or hold); a background taken out of a picture or a clip; and Recast, on the one-step Recast model. |
 | `cancel_job` | Stops a job that waits its turn, or everything still waiting for a film. |
