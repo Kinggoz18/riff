@@ -307,14 +307,14 @@ const minimax: ModelProfile = {
  * maker's own workflow turns to another model.
  */
 const minimaxH3: ModelProfile = {
-  ...minimax, id: "minimax-h3", version: 1,
+  ...minimax, id: "minimax-h3", version: 1, nativeAudio: true,
   rules: ["Several shots go in the prompt, each after the first with the time it is cut to: [Shot 1] ... [Shot 2] At 00:03.500, the camera cuts to ..."],
   sources: ["https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md", "https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/minimalist-product-ad-generator/SKILL.md"],
   playbook: { clipShotsMax: 9, clipSecondsMax: 15, shotList: "cuts", shotLeastSec: 1.25 },
 };
 /** H3 Max, which Fal trained further, is shown by Fal with times: three shots in five seconds, six in fifteen, the shortest 1.6 seconds. */
 const minimaxH3Max: ModelProfile = {
-  ...minimax, id: "minimax-h3-max", version: 1,
+  ...minimax, id: "minimax-h3-max", version: 1, nativeAudio: true,
   rules: ["Several shots go in the prompt with their times, which add up to the length of the clip."],
   sources: ["https://fal.ai/learn/tools/how-to-use-minimax-h3-max", "https://fal.ai/learn/devs/minimax-h3-vs-minimax-h3-max"],
   playbook: { clipShotsMax: 6, clipSecondsMax: 15, shotLeastSec: 1.6 },

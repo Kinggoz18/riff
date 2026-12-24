@@ -285,6 +285,8 @@ const ALWAYS_SOUND: ReadonlySet<string> = new Set([
   "kwaivgi/kling-v4-flash",
   // https://replicate.com/kwaivgi/kling-v4.0: its page does not mention sound; its example, whose words ask for none, has a sound track.
   "kwaivgi/kling-v4.0",
+  // https://fal.ai/learn/devs/minimax-h3-vs-minimax-h3-max: both make "native audio composed with the picture". H3 Max lists a switch for it and H3 does not.
+  "minimax/h3/reference-to-video",
   // https://fal.ai/models/kling/v4.5-preview/image-to-video: the same model as Replicate's 4.5 preview; fal's page does not mention sound.
   "kling/v4.5-preview/image-to-video",
   "kling/v4.5-preview/text-to-video",

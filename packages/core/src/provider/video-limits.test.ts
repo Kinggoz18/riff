@@ -3,6 +3,7 @@ import { videoLimitsFromSchema, resolutionPixels, capabilitiesFromSchema, type J
 import { pickResolutions } from "../draft/pick.js";
 import { assignSourceVideo, assignGuideVideo } from "./face.js";
 import { fakeCatalog } from "./fake/catalog.js";
+import { routerPinSchema } from "./fake/schemas.js";
 
 const limits = (properties: Record<string, JsonSchema>) => videoLimitsFromSchema({ components: { schemas: { Input: { properties } } } });
 describe("video limits", () => {
@@ -102,6 +103,16 @@ describe("a duration floor listed as -1", () => {
     expect(videoLimitsFromSchema(schema, "bytedance/seedance-2.0").output.min).toBe(4);
     expect(videoLimitsFromSchema(schema, "bytedance/seedance-2.0-fast").output.min).toBe(4);
     expect(videoLimitsFromSchema(schema, "some/other-model").output.min).toBeNull();
+  });
+});
+
+describe("MiniMax H3 and H3 Max", () => {
+  it("make their own sound: H3 with every clip and no switch for it, H3 Max with one", () => {
+    const caps = (id: string) => capabilitiesFromSchema(routerPinSchema(id), id);
+    expect(caps("minimax/h3/reference-to-video")).toMatchObject({ nativeAudio: false, alwaysAudio: true });
+    expect(caps("minimax/h3-max/reference-to-video")).toMatchObject({ nativeAudio: true, alwaysAudio: false });
+    // Its words only explain a layout clip, so it is told no line and is asked for no speech.
+    expect(caps("minimax/h3-max/3d-to-video")).toMatchObject({ nativeAudio: false, alwaysAudio: false });
   });
 });
 

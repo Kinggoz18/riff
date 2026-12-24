@@ -181,7 +181,9 @@ describe("one answer to whether a model speaks", () => {
       expect(modelSpeech({ speaks: true }, id)).toBe("native");
       expect(modelSpeech({ speaks: false }, id)).toBe("voice-track");
     }
-    expect(modelSpeech(null, "minimax/h3/reference-to-video")).toBe("voice-track");
+    for (const id of ["minimax/h3/reference-to-video", "minimax/h3-max/reference-to-video"]) expect(modelSpeech(null, id)).toBe("native");
+    // The layout clip is all this one follows: its words only explain it, so nothing can be said in them.
+    expect(modelSpeech(null, "minimax/h3-max/3d-to-video")).toBe("voice-track");
     expect(modelSpeech(undefined, "someone/unknown")).toBe("voice-track");
     expect(modelSpeech({}, "google/veo-3.1")).toBe("native");
   });

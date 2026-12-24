@@ -247,35 +247,41 @@ export function routerPinSchema(id: string): OpenApiSchema | null {
       }, required: ["video_url"] }, Output: uri } },
     };
   }
+  // Read from Fal's public OpenAPI (fetched 24 December 2026): H3 makes sound with every clip and lists no switch for it.
   if (id === "minimax/h3/reference-to-video") {
     return {
       components: { schemas: { Input: { properties: {
-        prompt: { type: "string", maxLength: 4000 },
+        prompt: { type: "string", maxLength: 50_000 },
         duration: { type: "integer", minimum: 5, maximum: 15, default: 5 },
         resolution: { type: "string", enum: ["480P", "768P", "2K", "4K"], default: "2K" },
-        aspect_ratio: { type: "string", enum: ASPECTS },
+        aspect_ratio: { type: "string", enum: ASPECTS, default: "adaptive" },
         reference_image_urls: uriArr(9),
         reference_video_urls: uriArr(3),
         reference_audio_urls: uriArr(3),
+        target_audio_url: uri,
         seed: { type: "integer" },
         enable_safety_checker: { type: "boolean", default: true },
-        prompt_expansion_mode: { type: "string", enum: ["disabled", "balanced", "enhanced"], default: "balanced" },
+        prompt_expansion_mode: { type: "string", enum: ["disabled", "fast", "balanced", "quality"], default: "balanced" },
       }, required: ["prompt"] }, Output: uri } },
     };
   }
   if (id === "minimax/h3-max/reference-to-video") {
     return {
       components: { schemas: { Input: { properties: {
-        prompt: { type: "string", maxLength: 4000 },
+        prompt: { type: "string", maxLength: 50_000 },
         image_url: uri,
         end_image_url: uri,
-        duration: { type: "number", minimum: 0.92, maximum: 15 },
+        duration: { type: "number", minimum: 0.92, maximum: 15, default: 5 },
         resolution: { type: "string", enum: ["480P", "768P", "1080P"], default: "768P" },
-        aspect_ratio: { type: "string", enum: ASPECTS },
+        aspect_ratio: { type: "string", enum: ASPECTS, default: "adaptive" },
         reference_image_urls: uriArr(9),
+        reference_video_urls: uriArr(3),
+        reference_audio_urls: uriArr(3),
+        target_audio_url: uri,
+        generate_audio: { type: "boolean", default: true, description: "Whether the video includes generated audio. When false, the video is returned without an audio track, at the same price." },
         seed: { type: "integer" },
-        prompt_expansion_mode: { type: "string", enum: ["disabled", "balanced", "enhanced"] },
-      }, required: ["prompt", "prompt_expansion_mode"] }, Output: uri } },
+        prompt_expansion_mode: { type: "string", enum: ["disabled", "balanced", "quality"], default: "balanced" },
+      }, required: ["prompt"] }, Output: uri } },
     };
   }
   if (id === "bytedance/seedance-2.5/reference-to-video") {

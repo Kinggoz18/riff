@@ -147,9 +147,9 @@ it("a line somebody rewrote in a shot's words is told as they wrote it, in its s
 it("a clip on a model that does not speak is told neither a line nor that a voice carries on over its angles", () => {
   const userText = 'Opens with: Maya mid-word. Motion: [0-1.6s] Medium close-up: Maya drags socks up. MAYA: "Eleven of them." The voice carries on over the next 2 angles. [1.6-3.2s] Close-up: Her fingers snap a clip. [3.2-5s] Medium shot: She throws them.';
   const talk = { spec: { angles: [{ sec: 1.6, action: "Maya drags socks up", says: ["Eleven of them."] }, { sec: 1.6, action: "Her fingers snap a clip" }, { sec: 1.8, action: "She throws them" }], sound: { dialogue: [{ who: "Maya", line: "Eleven of them." }] } } as never, scope: "project" as const, room: 4000, userText };
-  const mute = compileShot({ ...talk, modelId: "minimax/h3-max/reference-to-video" });
+  const mute = compileShot({ ...talk, modelId: "minimax/h3-max/reference-to-video", features: { audioField: false } });
   expect(mute.voiceLines).toEqual([{ who: "Maya", line: "Eleven of them." }]);
   expect(mute.prompt).toContain("[0-1.6s] Medium close-up: Maya drags socks up. [1.6-3.2s] Close-up: Her fingers snap a clip.");
   expect(mute.prompt).not.toMatch(/Eleven of them|voice carries on/);
-  expect(compileShot({ ...talk, modelId: "kwaivgi/kling-v4.5-preview" }).prompt).toMatch(/"Eleven of them\." The voice carries on over the next 2 angles\./);
+  for (const modelId of ["kwaivgi/kling-v4.5-preview", "minimax/h3/reference-to-video", "minimax/h3-max/reference-to-video"]) expect(compileShot({ ...talk, modelId }).prompt, modelId).toMatch(/"Eleven of them\." The voice carries on over the next 2 angles\./);
 });
