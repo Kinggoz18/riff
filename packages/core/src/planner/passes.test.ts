@@ -113,3 +113,19 @@ describe("a film speaks one way: its video model's own sound, else a voice track
     expect(parseSound({ talking: "voice" })!.talking).toBe("voice");
   });
 });
+
+describe("a line written again when a scene is read over", () => {
+  const scene: PlannedShot = { prompt: "Ines and Paul carry a chair.", durationSec: 12, cameraPreset: null, mood: "", lighting: "", cut: "hard", references: [], cast: ["Ines", "Paul"],
+    dialogue: [{ who: "Ines", line: "He would have told us that we are doing it wrong." }, { who: "Paul", line: "But we are doing it wrong." }],
+    angles: [{ sec: 3, action: "Paul comes down backwards" }, { sec: 2, action: "Her hand finds the dent" }, { sec: 4, action: "Ines stops", says: ["He would have told us that we are doing it wrong."] }, { sec: 3, action: "Paul nods", says: ["But we are doing it wrong."] }] };
+  const fresh = [{ who: "Ines", line: "He'd say we are doing it all wrong, you know." }, { who: "Paul", line: "Well, we are doing it wrong." }];
+  const after = (edit: Record<string, unknown>) => applyPlanEdits([scene], parseReview(JSON.stringify({ edits: [{ shot: 1, ...edit }] }), 1)!, { words: null, motion: 240, fit: (text) => text })[0]!;
+  it("stays in the angle it was said in, whether or not the angles are given again, in its new words or its old", () => {
+    const given = (first: string, second: string) => [{ sec: 3, size: "medium", action: "Paul comes down, one boot feeling for the stair" }, { sec: 2, action: "Her hand finds the dent" }, { sec: 4, action: "Ines stops", says: first }, { sec: 3, action: "Paul nods", says: second }];
+    for (const edit of [{ lines: fresh }, { lines: fresh, angles: given(fresh[0]!.line, fresh[1]!.line) }, { lines: fresh, angles: given(scene.dialogue![0]!.line, scene.dialogue![1]!.line) }]) {
+      const next = after(edit);
+      expect(next.dialogue!.map((row) => row.line)).toEqual(fresh.map((row) => row.line));
+      expect(next.angles!.map((angle) => angle.says ?? [])).toEqual([[], [], [fresh[0]!.line], [fresh[1]!.line]]);
+    }
+  });
+});

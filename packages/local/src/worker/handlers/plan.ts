@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { arenaLine, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { arenaLine, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, sharedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { joinSpoken, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -326,7 +326,8 @@ function longestShot(limits: DurationLimits | null): number | null {
  * A spoken part longer than the longest clip is split across shots: the next part continues from the same shot (a continue
  * cut), with the same action, so the voice never runs over a different picture. Splits at sentence ends, then at clause
  * ends, never inside a clause: a thought is not cut in two. `voice` is the voice's own pace once one of its lines is made. A
- * shot cut between angles says its lines over them, at its kind's pace (`inAngles`), and is parted between its angles first.
+ * shot cut between angles says its lines over them, at its kind's pace (`inAngles`): it is parted between its angles first, and
+ * where one line alone is too long its angles are shared out with it.
  */
 export function splitLongLines(shots: readonly PlannedShot[], maxSec: number | null, voice?: number | null, inAngles?: AngleTiming): PlannedShot[] {
   if (!maxSec) return [...shots];
@@ -347,6 +348,7 @@ export function splitLongLines(shots: readonly PlannedShot[], maxSec: number | n
         else current.push(said(unit));
       }
     }
+    if (run) { out.push(...sharedAngles(shot, pieces, maxSec, inAngles!)); continue; }
     pieces.forEach((dialogue, part) => out.push(part === 0 ? { ...shot, prompt: withoutSpokenLines(shot.prompt, lines), dialogue } : { ...shot, prompt: withoutSpokenLines(shot.prompt, lines), dialogue, cut: "continue", references: [] }));
   }
   return out;

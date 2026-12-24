@@ -158,6 +158,9 @@ describe("a film is held to its format's seconds, not only its shot count", () =
     expect(withShorterLines(shots, '{"lines":[{"shot":1,"line":0,"text":"Five thirty. Swim time. Hydration matters."}]}')).toMatchObject({ changed: 1, shots: [{ dialogue: [{ who: "Maya", line: "Five thirty. Swim time. Hydration matters." }] }, { durationSec: 4 }] });
     expect(withShorterLines(shots, '{"lines":[{"shot":1,"line":0,"text":"so it is five thirty and I am about to go swim because hydration matters a lot"}]}').changed).toBe(0);
     expect(withShorterLines(shots, '{"lines":[{"shot":1,"line":0,"text":""}]}').changed).toBe(0);
+    // Said in an angle, the shorter line stands where the long one stood, or its old words would still ask for their time.
+    const cut = [{ durationSec: 8, dialogue: [{ who: "Ines", line: "He would have told the two of us that we are doing it wrong." }, { who: "Paul", line: "We are." }], angles: [{ sec: 3, action: "a" }, { sec: 3, action: "b", says: ["He would have told the two of us that we are doing it wrong."] }, { sec: 2, action: "c", says: ["We are."] }] }];
+    expect(withShorterLines(cut, '{"lines":[{"shot":1,"line":0,"text":"We are doing it wrong."}]}').shots[0]!.angles.map((angle) => angle.says ?? [])).toEqual([[], ["We are doing it wrong."], ["We are."]]);
     expect(withShorterLines(shots, "no").changed).toBe(0);
   });
 });

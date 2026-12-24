@@ -1,5 +1,7 @@
 import { withoutSpeech } from "../harness/dialogue.js";
 import { spokenWords } from "../harness/spoken.js";
+import type { ShotAngle } from "../harness/spec.js";
+import { withLinesChanged } from "./angles.js";
 import { planTemplate } from "./templates.js";
 
 /**
@@ -168,7 +170,7 @@ export function filmLengthLine(shots: ReadonlyArray<{ durationSec: number }>): s
   return `${shots.length} ${shots.length === 1 ? "shot" : "shots"}, ${clock(total)}`;
 }
 
-type Spoken = { durationSec: number; dialogue?: ReadonlyArray<{ who: string; line: string; delivery?: string }> };
+type Spoken = { durationSec: number; dialogue?: ReadonlyArray<{ who: string; line: string; delivery?: string }>; angles?: ShotAngle[] };
 /** The most a line may hold, as the planner can count it: in words, or in characters where the writing has no spaces. */
 const mostOf = (line: string, words: number) => { const has = spokenWords(line); return has === line.trim().split(/\s+/).length ? `${words} words` : `${Math.floor((line.trim().length * Math.min(words, has)) / has)} characters`; };
 
@@ -245,7 +247,8 @@ export function withShorterLines<T extends Spoken>(shots: readonly T[], reply: s
       changed += 1;
       return { ...row, line: text };
     });
-    return { ...shot, dialogue };
+    // An angle that carries the line carries the shorter one: its old words would still ask for their time.
+    return { ...shot, dialogue, ...(shot.angles?.length ? { angles: withLinesChanged(shot.angles, shot.dialogue, dialogue) } : {}) };
   });
   return { shots: out, changed };
 }

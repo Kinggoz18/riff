@@ -3,7 +3,7 @@ import { actionWords, inPlainMarks } from "./words.js";
 import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
 import { LOOK_DEVICE_RULE, lookWithoutDevice, plannedLook } from "./filmed-by.js";
 import { FRAMING_TO_TYPE, parseAngles, SHOT_TYPES, type ShotAngle } from "../harness/spec.js";
-import { withLinesPlaced } from "./angles.js";
+import { withLinesChanged, withLinesPlaced } from "./angles.js";
 import type { Craft } from "./craft.js";
 import type { PlannedShot } from "./parse.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
@@ -291,6 +291,20 @@ export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits
   for (const e of edits) {
     const s = next[e.shot - 1];
     if (!s) continue;
+    // A rewritten line replaces one the planner wrote, speaker for speaker and at about its length. A line the person
+    // wrote (a script's, or one quoted in the brief) is never changed.
+    const was = s.dialogue ?? [];
+    if (e.lines && !opts.keepWords && s.dialogue?.length === e.lines.length) {
+      const said = (opts.brief ?? "").toLowerCase();
+      s.dialogue = s.dialogue.map((old, i) => {
+        const wrote = e.lines![i]!;
+        const fresh = wrote.delivery ? { ...wrote, delivery: clipText(wrote.delivery, opts.delivery ?? PLAN_FIELD_FLOORS.delivery) } : wrote;
+        const kept = old.who.trim().toLowerCase() !== fresh.who.trim().toLowerCase() || said.includes(old.line.trim().toLowerCase()) || fresh.line.length > old.line.length * 1.3 + 8 || fresh.line.length < old.line.length * 0.6;
+        return kept ? { ...old, ...(old.delivery || !fresh.delivery ? {} : { delivery: fresh.delivery }) } : { ...old, line: fresh.line, ...(fresh.delivery ? { delivery: fresh.delivery } : {}) };
+      });
+      // An angle that carries a line carries it as it is said now.
+      if (s.angles?.length) s.angles = withLinesChanged(s.angles, was, s.dialogue);
+    }
     if (e.prompt && !opts.keepWords) s.prompt = opts.words ? opts.fit(e.prompt, opts.words) : e.prompt;
     if (e.shotType) { if (s.framing && FRAMING_TO_TYPE[s.framing] && FRAMING_TO_TYPE[s.framing] !== e.shotType) delete s.framing; s.shotType = e.shotType; }
     if (e.cameraMotion) s.cameraMotion = e.cameraMotion;
@@ -301,23 +315,17 @@ export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits
     // Beats and the opening are the planner's reading of the shot, never the writer's words: a script gets them too, where it
     // has none. Where it has them they were read from its own words, and a rewrite could lose one of its actions.
     // A run's angles are the planner's staging and never the writer's words, so a script's are corrected too, each line kept in one.
-    if (e.angles?.length && s.angles?.length) { s.angles = withLinesPlaced(e.angles, s.dialogue); s.beats = s.angles.map((angle) => angle.action); }
+    if (e.angles?.length && s.angles?.length) {
+      // Given again beside a rewritten line, an angle may carry it in its old words or its new ones.
+      const now = s.dialogue ?? [], same = (said: string, line?: string) => line !== undefined && said.trim().toLowerCase() === line.trim().toLowerCase();
+      const asNow = (said: string) => now[was.findIndex((row, n) => same(said, row.line) || same(said, e.lines?.[n]?.line))]?.line ?? said;
+      s.angles = withLinesPlaced(e.angles.map((angle) => (angle.says ? { ...angle, says: angle.says.map(asNow) } : angle)), now); s.beats = s.angles.map((angle) => angle.action);
+    }
     else if (s.angles?.length) { /* a run has no other actions */ }
     else if (e.beats?.length && (!opts.keepWords || !s.beats?.length)) s.beats = e.beats.map((beat) => clipText(beat, opts.beat ?? BEAT_FLOOR));
     if (e.openState && (!opts.keepWords || !s.openState || s.angles?.length)) s.openState = clipText(e.openState, Math.max(opts.blocking ?? 0, OPENING_FLOOR));
     if (e.durationSec && !opts.keepWords) s.durationSec = opts.fitLength ? opts.fitLength(e.durationSec) : e.durationSec;
     if (e.purpose) s.purpose = e.purpose;
-    // A rewritten line replaces one the planner wrote, speaker for speaker and at about its length. A line the person
-    // wrote (a script's, or one quoted in the brief) is never changed.
-    if (e.lines && !opts.keepWords && s.dialogue?.length === e.lines.length) {
-      const said = (opts.brief ?? "").toLowerCase();
-      s.dialogue = s.dialogue.map((old, i) => {
-        const wrote = e.lines![i]!;
-        const fresh = wrote.delivery ? { ...wrote, delivery: clipText(wrote.delivery, opts.delivery ?? PLAN_FIELD_FLOORS.delivery) } : wrote;
-        const kept = old.who.trim().toLowerCase() !== fresh.who.trim().toLowerCase() || said.includes(old.line.trim().toLowerCase()) || fresh.line.length > old.line.length * 1.3 + 8 || fresh.line.length < old.line.length * 0.6;
-        return kept ? { ...old, ...(old.delivery || !fresh.delivery ? {} : { delivery: fresh.delivery }) } : { ...old, line: fresh.line, ...(fresh.delivery ? { delivery: fresh.delivery } : {}) };
-      });
-    }
   }
   return next;
 }

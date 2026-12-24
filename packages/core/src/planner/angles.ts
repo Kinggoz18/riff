@@ -57,6 +57,12 @@ export function withLinesPlaced(angles: readonly ShotAngle[], dialogue: readonly
   return angles.map(({ says: _says, ...angle }, i) => { const says = dialogue.filter((_row, n) => placed[n] === i).map((row) => row.line); return { ...angle, ...(says.length ? { says } : {}) }; });
 }
 
+/** The same angles where their lines are said in other words now: each stands where the one it replaces was. `was` and `now` are the shot's lines, one for one. */
+export function withLinesChanged(angles: readonly ShotAngle[], was: readonly Line[], now: readonly Line[]): ShotAngle[] {
+  const placed = placesOf(angles, was);
+  return angles.map(({ says: _says, ...angle }, i) => { const says = now.filter((_row, n) => placed[n] === i).map((row) => row.line); return { ...angle, ...(says.length ? { says } : {}) }; });
+}
+
 /**
  * The angles in stretches, each from the angle a line starts in to the one before the next line. A line runs on over the
  * silent angles after its own, as a film cuts away from whoever speaks, so a stretch needs the time its line takes or the
@@ -102,10 +108,23 @@ export function partedAngles(shot: PlannedShot, maxSec: number, timing: AngleTim
   let from = 0;
   return parts.map((own, i) => {
     const first = from; from += own.length;
-    const dialogue = (shot.dialogue ?? []).filter((_row, n) => placed[n]! >= first && placed[n]! < first + own.length);
-    const { dialogue: _all, ...rest } = shot;
-    return { ...rest, prompt: `${plain(own[0]!.action)}.`, durationSec: Math.min(maxSec, Math.max(anglesNeed(own, timing), Math.round(own.reduce((sum, angle) => sum + angle.sec, 0)))), angles: own, beats: own.map((angle) => angle.action), ...(dialogue.length ? { dialogue } : {}), ...(i ? { openState: `${plain(own[0]!.action)}.`, cut: "hard" as const, references: [] } : {}) };
+    return partOf(shot, own, (shot.dialogue ?? []).filter((_row, n) => placed[n]! >= first && placed[n]! < first + own.length), i, maxSec, timing);
   });
+}
+
+/** One clip of a shot that takes several: its own angles and lines, opening on the move the first of them begins with. */
+function partOf(shot: PlannedShot, own: ShotAngle[], dialogue: NonNullable<PlannedShot["dialogue"]>, i: number, maxSec: number, timing: AngleTiming): PlannedShot {
+  const { dialogue: _all, ...rest } = shot;
+  return { ...rest, prompt: `${plain(own[0]!.action)}.`, durationSec: Math.min(maxSec, Math.max(anglesNeed(own, timing), Math.round(own.reduce((sum, angle) => sum + angle.sec, 0)))), angles: own, beats: own.map((angle) => angle.action), ...(dialogue.length ? { dialogue } : {}), ...(i ? { openState: `${plain(own[0]!.action)}.`, cut: "hard" as const, references: [] } : {}) };
+}
+
+/**
+ * A shot whose one line outlasts the longest clip, as the clips it takes. The line comes in `pieces`, and what happens in the shot is
+ * shared out over them in its order: with all of it in each, every clip played the whole scene again.
+ */
+export function sharedAngles(shot: PlannedShot, pieces: ReadonlyArray<NonNullable<PlannedShot["dialogue"]>>, maxSec: number, timing: AngleTiming): PlannedShot[] {
+  const all = shot.angles ?? [], from = (i: number) => Math.floor((i * all.length) / pieces.length);
+  return pieces.map((dialogue, i) => partOf(shot, withLinesPlaced(all.slice(from(i), Math.max(from(i + 1), from(i) + 1)), dialogue), dialogue, i, maxSec, timing));
 }
 
 /** A time shared out as it was asked for, with no part under its least. Where there is no room for that, all give way alike. */
