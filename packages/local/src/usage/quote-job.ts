@@ -69,6 +69,8 @@ export type JobQuoteQuery = VideoInputReview & {
   fitLength?: boolean;
   /** Planner drafts: priced as they would be sent now. A shot with no picture yet is made from its words, not from one to come. */
   asItIs?: boolean;
+  /** Planner drafts: every shot asked for in the same run, where only some of them are priced here. */
+  madeWith?: readonly string[];
 };
 
 /**
@@ -143,17 +145,19 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     const quotes: Estimate[] = [], shotSec: Record<string, number> = {};
     // A Planner draft is priced on the model each shot is really routed to, at the length that model makes. A shot no model
     // can make is named, with its fix, and left out of the sum; it no longer takes the whole price with it.
-    const drafts = query.kind === "video";
+    const drafts = query.kind === "video", together = query.madeWith ?? query.shotIds;
     const firstShot = drafts ? await env.repository.getShot(query.shotIds[0]!) : null;
     const runs = firstShot ? await routedRuns(env.repository, firstShot.projectId, env.dataDir) : [];
     const refusals = drafts ? await refusedFaceModels(env.queue, env.ownerId) : null;
-    const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: query.shotIds, runs }) : null;
-    const elsewhere = routing && !ownPick ? await routesTogether({ settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId }, { routing, only: query.shotIds, asItIs: query.asItIs }) : null;
-    const refused = (routing ? routeRefusal(routing, query.shotIds) : null) ?? [...elsewhere ?? []].map(([, row]) => row.problem).find(Boolean) ?? null;
+    const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: together, runs }) : null;
+    const elsewhere = routing && !ownPick ? await routesTogether({ settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId }, { routing, only: together, asItIs: query.asItIs }) : null;
+    const refused = (routing ? routeRefusal(routing, query.shotIds) : null) ?? query.shotIds.map((id) => elsewhere?.get(id)?.problem).find(Boolean) ?? null;
     const unmakeable = new Set([...(routing?.problems.map(row => row.shotId) ?? []), ...[...elsewhere ?? []].flatMap(([id, row]) => (row.problem ? [id] : []))]);
-    // Several drafts of a shot at once: each shot's price holds its own extra ones. A shot the next one carries on from gets none.
+    // Several drafts of a shot at once: each shot's price holds its own extra ones. A shot the next one carries on from gets none,
+    // and nor does one asked for by itself: they are made for a run of the whole film, and where a chosen run ends.
     const film = firstShot && query.takeShotsSec?.length ? await projectShots(env.repository, firstShot.projectId) : [];
-    const extraSec = (shot: Shot, seconds: number) => (film.length && film.find(row => row.index === shot.index + 1)?.cut !== "continue" ? [seconds] : undefined);
+    const carriesOn = (shot: Shot | undefined) => Boolean(shot && shot.index > 0 && shot.cut === "continue"), inRun = (shot: Shot) => together.length === film.length || (carriesOn(shot) && together.includes(film[shot.index - 1]!.id));
+    const extraSec = (shot: Shot, seconds: number) => (film.length && !carriesOn(film[shot.index + 1]) && inRun(shot) ? [seconds] : undefined);
     for (const id of query.shotIds) {
       const shot = await env.repository.getShot(id);
       const project = shot ? await env.repository.getProject(shot.projectId) : null;

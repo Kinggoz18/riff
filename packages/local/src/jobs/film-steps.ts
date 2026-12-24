@@ -248,7 +248,7 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       const undrawn = make.filter((shot) => shot.spec?.blocking && !shot.spec.scene);
       const bare = make.filter(needsShotPicture), broken = make.length < shots.length ? brokenRun(make, shots) : null, takes = clipTakes(checks);
       return plan({
-        shots: make, most: takes > 1 ? [byTakes(make, shots, takes).map((row) => ({ times: row.times, quotes: [{ ...ASK, ...clipsQuote(row.shots, shots, { hasAudio: speaks(film) }) }] }))] : [],
+        shots: make, most: takes > 1 ? [byTakes(make, shots, takes).map((row) => ({ times: row.times, quotes: [{ ...ASK, ...clipsQuote(row.shots, shots, { hasAudio: speaks(film) }), madeWith: make.map((shot) => shot.id) }] }))] : [],
         quotes: [{ ...ASK, ...clipsQuote(make, shots, { hasAudio: speaks(film) }) }],
         waits: empty.length ? `${shotsSaid(empty)} ${empty.length === 1 ? "has" : "have"} no words yet.`
           : stuck ? `Shot ${stuck.shot} cannot be made: ${stuck.message} ${stuck.fix}`

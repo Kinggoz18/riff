@@ -101,6 +101,8 @@ describe("a price before a job runs", () => {
     const { shots } = await film(s, [{ ...start, spec: pick(OMNI) }, { cut: "continue" }, { ...start }]), of = async (n: number[], more = {}) => models(await quote({ ...clipsQuote(n.map((i) => shots[i]!), shots, { hasAudio: false }), ...more } as never));
     // One look along a run: the second is made on the model picked for the first. Made later, by itself, it is on the film's own.
     expect(await of([0, 1])).toEqual([id(OMNI)]); expect(await of([1])).toEqual([id(O3)]); expect(await of([2])).toEqual([id(O3)]);
+    // Priced apart from the first, as one of the same run, it is still made on that one's model.
+    expect(await of([1], { madeWith: [shots[0]!.id, shots[1]!.id] })).toEqual([id(OMNI)]);
     // Where Riff picks each shot's model, the run keeps the first one's too.
     s.settings.set("routingMode", "auto");
     expect(await of([2])).toEqual([id(H3)]); expect(await of([0, 1])).toEqual([id(OMNI)]);
@@ -154,6 +156,9 @@ describe("a price before a job runs", () => {
     const calls = (label: string) => lines.filter((line) => line.label.startsWith(label)).reduce((sum, line) => sum + (line.calls ?? 0), 0);
     // The first shot gets one draft, since the second carries on from it.
     expect(calls("Draft")).toBe(3); expect(calls("Extra takes")).toBe(2);
+    // Asked for by themselves, only the end of a run that carries on is made more than once.
+    const extras = async (...n: number[]) => (await quote(clipsQuote(n.map((i) => shots[i]!), shots, { hasAudio: false }) as never)).filter((line) => line.label.startsWith("Extra takes")).reduce((sum, line) => sum + (line.calls ?? 0), 0);
+    expect(await extras(2)).toBe(0); expect(await extras(0, 1)).toBe(1);
     s.db.close();
   });
 
