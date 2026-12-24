@@ -47,6 +47,7 @@ The same code also runs Riff's paid online service. The free app and the online 
 | A film's joined cut: what is still in it, and what HD has left to make | `packages/core/src/planner/cut.ts` (`filmCut`, `planHd`) |
 | Kinds of film (formats) | `packages/core/src/planner/templates.ts` (`PLAN_TEMPLATES`) |
 | Style packs | `packages/core/src/styles/profile.ts` (`StyleProfile`) |
+| How a genre is shot, cut, spoken and checked (fast action) | `packages/core/src/planner/genres.ts` (`GenreCraft`) |
 | Free app and online service settings | `packages/core/src/deployment.ts` (`LOCAL`, `ONLINE`, chosen by `RIFF_DEPLOYMENT`) |
 | Paid-call wrapper | `packages/core/src/paid/run.ts` (`runPaid`) |
 | Job kinds and payloads | `packages/core/src/types.ts` (`JobKind`), `packages/core/src/jobs/` |
@@ -67,7 +68,7 @@ Recipes for common changes, each with the files, the test to copy and the final 
 Every film goes through the same steps in the same order. Anything a step assumes about a film is a setting of that kind of film, never one rule for all. That covers one place or many, who is in frame at the start, how long an action takes, how the camera may move, and what counts as a fault.
 
 - Before you add or keep a default in a step, ask which kinds of film it is true for: an ad, an influencer video, an explainer, a product demo, a music video, a short story; a pasted script or an idea; live action or a drawn style.
-- Put the answer in that kind's own record: the format record (`PLAN_TEMPLATES` in `packages/core/src/planner/templates.ts`, for example `moves`), the style pack record (`StyleProfile` in `packages/core/src/styles/profile.ts`, for example `flatCamera`), or the plan's source (a pasted script is `world.script`).
+- Put the answer in that kind's own record: the format record (`PLAN_TEMPLATES` in `packages/core/src/planner/templates.ts`, for example `moves`), the style pack record (`StyleProfile` in `packages/core/src/styles/profile.ts`, for example `flatCamera`), the genre record (`GenreCraft` in `packages/core/src/planner/genres.ts`, for example `linePace`), or the plan's source (a pasted script is `world.script`).
 - Never add a step, or change the order of steps, to suit one kind. Never fix one kind by changing what the tested kinds do.
 - Prove a change on more than one kind of film.
 - The free app and the online service follow the same rule: what differs between them is a settings record that steps read (`packages/core/src/deployment.ts`). Add a field there; never branch on which one is running. No step is added, removed or reordered for either one.
