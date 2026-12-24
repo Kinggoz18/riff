@@ -98,7 +98,7 @@ it("prices the retained Veo reference as eight seconds before spend", async () =
   const modelRoles = { ...roles, videoPreview: "replicate:google/veo-3.1" };
   const references = [{ source: { type: "asset" as const, id: "scene" }, role: "scene" as const, strength: 1 }];
   const review = await reviewVideoInputs({ ...opts, roles: modelRoles, input: { references, durationSec: 4, aspectRatio: "9:16" } });
-  expect(review).toMatchObject({ durationSec: 8, aspectRatio: "16:9", resolution: "720p", settingsNote: "Veo reference images use 8 seconds at 16:9." });
+  expect(review).toMatchObject({ durationSec: 8, aspectRatio: "9:16", resolution: "720p", settingsNote: "Veo reference images use 8 seconds." });
   const estimate = await estimateFromQuery({ dataDir: "/tmp/fixture", settings: settingsFor(modelRoles), query: { kind: "video", durationSec: review.durationSec, resolution: review.resolution, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } });
   expect(estimate.lines.find(line => line.model === "google/veo-3.1")).toMatchObject({ units: 8, microUsd: 1600000 });
 });

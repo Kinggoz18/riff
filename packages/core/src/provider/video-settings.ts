@@ -2,10 +2,10 @@ import { invalidInput } from "../errors.js";
 import { videoLimitsFromSchema, resolutionPixels, type OpenApiSchema } from "./schema.js";
 import { modelIdKey } from "./real-faces.js";
 
-const veoReferenceNote = (rule: { durationSec?: number; aspectRatio?: string } | undefined) => rule?.durationSec && rule.aspectRatio ? `Veo reference images use ${rule.durationSec} seconds at ${rule.aspectRatio}.` : null;
+const veoReferenceNote = (rule: { durationSec?: number; aspectRatio?: string } | undefined) => rule?.durationSec ? `Veo reference images use ${rule.durationSec} seconds${rule.aspectRatio ? ` at ${rule.aspectRatio}` : ""}.` : null;
 export const VEO_REFERENCE_NOTE = veoReferenceNote(videoLimitsFromSchema(null, "google/veo-3.1").output.referenceSettings)!;
 
-/** Veo's 8s / 16:9 rule is for `reference_images` / attached references, not a style pack id. */
+/** Veo's 8 second rule is for `reference_images` / attached references, not a style pack id. */
 export function hasVeoReferenceImages(input: { reference_images?: unknown; references?: unknown; stylePresetId?: unknown }): boolean {
   if (Array.isArray(input.reference_images) && input.reference_images.length > 0) return true;
   if (Array.isArray(input.references) && input.references.length > 0) return true;

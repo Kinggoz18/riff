@@ -19,7 +19,7 @@ it("keeps unsupported ratio and native size as explicit field errors", () => {
 it("constrains reference mode from existing parsed Veo metadata", () => {
  const caps = outputCapabilities(schema, { ...pick, id: "google/veo-3.1" }, "video");
  expect(outputIssue(caps, { aspectRatio: "9:16", resolution: "720p", durationSec: 6 }, true)).toMatchObject({ field: "durationSec" });
- expect(outputIssue(caps, { aspectRatio: "9:16", resolution: "720p", durationSec: 8 }, true)).toMatchObject({ field: "aspectRatio" });
+ expect(outputIssue(caps, { aspectRatio: "9:16", resolution: "720p", durationSec: 8 }, true)).toBeNull();
  expect(outputIssue(caps, { aspectRatio: "16:9", resolution: "720p", durationSec: 8 }, true)).toBeNull();
 });
 it("does not substitute fixture choices for a missing live schema", () => {

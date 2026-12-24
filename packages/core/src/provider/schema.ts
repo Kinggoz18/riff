@@ -640,6 +640,13 @@ export function imageCountWithClip(text: string | undefined): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** "Reference images only work with 8-second duration", or "with 16:9 aspect ratio and 8-second duration": the one length or shape they are taken at. */
+export function askedByReferences(text: string | undefined): { durationSec?: number; aspectRatio?: string } {
+  const asked = /\breference images? only works? with\b([^.]*)/i.exec(text ?? "")?.[1] ?? "";
+  const seconds = /(\d+)[ -]seconds?\b/i.exec(asked)?.[1], shape = /\b\d{1,2}:\d{1,2}\b/.exec(asked)?.[0];
+  return { ...(seconds ? { durationSec: Number(seconds) } : {}), ...(shape ? { aspectRatio: shape } : {}) };
+}
+
 /** A list field's own maxItems, also when it is listed as optional (inside anyOf, oneOf or allOf). */
 export function nestedMaxItems(prop: JsonSchema | undefined): number | null {
   if (!prop) return null;
@@ -994,9 +1001,11 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
   }
   // The Seedance 2.0 models refuse anything outside 4 to 15 seconds (or -1), and list the floor only as -1, which reads as no floor.
   if (/^bytedance\/seedance-2\.0(?:-fast)?$/.test(modelId) && output.min === null) { output.min = 4; output.max ??= 15; }
-  // https://replicate.com/google/veo-3.1/readme fetched 2026-10-27.
-  // Reference stills constrain the output independently of the ordinary duration enum.
-  if (modelId === "google/veo-3.1") output.referenceSettings = { durationSec: 8, aspectRatio: "16:9" };
+  // What reference pictures ask of a clip apart from its usual lengths and shapes, in the model's own words. Without a loaded
+  // schema, Veo's: https://replicate.com/google/veo-3.1/api/schema, "Reference images only work with 8-second duration."
+  if (modelId === "google/veo-3.1") output.referenceSettings = { durationSec: 8 };
+  for (const [key, prop] of Object.entries(props)) if (IMAGE_MANY.has(key)) output.referenceSettings = { ...output.referenceSettings, ...askedByReferences(descriptionTree(prop)) };
+  if (output.referenceSettings && !Object.keys(output.referenceSettings).length) delete output.referenceSettings;
   // "Ignored when start_image or end_image is set, since the aspect ratio then comes from the input": the picture decides the
   // shape. So it does on a model that starts from a frame and lists no shape at all.
   const shape = props.aspect_ratio ?? props.ratio;
@@ -1004,8 +1013,8 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
   // A picture limit stated for requests with a clip ("4 with video") applies when a guide or source clip goes too.
   const withClip = Object.entries(props).filter(([key]) => IMAGE_MANY.has(key)).map(([, prop]) => imageCountWithClip(descriptionTree(prop))).filter((n): n is number => n !== null);
   if (withClip.length && output.referenceSettings?.maxReferenceImages === undefined) output.referenceSettings = { ...output.referenceSettings, maxReferenceImages: Math.min(...withClip) };
-  // A schema that says its reference pictures do not go with an end frame.
-  const notWithEnd = Object.entries(props).filter(([key]) => IMAGE_MANY.has(key)).some(([, prop]) => /(?:cannot|can't|not)\s+(?:be\s+)?(?:used|combined|sent|supported)\s+(?:together\s+)?with\s+(?:an?\s+|the\s+)?(?:end|last)[ _-]?(?:image|frame)/i.test(descriptionTree(prop)));
+  // A schema that says its reference pictures do not go with an end frame, or that the end frame is ignored beside them.
+  const notWithEnd = Object.entries(props).filter(([key]) => IMAGE_MANY.has(key)).some(([, prop]) => /(?:cannot|can't|not)\s+(?:be\s+)?(?:used|combined|sent|supported)\s+(?:together\s+)?with\s+(?:an?\s+|the\s+)?(?:end|last)[ _-]?(?:image|frame)|\b(?:end|last)[ _-]?(?:image|frame) is ignored (?:if|when)\b[^.]*\breference/i.test(descriptionTree(prop)));
   if (notWithEnd && output.referenceSettings?.maxWithEndFrame === undefined) output.referenceSettings = { ...output.referenceSettings, maxWithEndFrame: 0 };
   // A clip limit stated once for the whole model ("Videos are limited to 5 minutes." in its about text) holds for its clip input.
   if (fields.length && sourceClip.max === null && sourceClip.totalMax === null) {

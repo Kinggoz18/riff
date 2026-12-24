@@ -65,7 +65,8 @@ describe("video limits", () => {
     }
     const veo = models.find(row => row.id === "google/veo-3.1")!;
     expect(veo.caps.sourceClip.count).toBe(0);
-    expect(veo.caps.output).toMatchObject({ durations: [4, 6, 8], resolutions: ["720p", "1080p"], referenceSettings: { durationSec: 8, aspectRatio: "16:9" } });
+    expect(veo.caps.output).toMatchObject({ durations: [4, 6, 8], resolutions: ["720p", "1080p"], referenceSettings: { durationSec: 8, maxWithEndFrame: 0 } });
+    expect(veo.caps.output.referenceSettings).not.toHaveProperty("aspectRatio");
     expect(models.find(row => row.id.startsWith("alibaba/wan-3"))!.caps.output).toMatchObject({ min: null, max: null });
     expect(models.find(row => row.id.startsWith("alibaba/wan-3"))!.caps.sourceClip).toMatchObject({ max: 15, totalMax: 15, count: 5, minFps: 16 });
   });

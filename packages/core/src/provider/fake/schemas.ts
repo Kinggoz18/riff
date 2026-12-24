@@ -224,7 +224,8 @@ export function veoSchema(): OpenApiSchema {
     Input: { properties: {
       prompt: { type: "string" }, duration: { type: "integer", enum: [4, 6, 8] },
       resolution: { type: "string", enum: ["720p", "1080p"] }, aspect_ratio: { type: "string", enum: ["16:9", "9:16"] },
-      generate_audio: { type: "boolean" }, image: uri, last_frame: uri, reference_images: uriArr(3), seed: { type: "integer" },
+      generate_audio: { type: "boolean" }, image: uri, last_frame: uri, seed: { type: "integer" },
+      reference_images: { ...uriArr(3), description: "1 to 3 reference images for subject-consistent generation (reference-to-video, or R2V). Reference images only work with 8-second duration. Last frame is ignored if reference images are provided." },
     }, required: ["prompt"] }, Output: uri,
   } } };
 }

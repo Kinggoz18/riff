@@ -1020,7 +1020,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         body: [
           "Supplied photos and avatar views need a model that accepts face references. Input review checks start frames, end frames, and Recast source clips locally before Let it rip. A selected start frame uploads first so the model notice and cost can update.",
           "A real face is not the same as any image input. Seedance cannot take real-looking faces. Face jobs prefer proven support before a nearby quality tier, and the swap is shown before spend.",
-          "Veo 3.1 keeps supplied reference images and uses eight seconds at 16:9. Video accepts four, six or eight seconds and 720p or 1080p. Review the updated cost before Let it rip, Reshoot or Make it HD.",
+          "Veo 3.1 keeps supplied reference images and uses eight seconds. Video accepts four, six or eight seconds and 720p or 1080p. Review the updated cost before Let it rip, Reshoot or Make it HD.",
           own("Planner, Image, Image edit, Video preview, Video final, QA vision, and Describe list face-capable picks when a key is connected."),
           "Depth, Segment, Stem split, and Upscale do not take face references.",
           by("If a role has no model that can take real faces, the shot stops before spend so you can pick another in Settings or edit the inputs.", "If no model can take a real face with those inputs, the shot stops before anything is spent, so you can pick another model or change what goes with it."),

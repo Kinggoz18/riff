@@ -361,7 +361,7 @@ it("sends a retained Veo reference for eight seconds and rejects unsupported set
     return json({ id: "veo", status: "starting" });
   });
   await client.submit({ model: "google/veo-3.1", version: "unused", input: { prompt: "Walk", reference_images: ["https://files.example/face.png"], duration: 4, aspect_ratio: "9:16", resolution: "720p" } });
-  expect(posts).toEqual([{ input: { prompt: "Walk", reference_images: ["https://files.example/face.png"], duration: 8, aspect_ratio: "16:9", resolution: "720p" } }]);
+  expect(posts).toEqual([{ input: { prompt: "Walk", reference_images: ["https://files.example/face.png"], duration: 8, aspect_ratio: "9:16", resolution: "720p" } }]);
   await expect(client.submit({ model: "google/veo-3.1", version: "unused", input: { prompt: "Walk", duration: 5, resolution: "720p" } })).rejects.toThrow("Veo accepts 4, 6 or 8 seconds.");
   await expect(client.submit({ model: "google/veo-3.1", version: "unused", input: { prompt: "Walk", duration: 4, resolution: "480p" } })).rejects.toThrow("Veo accepts 720p or 1080p.");
   expect(posts).toHaveLength(1);
