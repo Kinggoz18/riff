@@ -64,6 +64,7 @@ import type { ModelRoles, SettingsStore } from "../settings/settings-store.js";
 import { RecipeStore, type RecipeRow } from "./recipes.js";
 import { framedLines } from "./framed-lines.js";
 import { assertOwnMedia, ownUses } from "./own-media.js";
+import { linesAfterWords, specWithLines } from "./shot-lines.js";
 import { enqueueVideoJob } from "./video-api.js";
 import { loadRoutingPolicy } from "../settings/routing-policy.js";
 import type { AgentLog } from "../ledger/agent-log.js";
@@ -978,6 +979,12 @@ export async function patchPlannerShot(opts: {
   const continues = shot.index > 0 && (patch.cut ?? shot.cut) === "continue";
   if (continues && typeof patch.startImageAssetId === "string") throw conflict("Use as a hard cut? This shot will start from this picture instead of continuing.", "Confirm to switch it to a hard cut.");
   if (continues && patch.cut === "continue" && shot.startImageAssetId) Object.assign(patch, { startImageAssetId: null, startFrom: "previous" });
+  // The shot's own list of lines follows the ones changed in its words.
+  const said = shot.spec?.sound?.dialogue ?? [];
+  if (said.length && patch.prompt !== undefined && patch.prompt !== shot.prompt && patch.spec === undefined) {
+    const lines = linesAfterWords({ before: shot.prompt, after: patch.prompt }, said, ["Narrator", ...(project.world.memory?.cast ?? []).map((item) => item.name)]);
+    if (JSON.stringify(lines) !== JSON.stringify(said)) patch.spec = specWithLines(shot.spec, said, lines);
+  }
   return opts.repository.updateShot(shot.id, { ...patch, updatedAt: iso(clock.now()) });
 }
 

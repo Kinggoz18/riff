@@ -8,7 +8,7 @@ import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { createEmptyPlannerProject, enqueuePlanJob, formatInputs, isPlaceholderTitle, listPlannerProjects, patchPlannerShot, resetPlannerShots, setPlannerSound, setProjectAspect } from "../jobs/plan-api.js";
 import { projectShots } from "../jobs/sequence-api.js";
 import { addPlannerShot, checkShotPatch, removePlannerShot, renamePlannerProject, setPlannerDefaults } from "../jobs/shot-authoring.js";
-import { linesInWords, linesOf, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
+import { linesInWords, linesOf, specWithLines, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
 import { setFilmModels, useShotClip, useShotPicture } from "../jobs/shot-pictures.js";
 import { resolveStylePresetId } from "../jobs/style-api.js";
 import { withToolWork } from "../jobs/tool-work.js";
@@ -400,12 +400,12 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
     if (stray) throw bad(`${at}.words has ${stray.who} say a line that ${at}.lines leaves out. Give it in both, or in neither.`);
     // The lines in new words are all that is said. Words with none leave what is said as it was.
     const dialogue = lines ?? (said.length ? said : was);
-    if (dialogue.length || was.length) next = { ...next, sound: { ...(shot.spec?.sound ?? {}), dialogue } };
+    if (dialogue.length || was.length) next = specWithLines(shot.spec, was, dialogue) as Record<string, unknown>;
   } else if (lines) {
     const told = wordsWithLines(shot.prompt, was, lines);
     if (told === null) throw toolError(`Shot ${shot.index + 1} says that line inside a sentence of its words. Give words as well, with the sentence rewritten.`);
     patch.prompt = told;
-    next = { ...next, sound: { ...(shot.spec?.sound ?? {}), dialogue: lines } };
+    next = specWithLines(shot.spec, was, lines) as Record<string, unknown>;
   }
   if (row.model !== undefined) {
     const name = str(row.model);

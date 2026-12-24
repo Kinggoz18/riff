@@ -20,6 +20,17 @@ function setup() {
 const ref = { source: { type: "reference", id: "ref_a" }, role: "character", strength: 0.8 } as never;
 
 describe("manual shot authoring", () => {
+  it("says the line a person wrote into the words, and not the old one as well", async () => {
+    const opts = setup();
+    const shot = await addPlannerShot({ ...opts, prompt: 'Mara points at the door.\nMARA: "Out."' });
+    const spec = { sound: { dialogue: [{ who: "Mara", line: "Out.", delivery: "flat" }] } };
+    await patchPlannerShot({ ...opts, shotId: shot.id, patch: checkShotPatch({ spec }) });
+    await patchPlannerShot({ ...opts, shotId: shot.id, patch: checkShotPatch({ prompt: 'Mara points at the door.\nMARA: "Get out of my kitchen."' }) });
+    expect((await opts.repository.getShot(shot.id))!.spec?.sound?.dialogue).toEqual([{ who: "Mara", line: "Get out of my kitchen.", delivery: "flat" }]);
+    // Words changed around a line leave it as it is.
+    await patchPlannerShot({ ...opts, shotId: shot.id, patch: checkShotPatch({ prompt: 'Mara points hard at the door.\nMARA: "Get out of my kitchen."' }) });
+    expect((await opts.repository.getShot(shot.id))!.spec?.sound?.dialogue).toHaveLength(1);
+  });
   it("persists camera details and duplicates an editable plan without borrowing its takes", async () => {
     const opts = setup();
     const shot = await addPlannerShot({ ...opts, prompt: "Maya waves." });

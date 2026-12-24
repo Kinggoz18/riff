@@ -1,4 +1,4 @@
-import { extractDialogue, scriptLines, type Shot } from "@riff/core";
+import { extractDialogue, scriptLines, withLinesChanged, withLinesPlaced, type Shot } from "@riff/core";
 
 /** A line someone says in a shot, word for word, and how they say it. */
 export type SpokenLine = { who: string; line: string; delivery?: string };
@@ -54,6 +54,28 @@ function linesAt(words: string, row: SpokenLine): Array<{ at: number; length: nu
   return [...words.matchAll(set)].map((found) => ({ at: found.index + found[1]!.length, length: found[2]!.length }));
 }
 const lineAt = (words: string, row: SpokenLine) => linesAt(words, row)[0] ?? null;
+
+/**
+ * What a shot says once a person has changed its words. A line that stood in the words follows them: changed there it is
+ * changed, and taken out it is not said. One the words never held is sent beside them, and stays. With the shot's own list left
+ * as it was, a clip was told to say the old line and the new one.
+ */
+export function linesAfterWords(words: { before: string; after: string }, was: readonly SpokenLine[], known: readonly string[] = []): SpokenLine[] {
+  const now = linesInWords(words.after, was, known), out: SpokenLine[] = [];
+  for (const row of was) {
+    if (!now.some((next) => is(next, row)) && !lineAt(words.before, row) && !quotes(words.before, row.line).length) { out.push({ ...row }); continue; }
+    const next = now.shift();
+    // Said by the same person in its place, a new line is said the way the old one was.
+    if (next) out.push(next.delivery || !row.delivery || !same(next.who, row.who) ? next : { ...next, delivery: row.delivery });
+  }
+  return [...out, ...now];
+}
+
+/** A shot's spec saying these lines. Cut between angles, each keeps the angle of the one it takes the place of: a line in no angle's list went to the first. */
+export function specWithLines(spec: Shot["spec"] | undefined, was: readonly SpokenLine[], now: readonly SpokenLine[]): NonNullable<Shot["spec"]> {
+  const angles = spec?.angles?.length ? (was.length === now.length ? withLinesChanged(spec.angles, was, now) : withLinesPlaced(spec.angles, now)) : null;
+  return { ...(spec ?? {}), sound: { ...(spec?.sound ?? {}), dialogue: now.map((row) => ({ ...row })) }, ...(angles ? { angles } : {}) } as NonNullable<Shot["spec"]>;
+}
 
 /**
  * A shot's words with its lines changed from `before` to `after`. A line keeps its place in the words: a new one goes where the

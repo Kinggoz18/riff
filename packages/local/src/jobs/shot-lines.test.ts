@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linesInWords, linesOf, wordsWithLines } from "./shot-lines.js";
+import { linesAfterWords, linesInWords, linesOf, specWithLines, wordsWithLines } from "./shot-lines.js";
 
 const mara = { who: "Mara", line: "Tell me those are the test batch.", delivery: "dry" };
 const sol = { who: "Sol", line: "They are now." };
@@ -103,5 +103,29 @@ describe("changing what is said in a shot", () => {
     expect(linesInWords('A sign reads "OPEN".', [])).toEqual([]);
     expect(linesOf({ prompt: 'MARA: "Out."', spec: undefined })).toEqual([{ who: "MARA", line: "Out." }]);
     expect(linesOf({ prompt: "Mara leans in.", spec: { sound: { dialogue: [mara] } } })).toEqual([mara]);
+  });
+});
+
+describe("the lines of a shot whose words a person changed", () => {
+  const before = 'Two at the oven.\nMARA: "Tell me those are the test batch."\nSOL: "They are now."';
+  const after = (words: string, was = [mara, sol], from = before) => linesAfterWords({ before: from, after: words }, was, ["Mara", "Sol"]);
+  it("says a changed line in place of the old one, the way it was said, and never both", () => {
+    expect(after(before.replace("Tell me those are the test batch.", "Out of my kitchen."))).toEqual([{ who: "Mara", line: "Out of my kitchen.", delivery: "dry" }, sol]);
+    expect(after(before.replace("SOL", "MARA"))).toEqual([mara, { who: "Mara", line: "They are now." }]);
+  });
+  it("says no line that was taken out of the words, and one that was added", () => {
+    expect(after('Two at the oven.\nSOL: "They are now."')).toEqual([sol]);
+    expect(after("Two at the oven.")).toEqual([]);
+    expect(after(`${before}\nMARA: "Out."`)).toEqual([mara, sol, { who: "Mara", line: "Out." }]);
+  });
+  it("keeps a line the words never held, whatever else in them changes", () => {
+    expect(after("Mara leans in, slowly.", [mara], "Mara leans in.")).toEqual([mara]);
+    expect(after('Mara leans in.\nSOL: "No."', [mara], "Mara leans in.")).toEqual([mara, { who: "Sol", line: "No." }]);
+  });
+  it("keeps a changed line in the angle the old one was said in", () => {
+    const angles = [{ sec: 2, size: "wide", camera: "still", action: "They face each other" }, { sec: 1, size: "close", camera: "still", action: "Mara", says: [mara.line] }, { sec: 1, size: "close", camera: "still", action: "Sol", says: [sol.line] }];
+    const spec = specWithLines({ angles, sound: { dialogue: [mara, sol], sfx: "oven" } } as never, [mara, sol], [{ who: "Mara", line: "Out." }, sol]);
+    expect(spec.angles?.map((angle) => angle.says)).toEqual([undefined, ["Out."], [sol.line]]);
+    expect(spec.sound).toEqual({ dialogue: [{ who: "Mara", line: "Out." }, sol], sfx: "oven" });
   });
 });
