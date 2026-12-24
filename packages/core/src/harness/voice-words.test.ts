@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileShot } from "./compile.js";
 import { emptyMemory, parseMemory, type ProjectMemory } from "./memory.js";
-import { pickVoiceWords, voiceWordsFor, withVoiceWords, VOICE_TIMBRES } from "./voice-words.js";
+import { pickVoiceWords, voiceWordsFor, withVoiceWords, writtenVoices, VOICE_TIMBRES } from "./voice-words.js";
 
 const memory = (cast: Array<Record<string, unknown>>): ProjectMemory => parseMemory({ ...emptyMemory(), cast: cast.map((row, i) => ({ id: `c${i}`, kind: "person", pin: "named", references: [], description: "", ...row })) });
 const say = (m: ProjectMemory | null, who: string, line: string, delivery?: string) =>
@@ -24,6 +24,27 @@ describe("a model that makes the speech is told whose voice it is", () => {
     expect(new Set(words).size).toBe(VOICE_TIMBRES.length);
     // Saved once: the next plan changes nothing, and a new speaker never moves the others.
     expect(withVoiceWords(saved, names)).toBe(saved);
+  });
+  it("a script says how its people sound, and somebody with pictures of their own sounds like it", () => {
+    const note = `Two rivals on a frozen lake. Dark and quiet.
+FRIDA is a small woman in a grey coat. She has a long scar.
+
+How each character sounds, used as that character's voice in every shot:
+FRIDA has a soft, high, silky and perfectly polite voice, quietly menacing, native Japanese speaker, unhurried.
+- Tom's voice is low and dry.
+MARK: a young, earnest man's voice, a little hoarse, out of breath.
+GRETA has a heavy coat and a deep voice.
+BO says: "She has a lovely voice."`;
+    expect(writtenVoices(note)).toEqual([
+      { who: "FRIDA", voice: "a soft, high, silky and perfectly polite voice, quietly menacing, native Japanese speaker, unhurried" },
+      { who: "Tom", voice: "low and dry" },
+      { who: "MARK", voice: "a young, earnest man's voice, a little hoarse, out of breath" },
+    ]);
+    const m = memory([{ name: "Frida" }, { name: "Tom", voice: "gravel, slow" }, { name: "Mark", voice: "a crisp, lively man's voice, adult, General American accent, even pace" }, { name: "Greta" }]);
+    const saved = withVoiceWords(m, ["Frida", "Tom", "Mark", "Greta"], [], writtenVoices(note)).cast.map((item) => item.voice);
+    // In place of nothing, and of words Riff drew by lot; never in place of words somebody wrote on the cast.
+    expect(saved.slice(0, 3)).toEqual(["a soft, high, silky and perfectly polite voice, quietly menacing, native Japanese speaker, unhurried", "gravel, slow", "a young, earnest man's voice, a little hoarse, out of breath"]);
+    expect(saved[3]).toMatch(/voice, adult, General American accent/);
   });
   it("words the person wrote are kept, and only speakers get any", () => {
     const m = memory([{ name: "Ada", voice: "low and gravelly, slow" }, { name: "Tomi" }, { name: "Kemi" }]);

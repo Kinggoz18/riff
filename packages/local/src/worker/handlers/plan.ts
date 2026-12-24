@@ -1,6 +1,6 @@
 import { withContinuity } from "../../blocking/continuity.js";
 import { arenaLine, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, partedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
-import { joinSpoken, withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
+import { joinSpoken, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
   type PlannedShot,
@@ -1315,7 +1315,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       if (planned && memory) {
         const said = (await allShots(deps.repository, payload.projectId)).flatMap((shot) => shot.spec?.sound?.dialogue ?? []);
         const speakers = said.map((row) => row.who);
-        const next = withVoiceWords(memory, speakers, said);
+        // What the script says of a voice is the writer's. Planning a few shots again never changes one halfway through a film.
+        const next = withVoiceWords(memory, speakers, said, read.kind === "script" && !payload.replanIndices?.length ? writtenVoices(read.note) : []);
         if (next !== memory) await deps.repository.saveProject({ ...planned, world: { ...planned.world, memory: next }, updatedAt: iso(deps.clock.now()) });
         // A Library person who already has a voice keeps its words here too: one description in every plan and project.
         if (deps.voices) await syncVoiceWords({ ownerId: job.ownerId, repository: deps.repository, voices: deps.voices, clock: deps.clock, project: (await deps.repository.getProject(payload.projectId)) ?? planned, speakers });

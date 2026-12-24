@@ -1,4 +1,5 @@
 import { notAPerson } from "../blocking/body-plan.js";
+import { clipText } from "../planner/clip.js";
 import { samePerson } from "../planner/people.js";
 import type { ProjectMemory } from "./memory.js";
 import { writtenLanguage } from "./spoken.js";
@@ -93,15 +94,38 @@ export function voiceWordsFor(memory: ProjectMemory | null | undefined, who: str
   return pickVoiceWords({ name: person?.name ?? name, description: person?.description }, [], lines);
 }
 
+/** As much as a plan writes of one voice. */
+const VOICE_WORDS_MAX = 120;
+/** A voice and nothing else: "a soft, high and perfectly polite voice", never "a heavy coat and a deep voice". */
+const A_VOICE = String.raw`(?=an? (?:(?!an?\b|the\b)[\p{L}'’-]+,? ){0,9}?voice\b)`;
+/** "FRIDA has a soft, high voice, unhurried", "Tom's voice is low and dry", "MARA: a warm voice, sixties". Nothing anybody says is one. */
+const SOUNDS_LIKE = new RegExp(String.raw`^\s*(?:[-*•]\s*)?(\p{Lu}[\p{L}\p{N} .'’-]{0,40}?)(?:['’]s voice (?:is|sounds)\s+|\s+(?:has|speaks (?:in|with))\s+${A_VOICE}|\s*[:–-]\s+${A_VOICE})([^"“”]+?)[.\s]*$`, "u");
+
 /**
- * The memory with voice words saved for every speaker who has none, so they stay the same when another speaker joins.
- * Words the person or the plan wrote are never replaced. Returns the same memory when nothing was added. `said` is the film's
- * lines, so each voice is saved in the language it speaks.
+ * How a script says its people sound, in the writer's own words, a line or a sentence to each. The planner is asked for the voice
+ * of whoever it invents; somebody who came with pictures of their own was given one Riff drew by lot, whatever the script said.
  */
-export function withVoiceWords(memory: ProjectMemory, speakers: readonly string[], said: ReadonlyArray<{ who: string; line: string }> = []): ProjectMemory {
+export function writtenVoices(note: string): Array<{ who: string; voice: string }> {
+  return note.split(/\n+|(?<=[.!?])\s+/).flatMap((row) => {
+    const found = SOUNDS_LIKE.exec(row);
+    return found ? [{ who: found[1]!.trim(), voice: clipText(found[2]!.replace(/\s+/g, " ").trim(), VOICE_WORDS_MAX).replace(/[,;.\s]+$/, "") }] : [];
+  });
+}
+
+/** Whether these words are ones Riff drew, which the writer's own replace. */
+const drawnByRiff = (voice: string) => VOICE_TIMBRES.some((timbre) => voice.startsWith(`a ${timbre} `)) && DRAWN_PACE.test(voice);
+
+/**
+ * The memory with voice words saved for every speaker who has none, so they stay the same when another speaker joins: what the
+ * script says of them (`written`), else a pick. Words the person or the plan wrote are never replaced. Returns the same memory
+ * when nothing was added. `said` is the film's lines, so each voice is saved in the language it speaks.
+ */
+export function withVoiceWords(memory: ProjectMemory, speakers: readonly string[], said: ReadonlyArray<{ who: string; line: string }> = [], written: ReadonlyArray<{ who: string; voice: string }> = []): ProjectMemory {
   const taken = memory.cast.flatMap((item) => (item.voice?.trim() ? [item.voice] : []));
   let changed = false;
   const cast = memory.cast.map((item) => {
+    const own = written.find((row) => speaks(item, row.who))?.voice;
+    if (own && own !== item.voice && (!item.voice?.trim() || drawnByRiff(item.voice))) { taken.push(own); changed = true; return { ...item, voice: own }; }
     if (item.voice?.trim() || !speakers.some((who) => speaks(item, who))) return item;
     const voice = pickVoiceWords({ name: item.name, description: item.description }, taken, said.filter((row) => speaks(item, row.who)).map((row) => row.line));
     taken.push(voice);
