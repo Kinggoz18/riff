@@ -201,6 +201,7 @@ describe("a pasted fight", () => {
     // Its opening, wide enough to hold everyone and in full motion, and nothing of what happens after it.
     expect(payload.prompt).toMatch(/^Medium wide shot\. Oren frame-left bursting out of broken stone at a run; Golem frame-right swinging round to meet him\./);
     expect(payload.prompt).toContain("Caught in the middle of the move");
+    expect(payload.prompt).toContain("Nobody has an arm or a hand more than their own picture shows");
     for (const later of ["Motion:", "It explodes", "shatters", "The first moment of the shot"]) expect(payload.prompt).not.toContain(later);
     expect(payload.references.map((use) => use.source.id).sort()).toEqual(["ast_FIRST", "ast_GOLEM", "ast_OREN", "ast_PLACE"]);
     t.s.db.close();

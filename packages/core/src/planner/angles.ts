@@ -174,7 +174,7 @@ export function withCheckedActions<T extends Pick<PlannedShot, "angles" | "beats
 
 const OPENING = /\bOpens with:\s/;
 /** Said of a run's first picture in place of the calm moment before an action (`FIRST_MOMENT`). */
-export const MID_MOVE = "Caught in the middle of the move, at full speed: every body off balance and driving somewhere, cloth and hair streaming, nobody standing or posed.";
+export const MID_MOVE = "Caught in the middle of the move, at full speed: every body off balance and driving somewhere, cloth and hair streaming, nobody standing or posed. Nobody has an arm or a hand more than their own picture shows, and what they hold is in one of them.";
 
 /**
  * A run of action's words with only what its first picture needs: how wide it is, how it opens, then who is in it, the place and

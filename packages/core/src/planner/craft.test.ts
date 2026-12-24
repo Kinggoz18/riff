@@ -39,6 +39,8 @@ describe("the brief for a fight", () => {
       const said = storyboardSystem(ask({ source }));
       expect(said).toContain("up to 9 angles, about one for every 1.7 seconds, the exchanges long and the details short");
       expect(said).toContain('"angles":[{"sec"');
+      // A raised hand and a staff, with nobody told which hand held it, was drawn as a man with three.
+      expect(said).toContain("what every body is doing and which hand holds what");
       // A view of the empty place is one of a run's angles: a clip that starts from it never learns what anyone looks like.
       expect(said).toContain("a view of the place alone, or of one of them, is a later angle and never a shot of its own");
       for (const old of ["starting pose", "before anything has happened", "endState", "One simple move at most", "hardly any while someone speaks", "The camera only holds", "one speaker in each shot"]) expect(said, `${source}: ${old}`).not.toContain(old);
