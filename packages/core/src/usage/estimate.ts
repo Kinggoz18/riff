@@ -403,11 +403,12 @@ export function estimate(job: EstimateJob, rates: RateTable, settings: EstimateS
   return { oneTake: base.oneTake === null || add === null ? null : base.oneTake + add, upTo: base.upTo === null || add === null ? null : base.upTo + add * attempts, lines: [...base.lines, ...extras, ...unknown], ...(unknown.length ? { unknownReasons: job.unknownTerms } : {}) };
 }
 
-/** One existing price total for a sequence, including each shot's resolved call plan. */
+const SHOTS = / · (\d+) shots$/;
+/** One existing price total for a sequence, including each shot's resolved call plan. A line says how many shots it is for. */
 export function combineEstimates(quotes: Estimate[]): Estimate {
   const sum = (values: Array<number | null>) => values.some(value => value === null) ? null : values.reduce<number>((total, value) => total + value!, 0);
   const groups = new Map<string, EstimateLine[]>();
-  for (const quote of quotes) for (const line of quote.lines) { const label = `${line.label.replace(/ · \d+ shots$/, "")}${line.later ? "\u0000later" : ""}`; const rows = groups.get(label) ?? []; rows.push(line); groups.set(label, rows); }
-  const lines = [...groups].map(([key, rows]) => [key.replace("\u0000later", ""), rows] as const).map(([label, rows]) => ({ label: quotes.length > 1 && ["Draft", "HD", "Upscale"].includes(label) ? `${label} · ${quotes.length} shots` : label, model: rows.every(row => row.model === rows[0]!.model) ? rows[0]!.model : "", calls: rows.reduce((total, row) => total + (row.calls ?? 0), 0), units: rows.every(row => row.units !== undefined) ? rows.reduce((total, row) => total + row.units!, 0) : undefined, unit: rows.every(row => row.unit === rows[0]!.unit) ? rows[0]!.unit : undefined, microUsd: sum(rows.map(row => row.microUsd)), ...(rows.every(row => row.later) ? { later: true as const } : {}) }));
+  for (const quote of quotes) for (const line of quote.lines) { const label = `${line.label.replace(SHOTS, "")}${line.later ? "\u0000later" : ""}`; const rows = groups.get(label) ?? []; rows.push(line); groups.set(label, rows); }
+  const lines = [...groups].map(([key, rows]) => [key.replace("\u0000later", ""), rows] as const).map(([label, rows]) => ({ label, rows, shots: rows.reduce((n, row) => n + Number(SHOTS.exec(row.label)?.[1] ?? 1), 0) })).map(({ label, rows, shots }) => ({ label: shots > 1 && ["Draft", "HD", "Upscale"].includes(label) ? `${label} · ${shots} shots` : label, model: rows.every(row => row.model === rows[0]!.model) ? rows[0]!.model : "", calls: rows.reduce((total, row) => total + (row.calls ?? 0), 0), units: rows.every(row => row.units !== undefined) ? rows.reduce((total, row) => total + row.units!, 0) : undefined, unit: rows.every(row => row.unit === rows[0]!.unit) ? rows[0]!.unit : undefined, microUsd: sum(rows.map(row => row.microUsd)), ...(rows.every(row => row.later) ? { later: true as const } : {}) }));
   return { oneTake: sum(quotes.map(quote => quote.oneTake)), upTo: sum(quotes.map(quote => quote.upTo)), lines };
 }

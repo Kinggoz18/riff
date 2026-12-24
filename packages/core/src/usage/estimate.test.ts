@@ -304,6 +304,12 @@ describe("edit quotes for models that bill more than the seconds they make", () 
     expect(of([6.6]).oneTake).toBe(90_000);
   });
 
+  it("say how many shots each line of a combined price is for, not how many prices were combined", () => {
+    const of = (...labels: string[]) => ({ oneTake: 1, upTo: 1, lines: labels.map((label) => ({ label, model: "m", microUsd: 1 })) });
+    expect(combineEstimates([of("HD · 3 shots", "Upscale"), of("Edit")]).lines.map((line) => line.label)).toEqual(["HD · 3 shots", "Upscale", "Edit"]);
+    expect(combineEstimates([of("HD"), of("HD", "Upscale")]).lines.map((line) => line.label)).toEqual(["HD · 2 shots", "Upscale"]);
+  });
+
   it("count every sample a sound model makes", () => {
     const mirelo = table("mirelo/video-to-sfx-v1.5", { usd_per_second: "0.01" });
     expect(estimate({ kind: "edit", model: "mirelo/video-to-sfx-v1.5", durationSec: 6 }, mirelo).oneTake).toBe(60_000);
