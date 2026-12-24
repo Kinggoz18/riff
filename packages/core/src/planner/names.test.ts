@@ -182,6 +182,24 @@ describe("hideCastNames", () => {
     expect(hideCastNames("Mara runs. The real Mara is behind the blade Mara swings: Mara's own.", new Map(), ["Mara"], [], seen)).toBe("The red-haired knight runs. The real red-haired knight is behind the blade the red-haired knight swings: The red-haired knight's own.");
     expect(hideCastNames("It races the tumbling Mara past a dozen Maras.", new Map(), ["Mara"], [], seen)).toBe("It races the tumbling red-haired knight past a dozen copies of the red-haired knight.");
   });
+  it("somebody whose name is only what they are is described once, by the writer or by their look", () => {
+    const seen = new Map([["hare", "the long-legged hare"], ["tortoise", "the small round tortoise"], ["heron", "the grey heron"], ["golem", "the stone giant"]]);
+    const said = (text: string) => hideCastNames(text, new Map(), ["Hare", "Tortoise", "Heron", "Golem"], [], seen);
+    expect(said("A long-legged HARE skids to a stop, nose to nose with a small round TORTOISE.")).toBe("A long-legged hare skids to a stop, nose to nose with a small round tortoise.");
+    expect(said("Far below, by a pool, stands a grey Heron. A tired HARE looks down at the stone Golem.")).toBe("Far below, by a pool, stands a grey heron. A tired long-legged hare looks down at the stone giant.");
+    // More of what somebody is are more of that, and not copies of the one.
+    expect(said("Four small round tortoises sit in a ring. A dozen herons lift off.")).toBe("Four small round tortoises sit in a ring. A dozen grey herons lift off.");
+    // Whatever does something to them describes nobody.
+    expect(said("The camera follows Hare. A wave knocks Tortoise over, a net falls over Heron, and their eyes meet Heron's.")).toBe("The camera follows the long-legged hare. A wave knocks the small round tortoise over, a net falls over the grey heron, and their eyes meet the grey heron's.");
+    expect(said("Herons land. The heron, Heron, waits.")).toBe("Grey herons land. The grey heron, the grey heron, waits.");
+    // The look a cast keeps opens with the word for what they are, and is told as it stands.
+    expect(said("Heron: grey heron, slate-grey wings. Tortoise: small round tortoise, dark green shell. Hare: long-legged brown hare, white chest.")).toBe("The grey heron: grey heron, slate-grey wings. The small round tortoise: small round tortoise, dark green shell. The long-legged hare: long-legged brown hare, white chest.");
+    expect(said("Behind Heron grey herons lift off, with wet Heron feathers in the reeds.")).toBe("Behind the grey heron grey herons lift off, with wet grey heron feathers in the reeds.");
+    // A name after a moment or a place is still theirs alone.
+    expect(said("The Heron waits. A moment later Heron lands on the bank where Hare stands, and he quickly lowers Tortoise.")).toBe("The grey heron waits. A moment later the grey heron lands on the bank where the long-legged hare stands, and he quickly lowers the small round tortoise.");
+    // A person's name is never read as a word for what they are.
+    expect(hideCastNames("Four laughing Maras. The knife Mara drops rings.", new Map(), ["Mara"], [], new Map([["mara", "the red-haired knight"]]))).toBe("Four laughing copies of the red-haired knight. The knife the red-haired knight drops rings.");
+  });
   it("swaps a name that has a picture for that picture's label, with or without the @", () => {
     const handles = new Map([["naruto uzumaki", "<<<image_1>>>"], ["sasuke", "<<<image_2>>>"]]);
     expect(hideCastNames("Naruto and @Sasuke face off. Naruto Uzumaki's fist glows.", handles)).toBe("<<<image_1>>> and <<<image_2>>> face off. <<<image_1>>>'s fist glows.");

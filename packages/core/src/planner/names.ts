@@ -220,6 +220,14 @@ function spellings(name: string): string[] {
  * "the second Mara lands" are moments, and read as a copy they would put another one of her in the picture.
  */
 const BEFORE_A_COPY = new RegExp(String.raw`(?:^|[^\p{L}])(?:(?:the|an?|another|each|every|no) (?:(?:real|true|actual|same|other|original|third|fourth|fifth|sixth|new|different|false|fake|identical|young(?:er)?|old(?:er)?|little|\p{L}{2,}(?:ing|ed)) )?|(?<!\b(?:for|in|within|after|half|about|only|just) )a second )$`, "iu");
+/**
+ * What a writer says of somebody just before their name: "a long-legged HARE", "four small round tortoises", and the look a cast
+ * keeps, "grey heron, slate-grey wings". Those words are their look, told once and in their place: the look goes in without its
+ * article and without what the writer has said already.
+ */
+const DESCRIBED = /(?:\p{L}[\p{L}-]*,? ){0,2}\p{L}[\p{L}-]* $/u;
+/** What anybody or anything may be before the word for what they are. Only such words are read so: "the camera follows Hare" describes no hare. */
+const PLAIN_LOOKS = /^(?:old|older|young|younger|little|big|bigger|small|smaller|tiny|huge|giant|great|tall|short|long|fat|thin|lean|round|fast|slow|quick|lazy|clever|wise|foolish|silly|proud|vain|brave|timid|shy|sly|cunning|hungry|greedy|sleepy|angry|happy|sad|gentle|kind|cruel|wicked|stern|grumpy|lonely|poor|rich|wild|tame|noble|humble|handsome|beautiful|ugly|scruffy|shaggy|furry|feathered|wet|dry|dusty|muddy|dirty|clean|frozen|broken|white|black|grey|gray|red|brown|blue|green|yellow|golden|silver|dark|pale|spotted|striped|single|lone|last|first|same|other|\p{L}{3,}(?:ing|ed))$/iu;
 const BEFORE_A_CALLED = /(?:^|[^\p{L}])(?:(?<!\bhow )(?:[Yy]oung|[Oo]ld|[Ll]ittle|[Pp]oor)|Black|White|Dark|Evil|Captain|King|Queen|Prince|Princess|Lord|Lady|Master|Doctor|Agent|Officer) $/u;
 
 /** Quotation marks round someone's words or lettering. An inch mark after a number opens nothing. */
@@ -259,14 +267,22 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   if (!target.size) return text;
   const pattern = [...target.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
   // What someone is seen as reads on in the sentence the name stood in: "Mara runs" is "The red-haired woman runs".
-  const inPlace = (said: string, at: number) => {
-    if (!labels.size || !said.startsWith("the ")) return said;
+  const inPlace = (said: string, at: number, word: string, plural = "") => {
+    if (!labels.size || !said.startsWith("the ")) return plural ? `copies of ${said}` : said;
     // Only the words just before it: a long prompt is not read again from its start for every name in it.
     const before = text.slice(Math.max(0, at - 80), at);
+    const look = said.slice(4).split(" "), noun = look.at(-1)!.toLowerCase() === word.toLowerCase();
+    const words: string[] = DESCRIBED.exec(before)?.[0].toLowerCase().match(/[\p{L}-]+/gu) ?? [];
+    const looks = look.slice(0, -1).map((row) => row.toLowerCase());
+    const told = words.slice(words.findLastIndex((one) => !looks.includes(one) && !(noun && PLAIN_LOOKS.test(one))) + 1);
+    if (told.length) return `${look.filter((row, i) => i === look.length - 1 || !told.includes(row.toLowerCase())).join(" ")}${noun ? plural : ""}`;
+    // "A dozen Maras" are copies of the one person. A dozen herons are only herons.
+    const opens = /(?:^|[.!?:]["”]?\s+|\n\s*)$/.test(before), started = (words: string) => (opens ? `${words[0]!.toUpperCase()}${words.slice(1)}` : words);
+    if (plural) return started(noun ? `${look.join(" ")}${plural}` : `copies of ${said}`);
     if (BEFORE_A_COPY.test(before) || BEFORE_A_CALLED.test(before)) return said.slice(4);
-    return /(?:^|[.!?:]["”]?\s+|\n\s*)$/.test(before) ? `T${said.slice(1)}` : said;
+    return started(said);
   };
-  // "A dozen Maras" are copies of the one person, and still hold the name.
+  // More than one of somebody still holds the name.
   const many = labels.size ? "(s(?![\\w]))?" : "()";
   const kept = literalSpans(text, lines), onlyAWord = wordsIn(text, everyone);
   return text.replace(new RegExp(`(?<![\\w])@?(${pattern})${many}(?![\\w])`, "gi"), (all: string, word: string, plural: string | undefined, at: number) => {
@@ -274,6 +290,6 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
     // "Mark leaves a mark", "winces in pain": the word, and not whoever is called by it.
     if (!all.startsWith("@") && onlyAWord(at, word, written.get(word.toLowerCase()) ?? word)) return all;
     const said = target.get(word.toLowerCase()) ?? word;
-    return plural ? `copies of ${said}` : inPlace(said, at);
+    return inPlace(said, at, word, plural);
   });
 }
