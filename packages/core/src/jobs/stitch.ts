@@ -58,6 +58,8 @@ export type StitchPayload = {
   finish?: import("../editor/finish.js").FinishOptions;
   /** A Planner cut's mix: its room tone, the loudness it is delivered at, and what its sound is checked against. Absent on Editor exports. */
   mix?: StitchMix;
+  /** Join at the clips' own frame rate where they share one: a cut of fast action (`GenreCraft.joinsAtOwnRate`). Absent joins at the app's. */
+  ownRate?: true;
 };
 
 export type StitchMix = {
@@ -165,7 +167,7 @@ export function assertStitchPayload(raw: unknown): StitchPayload {
   }
   const overlays = parseFrozenTracks<StitchFrozenOverlay>(row.overlays, validateOverlay);
   const music = parseFrozenTracks<StitchFrozenMusic>(row.music, validateMusic);
-  return { ...(overlays ? { overlays } : {}), ...(music ? { music } : {}), ...(row.canvas !== undefined ? { canvas: parseDeliveryCanvas(row.canvas) } : {}), projectId, shotIds, quality, faststart: row.faststart !== false, ...(parseFinish(row.finish) ? { finish: parseFinish(row.finish)! } : {}), ...(parseMix(row.mix) ? { mix: parseMix(row.mix)! } : {}), ...(clips ? { clips } : {}), ...(typeof row.sequenceRevision === "number" && Number.isSafeInteger(row.sequenceRevision) && row.sequenceRevision >= 0 ? { sequenceRevision: row.sequenceRevision } : {}) };
+  return { ...(row.ownRate === true ? { ownRate: true as const } : {}), ...(overlays ? { overlays } : {}), ...(music ? { music } : {}), ...(row.canvas !== undefined ? { canvas: parseDeliveryCanvas(row.canvas) } : {}), projectId, shotIds, quality, faststart: row.faststart !== false, ...(parseFinish(row.finish) ? { finish: parseFinish(row.finish)! } : {}), ...(parseMix(row.mix) ? { mix: parseMix(row.mix)! } : {}), ...(clips ? { clips } : {}), ...(typeof row.sequenceRevision === "number" && Number.isSafeInteger(row.sequenceRevision) && row.sequenceRevision >= 0 ? { sequenceRevision: row.sequenceRevision } : {}) };
 }
 
 export type StitchTrim = { inMs: number; outMs: number | null };
@@ -178,7 +180,7 @@ export function stitchIdempotencyKey(
   trims: StitchTrim[] = [],
 ): string {
   const digest = hashJson(
-    { ...(payload.canvas ? { canvas: payload.canvas } : {}), projectId: payload.projectId, quality: payload.quality, shotIds: payload.shotIds, assetIds, trims, ...(payload.sequenceRevision !== undefined ? { sequenceRevision: payload.sequenceRevision, clips: payload.clips } : {}), ...(payload.overlays ? { overlays: payload.overlays } : {}), ...(payload.music ? { music: payload.music } : {}), ...(payload.finish ? { finish: payload.finish } : {}), ...(payload.mix ? { mix: payload.mix } : {}) } as unknown as Json,
+    { ...(payload.ownRate ? { ownRate: true } : {}), ...(payload.canvas ? { canvas: payload.canvas } : {}), projectId: payload.projectId, quality: payload.quality, shotIds: payload.shotIds, assetIds, trims, ...(payload.sequenceRevision !== undefined ? { sequenceRevision: payload.sequenceRevision, clips: payload.clips } : {}), ...(payload.overlays ? { overlays: payload.overlays } : {}), ...(payload.music ? { music: payload.music } : {}), ...(payload.finish ? { finish: payload.finish } : {}), ...(payload.mix ? { mix: payload.mix } : {}) } as unknown as Json,
     hash,
   );
   return `stitch:${payload.projectId}:${payload.quality}:${digest}`.slice(0, 200);

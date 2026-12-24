@@ -211,6 +211,8 @@ export function createStitchHandler(getDeps: () => StitchHandlerDeps): JobHandle
           hasAudio: probes[i]?.hasAudio === true,
         })),
       );
+      // Asked for its clips' own rate, a cut has it where they all share one.
+      const fps = payload.ownRate ? [24, 25].find((rate) => probes.every((probe) => Math.abs((probe.fps ?? 0) - rate) < 0.15)) : undefined;
       const joinedPath = join(tmp, "joined.mp4");
       const finishSteps = resolveFinish(payload.finish);
       const clipPlan = await planClipFinish(clips.map((c) => c.path), finishSteps, { signal, grades: frozen.map(clip => clip.finish === "natural" && !finishSteps.grade) });
@@ -224,7 +226,7 @@ export function createStitchHandler(getDeps: () => StitchHandlerDeps): JobHandle
         {
           canvas: payload.canvas, faststart: payload.faststart, padAspect: plan.padAspect, mixAudio: plan.mixAudio, plan,
           effects: frozen.map(spec => (spec.speed || spec.volume !== undefined || spec.crop || spec.fit || spec.texts || spec.transitionIn ? { speed: spec.speed, volume: spec.volume, crop: spec.crop, fit: spec.fit, texts: spec.texts, transitionIn: spec.transitionIn } : undefined)),
-          overlays, music, clipFilters: clipPlan.filters, joins: frozen.map(spec => spec.joinIn), ...(payload.mix?.roomTone ? { roomTone: payload.mix.roomTone } : {}), ...(payload.mix ? { cutFades: true } : {}),
+          overlays, music, clipFilters: clipPlan.filters, joins: frozen.map(spec => spec.joinIn), ...(payload.mix?.roomTone ? { roomTone: payload.mix.roomTone } : {}), ...(payload.mix ? { cutFades: true } : {}), ...(fps ? { fps } : {}),
         },
       );
       if (signal.aborted) throw CANCELLED();

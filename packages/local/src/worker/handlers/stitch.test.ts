@@ -10,6 +10,7 @@ import { jobTmpDir, readFileChunks, writeObjectFile } from "../../ffmpeg/files.j
 import { probeMedia } from "../../ffmpeg/poster.js";
 import { ensureEditorSequence } from "../../jobs/sequence-api.js";
 import { enqueueEditorExport, reorderEditorShot } from "../../jobs/editor-api.js";
+import { enqueueStitchJob } from "../../jobs/stitch-api.js";
 import { nodeSha256 } from "../../hash.js";
 import { createStitchHandler } from "./stitch.js";
 import { resetWorkerForTests } from "../loop.js";
@@ -152,6 +153,29 @@ describe("stitch handler", () => {
     expect(usage.items).toEqual([]);
     s.db.close();
   }, 45_000);
+
+  it("a cut of fast action keeps its clips' own frame rate, and any other is joined at the app's", async () => {
+    const dataDir = tmp(), s = openLocal({ dataDir, start: false });
+    await seedShots(s, [{ id: "sht_a", file: makeClip(dataDir, "a.mp4", true) }, { id: "sht_b", file: makeClip(dataDir, "b.mp4", true) }]);
+    const handler = createStitchHandler(() => ({ storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, dataDir, clock: { now: () => Date.now() } }));
+    const joinedAt = async () => {
+      const job = await enqueueStitchJob({ ownerId: "local", projectId: "prj_stitch", groupId: "group", queue: s.jobQueue, repository: s.repository, hash: nodeSha256 });
+      const claimed = (await s.jobQueue.claim({ kinds: ["stitch"] }))!;
+      expect(claimed.id).toBe(job.id);
+      const result = (await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal)) as { assetId: string };
+      await s.jobQueue.complete(claimed.id, claimed.claimToken, result as never);
+      const dest = join(dataDir, `${job.id}.mp4`);
+      await writeObjectFile(s.getStorage(), (await s.repository.getAsset(result.assetId))!.storageKey, dest);
+      return Math.round((await probeMedia(dest)).fps ?? 0);
+    };
+    expect(await joinedAt()).toBe(30);
+    await s.repository.updateShot("sht_a", { spec: { angles: [{ sec: 1, action: "Mara vaults the wall" }] } as never });
+    // One shot of talk among them, and the cut is as it was: the finished join is the one that is used.
+    expect((await enqueueStitchJob({ ownerId: "local", projectId: "prj_stitch", groupId: "group", queue: s.jobQueue, repository: s.repository, hash: nodeSha256 })).status).toBe("succeeded");
+    await s.repository.updateShot("sht_b", { spec: { angles: [{ sec: 1, action: "The blade lands" }] } as never });
+    expect(await joinedAt()).toBe(25);
+    s.db.close();
+  }, 60_000);
 
   it("finishing evens out loudness and is recorded; off leaves the export alone", async () => {
     const dataDir = tmp();

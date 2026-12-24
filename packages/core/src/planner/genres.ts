@@ -41,10 +41,15 @@ export interface GenreCraft {
    * more than 5 and its quietest shots 2 to 3; clips of people posed to talk moved under 2.
    */
   leastTravel: { run: number; alone: number };
+  /**
+   * Its clips are joined at their own frame rate where they all share one. At the app's (`SEQUENCE_FPS`) one frame in five of a
+   * 24-frame clip is shown twice, which a calm film hides and fast action does not.
+   */
+  joinsAtOwnRate: boolean;
 }
 
 const ACTION_CRAFT: GenreCraft = {
-  angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: { run: 4, alone: 2 },
+  angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: { run: 4, alone: 2 }, joinsAtOwnRate: true,
   building: [
     "Somebody is always moving. An angle opens on a body already in motion (coiled to go, mid-leap, mid-swing, skidding) and cuts away before it has come to rest. Nobody stands facing anybody: where people only talk or arrive, they walk, circle, draw or turn, while cloth, hair and dust stream and the camera travels. Where the writer has someone stand still, everything round them moves, and so does the camera.",
     "Build each exchange as a wind-up, a blow, the hit, and what it did. Cut on the blow: it starts in one angle and lands in the next, from nearer or from the other side. Then show what it did to the body and to the place.",
