@@ -1,7 +1,5 @@
 # Individual Contributor License Agreement
 
-> **Draft for legal review.** This agreement has not been reviewed by a lawyer. Do not rely on it until this notice is removed.
-
 This agreement is between you and Chigozie Muonagolu, the licensor of Riff, together with anyone the licensor later transfers Riff to (together, "**the Maintainer**"). It covers every Contribution you submit to Riff, now or later.
 
 ## Why this exists
