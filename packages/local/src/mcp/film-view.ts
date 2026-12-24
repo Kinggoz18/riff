@@ -3,7 +3,7 @@ import type { FilmRead } from "../jobs/film-read.js";
 import { cutNow, FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep, type FilmStepPlan } from "../jobs/film-steps.js";
 import { linesOf } from "../jobs/shot-lines.js";
 import { needsShotPicture, takesPicture } from "../jobs/shot-pictures.js";
-import { deploymentOf, mediaOut, notCounted, onceThrough, plain, priceOut, quoteEnv, type Json, type McpDeps, type Quote } from "./tool.js";
+import { deploymentOf, mediaOut, notCounted, onceThrough, plain, priceOut, quoteEnv, said, type Json, type McpDeps, type Quote } from "./tool.js";
 
 /**
  * A film as an AI app reads it: its scenes and shots with their words, lines, seconds and model, how far each picture and clip
@@ -118,11 +118,13 @@ export async function stepsOut(deps: McpDeps, film: FilmRead): Promise<Json> {
   const checks = deps.settings.getQa(), env = quoteEnv(deps);
   const left = FILM_STEPS.map((step) => planFilmStep(film, { step }, checks)).filter((plan) => !plan.done && !(plan.waits && (plan.step === "sounds" || plan.step === "music")));
   return plain(await Promise.all(left.map(async (plan) => {
-    const quote = plan.quotes.length || plan.step === "cut" ? await quoteFilmStep(env, plan).catch(() => null) : null;
-    const { price, most } = quote ? stepPrice(plan, quote) : { price: null, most: null };
+    // A step whose price cannot be worked out says why, as asking for it would: a length or a picture its model does not take.
+    let stuck: string | null = null;
+    const quote = plan.quotes.length || plan.step === "cut" ? await quoteFilmStep(env, plan).catch((error) => { stuck = said(error); return null; }) : null;
+    const { price, most } = quote ? stepPrice(plan, quote) : { price: null, most: null }, waits = plan.waits ?? quote?.reviewError ?? stuck;
     return {
-      step: plan.step, shots: plan.shots.length && plan.step !== "cut" ? plan.shots.map((shot) => shot.index + 1) : undefined, ready: !plan.waits, waitsFor: plan.waits ?? undefined, note: plan.note ?? undefined,
-      ...(plan.step === "cut" ? { price: "free" } : price !== null ? { price: priceOut(deps, price), ...(most! > price ? { upTo: priceOut(deps, most) } : {}), ...notCounted(quote!) } : plan.waits ? {} : { price: "No listed price." }),
+      step: plan.step, shots: plan.shots.length && plan.step !== "cut" ? plan.shots.map((shot) => shot.index + 1) : undefined, ready: !waits, waitsFor: waits ?? undefined, note: plan.note ?? undefined,
+      ...(plan.step === "cut" ? { price: "free" } : price !== null ? { price: priceOut(deps, price), ...(most! > price ? { upTo: priceOut(deps, most) } : {}), ...notCounted(quote!) } : waits ? {} : { price: "No listed price." }),
     };
   })));
 }

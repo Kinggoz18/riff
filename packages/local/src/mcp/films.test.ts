@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clipsQuote, conflict, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
+import { clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject } from "../jobs/plan-api.js";
@@ -485,6 +485,16 @@ describe("making a film from another app", () => {
     expect((await ask("make_film", { filmId, step: "clips", shots: [2, 3, 4], again: true, ...limit, idempotencyKey: "c" })).shots).toEqual([2, 3, 4]);
   });
 
+  it("says why a step cannot be priced, as asking for it would", async () => {
+    const at = studio(), { s, ask, as } = at, { filmId } = await planned(at, [{ prompt: "One." }]);
+    // What the price needs cannot be had, for a reason with words of its own.
+    const no = async () => { throw invalidInput("Veo accepts 4, 6 or 8 seconds.", "Choose a listed duration."); }, stuck = as({ repository: new Proxy(s.repository, { get: (target, prop) => (prop === "getShot" ? no : Reflect.get(target, prop, target)) }) });
+    const says = "Veo accepts 4, 6 or 8 seconds. Choose a listed duration.", film = await stuck("get_film", { filmId });
+    expect(stepOf(film, "clips")).toMatchObject({ ready: false, waitsFor: says }); expect(stepOf(film, "clips").price).toBeUndefined();
+    expect((await stuck("make_film", { filmId, step: "clips", maxUsd: 50, idempotencyKey: "a" })).failed).toBe(says);
+    expect(stepOf(await ask("get_film", { filmId }), "clips")).toMatchObject({ ready: true });
+  });
+
   it("joins the cut again once its captions, end card or music are other than the ones on it", async () => {
     const at = studio(), { ask, jobs } = at, { filmId, ids } = await planned(at, [{ prompt: "One." }, { prompt: "Two." }]);
     await picture(at, "ast_bed", "local", "audio");
@@ -641,6 +651,22 @@ describe("films from another app, in the online service", () => {
     for (const row of pictures) { expect(row.personChoices).toEqual(mine); expect(row.check).toBeUndefined(); }
     expect((await s.usage.total("local", {})) / MICRO_USD_PER_CREDIT).toBeLessThanOrEqual(step.price.credits + 0.01);
   }, 60_000);
+
+  it("takes for each step what it said, HD that is enlarged afterwards included", async () => {
+    const at = studio({ start: true, deployment: ONLINE, deps: { canSpend: () => true } }), { s, ask, settled } = at;
+    s.settings.set("modelRoles", picksForTier("medium", "fal")); s.settings.set("autoTagNewItems", true);
+    const { filmId } = await planned(at, [{ prompt: "The street outside, dawn." }, { prompt: "A van stops.", cut: "continue" }]), spent = async () => (await s.usage.total("local", {})) / MICRO_USD_PER_CREDIT;
+    for (const step of ["pictures", "clips", "cut", "hd"]) {
+      const next = stepOf(await ask("get_film", { filmId }), step), before = await spent(), price = next.price === "free" ? 0 : next.price.credits;
+      const made = await ask("make_film", { filmId, step, maxCredits: next.upTo?.credits ?? price, idempotencyKey: step });
+      expect(made.failed ?? made.refused, step).toBeUndefined(); if (step === "hd") expect(made.estimate.lines.map((line: any) => line.label.split(" · ")[0])).toEqual(expect.arrayContaining(["HD", "Upscale"]));
+      await settled(filmId);
+      // A tag is written a moment after what it is for.
+      await vi.waitFor(async () => expect((await s.jobQueue.list({ ownerId: "local", status: ["queued", "running"] }, { limit: 5 })).items).toHaveLength(0), { timeout: 20_000 });
+      expect((await spent()) - before, step).toBeCloseTo(price, 1);
+    }
+    expect((await ask("get_film", { filmId })).cut).toMatchObject({ state: "ready", hd: true });
+  }, 90_000);
 
   it("counts a plan's looks at the pictures it is given, and says which small checks have no listed price", async () => {
     const at = await service(), { ask, s } = at, plan = { script: "A mug that never spills.", idempotencyKey: "p", maxCredits: 0 };
