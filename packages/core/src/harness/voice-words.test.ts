@@ -37,13 +37,23 @@ GRETA has a heavy coat and a deep voice.
 BO says: "She has a lovely voice."`;
     expect(writtenVoices(note)).toEqual([
       { who: "FRIDA", voice: "a soft, high, silky and perfectly polite voice, quietly menacing, native Japanese speaker, unhurried" },
-      { who: "Tom", voice: "low and dry" },
+      { who: "Tom", voice: "a low and dry voice" },
       { who: "MARK", voice: "a young, earnest man's voice, a little hoarse, out of breath" },
     ]);
+    // The usual way: who they are, and then only "his voice".
+    expect(writtenVoices("IVO is an old fisherman with a white beard. His voice is low, warm and slow.\nThe HERON is a grey heron. He stands very still. His voice is a low, dry croak, and he tells the story.\nHis voice is nobody's.\nVERA is in her late twenties. Her voice sounds clear and polite. \"His voice is awful,\" she says.")).toEqual([
+      { who: "IVO", voice: "a low, warm and slow voice" }, { who: "HERON", voice: "a low, dry croak" }, { who: "VERA", voice: "a clear and polite voice" },
+    ]);
+    // After a second person, or a place, "his voice" could be anybody's.
+    for (const unsure of ["IVO is an old fisherman. MARA is his daughter. His voice is low.", "IVO is an old fisherman. Lagos is hot. His voice is a dry croak.", "IVO is an old man. His voice is gone."]) expect(writtenVoices(unsure), unsure).toEqual([]);
+    expect(writtenVoices("IVO is an old man. His voice is low, almost a whisper.")).toEqual([{ who: "IVO", voice: "low, almost a whisper" }]);
+    expect(writtenVoices("Bo's voice is like gravel. Ida's voice is soft, with a lisp.").map((row) => row.voice)).toEqual(["like gravel", "soft, with a lisp"]);
     const m = memory([{ name: "Frida" }, { name: "Tom", voice: "gravel, slow" }, { name: "Mark", voice: "a crisp, lively man's voice, adult, General American accent, even pace" }, { name: "Greta" }]);
     const saved = withVoiceWords(m, ["Frida", "Tom", "Mark", "Greta"], [], writtenVoices(note)).cast.map((item) => item.voice);
     const long = " ".repeat(300_000), from = Date.now();
     expect(writtenVoices(`FRIDA has a low voice${long}x`)).toEqual([{ who: "FRIDA", voice: "a low voice x" }]);
+    // Writing without spaces is one long run of letters, and is read at once too.
+    for (const said of ["低沉而沙哑".repeat(20), "low, ".repeat(200), "low and ".repeat(200), "a".repeat(5000)]) writtenVoices(`IVO is an old man. His voice is ${said}!`);
     expect(Date.now() - from).toBeLessThan(1000);
     // In place of nothing, and of words Riff drew by lot; never in place of words somebody wrote on the cast.
     expect(saved.slice(0, 3)).toEqual(["a soft, high, silky and perfectly polite voice, quietly menacing, native Japanese speaker, unhurried", "gravel, slow", "a young, earnest man's voice, a little hoarse, out of breath"]);

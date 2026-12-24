@@ -101,15 +101,35 @@ const A_VOICE = String.raw`(?=an? (?:(?!an?\b|the\b)[\p{L}'’-]+,? ){0,9}?voice
 /** "FRIDA has a soft, high voice, unhurried", "Tom's voice is low and dry", "MARA: a warm voice, sixties". Nothing anybody says is one. */
 const SOUNDS_LIKE = new RegExp(String.raw`^\s*(?:[-*•]\s*)?(\p{Lu}[\p{L}\p{N} .'’-]{0,40}?)(?:['’]s voice (?:is|sounds)\s+|\s+(?:has|speaks (?:in|with))\s+${A_VOICE}|\s*[:–-]\s+${A_VOICE})([^"“”]+)$`, "u");
 
+/** "IVO is an old fisherman": whoever a sentence of a script's note is about, for the ones after it that say only "his voice". */
+const ABOUT = /^\s*(?:[-*•]\s*)?(?:The |An? )?(\p{Lu}[\p{L}\p{N}.'’-]*(?: \p{Lu}[\p{L}\p{N}.'’-]*){0,2}) (?:is|was|has|wears|looks|comes)\b/u;
+const THEIR_VOICE = /^\s*(?:His|Her|Its|Their) voice (?:is|sounds) ([^"“”]+)$/u;
+/** Where such a sentence goes on to something else: "a low, dry croak, and he tells the story". */
+const GOES_ON = /,? (?:and|but|as|when|while|because) (?:he|she|it|they|his|her|its|their|nobody|everybody)\b.*$/iu;
+
+/** "Low, warm and slow", as it stands after "his voice is". Beside a name and nothing more it reads as how they look, so it is told as a voice. */
+const NO_SOUND = /^(?:gone|back|lost|everything|nothing|enough|silent|heard|there|here|his|hers|theirs|mine|yours)$/i;
+const ONLY_QUALITIES = /^(?!an? )\p{L}[\p{L}-]*(?:(?:, and |, but |, | and | but | )\p{L}[\p{L}-]*){0,5}$/iu;
+const JOINED_ON = /\b(?:an?|like|as|of|in|with|without|from|to|than|then|when|for|at|on|by|that|which|his|her|their|the|almost|nearly|barely|hardly|always|never|suddenly|sometimes|not|no)\b/i;
+const asVoice = (said: string) => (ONLY_QUALITIES.test(said) && !JOINED_ON.test(said) && !/\bvoice\b/i.test(said) ? `${/^[aeiou]/i.test(said) ? "an" : "a"} ${said} voice` : said);
+
 /**
  * How a script says its people sound, in the writer's own words, a line or a sentence to each. The planner is asked for the voice
  * of whoever it invents; somebody who came with pictures of their own was given one Riff drew by lot, whatever the script said.
  */
 export function writtenVoices(note: string): Array<{ who: string; voice: string }> {
   // Runs of spaces are made one first, line by line, so a note padded with them is read at once.
-  return note.split("\n").flatMap((line) => line.replace(/\s+/g, " ").split(/(?<=[.!?]) /)).flatMap((row) => {
-    const found = SOUNDS_LIKE.exec(row);
-    return found ? [{ who: found[1]!.trim(), voice: clipText(found[2]!.trim(), VOICE_WORDS_MAX).replace(/[,;.\s]+$/, "") }] : [];
+  return note.split("\n").flatMap((line) => {
+    // "His voice" is somebody's only while the line has told of one person: after a daughter, a husband or a city it could be anybody's.
+    let about = "";
+    const told = new Set<string>();
+    return line.replace(/\s+/g, " ").split(/(?<=[.!?]) /).flatMap((row) => {
+      const found = SOUNDS_LIKE.exec(row), theirs = found ? null : THEIR_VOICE.exec(row);
+      const named = found?.[1] ?? ABOUT.exec(row)?.[1];
+      if (named) told.add((about = named).toLowerCase());
+      const said = found?.[2] ?? (told.size === 1 ? theirs?.[1]?.replace(GOES_ON, "") : undefined);
+      return said && !NO_SOUND.test(said.replace(/[,;.\s]+$/, "")) ? [{ who: about.trim(), voice: asVoice(clipText(said.trim(), VOICE_WORDS_MAX).replace(/[,;.\s]+$/, "")) }] : [];
+    });
   });
 }
 
