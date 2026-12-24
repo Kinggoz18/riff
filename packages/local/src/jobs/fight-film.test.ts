@@ -78,8 +78,10 @@ function setup(model = "kwaivgi/kling-v4.5-preview") {
   s.settings.set("autoTagNewItems", false);
   const sent: Array<{ role: string; input: Record<string, unknown> }> = [];
   const base = createFakeProvider({ kind: "replicate" });
+  /** How many looks at the cast fail before one is answered. */
+  const trouble = { looks: 0 };
   const clientFor = (reply: string) => ({ role, roles }: { role: Parameters<typeof resolveRole>[1]; roles: Parameters<typeof resolveRole>[0] }) => {
-    const client: ProviderClient = { ...base, submit: async (body, signal) => { sent.push({ role, input: body.input as Record<string, unknown> }); return base.submit(body, signal); },
+    const client: ProviderClient = { ...base, submit: async (body, signal) => { sent.push({ role, input: body.input as Record<string, unknown> }); if (JSON.stringify(body.input).includes("tell this one from all the others") && trouble.looks-- > 0) throw new Error("connection reset"); return base.submit(body, signal); },
       getPrediction: async (...args) => {
         const got = await base.getPrediction(...args); if (got.status !== "succeeded") return got;
         const asked = JSON.stringify(sent.filter((row) => row.role === role).at(-1)?.input ?? {});
@@ -114,7 +116,7 @@ function setup(model = "kwaivgi/kling-v4.5-preview") {
     await run("plan", reply);
     return { project: (await s.repository.getProject("prj_FIGHT"))!, shots: (await s.repository.listShots("prj_FIGHT", { limit: 50 })).items, brief: String(sent.filter((row) => row.role === "planner")[0]?.input.prompt ?? "") };
   }
-  return { s, dataDir, sent, run, picture, planned };
+  return { s, dataDir, sent, run, picture, planned, trouble };
 }
 
 describe("a pasted fight", () => {
@@ -149,6 +151,17 @@ describe("a pasted fight", () => {
     // Every shot of the fight is set in the whole place, seen from every side, so each is pictured beside the last.
     for (const shot of shots) expect(shot.prompt).toContain("Setting: Scene 1: A ruined gate under a murky sky. a broken arch. cracked black ground. Scene lighting: low light under a dark red sky.");
     t.s.db.close();
+  }, 60_000);
+
+  it("looks at its people once more when the first look fails, and is planned without one when both do", async () => {
+    const once = setup(); once.trouble.looks = 1;
+    expect((await once.planned(FIGHT, RUNS)).project.world.memory!.cast.map((item) => item.seen?.short)).toEqual(["the red-haired knight", "the stone giant"]);
+    once.s.db.close();
+    const never = setup(); never.trouble.looks = 9;
+    const { project, shots } = await never.planned(FIGHT, RUNS);
+    expect(project.world.memory!.cast.map((item) => item.seen)).toEqual([undefined, undefined]);
+    expect(shots).toHaveLength(2);
+    never.s.db.close();
   }, 60_000);
 
   it("gets no picture of a last pose, and every picture of it is made beside an earlier one of the place", async () => {

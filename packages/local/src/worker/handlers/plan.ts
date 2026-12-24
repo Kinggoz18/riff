@@ -635,10 +635,11 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     if (craft && !payload.mode && !payload.baseShots?.length && project.world.memory) {
       const memoryNow = project.world.memory;
       const people = memoryNow.cast.filter((item) => item.kind !== "product" && item.references.length > 0 && !item.missing).slice(0, CAST_LOOK_MAX);
-      const pngs: string[] = [], looked: typeof people = [];
       // Looked at side by side, so each is told by what sets them apart from the others; again only when one of the pictures is new.
-      if (people.some((item) => item.seen?.of !== item.references[0]!.source.id)) try {
+      // A look that fails is tried once more, on the same paid call where one was sent; after that they are told apart by the words alone.
+      for (let tries = 0; tries < 2 && people.some((item) => memoryNow.cast.find((row) => row.id === item.id)?.seen?.of !== item.references[0]!.source.id); tries += 1) try {
         await mkdir(tmp, { recursive: true });
+        const pngs: string[] = [], looked: typeof people = [];
         for (const [n, item] of people.entries()) {
           const asset = await pictureAsset(deps.repository, job.ownerId, item.references[0]!.source);
           const original = join(tmp, `cast-${n}-original`), png = join(tmp, `cast-${n}.png`);
@@ -647,21 +648,21 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
           if (await extractPoster(original, png)) { pngs.push(png); looked.push(item); }
         }
         const room = deps.settings.getBudget().perJobCalls - await deps.ledger.openCount({ jobId: job.id, kind: "call" }) - 3;
-        if (looked.length && room > 0) {
-          const ids = looked.map((item) => item.references[0]!.source.id);
-          const { text } = await describeVision({
-            jobId: job.id, ownerId: job.ownerId, projectId: payload.projectId, role: "describe", prompt: CAST_SEEN_PROMPT, framePaths: pngs, frameLabels: looked.map((_item, n) => `Character ${n + 1}`), referenceUrls: [],
-            timeoutMs: Math.min(job.timeoutMs, PLAN_PAID_TIMEOUT_MS), startedAt, queue: deps.queue, settings: deps.settings, secrets: deps.secrets, storage: deps.storage, usage: deps.usage,
-            ledger: deps.ledger, log: deps.log, clock: deps.clock, heartbeat: beat, sleep: deps.sleep ?? sleep, progressLabel: "Planning", checkpointKey: `cast-${ids[0]!.toLowerCase()}`, clientFor: deps.clientFor,
-          }, signal);
-          const seen = new Map(parseSeen(text, ids).flatMap((row, n) => (row ? [[looked[n]!.id, row] as const] : [])));
-          if (seen.size) {
-            project.world = { ...project.world, memory: { ...memoryNow, revision: memoryNow.revision + 1, cast: memoryNow.cast.map((item) => (seen.has(item.id) ? { ...item, seen: seen.get(item.id)! } : item)) } };
-            await deps.repository.saveProject({ ...project, updatedAt: iso(deps.clock.now()) });
-          }
+        if (!looked.length || room <= 0) break;
+        const ids = looked.map((item) => item.references[0]!.source.id);
+        const { text } = await describeVision({
+          jobId: job.id, ownerId: job.ownerId, projectId: payload.projectId, role: "describe", prompt: CAST_SEEN_PROMPT, framePaths: pngs, frameLabels: looked.map((_item, n) => `Character ${n + 1}`), referenceUrls: [],
+          timeoutMs: Math.min(job.timeoutMs, PLAN_PAID_TIMEOUT_MS), startedAt, queue: deps.queue, settings: deps.settings, secrets: deps.secrets, storage: deps.storage, usage: deps.usage,
+          ledger: deps.ledger, log: deps.log, clock: deps.clock, heartbeat: beat, sleep: deps.sleep ?? sleep, progressLabel: "Planning", checkpointKey: `cast-${ids[0]!.toLowerCase()}`, clientFor: deps.clientFor,
+        }, signal);
+        const seen = new Map(parseSeen(text, ids).flatMap((row, n) => (row ? [[looked[n]!.id, row] as const] : [])));
+        if (seen.size) {
+          project.world = { ...project.world, memory: { ...memoryNow, revision: memoryNow.revision + 1, cast: memoryNow.cast.map((item) => (seen.has(item.id) ? { ...item, seen: seen.get(item.id)! } : item)) } };
+          await deps.repository.saveProject({ ...project, updatedAt: iso(deps.clock.now()) });
         }
+        break;
       } catch (error) {
-        // Pictures that cannot be read are not a failed plan: the people are told apart by the words alone.
+        // Pictures that cannot be read are not a failed plan.
         if (signal.aborted || (error instanceof RiffError && error.code === "cancelled")) throw CANCELLED();
       } finally { await removeDir(tmp); }
       const shown = seenLine(project.world.memory!.cast);
