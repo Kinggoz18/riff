@@ -160,10 +160,11 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
   // Recast follows its own model's lengths, source and output alike (`recastLengthLimits`). Other video follows each model's
   // documented lengths, checked where the job is made.
   const durationSec = (recastEstimate && source && source.ownerId === env.ownerId && source.durationSec) || frozen?.durationSec || query.durationSec;
-  const recastOn = recastEstimate ? (frozen && "faceModel" in frozen ? frozen.faceModel : null) ?? recastPick({ setting: env.settings.getRecast().videoModel, quality: query.kind === "recast-hd" ? "final" : "draft" }) : null;
+  const recastSetting = env.settings.getRecast().videoModel, recastQuality = query.kind === "recast-hd" ? "final" as const : "draft" as const;
+  const recastStarted = recastEstimate && frozen && "faceModel" in frozen ? frozen.faceModel ?? null : null;
   // Only a length that is known is checked: a price asked before any clip is chosen has none.
-  if (recastOn && ((source && source.ownerId === env.ownerId) || frozen)) {
-    const limits = await recastSourceLimits({ settings: env.settings, secrets: env.secrets, pick: recastOn });
+  if (recastEstimate && ((source && source.ownerId === env.ownerId) || frozen)) {
+    const limits = await recastSourceLimits({ settings: env.settings, secrets: env.secrets, pick: recastStarted ?? recastPick({ setting: recastSetting, quality: recastQuality }) });
     const issue = recastLengthIssue(durationSec, limits);
     if (issue) throw invalidInput(issue.message, issue.kind === "short" ? issue.hint : RECAST_TRIM_IN_EDITOR_HINT);
   }
@@ -187,8 +188,11 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     hash.update(new TextEncoder().encode(JSON.stringify([review.provider, review.model, review.version, review.durationSec, review.aspectRatio, review.resolution, estimate.oneTake, estimate.upTo, estimate.lines, estimate.unknownReasons])));
     return { ...estimate, reviewKey: hash.digestHex(), review: { output: review.output, model: review.model, durationSec: review.durationSec, aspectRatio: review.aspectRatio, resolution: review.resolution, faceNote: review.faceNote ?? layoutNote, settingsNote: review.settingsNote } };
   }
-  const resolution = frozen?.resolution && frozen.resolution !== "model default" ? frozen.resolution
-    : (recastOn ? await recastResolution({ settings: env.settings, secrets: env.secrets, pick: recastOn, quality: role === "videoFinal" ? "final" : "draft" }) : null) ?? (role === "videoFinal" ? "1080p" : "480p");
+  // A take is priced at its own size. HD made from a draft is not that draft: it is made at the size its model makes HD.
+  const own = query.kind === "recast-hd" && frozen?.quality !== "final" ? undefined : frozen?.resolution;
+  const resolution = own && own !== "model default" ? own
+    : (recastEstimate ? await recastResolution({ settings: env.settings, secrets: env.secrets, pick: recastPick({ setting: recastSetting, started: recastStarted, quality: recastQuality }), quality: recastQuality }) : null)
+      ?? (role === "videoFinal" ? "1080p" : "480p");
   const checkpoint = (owned?.checkpoint as { videoPieces?: { pieces: Record<string, { checked?: boolean; paid?: { charged?: boolean }; retryMode?: string }> } } | null)?.videoPieces;
   let pieceCalls: EstimateJob["pieceCalls"];
   if (redo && planned.piecePlan) {

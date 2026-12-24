@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ONLINE, picksForTier } from "@riff/core";
+import { emptyRecastPayload, ONLINE, picksForTier } from "@riff/core";
 import { openLocal } from "../runtime.js";
 import { quoteJob, type JobQuoteQuery } from "./quote-job.js";
 import { writeRatesCache } from "./rates-cache.js";
@@ -28,6 +28,15 @@ describe("a price before a job runs", () => {
     s.settings.set("recast", { videoModel: "fal-one-step" });
     expect((await quote({ kind: "recast", durationSec: 6 })).find((line) => line.label === "Draft")).toMatchObject({ microUsd: 510_000 });
     expect((await quote({ kind: "recast-hd", durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 });
+    s.db.close();
+  });
+
+  it("is asked of the HD of a finished recast at its HD size, not at the size of the draft it is made from", async () => {
+    const { s, dataDir, quote } = setup();
+    writeRatesCache(dataDir, { "minimax/h3-max/recast": { model: "minimax/h3-max/recast", unit: "second", microUsd: 170_000, tariffs: { usd_per_second_768p: "0.085", usd_per_second_1080p: "0.17" } } });
+    s.settings.set("recast", { videoModel: "fal-one-step" });
+    const draft = await s.jobQueue.enqueue({ ownerId: "local", kind: "recast", payload: { ...emptyRecastPayload(), quality: "draft", durationSec: 6, resolution: "768p", faceModel: { provider: "fal", id: "minimax/h3-max/recast", version: null } } });
+    expect((await quote({ kind: "recast-hd", jobId: draft.id, durationSec: 6 })).find((line) => line.label === "HD")).toMatchObject({ microUsd: 1_020_000 });
     s.db.close();
   });
 
