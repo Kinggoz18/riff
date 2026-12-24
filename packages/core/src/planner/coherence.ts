@@ -285,9 +285,9 @@ const secondsOf = (word: string) => NUMBER_WORDS[word.toLowerCase()] ?? Number(w
 /** The longest time a shot's words say something lasts, or 0. */
 const saidLength = (text: string) => Math.max(0, ...[...text.matchAll(LASTS)].map((m) => secondsOf(m[2]!)));
 
-/** How long a shot must be for its lines, at a length the model makes; never more than the model's longest. */
+/** How long a shot must be for its lines, at a length the model makes; never more than the model's longest. A run of angles is timed with its lines in it (`timedAngles`). */
 function lineLength(shot: PlannedShot, ctx: CoherenceContext): number {
-  const need = speechSeconds(shot.dialogue ?? []);
+  const need = shot.angles?.length ? 0 : speechSeconds(shot.dialogue ?? []);
   if (!need) return 0;
   // A line longer than the longest clip is split across shots later; this shot can only be as long as the model allows.
   return ctx.limits ? fitDurationToModel(need, ctx.limits) : need;
@@ -311,8 +311,11 @@ export function shotIncoherence(shots: readonly PlannedShot[], ctx: CoherenceCon
     const flag = (invariant: InvariantId, problem: string) => { out.push({ shot: n, invariant, problem }); };
     const words = allWords(shot);
 
+    // A run cut between angles has a camera and a size in each of them, and none of its own.
+    const run = Boolean(shot.angles?.length);
     const camera = oneCamera(shot);
-    if ((shot.cameraPreset ?? null) !== camera.cameraPreset) flag("camera", `The pick is ${shot.cameraPreset ?? "empty"} but the words ask for ${camera.still ? "a still camera" : `"${camera.cameraMotion}"`}.`);
+    if (run) { /* its angles say it */ }
+    else if ((shot.cameraPreset ?? null) !== camera.cameraPreset) flag("camera", `The pick is ${shot.cameraPreset ?? "empty"} but the words ask for ${camera.still ? "a still camera" : `"${camera.cameraMotion}"`}.`);
     else if (camera.still !== !fieldMoves(shot)) flag("camera", "The camera words and the pick disagree about whether the camera moves.");
     else if (!camera.still && SAYS_STILL.test(words)) flag("camera", "The words say the camera is still and that it moves.");
 
@@ -344,10 +347,11 @@ export function shotIncoherence(shots: readonly PlannedShot[], ctx: CoherenceCon
     }
 
     const size = oneSize(shot);
-    if ((size.shotType ?? null) !== (shot.shotType ?? null)) flag("size", `The words open as a ${size.shotType} shot but the size is ${shot.shotType ?? "empty"}.`);
+    if (run) { /* its angles say it */ }
+    else if ((size.shotType ?? null) !== (shot.shotType ?? null)) flag("size", `The words open as a ${size.shotType} shot but the size is ${shot.shotType ?? "empty"}.`);
     else if ((size.framing ?? null) !== (shot.framing ?? null)) flag("size", `The framing (${shot.framing ?? "empty"}) is not the shot's size (${shot.shotType}).`);
 
-    const misfit = recipeMisfit(shot);
+    const misfit = run ? null : recipeMisfit(shot);
     if (misfit) flag("recipe", misfit);
 
     if (contacts(shot.endState ?? "") > Math.max(1, contacts(actionWords(shot)))) flag("end", "The end state has more contact than the motion.");
@@ -398,15 +402,17 @@ export function coherentShots<T extends PlannedShot>(shots: readonly T[], ctx: C
       if (added.length) done("cast", `Added ${added.join(" and ")} to the cast: the words show them.`);
     }
 
+    const run = Boolean(shot.angles?.length);
     const size = oneSize(shot);
-    if ((size.shotType ?? null) !== (shot.shotType ?? null) || (size.framing ?? null) !== (shot.framing ?? null)) {
+    if (!run && ((size.shotType ?? null) !== (shot.shotType ?? null) || (size.framing ?? null) !== (shot.framing ?? null))) {
       if (size.shotType) shot.shotType = size.shotType; else delete shot.shotType;
       if (size.framing) shot.framing = size.framing; else delete shot.framing;
       done("size", `Set the size to ${size.shotType ?? "none"}, as the words say.`);
     }
 
     const camera = oneCamera(shot);
-    if ((shot.cameraPreset ?? null) !== camera.cameraPreset || camera.still !== !fieldMoves(shot) || (!camera.still && SAYS_STILL.test(allWords(shot)))) {
+    if (run) { /* each angle has its own camera */ }
+    else if ((shot.cameraPreset ?? null) !== camera.cameraPreset || camera.still !== !fieldMoves(shot) || (!camera.still && SAYS_STILL.test(allWords(shot)))) {
       shot.cameraPreset = camera.cameraPreset;
       shot.cameraMotion = camera.cameraMotion;
       // A shot that moves does not also say "camera still" (a script's own words are left as written).
@@ -414,7 +420,7 @@ export function coherentShots<T extends PlannedShot>(shots: readonly T[], ctx: C
       done("camera", camera.still ? "Made the camera still, as the words say." : `Made the camera one move: ${camera.cameraMotion}.`);
     } else if (!shot.cameraMotion?.trim()) shot.cameraMotion = camera.cameraMotion;
 
-    const misfit = recipeMisfit(shot);
+    const misfit = run ? null : recipeMisfit(shot);
     if (misfit) { delete shot.recipe; done("recipe", `Took the recipe off: ${misfit.charAt(0).toLowerCase()}${misfit.slice(1)}`); }
 
     if (shot.endState && contacts(shot.endState) > Math.max(1, contacts(actionWords(shot)))) {

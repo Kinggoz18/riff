@@ -1,8 +1,9 @@
 import { recipeMenu } from "../blocking/recipes/index.js";
 import { blockOrderLine, planningHint, playbookFor } from "../harness/profiles/index.js";
 import { SHOT_TYPES } from "../harness/spec.js";
-import { styleCameras, styleProfile } from "../styles/profile.js";
+import { styleCameras, styleInAction, styleProfile } from "../styles/profile.js";
 import { BEAT_SEC } from "./beats.js";
+import { craftFor, type Craft } from "./craft.js";
 import { directionLines, filmableFields } from "./direct.js";
 import { lengthLine, scriptLengthLine, trackLength } from "./film-length.js";
 import { fitDurationToModel } from "./fit.js";
@@ -44,6 +45,29 @@ export const SHOT_MAKING = `HOW A SHOT IS MADE
 So a shot is one setup: one place, one camera position, one thing to watch. Its first and last frames are the same view a few seconds apart. People may act in it, come into it or leave it. A shot that would open on a wide view of a fortress and end on three faces is two shots.`;
 
 const seconds = (n: number) => `${n} second${n === 1 ? "" : "s"}`;
+
+/** The same for a kind of film whose shots are runs of action (`GenreCraft`): what a shot is, how it is made and how long it is. */
+export function runMaking(craft: Craft): string {
+  const many = craft.angles > 1;
+  return `HOW A SHOT IS MADE
+1. A picture of the shot's first frame is drawn from openState and openPeople. It is the only picture the video model is given, so it is where the model learns what everyone looks like.
+2. A video model brings that picture to life as one clip of durationSec seconds${many ? ", and cuts inside it from one camera angle to the next, as the list in angles says and at the second each one starts" : ", seen from the one camera angle in angles"}. It is told only this shot's words. It never sees the story or any other shot.
+3. The clips play one after another, each on a hard cut.
+${many
+    ? `So a shot here is not one view. It is one run of action in one place, cut between several angles, the way a fight is edited: up to ${craft.angles} angles, each about ${craft.angleSec} seconds. A scene of up to about ${craft.runSec} seconds is one shot, and a longer one is two. Split a scene sooner only when the place changes or someone new arrives. The first angle has everyone in the shot in it, since it starts from the picture; a view of the place alone, or of one of them, is a later angle and never a shot of its own.`
+    : "So a shot here is one angle on one piece of the action. Keep it as short as the video model makes, and cut to the next from another side."}`;
+}
+
+/** What a film whose kind has a way of its own is shot by, or null for every other. */
+const craftOf = (ask: Pick<StoryboardAsk, "genre" | "stylePackId" | "limits">): Craft | null => craftFor({ genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId });
+
+/** How a run of action is built, from the kind's own record. The writer's words come first, whatever the source. */
+function buildingRuns(ask: StoryboardAsk, craft: Craft): string {
+  const open = ask.source === "idea"
+    ? "HOW TO BUILD THE FILM\n- Decide what the two sides want, what each exchange costs, and how it ends. Give each run of action its own shot."
+    : "HOW TO SHOOT IT\n- The words are the writer's and stay as they are. Everything they say happens, in their order, and nothing is added to the story. How it is fought and filmed is yours: find the moves, the hits and the damage inside their sentences.";
+  return [open, ...craft.building.map((rule) => `- ${rule}`)].join("\n");
+}
 
 /** How a story becomes shots. The same craft whatever the shots come from; an action's time is the style's own. */
 function building(ask: StoryboardAsk): string {
@@ -93,6 +117,8 @@ function modelLines(ask: StoryboardAsk): string[] {
   // A track sets the length. Otherwise the story does: as many shots as it needs, and none to fill time.
   out.push(limits?.targetSec
     ? `The film lasts about ${Math.round(limits.targetSec)} seconds, the length of its track: plan enough shots to fill it.`
+    : limits?.film && craftOf(ask)
+    ? `The film runs ${limits.film.seconds[0]} to ${limits.film.seconds[1]} seconds in all${limits.film.counted ? `, in exactly ${limits.film.shots[1]} shot${limits.film.shots[1] === 1 ? "" : "s"}` : ""}. That time is the limit: share it between the runs of action.`
     : limits?.film
     ? `${lengthLine(limits.film, pace).trim()} Never add a shot to fill time, and never pad a shot to make the film longer.`
     : "Plan as many shots as the story needs and no more: never add a shot to fill time, and never pad a shot to make the film longer.");
@@ -103,7 +129,8 @@ function modelLines(ask: StoryboardAsk): string[] {
 
 /** What suits this film: its kind, its genre, its style, and what comes out well on screen. */
 function film(ask: StoryboardAsk): string {
-  const style = styleProfile(ask.stylePackId);
+  const craft = craftOf(ask);
+  const style = styleInAction(ask.stylePackId, craft !== null);
   const idea = ask.source === "idea";
   const format = planTemplate(ask.format);
   // A genre the person chose shapes the camera, sizes, mood and light of any film, a script's included. Left open, it is the
@@ -111,11 +138,11 @@ function film(ask: StoryboardAsk): string {
   const genre = genreOf(ask.genre) || (idea && format?.story !== false) ? genreLine(ask.genre) : "";
   return [
     "THIS FILM",
-    ...(format ? [`- ${formatRulesFor(format, style.medium === "live", !idea)}`] : []),
-    ...(style.staging ? [`- ${style.staging}${idea ? " Where a genre's habits and this style disagree, the style wins." : ""}`] : []),
+    ...(format ? [`- ${formatRulesFor(format, style.medium === "live", !idea)}${craft ? " Where that and how a shot is made here disagree, how a shot is made wins." : ""}`] : []),
+    ...(style.staging ? [`- ${style.staging}${idea && !craft ? " Where a genre's habits and this style disagree, the style wins." : ""}`] : []),
     ...modelLines(ask).map((line) => `- ${line}`),
     ...(idea ? [`- ${shapeRule(ask)}`] : []),
-    ...(idea ? directionLines({ format: ask.format, stylePackId: ask.stylePackId }).map((line) => `- ${line}`) : [`- ${filmableFields(ask.stylePackId)}`]),
+    ...(idea ? directionLines({ format: ask.format, stylePackId: ask.stylePackId, craft }).map((line) => `- ${line}`) : [`- ${filmableFields(ask.stylePackId)}`]),
     ...[...(idea ? [speechRules(ask.format, ask.tone ?? null).trim()] : []), genre, ...(idea ? [SUBJECT_RULE] : []), OUTFIT_RULE].filter(Boolean).map((line) => `- ${line}`),
   ].join("\n");
 }
@@ -126,7 +153,8 @@ function film(ask: StoryboardAsk): string {
  * as the storyboard is, so none of them writes a film the shots cannot be.
  */
 export function filmFacts(style: PlanStyle, limits: PlanLimits | null): string[] {
-  const { medium, staging, beatSec } = styleProfile(style.stylePackId);
+  const craft = craftFor({ genre: style.genre, stylePackId: style.stylePackId, modelId: limits?.modelId });
+  const { medium, staging, beatSec } = styleInAction(style.stylePackId, craft !== null);
   const format = planTemplate(style.format);
   return [
     format ? formatRulesFor(format, medium === "live") : "",
@@ -134,6 +162,7 @@ export function filmFacts(style: PlanStyle, limits: PlanLimits | null): string[]
     limits?.targetSec ? `The film lasts about ${Math.round(limits.targetSec)} seconds, the length of its track.` : limits?.film ? lengthLine(limits.film, beatSec / BEAT_SEC).trim() : "",
     shapeRule(style),
     genreOf(style.genre) || format?.story !== false ? genreLine(style.genre) : "",
+    ...(craft?.building ?? []),
   ].filter(Boolean);
 }
 
@@ -147,15 +176,15 @@ export function momentsIn(style: PlanStyle, limits: PlanLimits | null): [number,
 }
 
 /** What a film's pictures are held to: its kind, its style and how it is directed. A script's own speakers speak, whatever its kind. */
-export function shownRules(style: PlanStyle, script: boolean, oneShot = false): string[] {
+export function shownRules(style: PlanStyle, script: boolean, oneShot = false, craft: Craft | null = null): string[] {
   const format = planTemplate(style.format);
-  const { staging, medium } = styleProfile(style.stylePackId);
-  return [format ? formatRulesFor(format, medium === "live", script) : "", staging, ...directionLines({ format: style.format, stylePackId: style.stylePackId }, oneShot)].filter(Boolean);
+  const { staging, medium } = styleInAction(style.stylePackId, craft !== null);
+  return [format ? formatRulesFor(format, medium === "live", script) : "", staging, ...(craft?.building ?? []), ...directionLines({ format: style.format, stylePackId: style.stylePackId, craft }, oneShot)].filter(Boolean);
 }
 
 /** What a finished plan is held to when it is read over: what its pictures are and, where its lines may change, how they sound. */
-export function filmRules(style: PlanStyle, lines: boolean): string[] {
-  return [...shownRules(style, !lines), lines ? speechRules(style.format, style.tone ?? null).trim() : ""].filter(Boolean);
+export function filmRules(style: PlanStyle, lines: boolean, craft: Craft | null = null): string[] {
+  return [...shownRules(style, !lines, false, craft), lines ? speechRules(style.format, style.tone ?? null).trim() : ""].filter(Boolean);
 }
 
 /** A size is only worth saying when it could bind: with room for pages, or for a paragraph on one action, a figure reads as a target. */
@@ -176,8 +205,20 @@ export const describedOrder = (modelId: string | null | undefined) => blockOrder
 /** How a shot says which of the writer's words it shows, by source. */
 const FROM_SHAPE = { idea: '"prompt":""', script: '"from":{"scene":1,"parts":[1]},"visual":""', text: '"start":1,"visual":""' } as const;
 
+const RUN_SHAPE = '"durationSec":12,"openState":"","openPeople":[""],"angles":[{"sec":1.5,"size":"","camera":"","action":"","says":""}],"cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
+/** What a run of action is asked for, field by field, in place of one view's size, camera move, actions and last frame. */
+function runFields(ask: StoryboardAsk, craft: Craft): string[] {
+  return [
+    `- openState${under(ask.fields.blocking, "state")}: the first frame, caught in the middle of the move the first angle begins with, and never a standing pose: where in the frame each one is, what every body is doing, and what flies or streams around them. Wide or medium, with everyone in the shot in it, whole, their faces seen.`,
+    "- openPeople: the names of everyone in the shot.",
+    `- angles: the run of action, in order${craft.angles > 1 ? `, at most ${craft.angles} of them` : ": exactly one"}. sec: how long it is on screen; together they fill durationSec. size: one of ${SHOT_TYPES.join(", ")}. camera: where it is and what it does (close to the ground, whipping right with him). action: what happens in it, in one or two sentences${under(ask.fields.beat, "line")}. says: a line spoken in it, word for word as it is in dialogue; leave it out where nobody speaks.`,
+    "- cast: the name of everyone in the shot, as the Cast list or characters write it; an empty array when nobody is.",
+  ];
+}
+
 function returns(ask: StoryboardAsk): string {
   const { fields } = ask;
+  const craft = craftOf(ask);
   const style = styleProfile(ask.stylePackId);
   const cameras = styleCameras(ask.stylePackId, ask.cameras);
   const order = describedOrder(ask.limits?.modelId);
@@ -188,7 +229,7 @@ function returns(ask: StoryboardAsk): string {
     : `- start: the number of the first part this shot covers; it covers every part up to the next shot's start. Never copy the words: the app puts them in.\n- visual${under(fields.visual, "state")}: one or two sentences a camera can film, in the present tense: who is seen, what they do and where. Turn thoughts, memories and feelings into what a face, a body or a place shows, using only what the parts say or clearly imply.`;
   return [
     "WHAT TO RETURN",
-    `JSON only, with nothing before or after it: {${FILM_SHAPE},"shots":[{${FROM_SHAPE[ask.source]},${SHOT_SHAPE}}]}. Leave out any part of a shot that does not apply.`,
+    `JSON only, with nothing before or after it: {${FILM_SHAPE},"shots":[{${FROM_SHAPE[ask.source]},${craft ? RUN_SHAPE : SHOT_SHAPE}}]}. Leave out any part of a shot that does not apply.`,
     "About the film:",
     ask.tell && ask.source === "idea"
       ? "- story: the story itself, written to be read, before you plan a shot of it: who wants what, what gets in the way, what it costs them and how it ends. As long as it takes to tell well, and no longer than the film can show. The shots then tell exactly this story."
@@ -201,6 +242,7 @@ function returns(ask: StoryboardAsk): string {
     `- things: every object, vehicle, building, machine or creature that the action turns on or that is seen in more than one ${ask.source === "idea" ? "shot" : "scene"}, and that is not one of the cast nor already in a cast member's look. name: the shortest name the ${ask.source === "idea" ? "shots" : "scenes"} call it by. look: one line a camera can see (size, shape, material, colour, what sets it apart from the cast and from the other things). Each picture is drawn on its own, so this line is all that keeps it the same from shot to shot.`,
     "About each shot:",
     words,
+    ...(craft ? runFields(ask, craft) : [
     `- shotType: one of ${SHOT_TYPES.join(", ")}. viewpoint: where the camera looks from, such as eye level or low angle.`,
     `- cameraPreset: one of ${cameras.join(", ")}. cameraMotion: the same move in a few words, and say how long it lasts, or static. One simple move at most, and hardly any while someone speaks.`,
     `- openState${under(fields.blocking, "state")}: the first frame, before anything has happened: the place, who is in it, where each one is (never two people on one spot), which way they face and their starting pose.`,
@@ -208,10 +250,12 @@ function returns(ask: StoryboardAsk): string {
     `- beats${under(fields.beat, "line").replace("(under", "(each under")}: what happens, in the order it happens, one subject doing one thing in each. This is all the movement the clip plays. Each takes about ${seconds(style.beatSec)}, so a 5-second shot holds ${Math.max(1, Math.floor(5 / style.beatSec))} at most: things that happen at once are one beat, and small extras (a flickering light, a glance) stay out.`,
     `- endState${under(fields.blocking, "state")}: the last frame, in the same view as the first: where everyone and everything has ended up.`,
     "- cast: the name of everyone in the shot, as the Cast list or characters write it; an empty array when nobody is.",
+    ]),
     ...(ask.source === "idea" ? ['- dialogue: each spoken line exactly as it is said, and in delivery how the whole line is said (its energy, its pace, at most one pause), never quoting a word of it. Lines sound said, not written.'] : ["- dialogue: only for a spoken line in the parts this shot shows, word for word, with how it is said in delivery."]),
     `- sound${under(fields.sound, "line")}: what is heard besides speech, such as rain on glass.`,
     "- purpose: why the shot is in the film, in a few words. Leave out a shot that has none.",
-    `Picks the app shows beside a shot, only where one fits: mood (${MOOD_IDS}); lighting (${LIGHTING_IDS})${style.lensLooks ? `; lens (${PLANNER_LENSES.join(", ")})` : ""}; recipe, a staged move (${recipeMenu(style.cameras)}). When the person gives a Scenes list, also scene and place, by its names.`,
+    craft ? `Picks the app shows beside a shot, only where one fits: mood (${MOOD_IDS}); lighting (${LIGHTING_IDS}). When the person gives a Scenes list, also scene and place, by its names.`
+    : `Picks the app shows beside a shot, only where one fits: mood (${MOOD_IDS}); lighting (${LIGHTING_IDS})${style.lensLooks ? `; lens (${PLANNER_LENSES.join(", ")})` : ""}; recipe, a staged move (${recipeMenu(style.cameras)}). When the person gives a Scenes list, also scene and place, by its names.`,
   ].join("\n");
 }
 
@@ -233,8 +277,25 @@ function example(ask: StoryboardAsk): string {
   return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it.\n"shots":${JSON.stringify(shots)}`;
 }
 
+/** The same for a film of runs: one shot that opens in the middle of a move, cuts on the hits and throws a line over the action. */
+function runExample(ask: StoryboardAsk, craft: Craft): string {
+  const from = ask.source === "idea" ? { prompt: "On the wet rooftop Ines fights her way past the guard dog-robot to the crane, and is thrown through the greenhouse for it." } : ask.source === "script" ? { from: { scene: 1, parts: [1, 2, 3, 4] } } : { start: 1, visual: "Ines fights the guard dog-robot across the wet rooftop and is thrown through the greenhouse." };
+  const angles = [
+    { sec: 1.4, size: "wide", camera: "low on the wet roof, whipping left with her", action: "Ines is already sprinting; the dog-robot bursts through the vent behind her in a spray of sheet metal" },
+    { sec: 0.8, size: "extreme-close", camera: "snapping in", action: "The robot's red lens narrows, her yellow raincoat running in it" },
+    { sec: 1.6, size: "medium", camera: "racing sideways with them", action: "It leaps; she drops under it on her knees, water sheeting up, and rams the wrench into its belly as it passes over", says: "Sit." },
+    { sec: 1, size: "close", camera: "shaking with the hit", action: "The wrench tears a row of plates loose; sparks pour over her yellow sleeve" },
+    { sec: 1.7, size: "extreme-wide", camera: "flying back with her", action: "Its tail catches her in the side and she is thrown the length of the roof, straight through the greenhouse, glass bursting out over the street" },
+  ];
+  const shown = craft.angles > 1 ? angles.slice(0, craft.angles) : angles.slice(0, 1);
+  const shot = { ...from, durationSec: Math.max(ask.limits?.min ?? 1, Math.ceil(shown.reduce((sum, angle) => sum + angle.sec, 0))), openState: "Ines frame-right in mid-sprint toward the camera, yellow raincoat flying, one foot off the wet roof; behind her at frame-left the dog-robot is half out of a bursting vent, metal sheets in the air.", openPeople: ["Ines"], angles: shown, cast: ["Ines"], ...(craft.angles > 2 ? { dialogue: [{ who: "Ines", line: "Sit.", delivery: "through her teeth, out of breath" }] } : {}), sound: "boots slapping water, tearing metal, glass bursting", cut: "hard", purpose: "The way out costs her" };
+  return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it.\n"shots":${JSON.stringify([shot])}`;
+}
+
 /** Everything the planner is told before the film's own words. */
 export function storyboardSystem(ask: StoryboardAsk): string {
+  const craft = craftOf(ask);
+  if (craft) return [ROLE, runMaking(craft), buildingRuns(ask, craft), film(ask), returns(ask), runExample(ask, craft)].join("\n\n");
   return [ROLE, SHOT_MAKING, building(ask), film(ask), returns(ask), example(ask)].join("\n\n");
 }
 

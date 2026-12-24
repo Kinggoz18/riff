@@ -10,7 +10,8 @@ import type { PlannedShot } from "./parse.js";
 import { ownOutfitSaid } from "./outfit.js";
 import { samePerson } from "./people.js";
 import { sidesAgainst } from "./spatial.js";
-import { describedLine, describedOrder, SHOT_MAKING } from "./storyboard.js";
+import type { Craft } from "./craft.js";
+import { describedLine, describedOrder, runMaking, SHOT_MAKING } from "./storyboard.js";
 import { plainHyphens } from "./words.js";
 
 /**
@@ -38,14 +39,15 @@ export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): st
   const camera = cameraStays(shot.cameraPresetId, spec?.camera?.motion) ? "still" : spec?.camera?.motion?.trim() || CAMERA_PRESETS.find((row) => row.id === shot.cameraPresetId)?.phrase || "still";
   const comingIn = (spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label);
   const said = (spec?.sound?.dialogue ?? []).map((row) => `${row.who}: "${row.line}"`);
+  const run = spec?.angles?.length ?? 0;
   const [opens, acts, blocking, ends] = ["Opens with", "Motion", "Blocking", "Ends with"].map((label) => part(shot.prompt, label)) as [string, string, string, string];
   return [
-    size ? `Size: ${size}${view ? `, ${view}` : ""}` : "",
-    `Length: ${shot.durationSec} second${shot.durationSec === 1 ? "" : "s"}, time for ${holds} action${holds === 1 ? "" : "s"}`,
-    `Camera: ${camera}`,
+    size && !run ? `Size: ${size}${view ? `, ${view}` : ""}` : "",
+    run ? `Length: ${shot.durationSec} second${shot.durationSec === 1 ? "" : "s"}, a run of action in ${run} angle${run === 1 ? "" : "s"}` : `Length: ${shot.durationSec} second${shot.durationSec === 1 ? "" : "s"}, time for ${holds} action${holds === 1 ? "" : "s"}`,
+    run ? "" : `Camera: ${camera}`,
     opens ? `First frame: ${opens}` : "",
     comingIn.length ? `Not there yet in the first frame, and comes in during the shot: ${comingIn.join(", ")}` : "",
-    acts ? `What happens, in order: ${acts}` : "",
+    acts ? `${run ? "Its angles, in order, each with its own camera" : "What happens, in order"}: ${acts}` : "",
     blocking ? `Where everyone stands: ${blocking}` : "",
     ends ? `Last frame: ${ends}` : "",
     ownOutfitSaid(shot.prompt)?.line ?? "",
@@ -57,18 +59,20 @@ export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): st
 }
 
 /** What Improve is told for a shot of a storyboard, before the shot's own words. */
-export function improveShotSystem(opts: { /** What the film's pictures are held to (`shownRules`). */ film: readonly string[]; facts: readonly string[]; /** Who and what is in the shot, and its place. */ context?: string; modelId: string | null; maxChars?: number | null }): string {
+export function improveShotSystem(opts: { /** What the film's pictures are held to (`shownRules`). */ film: readonly string[]; facts: readonly string[]; /** Who and what is in the shot, and its place. */ context?: string; modelId: string | null; maxChars?: number | null; /** How a kind with a way of its own is shot, when this shot is a run of its action. */ craft?: Craft | null }): string {
   const limit = typeof opts.maxChars === "number" && opts.maxChars > 0 ? ` Keep it under ${opts.maxChars} characters.` : "";
   return [
     IMPROVE_SHOT_OPENING,
-    SHOT_MAKING,
+    opts.craft ? runMaking(opts.craft) : SHOT_MAKING,
     ...(opts.film.length ? [`THIS FILM\n${opts.film.map((rule) => `- ${rule}`).join("\n")}`] : []),
     `THIS SHOT, as the storyboard has it. All of it stays as it is and is sent beside your words, so agree with it and do not repeat it.\n${opts.facts.map((fact) => `- ${fact}`).join("\n")}`,
     ...(opts.context?.trim() ? [`WHO AND WHAT IS IN IT. The app adds this after your words too: use the names, and do not write these looks out again.\n${opts.context.trim()}`] : []),
     [
       "WHAT TO RETURN",
       'JSON only, with nothing before or after it: {"prompt":""}.',
-      `- prompt: ${describedLine(describedOrder(opts.modelId))}${limit}`,
+      opts.craft
+        ? `- prompt: the whole run in one to three sentences: who drives at whom, what it does to them and to the place, and where. The angles are written beside it and stay as they are. Everybody in it is in motion, and nobody stands or poses.${limit}`
+        : `- prompt: ${describedLine(describedOrder(opts.modelId))}${limit}`,
       "- Make it clearer and easier to picture: the thing worth looking at first, plain and exact words, and what sets this place, this light and this moment apart. Say the same thing happening to the same people in the same places. Add no person, action, camera move or cut, and no brand, artist or words to be read.",
       "- Anything already in quotation marks stays word for word and where it is. What is said has a voice of its own: never write a spoken line into the words, only what is seen while it is said.",
       "- If the words already do all of this, return them unchanged.",
@@ -85,6 +89,7 @@ function asPlanned(shot: ImprovableShot, words: string, people: readonly string[
     ...(size ? { shotType: size } : {}), ...(shot.framing ? { framing: shot.framing } : {}), ...(spec?.camera?.viewpoint ? { viewpoint: spec.camera.viewpoint } : {}),
     ...text("openState", "Opens with"), ...text("motion", "Motion"), ...text("blocking", "Blocking"), ...text("endState", "Ends with"),
     ...(spec?.sound?.dialogue?.length ? { dialogue: spec.sound.dialogue } : {}),
+    ...(spec?.angles?.length ? { angles: spec.angles, beats: spec.angles.map((angle) => angle.action) } : {}),
   };
 }
 

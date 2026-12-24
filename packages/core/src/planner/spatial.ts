@@ -42,7 +42,8 @@ export const placeOfShot = (shot: PlannedShot) => (shot.location ?? shot.scene ?
 
 /** Every piece of a shot that says where people are, all of it sent. A script's filmable line sits inside its prompt already. */
 type SpatialField = WordPiece;
-const spatialPieces = (shot: PlannedShot): SpatialField[] => wordPieces(shot).filter((piece) => piece !== "visual");
+/** In a shot cut between angles people pass and are thrown past each other, so only its first frame says where they stand. */
+const spatialPieces = (shot: PlannedShot): SpatialField[] => (shot.angles?.length ? ["openState"] : wordPieces(shot).filter((piece) => piece !== "visual"));
 /** The pieces that say where people start, before anything moves them. */
 const START: readonly SpatialField[] = ["prompt", "blocking", "openState"];
 const WIDE_TYPES = new Set(["wide", "extreme-wide"]);

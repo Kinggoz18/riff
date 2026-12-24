@@ -2,11 +2,13 @@ import { samePerson } from "./people.js";
 import { actionWords, inPlainMarks } from "./words.js";
 import { CAMERA_WORDS_MAX, clipText, NAME_MAX } from "./clip.js";
 import { LOOK_DEVICE_RULE, lookWithoutDevice, plannedLook } from "./filmed-by.js";
-import { FRAMING_TO_TYPE, SHOT_TYPES } from "../harness/spec.js";
+import { FRAMING_TO_TYPE, parseAngles, SHOT_TYPES, type ShotAngle } from "../harness/spec.js";
+import { withLinesPlaced } from "./angles.js";
+import type { Craft } from "./craft.js";
 import type { PlannedShot } from "./parse.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
 import { PLAN_FIELD_FLOORS } from "./room.js";
-import { briefBlock, hasBlock, SHOT_MAKING } from "./storyboard.js";
+import { briefBlock, hasBlock, runMaking, SHOT_MAKING } from "./storyboard.js";
 import { parseLookBible, parsePlaces, parseProps, type LookBible, type PlaceBible, type ProjectMemory, type PropItem } from "../harness/memory.js";
 
 /**
@@ -58,7 +60,7 @@ function firstObject(text: string): Record<string, unknown> | null {
 const str = (v: unknown, max: number) => (typeof v === "string" ? clipText(v.replace(/\s+/g, " "), max) : "");
 
 /** What a step before the storyboard knows of its film: what it is held to (`filmFacts`), and what it already has. */
-export type StepFilm = { facts?: readonly string[]; has?: readonly string[]; /** Its style sets how a picture is finished, so its look is only colours and light. */ drawn?: boolean };
+export type StepFilm = { facts?: readonly string[]; has?: readonly string[]; /** Its style sets how a picture is finished, so its look is only colours and light. */ drawn?: boolean; /** Its shots are runs of action cut between angles, each holding several beats. */ runs?: boolean };
 const filmBlocks = (brief: string, film: StepFilm) =>
   [...(film.facts?.length ? [`THIS FILM\n${film.facts.map((fact) => `- ${fact}`).join("\n")}`] : []), ...hasBlock(film.has ?? []), briefBlock(brief)].join("\n\n");
 
@@ -84,7 +86,7 @@ export function parseTreatment(text: string): Treatment | null {
 
 /** `moments` is how many the film has room to show (`momentsIn`). */
 export function beatsPrompt(brief: string, t: Treatment, film: StepFilm = {}, moments: readonly [number, number] | null = null): string {
-  const room = moments ? ` Most beats get one shot of their own, so a film of this length has room for ${moments[0] === moments[1] ? moments[1] : `${moments[0]} to ${moments[1]}`} of them: choose the ones it cannot do without.` : "";
+  const room = moments ? ` ${film.runs ? "Its shots are runs of action that hold several beats each, and" : "Most beats get one shot of their own, so"} a film of this length has room for ${moments[0] === moments[1] ? moments[1] : `${moments[0]} to ${moments[1]}`} of them: choose the ones it cannot do without.` : "";
   return `Break this treatment into beats: the moments, in order, that the audience must see or hear. A beat is one thing that happens and can be filmed, not a mood or a summary. Each beat belongs to one scene.${room} ${NOTES_FIRST}
 JSON: {"beats":[{"scene":"","beat":"","feeling":""}]}
 Example: {"beats":[{"scene":"Depot","beat":"The ring box is handed over with a time scrawled on it","feeling":"pressure"},{"scene":"The ride","beat":"First drops hit her visor as she swerves through traffic","feeling":"urgency"}]}
@@ -104,12 +106,12 @@ export function parseBeats(text: string): Beat[] | null {
 }
 
 /** What the shots pass is told on top of the planner's own rules: the treatment, the beats, and how to cover each scene. */
-export function shotsContext(t: Treatment, beats: readonly Beat[]): string {
+export function shotsContext(t: Treatment, beats: readonly Beat[], runs = false): string {
   return [
     `Treatment: ${t.treatment}`,
     t.tone ? `Tone: ${t.tone}` : "",
     `Beats, in order (the feeling in brackets is for the audience: show it by what happens, never name it in a shot):\n${beats.map((b, i) => `${i + 1}. [${b.scene}] ${b.beat}${b.feeling ? ` (${b.feeling})` : ""}`).join("\n")}`,
-    "The film shows every beat, in this order, inside its time. A beat that needs two views is two shots; beats that read in one view share a shot. The treatment and the beats say what happens: how it is shot is yours, by everything said above.",
+    `The film shows every beat, in this order, inside its time. ${runs ? "Beats that follow one another in one place are one run of action, with an angle or two to each." : "A beat that needs two views is two shots; beats that read in one view share a shot."} The treatment and the beats say what happens: how it is shot is yours, by everything said above.`,
   ].filter(Boolean).join("\n");
 }
 
@@ -137,6 +139,8 @@ export function planLints(shots: readonly PlannedShot[]): PlanLint[] {
     const n = i + 1;
     const place = (shot.location ?? shot.scene ?? shot.place ?? "").toLowerCase();
     const prev = shots[i - 1];
+    // A run of action holds many sizes, sides and speakers: none of the checks of a single view is about it.
+    if (shot.angles?.length) return;
     if (prev && shot.cut === "hard" && shot.shotType && shot.shotType === prev.shotType && (shot.viewpoint ?? "") === (prev.viewpoint ?? "") && (prev.location ?? prev.scene ?? prev.place ?? "").toLowerCase() === place) {
       out.push({ shot: n, problem: `Same size and angle as shot ${i} in the same place, so the cut reads as a jump.` });
     }
@@ -160,10 +164,10 @@ export function planLints(shots: readonly PlannedShot[]): PlanLint[] {
 }
 
 /** The fields a review may change, by shot number. */
-export type PlanEdit = { shot: number; prompt?: string; shotType?: string; cameraMotion?: string; viewpoint?: string; motion?: string; blocking?: string; endState?: string; /** Riff's own fields, set for a script too. */ beats?: string[]; openState?: string; durationSec?: number; /** Every spoken line of the shot, in order, with a rewrite of one that sounded written. */ lines?: Array<{ who: string; line: string; delivery?: string }>; purpose?: string };
+export type PlanEdit = { shot: number; prompt?: string; shotType?: string; cameraMotion?: string; viewpoint?: string; motion?: string; blocking?: string; endState?: string; /** Riff's own fields, set for a script too. */ beats?: string[]; /** Every angle of a run of action, in order. */ angles?: ShotAngle[]; openState?: string; durationSec?: number; /** Every spoken line of the shot, in order, with a rewrite of one that sounded written. */ lines?: Array<{ who: string; line: string; delivery?: string }>; purpose?: string };
 
 /** What the review is asked to hold a plan to, on top of the editing rules. A script's words and timing are not its to change. */
-export type ReviewOpts = { /** What the plan was written to, a rule to a line (`filmRules`). */ rules?: readonly string[]; keepWords?: boolean; /** The plan has no shared place yet: the review may write one. */ needScene?: boolean; /** The person's brief, so the review can hold the plan to its tone. */ brief?: string; /** People in the shots whom nobody listed: the review may give each a look. */ newPeople?: readonly string[]; /** Where everyone stands, as Riff read it, for the review to hold the shots to or correct. */ layout?: string };
+export type ReviewOpts = { /** What the plan was written to, a rule to a line (`filmRules`). */ rules?: readonly string[]; keepWords?: boolean; /** The plan has no shared place yet: the review may write one. */ needScene?: boolean; /** The person's brief, so the review can hold the plan to its tone. */ brief?: string; /** People in the shots whom nobody listed: the review may give each a look. */ newPeople?: readonly string[]; /** Where everyone stands, as Riff read it, for the review to hold the shots to or correct. */ layout?: string; /** How a kind with a way of its own is shot (`craftFor`): its shots are read as runs of action. */ craft?: Craft | null };
 
 /** How the request for a review opens. A stand-in provider knows the request by it. */
 export const REVIEW_OPENING = "You are the editor of a short film, and its script supervisor.";
@@ -173,14 +177,17 @@ export const REVIEW_OPENING = "You are the editor of a short film, and its scrip
  * back edits by shot number. It is told how a shot is made in the planner's own words, so the two never disagree on what a shot is.
  */
 export function reviewPrompt(shots: readonly PlannedShot[], lints: readonly PlanLint[], room: { words: number | null; motion: number; blocking?: number }, opts: ReviewOpts = {}): string {
-  const list = shots.map((s, i) => `${i + 1}. ${JSON.stringify({ prompt: s.prompt, shotType: s.shotType, durationSec: s.durationSec, cast: s.cast, cameraMotion: s.cameraMotion, viewpoint: s.viewpoint, openState: s.openState, beats: s.beats, motion: s.motion, blocking: s.blocking, endState: s.endState, lines: s.dialogue?.map((d) => `${d.who}: ${d.line}`), location: s.location, cut: s.cut, purpose: s.purpose })}`).join("\n");
+  const { craft } = opts;
+  const list = shots.map((s, i) => `${i + 1}. ${JSON.stringify(s.angles?.length ? { prompt: s.prompt, durationSec: s.durationSec, cast: s.cast, openState: s.openState, angles: s.angles, lines: s.dialogue?.map((d) => `${d.who}: ${d.line}`), location: s.location, cut: s.cut, purpose: s.purpose } : { prompt: s.prompt, shotType: s.shotType, durationSec: s.durationSec, cast: s.cast, cameraMotion: s.cameraMotion, viewpoint: s.viewpoint, openState: s.openState, beats: s.beats, motion: s.motion, blocking: s.blocking, endState: s.endState, lines: s.dialogue?.map((d) => `${d.who}: ${d.line}`), location: s.location, cut: s.cut, purpose: s.purpose })}`).join("\n");
   const found = lints.length ? `PROBLEMS ALREADY FOUND\n${lints.map((l) => `${l.shot ? `Shot ${l.shot}` : "The plan"}: ${l.problem}`).join("\n")}` : "The free checks found no problems.";
   // Fields an older plan still carries may be corrected; a plan without them is not asked to grow them.
   const older = [...(shots.some((s) => s.motion) ? [`motion (under ${room.motion} characters)`] : []), ...(shots.some((s) => s.blocking) ? [`blocking (under ${room.blocking ?? 120} characters)`] : [])];
   const fields = [
     ...(opts.keepWords ? [] : [`prompt${room.words ? ` (under ${room.words} characters)` : ""}`, "durationSec (whole seconds)"]),
+    ...(craft ? ["openState (the first frame, caught in the middle of a move, with everyone in the shot in it)", "angles (the shot's whole list again, in order: sec, size, camera, action, says)", "purpose (a few words: why the shot is in the film)"] : [
     `shotType (one of: ${SHOT_TYPES.join(", ")})`, "cameraMotion", "viewpoint", `openState and endState (the first and the last frame, under ${room.blocking ?? 120} characters each)`,
     "beats (every action in the order it happens, one subject doing one thing in each)", ...older, "purpose (a few words: why the shot is in the film)",
+    ]),
   ];
   const also = [
     ...(opts.needScene ? ['The plan has no shared place: also return "scene":{"setting":"","lighting":"","props":""} with the one place it is set in, its light, and in props the fixed layout (what stands frame-left, frame-right and behind).'] : []),
@@ -189,8 +196,16 @@ export function reviewPrompt(shots: readonly PlannedShot[], lints: readonly Plan
   ];
   return [
     `${REVIEW_OPENING} Someone else made the storyboard below. Read it the way the audience will see it, then send back edits only where the film is better for them.`,
-    SHOT_MAKING,
-    [
+    craft ? runMaking(craft) : SHOT_MAKING,
+    craft ? [
+      "WHAT TO LOOK FOR, in this order",
+      "1. Each problem already found, listed below: fix it.",
+      "2. An angle where anyone stands, poses, waits or only talks: give it a body in motion and a camera that moves with it.",
+      "3. A blow that lands on nothing: it starts in one angle, hits in the next, and does something to a body or to the place.",
+      "4. Two angles in a row of the same size, a run with no wide angle, a close angle that does not say whose eye, hand or boot it is, or more angles than the seconds hold.",
+      "5. A first frame that is a pose, or that leaves out someone who is in the shot.",
+      opts.keepWords ? "6. The lines are the writer's, and everything the writer says happens: never change a line or drop a moment." : "6. The spoken lines, read aloud: quote one that sounds written in your notes and leave it.",
+    ].join("\n") : [
       "WHAT TO LOOK FOR, in this order",
       "1. Each problem already found, listed below: fix it.",
       `2. A shot one clip cannot be: it opens on one view and ends on another, or it crowds in more than its seconds hold. ${opts.keepWords ? "Give it the one view that holds all of it, and beats in the order they happen." : "Keep the moment the story needs there, in one view, with the seconds its actions take."}`,
@@ -231,6 +246,8 @@ export function parseReview(text: string, count: number): PlanEdit[] | null {
     if (typeof r.blocking === "string" && r.blocking.trim()) edit.blocking = r.blocking.trim();
     if (typeof r.endState === "string" && r.endState.trim()) edit.endState = r.endState.trim();
     if (typeof r.openState === "string" && r.openState.trim()) edit.openState = r.openState.trim();
+    const angles = parseAngles(r.angles);
+    if (angles.length) edit.angles = angles;
     if (Array.isArray(r.beats)) { const beats = r.beats.filter((b): b is string => typeof b === "string" && !!b.trim()).map((b) => b.trim()); if (beats.length) edit.beats = beats; }
     if (typeof r.purpose === "string" && r.purpose.trim()) edit.purpose = clipText(r.purpose.replace(/\s+/g, " "), 120);
     if (typeof r.durationSec === "number" && Number.isFinite(r.durationSec) && Math.round(r.durationSec) >= 1) edit.durationSec = Math.round(r.durationSec);
@@ -286,8 +303,11 @@ export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits
     if (e.endState && !opts.keepWords) s.endState = opts.fit(e.endState, opts.blocking ?? 120);
     // Beats and the opening are the planner's reading of the shot, never the writer's words: a script gets them too, where it
     // has none. Where it has them they were read from its own words, and a rewrite could lose one of its actions.
-    if (e.beats?.length && (!opts.keepWords || !s.beats?.length)) s.beats = e.beats.map((beat) => clipText(beat, opts.beat ?? BEAT_FLOOR));
-    if (e.openState && (!opts.keepWords || !s.openState)) s.openState = clipText(e.openState, Math.max(opts.blocking ?? 0, OPENING_FLOOR));
+    // A run's angles are the planner's staging and never the writer's words, so a script's are corrected too, each line kept in one.
+    if (e.angles?.length && s.angles?.length) { s.angles = withLinesPlaced(e.angles, s.dialogue); s.beats = s.angles.map((angle) => angle.action); }
+    else if (s.angles?.length) { /* a run has no other actions */ }
+    else if (e.beats?.length && (!opts.keepWords || !s.beats?.length)) s.beats = e.beats.map((beat) => clipText(beat, opts.beat ?? BEAT_FLOOR));
+    if (e.openState && (!opts.keepWords || !s.openState || s.angles?.length)) s.openState = clipText(e.openState, Math.max(opts.blocking ?? 0, OPENING_FLOOR));
     if (e.durationSec && !opts.keepWords) s.durationSec = opts.fitLength ? opts.fitLength(e.durationSec) : e.durationSec;
     if (e.purpose) s.purpose = e.purpose;
     // A rewritten line replaces one the planner wrote, speaker for speaker and at about its length. A line the person

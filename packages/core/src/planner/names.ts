@@ -100,13 +100,14 @@ const COUNT = ["no one", "one person", "two people", "three people", "four peopl
  * It limits people and never requires them, so an empty landscape stays empty. Without it a video model draws the names it
  * knows (a famous character) and fills the frame with extra people.
  */
-export function castSentence(text: string, uses: readonly ReferenceUse[], cast: readonly CastEntry[]): string {
+export function castSentence(text: string, uses: readonly ReferenceUse[], cast: readonly CastEntry[], /** A run of action: its shadows, clones and after-images are part of it, so nobody is counted. */ run = false): string {
   const here = cast.filter((entry) => uses.some((use) => use.source.type === entry.use.source.type && use.source.id === entry.use.source.id));
   if (!here.length) return "";
   const labels = here.map((entry) => entry.label);
   const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0]!;
   const most = `at most ${COUNT[here.length] ?? `${here.length} people`}`;
   const named = here.every((entry) => entry.names.some((name) => mentions(text, name)));
+  if (run) return `People in frame are limited to ${list}, each the same person in every angle.`;
   // Said as what is in frame, not as "no one else": a video model reads "no one" next to "people" and often draws more of them.
   // The extra people go in the negative field instead (CAST_AVOID), where the model has one.
   return named
@@ -171,6 +172,9 @@ export function lookFromLastFrame(text: string): string {
   return [ARRIVE_LOOK, LATER_LOOK].reduce((said, line) => said.replaceAll(line, line.replace("in their attached picture", "in the last frame")), text);
 }
 
+/** Said in place of it for a clip cut between angles, whose first frame is where the model learns everyone's look and never a pose to keep. */
+export const HOLD_LOOK_IN_ANGLES = "The first frame shows what everyone looks like: each keeps the same face, hair, outfit and colours in every angle, from start to end.";
+
 /** Whether a shot's people are in its first frame: all of them arrive during it, some do, or none (null). */
 export function arrivingOf(subjects: ReadonlyArray<{ enters?: boolean }> | undefined): "all" | "some" | null {
   const late = (subjects ?? []).filter((row) => row.enters).length;
@@ -186,8 +190,9 @@ export const HOLD_AVOID = ["costume change", "new clothing", "added accessories"
  * Prompt lines for what `framedInputs` leaves out. A clip that starts from a frame loses its avatars, so it is told to hold the look;
  * a shot that sends avatars alone loses its style preset, so the style's own phrase goes in the prompt instead.
  */
-export function framedNotes(uses: readonly ReferenceUse[], start: string | null | undefined, style: string | null, arriving: "all" | "some" | null = null): string[] {
+export function framedNotes(uses: readonly ReferenceUse[], start: string | null | undefined, style: string | null, arriving: "all" | "some" | "in-angles" | null = null): string[] {
   if (!usesAvatar(uses)) return [];
+  if (start && arriving === "in-angles") return [HOLD_LOOK_IN_ANGLES];
   // People who come into frame during the shot are not in its first frame, so "as in the first frame" says nothing of them.
   if (start) return arriving === "all" ? [ARRIVE_LOOK] : arriving === "some" ? [HOLD_LOOK, LATER_LOOK] : [HOLD_LOOK];
   const phrase = stylePhrase(style);
@@ -225,18 +230,31 @@ function literalSpans(text: string, lines: readonly string[]): Array<[number, nu
  * (`lines`) where a script sets it without them.
  * Nothing changes for text that names no one, and a prompt already cleaned stays as it is.
  */
-export function hideCastNames(text: string, handles: ReadonlyMap<string, string>, otherNames: readonly string[] = [], lines: readonly string[] = []): string {
+export function hideCastNames(text: string, handles: ReadonlyMap<string, string>, otherNames: readonly string[] = [], lines: readonly string[] = [], /** What someone without a picture here is called instead, by name in small letters (`seenLabels`). */ labels: ReadonlyMap<string, string> = new Map()): string {
   const target = new Map<string, string>();
   for (const [name, handle] of handles) for (const word of spellings(name)) target.set(word.toLowerCase(), handle);
   let n = 0;
   for (const name of otherNames) {
     const words = spellings(name);
     if (!words.length || words.some((word) => target.has(word.toLowerCase()))) continue;
-    const label = `the ${ORDINAL[n++] ?? `${n}th`} character`;
+    const label = labels.get(name.trim().toLowerCase()) ?? `the ${ORDINAL[n++] ?? `${n}th`} character`;
     for (const word of words) target.set(word.toLowerCase(), label);
   }
   if (!target.size) return text;
   const pattern = [...target.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
+  // What someone is seen as reads on in the sentence the name stood in: "Mara runs" is "The red-haired woman runs".
+  const inPlace = (said: string, at: number) => {
+    if (!labels.size || !said.startsWith("the ")) return said;
+    const before = text.slice(0, at);
+    if (/\bthe (?:(?:real|true|actual|same|other|original|\p{L}{2,}(?:ing|ed)) )?$/iu.test(before)) return said.slice(4);
+    return /(?:^|[.!?:]["”]?\s+|\n\s*)$/.test(before) ? `T${said.slice(1)}` : said;
+  };
+  // "A dozen Maras" are copies of the one person, and still hold the name.
+  const many = labels.size ? "(s(?![\\w]))?" : "()";
   const kept = literalSpans(text, lines);
-  return text.replace(new RegExp(`(?<![\\w])@?(${pattern})(?![\\w])`, "gi"), (all: string, word: string, at: number) => (kept.some(([from, to]) => at >= from && at < to) ? all : target.get(word.toLowerCase()) ?? word));
+  return text.replace(new RegExp(`(?<![\\w])@?(${pattern})${many}(?![\\w])`, "gi"), (all: string, word: string, plural: string | undefined, at: number) => {
+    if (kept.some(([from, to]) => at >= from && at < to)) return all;
+    const said = target.get(word.toLowerCase()) ?? word;
+    return plural ? `copies of ${said}` : inPlace(said, at);
+  });
 }

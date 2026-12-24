@@ -49,9 +49,12 @@ export function endPictureWait(shot: Shot, shots: readonly Shot[], lastFrames: L
  * A shot that carries on from the one before gets one only where it is what shows who is in it: someone comes in partway, and
  * its video model takes a first and a last frame and no pictures of people (`framesOnly`). Without it the shot had to leave
  * the model the film is made on.
+ *
+ * A shot cut between angles ends on a view it did not begin with, in the middle of a move: pulled back to its first frame it
+ * would stop fighting to get there.
  */
 export function endPicturesDue(shots: readonly Shot[], opts: { framesOnly?: (shot: Shot) => boolean; lastFrames?: LastFrames } = {}): Shot[] {
-  return shots.filter((shot) => !shot.endImageAssetId && staysPut(shot) && !endPictureWait(shot, shots, opts.lastFrames)
+  return shots.filter((shot) => !shot.endImageAssetId && !shot.spec?.angles?.length && staysPut(shot) && !endPictureWait(shot, shots, opts.lastFrames)
     && (Boolean(shot.startImageAssetId) || (comesInPartway(shot) && opts.framesOnly?.(shot) === true)));
 }
 

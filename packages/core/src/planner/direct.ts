@@ -7,6 +7,7 @@ import { fitDurationToModel } from "./fit.js";
 import { briefTone, presenterFormat, speechSeconds, type BriefTone } from "./templates.js";
 import { sidesByShot, spatialFaults, type PlannedLayout } from "./spatial.js";
 import { BEAT_SEC, beatSeconds } from "./beats.js";
+import { withCheckedActions } from "./angles.js";
 import { styleCameras, styleProfile } from "../styles/profile.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { cameraMoves, castByWords, coherentShots, FALL, fillsFrame, KNEES, overShoulderLine, planPeople, presence, speakersOf, withoutOffScreen, withoutStillCamera } from "./coherence.js";
@@ -47,6 +48,8 @@ export type DirectionContext = {
   pace?: number | null;
   /** The film's style pack: what its medium draws well, and how long an action takes to read in it. */
   stylePackId?: string | null;
+  /** How a kind with a way of its own is shot (`craftFor`): its shots are runs of angles, and the rules of a single view are not theirs. */
+  craft?: { bigMoves: boolean } | null;
 };
 
 /**
@@ -75,7 +78,8 @@ const RULE = {
  * presenter or a track keeps its own framing and pace rules. A medium that draws its faces and its big moves well is not told
  * the limits of footage (`StyleProfile`). `oneShot` leaves out what counts a whole film's shots.
  */
-export function directionLines(style: { format?: string | null; stylePackId?: string | null } = {}, oneShot = false): string[] {
+export function directionLines(style: { format?: string | null; stylePackId?: string | null; /** How a kind with a way of its own is shot (`craftFor`): its own rules stand for the ones about a single, settled view. */ craft?: { bigMoves: boolean } | null } = {}, oneShot = false): string[] {
+  if (style.craft) return [RULE.lead, RULE.feeling, RULE.clock, RULE.slow, RULE.sign, style.craft.bigMoves ? "" : RULE.stunt, RULE.twin].filter(Boolean);
   const story = STORY_FORMATS.has(style.format ?? "");
   const medium = styleProfile(style.stylePackId);
   return [
@@ -92,7 +96,8 @@ export function filmableFields(stylePackId?: string | null): string {
 }
 
 const STORY_FORMATS = new Set(["", "short-story"]);
-const isStory = (ctx: DirectionContext) => STORY_FORMATS.has(ctx.format ?? "");
+/** Whether the rules of a story told in single views hold: who is seen alone, who looks where, how often the camera moves. */
+const isStory = (ctx: DirectionContext) => STORY_FORMATS.has(ctx.format ?? "") && !ctx.craft;
 
 const PARODY = /\b(?:parod(?:y|ies)|spoofs?|spoofing|satir\w+|send[- ]up|mockumentary|sitcom|comedy|comedic|comic|funny|hilarious|slapstick|farce|absurd\w*|deadpan|tongue[- ]in[- ]cheek|over[- ]the[- ]top|melodramatic|soap[- ]opera\w*|telenovela)\b|\blike an? (?:[\w-]+ ){0,3}?(?:drama|thriller|infomercial|heist film|war film|spy film|action film|horror film)\b/i;
 
@@ -318,9 +323,9 @@ function contentLength(shot: PlannedShot, ctx: DirectionContext): number | null 
   return Math.max(held(5), acts && acts + 1);
 }
 
-/** A shot longer than what happens in it, brought down to that. A film that is meant to be slow holds its pictures as planned. */
+/** A shot longer than what happens in it, brought down to that. A film that is meant to be slow holds its pictures as planned, and a run of angles is as long as they are. */
 function pacedLength(shot: PlannedShot, ctx: DirectionContext): number {
-  const wanted = keepsSlow(ctx) ? null : contentLength(shot, ctx);
+  const wanted = keepsSlow(ctx) || shot.angles?.length ? null : contentLength(shot, ctx);
   if (wanted === null || wanted >= shot.durationSec) return shot.durationSec;
   const fitted = ctx.limits ? fitDurationToModel(wanted, ctx.limits) : wanted;
   return Math.min(shot.durationSec, fitted);
@@ -365,7 +370,7 @@ const FLIP = /\b(?:backflips?|cartwheels?|somersaults?|handstands?|flips? (?:ove
 
 /** A whole-body move this medium warps, or null. A fall staged by the fall recipe is the one way a fall is planned. */
 function stunt(shot: PlannedShot, ctx: DirectionContext): string | null {
-  if (styleProfile(ctx.stylePackId).bigMoves) return null;
+  if (styleProfile(ctx.stylePackId).bigMoves || ctx.craft?.bigMoves) return null;
   const text = wordsOf(shot, ctx);
   if (SPIN.test(text)) return "A full spin: plan a half turn instead.";
   if (FLIP.test(text)) return "A flip or cartwheel: plan a smaller move.";
@@ -399,7 +404,7 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
   // Who is in each frame is read from the words, so a cast a fix or the planner padded does not change a count.
   const view = shots.map((shot) => ({ ...shot, cast: castByWords(shot, names) }));
   const walk = sidesByShot(view, { names, layout: ctx.layout, scene: ctx.scene });
-  const { drawnFaces } = styleProfile(ctx.stylePackId);
+  const drawnFaces = styleProfile(ctx.stylePackId).drawnFaces || Boolean(ctx.craft);
   const extra = story && !drawnFaces ? new Set(extraPortraits(view)) : new Set<number>();
   shots.forEach((shot, i) => {
     const n = i + 1;
@@ -416,8 +421,8 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
     if (!ctx.keepWords && shownWords(shot.prompt).length) out.push({ shot: n, kind: "sign", problem: "Asks for words to be shown in the picture: describe the object instead." });
     if (!keepsSlow(ctx) && piecesOf(shot, ctx).some((piece) => saysSlow(pieceText(shot, piece)))) out.push({ shot: n, kind: "slow", problem: "Has someone move slowly, which the brief did not ask for: it plays as slow motion." });
     if (extra.has(i)) out.push({ shot: n, kind: "portrait", problem: "Another face close-up: at most one in three shots. Show the person doing something in the place, or both people." });
-    const contacts = [...`${unquoted(shot.prompt)} ${action}`.matchAll(every(CONTACT))].length;
-    const moves = [...action.matchAll(every(CONTACT))].length;
+    const contacts = shot.angles?.length ? 0 : [...`${unquoted(shot.prompt)} ${action}`.matchAll(every(CONTACT))].length;
+    const moves = shot.angles?.length ? 0 : [...action.matchAll(every(CONTACT))].length;
     if (contacts && isClose(shot)) out.push({ shot: n, kind: "touch", problem: "People touch in a close shot: stage the contact in a wide or medium shot." });
     else if (moves > 1) out.push({ shot: n, kind: "touch", problem: "Several touches in one shot: keep one simple contact." });
     if (story) { const problem = eyelineProblem(view[i]!, walk[i]!.sides); if (problem) out.push({ shot: n, kind: "eyeline", problem }); }
@@ -464,7 +469,7 @@ const toMedium = (text: string) => text
 export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: DirectionContext): { shots: T[]; fixes: DirectionLint[]; /** People the plan uses but never listed, each with a look. */ characters: PlannedCharacter[] } {
   const fixes: DirectionLint[] = [];
   const story = isStory(ctx);
-  const { drawnFaces } = styleProfile(ctx.stylePackId);
+  const drawnFaces = styleProfile(ctx.stylePackId).drawnFaces || Boolean(ctx.craft);
   const next = shots.map((shot) => ({ ...shot }));
   const note = (i: number, kind: DirectionKind, problem: string) => { fixes.push({ shot: i + 1, kind, problem }); };
 
@@ -556,6 +561,7 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
   }
 
   next.forEach((shot, i) => {
+    if (shot.angles?.length) return;
     const text = unquoted(`${shot.prompt} ${actionWords(shot)}`);
     if (isClose(shot) && CONTACT.test(text) && !ctx.keepWords) {
       const pulled = { ...shot };
@@ -653,7 +659,8 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
   // Last: every invariant is checked on every shot once more, and whatever a fix above left saying two things is repaired.
   const settled = coherentShots(next, known);
   for (const row of settled.repairs) note(row.shot - 1, "coherent", row.problem);
-  return { shots: settled.shots, fixes, characters };
+  // What the checks corrected in a run's actions is corrected in its angles, which are what its clip is told.
+  return { shots: settled.shots.map(withCheckedActions), fixes, characters };
 }
 
 const LIGHT_CLAUSE = /\b(?:light\w*|golden hour|sunset|sunrise|dusk|dawn|shadows?|glow\w*|lit\b|overcast|moonli\w+|neon)\b/i;

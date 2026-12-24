@@ -174,6 +174,11 @@ describe("a clip sent its frames and no pictures of people", () => {
 });
 
 describe("hideCastNames", () => {
+  it("someone called by what is seen of them reads on in the sentence their name stood in", () => {
+    const seen = new Map([["mara", "the red-haired knight"]]);
+    expect(hideCastNames("Mara runs. The real Mara is behind the blade Mara swings: Mara's own.", new Map(), ["Mara"], [], seen)).toBe("The red-haired knight runs. The real red-haired knight is behind the blade the red-haired knight swings: The red-haired knight's own.");
+    expect(hideCastNames("It races the tumbling Mara past a dozen Maras.", new Map(), ["Mara"], [], seen)).toBe("It races the tumbling red-haired knight past a dozen copies of the red-haired knight.");
+  });
   it("swaps a name that has a picture for that picture's label, with or without the @", () => {
     const handles = new Map([["naruto uzumaki", "<<<image_1>>>"], ["sasuke", "<<<image_2>>>"]]);
     expect(hideCastNames("Naruto and @Sasuke face off. Naruto Uzumaki's fist glows.", handles)).toBe("<<<image_1>>> and <<<image_2>>> face off. <<<image_1>>>'s fist glows.");

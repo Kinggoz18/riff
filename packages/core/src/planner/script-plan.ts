@@ -1,3 +1,5 @@
+import { anglesNeed, saySeconds, timedAngles, withLinesPlaced, type AngleTiming } from "./angles.js";
+import { angleTiming, craftFor } from "./craft.js";
 import { plannerCameraIds, type PlanLimits, type PlannedShot, type PlanStyle } from "./parse.js";
 import { planFieldRoom, type PlanFieldRoom } from "./room.js";
 import { fitDurationToModel } from "./fit.js";
@@ -41,18 +43,23 @@ function mostShots(scene: ScriptScene, limits: DurationLimits | null): number {
 }
 
 /** What the planner is told beside the script itself: the film's kind and style, and the video model it is made with. */
-export type ScriptAsk = PlanStyle & { limits?: PlanLimits | null; sizes?: PlanFieldRoom; /** What the writer says about the whole film, above its first scene. */ note?: string };
+export type ScriptAsk = PlanStyle & { limits?: PlanLimits | null; sizes?: PlanFieldRoom; /** What the writer says about the whole film, above its first scene. */ note?: string; /** The pace of the film's own voices, once one is known. */ pace?: number | null };
 
-const numbered = (parts: readonly ScriptPart[], from = 0) => parts.map((part, i) => `  [${from + i + 1}] ${part.text}`).join("\n");
+/** The parts of a text by number. For a film cut between angles, one that is spoken says how long that takes, to be laid over them. */
+const numbered = (parts: readonly ScriptPart[], from = 0, timing: AngleTiming | null = null) => parts.map((part, i) => {
+  const say = timing ? saySeconds(scriptLines(part.text).map((row) => row.line), timing.pace) : 0;
+  return `  [${from + i + 1}] ${say ? `(${say.toFixed(1)} s to say) ` : ""}${part.text}`;
+}).join("\n");
 
-function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null): string {
+function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null, timing: AngleTiming | null, runs = false): string {
   const most = mostShots(scene, limits);
   const rules = [
-    most === 1 ? "one shot, as the writer made it: one view that holds all of it, as close as that allows" : Number.isFinite(most) ? `at most ${most} shots` : "",
-    scene.durationSec !== null ? `${scene.durationSec} seconds in all${most === 1 ? "" : ", which its shots add up to"}` : "",
+    // Where a scene is one run of action, how many views its time could hold is nobody's question.
+    runs ? "" : most === 1 ? "one shot, as the writer made it: one view that holds all of it, as close as that allows" : Number.isFinite(most) ? `at most ${most} shots` : "",
+    scene.durationSec !== null ? `${scene.durationSec} seconds in all${most === 1 || runs ? "" : ", which its shots add up to"}` : "",
     scene.cut ? "starts on a hard cut" : "",
   ].filter(Boolean);
-  return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text)), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
+  return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
 }
 
 const REPAIR = ["Previous output was unreadable. Return JSON only."];
@@ -65,6 +72,7 @@ const REPAIR = ["Previous output was unreadable. Return JSON only."];
 export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, ask: ScriptAsk = {}): string {
   const limits = ask.limits ? { min: ask.limits.min, max: ask.limits.max, durations: ask.limits.durations ?? [] } : null;
   const one = scenes.every((scene) => mostShots(scene, limits) === 1);
+  const craft = craftFor({ genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId });
   return [
     storyboardSystem({ ...ask, source: "script", cameras: cameraIds, fields: ask.sizes ?? planFieldRoom(null), limits: ask.limits ?? null }),
     ...(repair ? REPAIR : []),
@@ -74,9 +82,11 @@ export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonl
       `THE SCRIPT, ${scenes.length} scene${scenes.length === 1 ? "" : "s"}, each in numbered parts`,
       one
         ? "Return one shot for each scene, in order."
+        : craft && craft.angles > 1
+        ? `Shoot the scenes in order. A scene is one shot, a run of action that shows all its parts in their order, one or more to an angle. A scene longer than about ${craft.runSec} seconds, or one where someone new arrives, is two. Show every part. Keep any time, cut and ending a scene gives.`
         : "Shoot the scenes in order. A scene with one moment is one shot. A scene where several things happen, several people act or two people talk is several shots, each with its own part of it. Show every part in at least one shot. Keep any time, cut and ending a scene gives.",
       ...(ask.limits?.film || scenes.some((scene) => scene.durationSec !== null) ? [] : [usualLengthLine(ask.format)].filter(Boolean)),
-      ...scenes.map((scene, i) => sceneBlock(scene, i, limits)),
+      ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), Boolean(craft && craft.angles > 1))),
     ].join("\n"),
   ].join("\n\n");
 }
@@ -96,7 +106,7 @@ const onlySpoken = (part: ScriptPart | undefined): boolean => {
 function folded(first: Row, second: Row): Row {
   const a = first.model, b = second.model;
   const model = a && b ? {
-    ...a, durationSec: a.durationSec + b.durationSec, beats: [...(a.beats ?? []), ...(b.beats ?? [])], cast: [...new Set([...(a.cast ?? []), ...(b.cast ?? [])])],
+    ...a, durationSec: a.durationSec + b.durationSec, beats: [...(a.beats ?? []), ...(b.beats ?? [])], ...(a.angles || b.angles ? { angles: [...(a.angles ?? []), ...(b.angles ?? [])] } : {}), cast: [...new Set([...(a.cast ?? []), ...(b.cast ?? [])])],
     ...(b.endState ? { endState: b.endState } : {}), ...(a.dialogue || b.dialogue ? { dialogue: [...(a.dialogue ?? []), ...(b.dialogue ?? [])] } : {}),
   } : a ?? b;
   return { parts: [...new Set([...first.parts, ...second.parts])].sort((x, y) => x - y), ...(model ? { model } : {}) };
@@ -153,10 +163,10 @@ function wordsOf(parts: readonly ScriptPart[], rows: readonly Row[]): Array<{ te
 /** What the planner fills in beside a shot's words, whichever text the words came from. */
 function filled(model: PlannedShot | undefined): Partial<PlannedShot> {
   if (!model) return {};
-  const { framing, shotType, lens, blocking, motion, openState, openPeople, beats, cast, scene, place, location, cameraMotion, viewpoint, sound, purpose, recipe } = model;
+  const { framing, shotType, lens, blocking, motion, openState, openPeople, beats, angles, cast, scene, place, location, cameraMotion, viewpoint, sound, purpose, recipe } = model;
   return {
     ...(framing ? { framing } : {}), ...(shotType ? { shotType } : {}), ...(lens ? { lens } : {}), ...(blocking ? { blocking } : {}), ...(motion ? { motion } : {}),
-    ...(openState ? { openState } : {}), ...(openPeople ? { openPeople } : {}), ...(beats?.length ? { beats } : {}), ...(cast?.length ? { cast } : {}),
+    ...(openState ? { openState } : {}), ...(openPeople ? { openPeople } : {}), ...(beats?.length ? { beats } : {}), ...(angles?.length ? { angles } : {}), ...(cast?.length ? { cast } : {}),
     ...(scene !== undefined ? { scene } : {}), ...(place ? { place } : {}),
     // Which of the plan's places the scene is set in, so only scenes of one place are pictured as one place.
     ...(location ? { location } : {}),
@@ -198,8 +208,9 @@ function shareTime(written: number, wanted: readonly number[], limits: DurationL
  * always win, and the reply only says which part each shot shows and fills what the script leaves open. A reply that wrote its
  * own words for a part is ignored for them, and a scene with no reply is still one shot. `sceneOf` says which scene each shot
  * came from. The one thing that stretches a written time is a line it would cut off (`scriptLineSeconds`), and the note says so.
+ * In a shot cut between angles a line is said over what happens in them, so it asks for no time beside theirs.
  */
-export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly PlannedShot[], limits: DurationLimits | null, timing: LineTiming = {}): { shots: PlannedShot[]; notes: (string | null)[]; sceneOf: number[] } {
+export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly PlannedShot[], limits: DurationLimits | null, timing: LineTiming & { /** How its angles are timed, where its kind is cut between them (`angleTiming`). */ angles?: AngleTiming } = {}): { shots: PlannedShot[]; notes: (string | null)[]; sceneOf: number[] } {
   const notes: (string | null)[] = [];
   const sceneOf: number[] = [];
   // A reply that names no scene at all is one shot for each, in order.
@@ -229,12 +240,14 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
         cut: (i === 0 ? scene.cut : null) ?? model?.cut ?? "hard",
         references: model?.references ?? [],
         ...filled(model),
-        ...(endState ? { endState } : {}),
+        ...(endState && !model?.angles?.length ? { endState } : {}),
         ...(dialogue.length && dialogue.every((row) => row.who) ? { dialogue } : {}),
+        ...(model?.angles?.length ? { angles: withLinesPlaced(model.angles, dialogue) } : {}),
       };
     });
     const guess = made.map((shot) => shot.durationSec);
-    const lines = made.map((shot) => scriptLineSeconds(shot, timing));
+    const inAngles = timing.angles ?? angleTiming(null, timing.pace);
+    const lines = made.map((shot) => (shot.angles?.length ? anglesNeed(shot.angles, inAngles) : scriptLineSeconds(shot, timing)));
     const least = lines.map((sec) => (sec ? fit(sec) : 0));
     const written = scene.durationSec;
     const single = written !== null && made.length === 1 ? fitDuration(written, limits) : null;
@@ -246,7 +259,7 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
       notes.push(i > 0 || written === null ? null : single ? (total > single.durationSec ? lineTimeNote(written, total) : single.note)
         : total === written ? null : `Script asks ${written} s for this scene. Its ${made.length} shots make ${total} s${spoken && total > written ? ", so every line is heard to its end" : ""}.`);
       sceneOf.push(at);
-      return { ...shot, durationSec: seconds[i]! };
+      return { ...shot, durationSec: seconds[i]!, ...(shot.angles?.length ? { angles: timedAngles(shot.angles, seconds[i]!, inAngles) } : {}) };
     });
   });
   return { shots, notes, sceneOf };
@@ -273,14 +286,17 @@ function textParts(blocks: readonly string[]): { parts: ScriptPart[]; starts: nu
 /** Long writing with no markers: the model only says where each shot starts. The app keeps the wording. */
 export function textPlanPrompt(blocks: readonly string[], extras: readonly string[], cameraIds: readonly string[] = plannerCameraIds(), repair = false, ask: ScriptAsk = {}): string {
   const { parts, starts } = textParts(blocks);
+  const craft = craftFor({ genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId });
   return [
     storyboardSystem({ ...ask, source: "text", cameras: cameraIds, fields: ask.sizes ?? planFieldRoom(null), limits: ask.limits ?? null }),
     ...(repair ? REPAIR : []),
     ...extras,
     [
       `THE TEXT, in ${parts.length} numbered parts`,
-      "Shoot it in order. The first shot starts at part 1, and the numbers only go up. Give a part its own shot when it is a moment of its own, and keep parts together when they are one.",
-      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1)),
+      craft && craft.angles > 1
+        ? `Shoot it in order. The first shot starts at part 1, and the numbers only go up. Keep together the parts that are one run of action, up to about ${craft.runSec} seconds of it, and show them in their order in its angles.`
+        : "Shoot it in order. The first shot starts at part 1, and the numbers only go up. Give a part its own shot when it is a moment of its own, and keep parts together when they are one.",
+      ...blocks.map((_block, i) => numbered(parts.slice(starts[i]! - 1, (starts[i + 1] ?? parts.length + 1) - 1), starts[i]! - 1, craft && angleTiming(craft, ask.pace))),
     ].join("\n"),
   ].join("\n\n");
 }

@@ -85,6 +85,8 @@ describe("plan handler", () => {
   });
 
   /** `reply` replaces what the fake planner answers, for plan shapes the fixtures do not cover. */
+  /** The heist calls itself an action animation and is planned as one. Chosen a genre of its own, it is made of single views, which these tests are about. */
+  const asThriller = async () => ({ genre: "thriller" }) as { references?: ReferenceUse[] };
   async function runPlan(short: string, setup?: (s: ReturnType<typeof openLocal>) => Promise<{ references?: ReferenceUse[] }>, reply?: string | ((prompt: string) => string), before?: (s: ReturnType<typeof openLocal>, claimed: { id: string; claimToken: string }) => Promise<void>) {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });
@@ -1126,7 +1128,7 @@ About 30 seconds, 6 shots.`;
     const reply = (prompt: string) => prompt.startsWith(REVIEW_OPENING) ? JSON.stringify({ edits: [] }) : JSON.stringify({ shots: BEATS.map((beats, i) => ({ prompt: String(i + 1), durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: "Everything happens.", beats, openState: OPENS[i], endState: "They move on" })) });
 
     it("each scene opens on its first moment, plays its beats in order, lasts as long as they need, and the closing note is nobody's words", async () => {
-      const { shots, prompts, result } = await runPlan(HEIST, undefined, reply);
+      const { shots, prompts, result } = await runPlan(HEIST, asThriller, reply);
       expect(shots).toHaveLength(6);
       // The planner was asked for beats and an opening.
       expect(prompts[0]).toMatch(/- beats[^:]*: what happens, in the order it happens, one subject doing one thing in each\./);
@@ -1220,7 +1222,7 @@ About 30 seconds, 6 shots.`;
     const reply = (prompt: string) => prompt.startsWith(REVIEW_OPENING) ? JSON.stringify({ edits: [] }) : JSON.stringify({ places: PLACES, shots: BEATS.map((beats, i) => ({ prompt: String(i + 1), durationSec: 6, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: "Everything happens.", beats, openState: OPENS[i], blocking: BLOCKING[i], endState: ENDS[i], location: AT[i] })) });
 
     it("no line ends inside a word, each scene knows its place, and each spoken line keeps its speaker", async () => {
-      const { shots, prompts } = await runPlan(HEIST, undefined, reply);
+      const { shots, prompts } = await runPlan(HEIST, asThriller, reply);
       expect(shots).toHaveLength(6);
       // The planner is told the sizes this model leaves a script's fields, not the smallest ones, and to name each scene's place.
       const size = Number(/openState \(under (\d+) characters\)/.exec(prompts[0]!)?.[1] ?? Infinity);
@@ -1283,7 +1285,7 @@ About 30 seconds, 6 shots.`;
         const card: Record<string, { description: string; wardrobe: string }> = { Marella: { description: "Atlantean fishwoman: teal scaled skin, fin-crests at the forearms and a flowing dorsal crest, gills at the neck.", wardrobe: "A sleek form-fitting teal-and-silver armour suit" }, Grim: { description: "Anthropomorphic dog-man: lean, grey fur, a torn left ear.", wardrobe: "A long dark coat, flight goggles, a plasma blade on the forearm" }, Volt: { description: "Towering matte-black combat robot: one amber visor slit, a shoulder cannon, scuffed plating.", wardrobe: "Scuffed matte-black armour plating" } };
         const cast = names.map((name) => ({ id: `cast_avt_${name.toLowerCase()}`, name, kind: "person", sourceId: `avt_${name.toLowerCase()}`, references: [use(name)], sheetAssetId: null, viewAssetIds: [], ...card[name]!, pin: "named", identityAssets: [] }));
         const p = await s.repository.saveProject({ id: "prj_tidebreak", ownerId: "local", title: "Tidebreak", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "short-story", shots: [], defaults: { references: names.map(use), stylePresetId: "cel" }, memory: { revision: 1, cast, look: { photoreal: false, stylePackId: "cel", lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
-        return { projectId: p.id, references: names.map(use) } as never;
+        return { projectId: p.id, references: names.map(use), ...await asThriller() } as never;
       }, replyWithCast);
       expect(prompts[0]).toContain("- openPeople: the names of who is in that first frame.");
       expect(prompts[0]).toContain('"things":[{"name":"","look":""}]');
