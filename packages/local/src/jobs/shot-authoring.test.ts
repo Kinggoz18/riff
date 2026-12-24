@@ -138,6 +138,10 @@ describe("manual shot authoring", () => {
     expect((await cast()).map((row) => row[0])).toEqual(["Mara", "Sol", "Ola"]);
     await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [avatar], stylePresetId: "cel" });
     expect((await cast()).map((row) => row[0])).toEqual(["Sol", "Ola"]);
+    // A picture given for someone known by words alone, by their name, is theirs: they are not in the film twice.
+    await setPlannerDefaults({ ownerId, repository, projectId: first.projectId, references: [{ ...(pictured as object), character: "SOL" } as never, avatar], stylePresetId: "cel" });
+    expect(await cast()).toEqual([["SOL", "20, nervous", undefined, undefined, 1], ["Ola", "", undefined, undefined, 1]]);
+    expect((await repository.getProject(first.projectId))!.world.memory!.cast[0]!.id).toBe("cast_sol");
   });
 
   it("duplicate drops the take, move reorders, remove closes the gap", async () => {
