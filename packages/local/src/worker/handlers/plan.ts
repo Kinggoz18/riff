@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { arenaLine, CAST_SEEN_PROMPT, parseSeen, seenLine, anglesNeed, angleTiming, angleWords, craftFor, filmGenre, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
+import { arenaLine, CAST_SEEN_PROMPT, parseSeen, seenLine, anglesNeed, angleTiming, angleWords, craftFor, genreCraft, filmGenre, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { joinSpoken, withVoiceWords, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
@@ -525,14 +525,14 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const lookRoom = Math.max(0, Math.min(SCENE_DESCRIBE_MAX, deps.settings.getBudget().perJobCalls - 2));
     for (const [n, item] of sceneAttached.slice(0, lookRoom).entries()) {
       const id = item.use.source.id;
-      if (sceneNotes[id]) continue;
-      try {
+      // Every picture and clip of a fight is told its place from this look, so one that fails is tried once more, as the look at its people is.
+      for (let tries = genreCraft(genre) ? 2 : 1; tries > 0 && !sceneNotes[id]; tries -= 1) try {
         await mkdir(tmp, { recursive: true });
         const asset = await pictureAsset(deps.repository, job.ownerId, item.use.source);
-        if (!asset) continue;
+        if (!asset) break;
         const original = join(tmp, `scene-${n}-original`), png = join(tmp, `scene-${n}.png`);
         await writeObjectFile(deps.storage, asset.storageKey, original);
-        if (!(await extractPoster(original, png))) continue;
+        if (!(await extractPoster(original, png))) break;
         const { text } = await describeVision({
           jobId: job.id, ownerId: job.ownerId, projectId: payload.projectId, role: "describe", prompt: SCENE_DESCRIBE_PROMPT, framePaths: [png], referenceUrls: [],
           timeoutMs: Math.min(job.timeoutMs, PLAN_PAID_TIMEOUT_MS), startedAt, queue: deps.queue, settings: deps.settings, secrets: deps.secrets, storage: deps.storage, usage: deps.usage,

@@ -57,6 +57,8 @@ describe("scene for a shot", () => {
     const waste = sceneEntries([{ use: use("a"), name: null, note: { summary: "A cracked wasteland.", places: [{ name: "Ground", what: "Red earth to the horizon, filling the bottom half of the picture." }, { name: "Rocks", what: "Huge rocks floating in a dark red sky" }] } }]);
     expect(arenaLine(waste, { index: 0, place: "Rocks" })).toBe("Setting: Scene 1: A cracked wasteland. Red earth to the horizon. Huge rocks floating in a dark red sky.");
     expect(arenaLine(waste, { index: null, place: null })).toBe("");
+    expect(arenaLine(sceneEntries([{ use: use("a"), name: null, note: null }]), { index: 0, place: null })).toBe("");
+    expect(arenaLine(sceneEntries([{ use: use("a"), name: "the old quarry", note: null }]), { index: 0, place: null })).toBe("Setting: the old quarry.");
     expect(settingLine(scenes, { index: 2, place: null })).toBe("Setting: undescribed.");
     expect(settingLine(scenes, { index: null, place: null })).toBe("");
   });

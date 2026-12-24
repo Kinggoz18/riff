@@ -115,6 +115,8 @@ export function arenaLine(scenes: readonly SceneEntry[], at: ShotScene): string 
   if (at.index === null) return "";
   const { label, note } = scenes[at.index]!;
   const whole = [note?.summary ?? "", ...(note?.places ?? []).map((row) => row.what)].map((text) => brief(text.replace(/,[^,.]*\b(?:picture|image|frame)\b[^,.]*/gi, ""), 240)).filter(Boolean).join(". ");
+  // A picture nobody has looked at and nobody has named says nothing of the place: "Setting: Scene 1." is not a place.
+  if (!whole && /^scene \d+$/i.test(label.trim())) return "";
   return `Setting: ${label}${whole ? `: ${whole}` : ""}.`;
 }
 

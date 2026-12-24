@@ -77,10 +77,11 @@ async function castNamesFor(repository: Repository, uses: readonly ReferenceUse[
  */
 export async function hideNamesIn(opts: { repository: Repository; uses: readonly ReferenceUse[]; shotId?: string | null; model: CatalogModel; slots: ImageSlot[]; prompt: string; /** Pictures the model counts before these: the frames this request sends. */ before?: number }): Promise<string> {
   const shot = opts.shotId ? await opts.repository.getShot(opts.shotId) : null;
-  const names = await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]);
-  if (!names.length) return opts.prompt;
-  // In a clip cut between angles "the first character" could be anyone: whoever's picture was read is called by what it shows.
+  // In a clip cut between angles "the first character" could be anyone: whoever's picture was read is called by what it shows,
+  // and so is anyone else of the film its words name.
   const cast = shot?.spec?.angles?.length ? (await opts.repository.getProject(shot.projectId))?.world.memory?.cast ?? [] : [];
+  const names = [...new Set([...await castNamesFor(opts.repository, [...opts.uses, ...(shot?.references ?? [])]), ...cast.filter((item) => item.seen).map((item) => item.name)])];
+  if (!names.length) return opts.prompt;
   return hideCastNames(opts.prompt, referenceHandles(opts.model.schema, opts.slots, opts.model.description, undefined, opts.model.id, opts.before ?? 0), names,
     (shot?.spec?.sound?.dialogue ?? []).map((row) => row.line), seenLabels(cast));
 }

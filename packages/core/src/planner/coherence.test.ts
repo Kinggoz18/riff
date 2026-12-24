@@ -15,6 +15,13 @@ function settle(shots: readonly PlannedShot[], ctx: DirectionContext) {
 }
 const before = (shots: readonly PlannedShot[], people?: ReadonlyArray<{ name: string }>) => shotIncoherence(shots, people ? { people } : {});
 
+it("someone whose voice carries on over another angle of a run is still in it, and only a voice in any other shot is not", () => {
+  const over = { prompt: "Maya vaults the wall. Kai turns; Maya's voice carries across the roof.", cast: ["Maya", "Kai"] };
+  expect(presence(shot({ ...over, angles: [{ sec: 1, action: "Maya vaults the wall" }, { sec: 1, action: "Kai turns; Maya's voice carries across the roof" }] }), "Maya")).toBe("seen");
+  expect(presence(shot(over), "Maya")).toBe("off");
+  expect(presence(shot({ prompt: "Kai turns; Maya's voice carries across the roof.", angles: [{ sec: 1, action: "Kai turns" }] }), "Maya")).toBe("off");
+});
+
 describe("the invariants", () => {
   it("are a written list, each with a name the check reports", () => {
     expect(SHOT_INVARIANTS.map(([id]) => id)).toEqual(["camera", "cast", "single", "size", "listener", "speaker", "recipe", "end", "people", "timing", "side", "facing", "shoulder"]);

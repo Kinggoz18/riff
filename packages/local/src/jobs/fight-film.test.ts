@@ -78,10 +78,10 @@ function setup(model = "kwaivgi/kling-v4.5-preview") {
   s.settings.set("autoTagNewItems", false);
   const sent: Array<{ role: string; input: Record<string, unknown> }> = [];
   const base = createFakeProvider({ kind: "replicate" });
-  /** How many looks at the cast fail before one is answered. */
-  const trouble = { looks: 0 };
+  /** How many looks at the cast, and at the place, fail before one is answered. */
+  const trouble = { looks: 0, places: 0 };
   const clientFor = (reply: string) => ({ role, roles }: { role: Parameters<typeof resolveRole>[1]; roles: Parameters<typeof resolveRole>[0] }) => {
-    const client: ProviderClient = { ...base, submit: async (body, signal) => { sent.push({ role, input: body.input as Record<string, unknown> }); if (JSON.stringify(body.input).includes("tell this one from all the others") && trouble.looks-- > 0) throw new Error("connection reset"); return base.submit(body, signal); },
+    const client: ProviderClient = { ...base, submit: async (body, signal) => { sent.push({ role, input: body.input as Record<string, unknown> }); const ofCast = JSON.stringify(body.input).includes("tell this one from all the others"); if (ofCast ? trouble.looks-- > 0 : role === "describe" && trouble.places-- > 0) throw new Error("connection reset"); return base.submit(body, signal); },
       getPrediction: async (...args) => {
         const got = await base.getPrediction(...args); if (got.status !== "succeeded") return got;
         const asked = JSON.stringify(sent.filter((row) => row.role === role).at(-1)?.input ?? {});
@@ -162,6 +162,31 @@ describe("a pasted fight", () => {
     expect(project.world.memory!.cast.map((item) => item.seen)).toEqual([undefined, undefined]);
     expect(shots).toHaveLength(2);
     never.s.db.close();
+  }, 60_000);
+
+  it("looks at its place once more when the first look fails, and names no place at all when both do", async () => {
+    const once = setup(); once.trouble.places = 1;
+    for (const shot of (await once.planned(FIGHT, RUNS)).shots) expect(shot.prompt).toContain("Setting: Scene 1: A ruined gate under a murky sky.");
+    once.s.db.close();
+    const never = setup(); never.trouble.places = 9;
+    for (const shot of (await never.planned(FIGHT, RUNS)).shots) { expect(shot.prompt).not.toContain("Setting:"); expect(shot.prompt).toContain("low light under a dark red sky"); }
+    never.s.db.close();
+  }, 60_000);
+
+  it("keeps someone in the shot whose voice carries on over a picture of the other, and never sends the video model a name", async () => {
+    const t = setup(), plan = JSON.parse(RUNS) as { shots: Array<{ angles: Array<{ action: string }>; cast: string[] }> };
+    // Riff asks for a line to run on over the next angle, and this is how a planner writes that down.
+    plan.shots[0]!.angles[3]!.action = "The wall bursts around the giant's boot; Oren's voice carries across the broken ground";
+    const { shots } = await t.planned(FIGHT, JSON.stringify(plan));
+    expect(shots[0]!.references.filter((use) => use.role === "identity").map((use) => use.character)).toEqual(["Oren", "Golem"]);
+    await t.s.repository.updateShot(shots[0]!.id, { startFrom: "image", startImageAssetId: await t.picture("ast_START"), references: shots[0]!.references.filter((use) => use.character !== "Oren") });
+    await enqueueRenderScope({ ownerId: "local", projectId: "prj_FIGHT", groupId: "group_FIGHT0000000000", scope: { kind: "shots", shotIds: [shots[0]!.id] }, generateAudio: true, queue: t.s.jobQueue, settings: t.s.settings, secrets: t.s.secrets, repository: t.s.repository, hash: nodeSha256, storage: t.s.getStorage() } as never);
+    await t.run("video");
+    const words = String(t.sent.filter((row) => row.role === "videoPreview").at(-1)!.input.prompt);
+    // Even with one of them off the shot's own list, neither is called by a name the model never learnt.
+    expect(words.replace(/"[^"]*"/g, "")).not.toMatch(/\b(?:Oren|Golem)\b/);
+    expect(words).toContain("the red-haired knight");
+    t.s.db.close();
   }, 60_000);
 
   it("gets no picture of a last pose, and every picture of it is made beside an earlier one of the place", async () => {

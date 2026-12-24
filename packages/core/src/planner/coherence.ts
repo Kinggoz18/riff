@@ -100,6 +100,7 @@ export type Presence = "seen" | "off" | "target" | "none";
 /**
  * Where the words put a person. "seen": in the frame. "off": the words say off screen, unseen or only a voice. "target":
  * named only as what someone looks, points or walks at. "none": not named (the words may still show them as "she").
+ * In a run of angles someone is seen in one and only heard in the next ("his voice carries across the roof"), and is there.
  */
 export function presence(shot: PlannedShot, name: string): Presence {
   const text = allWords(shot);
@@ -114,7 +115,7 @@ export function presence(shot: PlannedShot, name: string): Presence {
     if (TARGET_BEFORE.test(before)) { target = true; continue; }
     seen = true;
   }
-  return off ? "off" : seen ? "seen" : target ? "target" : "none";
+  return off && !(seen && shot.angles?.length) ? "off" : seen ? "seen" : target ? "target" : "none";
 }
 
 /** Whether the words fill the frame with one face. */
