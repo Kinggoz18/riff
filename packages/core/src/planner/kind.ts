@@ -3,6 +3,7 @@ import { readsAsFight } from "./fight.js";
 import { genreOf } from "./genres.js";
 import { inAdSections } from "./script.js";
 import { planTemplate } from "./templates.js";
+import { SCENE_MARK, toldAs } from "./told.js";
 
 /**
  * What kind of film a brief or a pasted script is, where nobody said. A person may choose a format and a genre; most paste what
@@ -21,8 +22,6 @@ const count = (parts: readonly string[], re: RegExp) => parts.filter((part) => r
 /** A few lines are an idea, which has to say what it is; a longer text has to show it. */
 const IDEA_SENTENCES = 6;
 
-/** Where the first scene of a script begins, however its writer marks one. */
-const FIRST_SCENE = /^[ \t]*[\[(]?(?:INT|EXT|INT\.?\/EXT|SCENE|Scene|SHOT|Shot|STEP|Step)\b[ \t.]/m;
 /**
  * What a text calls itself: all of an idea, and of anything longer its first two lines, where they stand above the first scene.
  * What comes after them is about what happens: a battle written as "a demonstration of power" is no demo.
@@ -30,7 +29,7 @@ const FIRST_SCENE = /^[ \t]*[\[(]?(?:INT|EXT|INT\.?\/EXT|SCENE|Scene|SHOT|Shot|S
 function title(text: string): string {
   const said = withoutSpeech(text).replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n");
   if (sentencesOf(text).length <= IDEA_SENTENCES) return said;
-  const scene = said.search(FIRST_SCENE);
+  const scene = said.search(SCENE_MARK);
   return (scene < 0 ? said : said.slice(0, scene)).split("\n").filter((row) => row.trim()).slice(0, 2).join("\n").slice(0, 300);
 }
 
@@ -71,7 +70,7 @@ export function readsAsSport(text: string): boolean {
   const said = withoutSpeech(text), parts = sentencesOf(text);
   if (parts.length <= IDEA_SENTENCES) return (SPORT.test(said) || PLAYER.test(said)) && (PLAYED.test(said) || IN_PLAY.test(said) || EVENT.test(title(text))) && !A_LIFE.test(said);
   const named = count(parts, SPORT) + count(parts, PLAYER) + count(parts, GROUND);
-  return named > 0 && (PLAYED.test(said) || named > 1) && showsPlay(count(parts, PLAY), parts.length);
+  return (named > 0 && (PLAYED.test(said) || named > 1) && showsPlay(count(parts, PLAY), parts.length)) || toldAs(text) === "sport";
 }
 
 // ------------------------------------------------------------------ a chase, an escape, a rescue
@@ -94,7 +93,7 @@ export function readsAsChase(text: string): boolean {
   const said = withoutSpeech(text), parts = sentencesOf(text);
   if (parts.length <= IDEA_SENTENCES) return !NOT_A_CHASE.test(said) && !LONG_AFTER.test(said) && (PURSUIT.test(said) || VERSUS.test(said) || parts.some((part) => DANGER.test(part) && EFFORT.test(part)));
   const efforts = count(parts, EFFORT);
-  return efforts >= SCRIPT_EFFORTS && efforts / parts.length >= SCRIPT_EFFORT_SHARE;
+  return (efforts >= SCRIPT_EFFORTS && efforts / parts.length >= SCRIPT_EFFORT_SHARE) || toldAs(text) === "chase";
 }
 
 // ------------------------------------------------------------------ someone filming themselves, a product ad, a demo
@@ -134,13 +133,15 @@ export function readFormat(text: string): "ugc-ad" | "influencer" | "product-dem
   if (inAdSections(text) && !AD.test(called)) return "ugc-ad";
   if (OWN_FOOTAGE.test(called)) return "influencer";
   const steps = BY_STEPS.test(called) && (OUR_THING.test(called) || /\bhow (?:our|my) [^.\n]{1,40} works?\b/i.test(called));
-  return DEMO.test(called) || (WORKS.test(called) && USED.test(called)) || steps ? "product-demo" : null;
+  if (DEMO.test(called) || (WORKS.test(called) && USED.test(called)) || steps) return "product-demo";
+  const told = toldAs(text);
+  return told === "ugc-ad" || told === "product-demo" ? told : null;
 }
 
 /** Whether these words are plainly a product ad: called one. */
 export function readsAsAd(text: string): boolean {
   const called = title(text);
-  return !NOT_AN_AD.test(called) && ((AD.test(called) && !AD_IN_A_STORY.test(called)) || FOR_A_BRAND.test(called));
+  return !NOT_AN_AD.test(called) && ((AD.test(called) && !AD_IN_A_STORY.test(called)) || FOR_A_BRAND.test(called) || toldAs(text) === "commercial");
 }
 
 // ------------------------------------------------------------------ the kind of a film

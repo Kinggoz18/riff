@@ -8,6 +8,8 @@
  * planned as it always was.
  */
 
+import { toldAs } from "./told.js";
+
 /** What the words call the film, or a scene of it. */
 const NAMED = /\b(?:(?:(?:epic|final|crossover|anime|street|sword|gun|fist|knife|boss|martial[- ]arts|kung[- ]?fu|samurai|superhero|cinematic|one[- ]on[- ]one)[- ])+(?:fight|battle|duel|showdown|combat|brawl)|(?:fight|battle|action|combat)[- ](?:scenes?|sequences?|film|movie|short|animation|choreography)|sword ?fight|fist ?fight|gun ?fight|shoot[- ]?out|martial[- ]arts|duel(?:s|ling|ing)?|to the death)\b/gi;
 /** Two sides that fight: "two samurai fight", "a knight battles a dragon". */
@@ -46,5 +48,5 @@ export function readsAsFight(text: string): boolean {
   // A few lines: the idea says what the film is. "A kung-fu showdown", "two samurai duel on a frozen lake".
   if (sentences <= 6) return named > 0 || fights > 0 && blows + fights >= 1 && !/\b(?:argu|quarrel|debat|confess)\w*/i.test(said);
   // A script or a long text has to show it, whatever it is called.
-  return blows >= SCRIPT_BLOWS && blows / sentences >= SCRIPT_SHARE;
+  return (blows >= SCRIPT_BLOWS && blows / sentences >= SCRIPT_SHARE) || toldAs(text) === "action";
 }
