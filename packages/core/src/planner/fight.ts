@@ -20,6 +20,23 @@ const NOT_A_FIGHT = /\b(?:food|pillow|snowball|water|rap|dance|bidding|legal|cou
 /** A blow, a guard, or what one does to a body or a place: the sentences a fight is written in. */
 const BLOW = /\b(?:punch(?:es|ed)?|kicks?|slash(?:es|ed)?|stabs?|strikes?|struck|slams?|smash(?:es|ed)?|headbutts?|uppercuts?|tackles?|parr(?:y|ies|ied)|blocks?|dodges?|evades?|ducks (?:under|away|a|the)|counters?|lunges?|charges|attacks?|swings (?:his|her|their|its|the|a|at)|clash(?:es)?|collides?|(?:is |are |gets? )?(?:thrown|hurled|launched|knocked|flung|blasted|sent flying)(?: \w+){0,2}|crash(?:es)? (?:into|through)|knocks? \w+|impales?|pierces?|cuts? (?:\w+ ){0,2}(?:apart|in (?:two|half)|down)|explo(?:des?|sion)|shock ?waves?|drives (?:his|her|their|its|the) \w+ (?:through|into)|connects?|fires (?:at|a|his|her|their)|shoots?)\b/i;
 
+/** What a blow lands on. A shot that hits "the back of the net" or "the side netting" lands on nobody. */
+const BODY = String.raw`(?:face|jaw|cheek|chin|nose|mouth|head|temple|forehead|skull|ribs?|chest|stomach|belly|gut|side|back|spine|shoulders?|throat|neck|knees?|guard|armou?r)(?! (?:of|net|netting|door|garden|room|office|street|yard|seat|row|wall|pocket|post|pads?|bags?|mask)\b)`;
+const LIMB = String.raw`(?:fists?|elbows?|knees?|heels?|boots?|foot|shins?|forehead|shoulder|punch|uppercut|hook|jab|kick|blow|staff|sword|blade|spear|axe|club|hammer)`;
+const SOMEBODY = String.raw`(?:him|her|them|\p{Lu}\p{L}+)`;
+/**
+ * The same blow told by its limb, its path and where it lands, the way a fight is best written and the planner is asked to write
+ * one: "his fist sinks into her ribs", "she drives the staff at his temple", "he hurls him down at the street". Nothing in it is
+ * one of the verbs above, so a script that choreographs every move read as a story in which hardly anybody is hit.
+ */
+const LANDED = new RegExp([
+  String.raw`\b${LIMB}\b[^.,;\n]{0,45}?\b(?:lands?|sinks?|goes|cracks?|comes down|comes straight|smacks?|rakes?)\b[^.,;\n]{0,30}?\b(?:at|in|into|on|under|through|across|along)\b[^.,;\n]{0,24}?\b${BODY}`,
+  String.raw`\b(?:hits?|rams?|thrusts?|drives?|cuts|swings|aims|smacks?|jabs?|puts? (?:a|an|his|her|their|its) (?:left|right|fist|elbow|knee|heel|boot|forehead))\b[^.,;\n]{0,40}?\b(?:at|in|into|through|for|across)\b (?:his|her|their|its|the|\p{Lu}\p{L}+['’]s) (?:\p{L}+ ){0,2}?${BODY}`,
+  String.raw`\b(?:throws?|hurls?|flings?|rams?|knocks?|tears?) ${SOMEBODY}\b[^.,;\n]{0,20}?\b(?:backwards?|through|into|across|down|aside|spinning|flying|off (?:his|her|their|its) feet)\b`,
+  String.raw`\bsends? ${SOMEBODY}\b(?: \p{L}+){0,2}? (?:flying|skidding|spinning|tumbling|sprawling|rolling|crashing|reeling|backwards)\b`,
+  String.raw`\b(?:knocked|lifted|torn|thrown|blown|lifts?|knocks?|takes?) (?:${SOMEBODY} )?(?:clean |right |straight |backwards )?off (?:his|her|their|its) feet\b`,
+].join("|"), "u");
+
 /** The words without what people say: a threat is not a blow. */
 const directions = (text: string) => text.replace(/["“][^"”]*["”]/g, " ");
 
@@ -28,7 +45,7 @@ export function blowsIn(text: string): { blows: number; sentences: number } {
   // A script's scene headings, titles and speaker rows say nothing of what happens.
   const rows = directions(text).split(/\n+/).filter((row) => row.trim() && !/^\s*(?:INT|EXT|INT\.?\/EXT)\b/.test(row) && !/^\s*[\p{Lu}\d][\p{Lu}\d .'’-]{1,40}(?:\([^)]*\))?\s*:?\s*$/u.test(row));
   const sentences = rows.flatMap((row) => row.split(/(?<=[.!?;])\s+/)).filter((part) => /\p{L}{3}/u.test(part));
-  return { blows: sentences.filter((part) => BLOW.test(part)).length, sentences: sentences.length };
+  return { blows: sentences.filter((part) => BLOW.test(part) || LANDED.test(part)).length, sentences: sentences.length };
 }
 
 /**

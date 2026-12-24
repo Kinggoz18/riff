@@ -30,10 +30,63 @@ Beth laughs, then stops.
 Nobody speaks.
 The clock strikes nine.`;
 
+/** A fight with none of the usual verbs in it: each blow is its limb, its path and where it lands. */
+const MOVE_BY_MOVE = `Two brothers settle it.
+
+EXT. SCRAPYARD - DUSK (12s)
+Kofi comes at Yaw low between the wrecks.
+His shoulder goes into Yaw's stomach and carries him back onto a bonnet.
+Yaw's elbow comes down on his neck.
+He puts a knee into Kofi's ribs, and then another.
+KOFI: "You sold it."
+Kofi gets a hand in his collar and hurls him across the roof of a van.
+
+EXT. SCRAPYARD - CONTINUOUS (12s)
+Yaw's boot lands in his chest before he can follow.
+Kofi hits him in the jaw, and Yaw sits down in the mud.
+Rain starts. Kofi holds out a hand.`;
+
+/** Limbs, falls and people thrown about, and nobody fighting. */
+const NO_FIGHTS = {
+  tango: `INT. DANCE HALL - NIGHT (14s)
+He holds out a hand and she takes it.
+Her heel goes between his feet and out again.
+He turns her under his arm and her back lands on his chest.
+Her knee goes along his side, and he drops her almost to the floor.
+He lifts her off her feet and spins her once.
+He throws her across the floor and she comes back along the same line.
+She stops with her forehead on his shoulder.
+The band stops. Neither of them lets go.`,
+  storm: `EXT. FISHING BOAT - NIGHT (10s)
+A wave as high as a house breaks over the bow.
+It throws Marcus across the deck and his shoulder goes into the rail.
+Ines crawls to him along a rope.
+INES: "Give me your hand!"
+The next wave hits her in the back and sends her sliding to the edge.
+Marcus throws himself flat and catches her wrist.
+He drags her inside.
+Water is coming in through the floor.`,
+  goal: `EXT. PITCH - DAY (12s)
+Tunde takes the ball on his chest and turns the defender.
+A tackle sends him sprawling across the touchline.
+He gets up and wins it back with his heel.
+It hits the keeper on the shoulder and spins into the air.
+Bola leaps, and the ball lands on his forehead.
+His header goes into the back of the net.
+Two team mates knock him over, and everyone piles on.`,
+};
+
 describe("a film that is a fight, by its own words", () => {
   it("is read from a script that shows one, whatever it is called", () => {
     expect(readsAsFight(DUEL)).toBe(true);
     expect(readsAsFight(DUEL.replace(/fight for/, "meet at"))).toBe(true);
+  });
+  it("is read from one told move by move, with no verb for the blow", () => {
+    expect(blowsIn(MOVE_BY_MOVE).blows).toBeGreaterThanOrEqual(5);
+    expect(readsAsFight(MOVE_BY_MOVE)).toBe(true);
+    for (const [name, text] of Object.entries(NO_FIGHTS)) expect(readsAsFight(text), name).toBe(false);
+    // A landing on nobody is no blow.
+    expect(blowsIn("The header goes into the back of the net. His boot lands in the side netting. He puts a hand on her shoulder.").blows).toBe(0);
   });
   it("is read from an idea that says so", () => {
     for (const idea of ["Two samurai duel on a frozen lake at dawn.", "A ninja fights three masked guards on a rooftop in the rain.", "A knight battles a dragon inside a burning cathedral."]) expect(readsAsFight(idea), idea).toBe(true);
