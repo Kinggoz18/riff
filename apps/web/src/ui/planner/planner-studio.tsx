@@ -37,8 +37,12 @@ import { type FilmModels, isBlockedShot, layoutPeople, samePerson,
   templatesForMedia,
   type BudgetCaps,
   type Estimate,
+  clipsQuote,
   filmCut,
+  musicQuote,
+  picturesQuote,
   planHd,
+  soundsQuote,
   type Shot,
   DEFAULT_BUDGET,
   formatPrice,
@@ -101,8 +105,6 @@ import { Versions, type Version } from "./versions";
 type PlanOutput = "shots" | "story" | "alternatives";
 type RenderOutput = "draft" | "hd" | "pick" | "reshoot" | "resume" | "from" | "chain" | "score";
 type GenerationReview = { title: string; detail: string; body: Record<string, unknown>; estimate: EstimateQuery; issue: string | null; jobId?: string };
-
-const pictureQuote = (ask: { count: number; hasReferences: boolean }, model: ModelRow["value"]): EstimateQuery => ({ kind: "image", count: ask.count, hasReferences: ask.hasReferences, pictureCheck: true, ...(model ? { modelOverride: model } : {}) });
 
 /** Let it rip in a dialog that shows a price: locked until that price is there, as Create's is. */
 function PricedRun({ query, disabled, busy = false, onRun }: { query: EstimateQuery; disabled: boolean; busy?: boolean; onRun: () => void }) {
@@ -746,9 +748,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const pickedList = shots.filter(shot => pickedShots.includes(shot.id));
   const pickedBusy = pickedList.some(shot => { const job = videoJobFor(jobs, shot.id, shot.latestGenerationId); return job?.status === "queued" || job?.status === "running"; });
   const draftsStarted = shots.some(shot => Boolean(videoJobFor(jobs, shot.id, shot.latestGenerationId)));
-  // A shot the next one continues from gets one take; the others may get extra takes (Settings, Quality).
-  const takeShotsSec = (items: Shot[]) => items.filter(shot => shots.find(row => row.index === shot.index + 1)?.cut !== "continue").map(shot => shot.spec?.route?.madeSec || shot.durationSec);
-  const videoEstimate = (items: Shot[], kind = "video"): EstimateQuery => ({ kind, ...(kind === "video" ? { takeShotsSec: takeShotsSec(items) } : {}), shotIds: items.map(shot => shot.id), shotRevision: items.map(shot => shot.updatedAt).join(","), shots: items.length, durationSec: items[0]?.durationSec ?? 4, durationsSec: items.map(shot => shot.durationSec), hasReferences: items.some(shot => shot.references.length > 0), hasAudio: nativeAudio && generateAudio });
+  const videoEstimate = (items: Shot[], kind: "video" | "hd" = "video"): EstimateQuery => clipsQuote(items, shots, { kind, hasAudio: nativeAudio && generateAudio });
   const showBrief = shots.length === 0 || incomingBrief;
   const isPlanning = shots.length === 0 || replan || (incomingBrief && step === "idea");
   // Once every shot has a clip, missing start pictures no longer hold up the next step.
@@ -813,16 +813,16 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       issue: !canPlan ? keyLine("Add a planning key in Settings.") : !short.trim() ? "Describe the short and plan the shots." : alternatives && !format ? "Choose a format for the three alternatives." : formatBlocked,
     };
   } else if (shouldPicture) {
-    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} ${picturesLeft}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${andList(peopleFirst.names)} first, then ${peopleFirst.then}.` : missingPictures.length ? (scopeKind === "all" ? "Makes the missing shot pictures before you make clips." : "") : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: pictureQuote({ count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0 }, filmPictures), issue: !data?.canImage ? keyLine("Add an image key in Settings.") : null };
+    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} ${picturesLeft}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${andList(peopleFirst.names)} first, then ${peopleFirst.then}.` : missingPictures.length ? (scopeKind === "all" ? "Makes the missing shot pictures before you make clips." : "") : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: picturesQuote({ count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0 }, filmPictures), issue: !data?.canImage ? keyLine("Add an image key in Settings.") : null };
   } else if (voicesDue && (clipsReady || sound!.canSpeak) && !cutReady && renderOutput === "draft") {
     // Voices come before the clips: a talking shot is then made at its voice's length. Clips already made stay as they are.
     const unvoiced = sound!.voiceDefaults ?? 0;
     generation = { title: `Make ${sound!.voicesMissing} ${sound!.voicesMissing === 1 ? "voice line" : "voice lines"}`, detail: `One voice per line. ${clipsReady ? "The clips stay as they are." : "Each talking shot is then made as long as its voice."}${unvoiced ? ` ${unvoiced} ${unvoiced === 1 ? "line has" : "lines have"} no voice chosen and will use the speech model's default: choose one in Project, Cast.` : ""}`, body: { action: "voices", consent: voiceConsent }, estimate: { kind: "edit", op: "speech", count: sound!.voicesMissing, characters: sound!.voiceCharacters }, issue: !sound!.canSpeak ? keyLine("Add a speech key in Settings.") : null };
   } else if (effectsDue && clipsReady && !cutReady && !again && renderOutput === "draft") {
     const count = sound!.effectsMissing ?? 0;
-    generation = { title: `Make ${count} ${count === 1 ? "sound" : "sounds"} for the silent clips`, detail: "Ambience and effects for clips with no sound of their own: one bed for each place, and each shot's own sound line. The clips stay as they are.", body: { action: "effects" }, estimate: { kind: "edit", op: "sfx", count, durationSec: Math.max(1, Math.round((sound!.effectsSeconds ?? count * 4) / Math.max(1, count))) }, issue: !sound!.canEffects ? keyLine("Add a sound effects key in Settings.") : null };
+    generation = { title: `Make ${count} ${count === 1 ? "sound" : "sounds"} for the silent clips`, detail: "Ambience and effects for clips with no sound of their own: one bed for each place, and each shot's own sound line. The clips stay as they are.", body: { action: "effects" }, estimate: soundsQuote(count, sound!.effectsSeconds ?? count * 4), issue: !sound!.canEffects ? keyLine("Add a sound effects key in Settings.") : null };
   } else if (musicDue && clipsReady && !cutReady && !again && renderOutput === "draft") {
-    generation = { title: "Make the music", detail: "One instrumental bed for the whole cut, from the format, the genre and the mood of the shots. It plays low under the voices. The clips stay as they are.", body: { action: "music" }, estimate: { kind: "edit", op: "music", count: 1, durationSec: Math.max(1, sound!.musicSeconds ?? 30) }, issue: !sound!.canMusic ? keyLine("Add a key for the music model in Settings.") : null };
+    generation = { title: "Make the music", detail: "One instrumental bed for the whole cut, from the format, the genre and the mood of the shots. It plays low under the voices. The clips stay as they are.", body: { action: "music" }, estimate: musicQuote(sound!.musicSeconds ?? 30), issue: !sound!.canMusic ? keyLine("Add a key for the music model in Settings.") : null };
   } else if (lipSyncDue && !again && renderOutput === "draft") {
     const count = sound!.lipSyncMissing ?? talkingShots.length;
     generation = { title: `Lip sync ${count} talking ${count === 1 ? "shot" : "shots"}`, detail: "Syncs mouths on the current clips, then joins the cut again. Making it HD later syncs the HD clips again.", body: { action: "lip-sync", consent: voiceConsent }, estimate: { kind: "edit", op: "lipsync", count, durationSec: talkingShots.length ? Math.round(talkingShots.reduce((n, shot) => n + shot.durationSec, 0) / talkingShots.length) : 4 }, issue: !sound!.canLipSync ? keyLine("Add a lip sync key in Settings.") : null };
@@ -1005,7 +1005,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       {clipsReady ? null : <div className="film-stat"><dt>Drafts</dt><dd><PlannerPrice query={videoEstimate(shots)} compact /></dd><small>to finish</small></div>}
       {filmNow.finished || (stitchDone && renderOutput === "hd") ? null : <div className="film-stat"><dt>Then HD</dt><dd><PlannerPrice query={videoEstimate(hdShots, "hd")} compact /></dd><small>final cut</small></div>}
       {data?.spent && data.spent.microUsd > 0 ? <div className="film-stat" data-film-spent=""><dt>Spent so far</dt><dd>{formatPrice(data.spent.microUsd)}</dd><small>{data.spent.estimated ? "estimated, in Planner" : "in Planner"}</small></div> : null}
-      {allMissingPictures.length ? <div className="film-stat"><dt>Pictures</dt><dd>{allMissingPictures.length} to make</dd><small><PlannerPrice query={pictureQuote({ count: allMissingPictures.length, hasReferences: defaultRefs.length > 0 }, filmPictures)} compact /> first</small></div> : null}
+      {allMissingPictures.length ? <div className="film-stat"><dt>Pictures</dt><dd>{allMissingPictures.length} to make</dd><small><PlannerPrice query={picturesQuote({ count: allMissingPictures.length, hasReferences: defaultRefs.length > 0 }, filmPictures)} compact /> first</small></div> : null}
     </dl>
     {tooLong ? <div className="film-brief-note" data-film-long="" role="alert" title={tooLong}>
       <strong>{held?.from === "brief" ? "Longer than the brief asks" : "Longer than this format runs"}</strong>
@@ -1508,10 +1508,10 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       {pictureAsk ? (
         <Sheet title={pictureAsk.title} size="sm" onClose={() => setPictureAsk(null)} footer={<>
           <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPictureAsk(null)}>Cancel</button>
-          <PricedRun query={pictureQuote(pictureAsk, filmPictures)} disabled={busy || running} busy={posting === pictureAsk.body} onRun={() => { const body = pictureAsk.body; answer(body, false, () => setPictureAsk(current => current?.body === body ? null : current)); }} />
+          <PricedRun query={picturesQuote(pictureAsk, filmPictures)} disabled={busy || running} busy={posting === pictureAsk.body} onRun={() => { const body = pictureAsk.body; answer(body, false, () => setPictureAsk(current => current?.body === body ? null : current)); }} />
         </>}>
           <p>{pictureAsk.detail}</p>
-          <PlannerPrice query={pictureQuote(pictureAsk, filmPictures)} />
+          <PlannerPrice query={picturesQuote(pictureAsk, filmPictures)} />
         </Sheet>
       ) : null}
       {deleteAsk && data?.project ? (

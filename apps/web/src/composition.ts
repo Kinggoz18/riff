@@ -1,8 +1,8 @@
 import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, SignUpChoices, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { EDIT_OPS, EDIT_ROLE, endPicturesDue, isBlockedShot, readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, DEFAULT_SOUND, plannerProjectOf, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, combineEstimates, encodeRolePick, parseModelOverride, withModelOverride, RiffError, defaultProviderFor, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, modelSpeech, effectiveTalking, filmKey, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
+import { readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, RiffError, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
-import { recastPick, recastLengthIssue, RECAST_TRIM_IN_EDITOR_HINT, startScreenAt, type StartScreen } from "@riff/core";
+import { startScreenAt, type StartScreen } from "@riff/core";
 import { BUILT_IN_THEMES, LOCAL_NO_KEY, MICRO_USD_PER_CREDIT, listLocalServerModels, MAX_REPORT_NOTE, MAX_FAILURE_NOTE, buildFailureReport, isContentReportReason, workById, MAX_CONTACT_MESSAGE, isContactTopic, looksLikeEmail, parseContactLink, contactLinkText } from "@riff/core";
 import { brand, capabilities, deployment } from "@/brand";
 import { SessionIdentity } from "@/security/session-identity";
@@ -494,53 +494,10 @@ export async function readUsageTotal() {
   });
 }
 
-export async function readJobEstimate(query: import("@riff/local/runtime").VideoInputReview & {
-  kind: string;
-  projectId?: string;
-  prompt?: string;
-  castIds?: string[];
-  /** Create: the take is tied to the project (its place pictures and pinned cast go too). */
-  useProject?: boolean;
-  photoreal?: boolean;
-  /** A Planner draft: the model its HD goes to (`spec.route.final`), as `provider:id`. */
-  finalModel?: string;
-  /** This job's own model pick; the quote follows it. */
-  modelOverride?: unknown;
-  imageTask?: string;
-  jobId?: string | null;
-  shotIds?: string[];
-  durationSec: number;
-  shots: number;
-  durationsSec?: number[];
-  count: number;
-  packs: number;
-  motionGuide: string;
-  upscale: boolean;
-  missing: boolean;
-  hasReferences?: boolean;
-  hasGuide?: boolean;
-  hasAudio?: boolean;
-  describe?: boolean;
-  hdMode?: "rerender" | "upscale-draft";
-  pickBest?: boolean;
-  reviseScene?: boolean;
-  film?: boolean;
-  planReview?: boolean;
-  pictureCheck?: boolean;
-  likeness?: boolean;
-  op?: string;
-  /** A blocked shot: priced on the model the layout route picks, per shot at that model's minimum plus its request fee. */
-  layout?: { durationSec: number; cuts: number[] };
-  /** Planner drafts: the lengths of the shots that get extra takes. */
-  /** A voiceover's words in characters, for a voice billed by the character. */
-  characters?: number;
-  takeShotsSec?: number[];
-}, verified?: Awaited<ReturnType<LocalRuntime["reviewVideoInputs"]>>) {
+/** What a job costs before it runs (`quoteJob`), priced as the person asking: their own work, Models level and Quality. */
+export async function readJobEstimate(query: import("@riff/local/runtime").JobQuoteQuery, verified?: Awaited<ReturnType<LocalRuntime["reviewVideoInputs"]>>) {
   const rt = await runtime();
   let s = await getServices();
-  const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
-  const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";
-  let ownPick = query.kind === "recast" || query.kind === "recast-hd" ? null : parseModelOverride(query.modelOverride);
   // A guest (`deployment.guests`) sees prices too, for a question that names none of anyone's own work.
   const user = await identity.currentUser().catch((e: unknown) => {
     if (isRiffError(e) && e.code === "unauthorized" && guestQuote(query)) return GUEST;
@@ -548,151 +505,7 @@ export async function readJobEstimate(query: import("@riff/local/runtime").Video
   });
   // A signed-in person's price follows their own Models level and Quality; a guest's follows the service's defaults.
   if (user !== GUEST) s = await servicesFor(user);
-  // A picked model is priced where it runs, as the job will be: on its own provider, or on the other while that one is down.
-  const editRole = query.kind === "edit" ? EDIT_ROLE[EDIT_OPS.find((op) => op === query.op) ?? "fix"] : null;
-  const pickRole = video ? role : editRole ?? (query.imageTask === "edit" ? "imageEdit" : "image");
-  ownPick = rt.reachablePick(s.settings, pickRole, ownPick) as typeof ownPick;
-  const there = rt.otherProviderFor(s.settings, pickRole, ownPick);
-  if (there) s = { ...s, settings: s.settings.onProvider(there) };
-  const settingsRoles = s.settings.getModelRoles();
-  if (query.projectId && !query.jobId && !query.shotIds?.length && ["video", "image"].includes(query.kind)) {
-    const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? query.kind === "video" ? { videoPick: encodeRolePick(ownPick.provider, ownPick.id) } : query.imageTask === "edit" ? { imageEditPick: encodeRolePick(ownPick.provider, ownPick.id) } : { imagePick: encodeRolePick(ownPick.provider, ownPick.id) } : {}) });
-    const take: Parameters<typeof rt.projectReviewInputs>[0] = { repository: s.repository, ownerId: user.id, projectId: query.projectId, text: query.prompt ?? "", references: query.references ?? [], scope: query.useProject ? "tied" : "own", cap: query.kind === "video" ? caps.videoReferenceMax : query.imageTask === "edit" ? caps.imageEditReferenceMax : caps.imageReferenceMax, selectedIds: query.castIds, startImageAssetId: query.startImageAssetId };
-    const references = await rt.projectReviewInputs(take);
-    query = { ...query, references, hasReferences: references.length > 0 || await rt.castBehindPicture(take) };
-  }
-  // In auto mode a new draft is priced on the model the router would pick, so the quote matches what runs.
-  if (!ownPick && (query.kind === "video" || query.kind === "reshoot") && !query.jobId && !query.shotIds?.length && s.settings.getRoutingMode() === "auto") {
-    const planned = await rt.planAutoRoute({ body: { references: query.references, durationSec: query.durationSec, startImageAssetId: query.startImageAssetId, generateAudio: query.hasAudio === true, photoreal: query.photoreal }, roles: settingsRoles, secrets: s.secrets, dataDir: s.dataDir });
-    if (planned && "decision" in planned) ownPick = planned.override;
-  }
-  // A blocked shot is always priced on the model its own route picks, whatever the routing mode.
-  let layoutNote: string | null = null;
-  if (!ownPick && query.layout && (query.kind === "video" || query.kind === "reshoot") && !query.jobId && !query.shotIds?.length) {
-    const planned = await rt.planAutoRoute({ body: { references: query.references, durationSec: query.layout.durationSec, generateAudio: query.hasAudio === true, photoreal: query.photoreal, layoutClip: query.layout }, roles: settingsRoles, secrets: s.secrets, dataDir: s.dataDir });
-    if (!planned || !("decision" in planned)) return { oneTake: null, upTo: null, lines: [], reviewError: "No available model takes a layout clip for this shot. Add a key for a model that takes a guide video, or turn blocking off." };
-    ownPick = planned.override; layoutNote = planned.note;
-  }
-  const imageRole = query.imageTask === "edit" ? "imageEdit" : "image";
-  const picked = withModelOverride(settingsRoles, video ? role : editRole ?? imageRole, ownPick);
-  // A Planner draft's "up to" counts its HD on the model the shot is finished on, not the default one.
-  const roles = role === "videoPreview" && query.finalModel ? { ...picked, videoFinal: query.finalModel } : picked;
-  if (!video || !roles[role]) {
-    if (query.kind === "image") {
-      const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets, ...(ownPick ? (imageRole === "imageEdit" ? { imageEditPick: roles.imageEdit } : { imagePick: roles.image }) : {}) });
-      const output = query.imageTask === "edit" ? caps.outputs.imageEdit : caps.outputs.image;
-      // Priced at the size that will be asked for: the person's choice, else this model's default size.
-      const resolution = query.resolution ?? (output.status === "ready" ? output.defaultResolution : "model default");
-      const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query: { ...query, resolution, hasReferences: query.hasReferences || Boolean(query.references?.length) }, roles: { ...roles, image: encodeRolePick(output.model.provider, output.model.version ? `${output.model.id}:${output.model.version}` : output.model.id) } });
-      return { ...estimate, review: { output, model: output.model.id, aspectRatio: query.aspectRatio ?? "16:9", resolution, durationSec: 0, faceNote: null, settingsNote: null } };
-    }
-    return rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings, query, ...(editRole && ownPick ? { roles } : {}) });
-  }
-  if (query.shotIds?.length) {
-    const quotes: import("@riff/core").Estimate[] = [];
-    // A Planner draft is priced on the model each shot is really routed to, at the length that model makes. A shot no model
-    // can make is named, with its fix, and left out of the sum; it no longer takes the whole price with it.
-    const drafts = query.kind === "video";
-    const firstShot = drafts ? await s.repository.getShot(query.shotIds[0]!) : null;
-    const routing = firstShot ? await rt.refreshShotRoutes({ sending: true, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, projectId: firstShot.projectId, only: query.shotIds, runs: await rt.routedRuns(s.repository, firstShot.projectId, s.dataDir) }) : null;
-    const refused = routing ? rt.routeRefusal(routing, query.shotIds) : null;
-    const unmakeable = new Set(routing?.problems.map(row => row.shotId) ?? []);
-    for (const id of query.shotIds) {
-      const shot = await s.repository.getShot(id);
-      const project = shot ? await s.repository.getProject(shot.projectId) : null;
-      if (!shot || project?.ownerId !== user.id) throw invalidInput("That shot was not found.", "Reload the page.");
-      // A shot made inside an earlier shot's clip (several blocked shots as one) is paid for there, at the run's length.
-      if (unmakeable.has(id) || (drafts && shot.spec?.route?.joined)) continue;
-      const generation = shot.latestGenerationId ? await s.repository.getGeneration(shot.latestGenerationId) : null;
-      const route = drafts && !ownPick ? shot.spec?.route : undefined;
-      // HD of a shot with no draft yet is priced on the model its HD goes to; once there is a draft, on what that draft froze.
-      const hdModel = query.kind === "hd" && !ownPick && !generation ? shot.spec?.route?.final?.model : undefined;
-      const routed = route?.model ? parseRolePick(route.model) : hdModel ? parseRolePick(hdModel) : null;
-      quotes.push(await readJobEstimate({ ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec: route?.madeSec || shot.durationSec, references: shot.references,
-        ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
-        startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) ? rt.PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
-        // The route has already settled what this shot is made on. Asked again without its frames, a model that takes no pictures
-        // of people was passed over for its cast, and the shot was priced on another model than the one it was made on.
-        ...(routed && !isBlockedShot(shot) ? { framesShowCast: true } : {}), ...(route?.final?.model ? { finalModel: route.final.model } : {}) }));
-    }
-    const lines = routing ? rt.routeLines(routing) : [];
-    return { ...combineEstimates(quotes), ...(lines.length ? { routeLines: lines } : {}), ...(refused ? { reviewError: `${refused.message} ${refused.fix}` } : {}) };
-  }
-  const owned = query.jobId ? await s.jobQueue.get(query.jobId) : null;
-  if (query.jobId && (!owned || owned.ownerId !== user.id)) throw invalidInput("That clip was not found.", "Reload the page.");
-  const frozen = owned?.payload as import("@riff/core").VideoPayload | import("@riff/core").RecastPayload | undefined;
-  const planned = frozen ? rt.plannedPiecesFrom(frozen, owned?.checkpoint) : { piecePlan: undefined, identityMap: undefined, seed: null };
-  const redo = owned?.status === "failed" && Boolean(planned.piecePlan) && query.kind !== "hd" && query.kind !== "recast-hd";
-  const sourceId = query.sourceAssetId ?? query.motionGuideAssetId ?? (frozen && "sourceAssetId" in frozen ? frozen.sourceAssetId : undefined)
-    ?? (frozen && "motionGuide" in frozen && frozen.motionGuide && typeof frozen.motionGuide === "object" ? frozen.motionGuide.clipAssetId : undefined);
-  const source = sourceId ? await s.repository.getAsset(sourceId) : null;
-  const recastEstimate = query.kind === "recast" || query.kind === "recast-hd";
-  // Recast follows its own model's lengths, source and output alike (`recastLengthLimits`). Other video follows each model's
-  // documented lengths, checked where the job is made.
-  const durationSec = (recastEstimate && source && source.ownerId === user.id && source.durationSec) || frozen?.durationSec || query.durationSec;
-  // Only a length that is known is checked: a price asked before any clip is chosen has none.
-  if (recastEstimate && ((source && source.ownerId === user.id) || frozen)) {
-    const frozenPick = frozen && "faceModel" in frozen ? frozen.faceModel ?? null : null;
-    const limits = await rt.recastSourceLimits({ settings: s.settings, secrets: s.secrets, pick: frozenPick ?? recastPick({ setting: s.settings.getRecast().videoModel, quality: query.kind === "recast-hd" ? "final" : "draft" }) });
-    const issue = recastLengthIssue(durationSec, limits);
-    if (issue) throw invalidInput(issue.message, issue.kind === "short" ? issue.hint : RECAST_TRIM_IN_EDITOR_HINT);
-  }
-  if (!recastEstimate && !redo) {
-    const input = { ...query, ...(frozen ?? {}), quality: role === "videoFinal" ? "final" : "draft", model: undefined,
-      faceModel: undefined, durationSec, aspectRatio: frozen && "aspectRatio" in frozen ? frozen.aspectRatio : query.aspectRatio,
-      resolution: role === "videoFinal" ? undefined : frozen?.resolution ?? query.resolution,
-      rejectedFaceModels: query.rejectedFaceModels ?? frozen?.rejectedFaceModels };
-    // A take made on its own pick, or by the router, is finished and re-shot on that same pick.
-    const frozenVideo = frozen as { modelOverride?: unknown; routed?: { final?: unknown } } | undefined;
-    const frozenPick = parseModelOverride(query.kind === "hd" && frozenVideo?.routed?.final ? frozenVideo.routed.final : frozenVideo?.modelOverride);
-    if (!ownPick && rt.otherProviderFor(s.settings, role, rt.reachablePick(s.settings, role, frozenPick))) return readJobEstimate({ ...query, modelOverride: frozenPick }, verified);
-    const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
-    const review = verified ?? await rt.reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, getKey: kind => s.secrets.getText(kind), roster: s.settings.getModelRoster() });
-    const estimate = await rt.estimateFromQuery({ dataDir: s.dataDir, settings: s.settings,
-      roles: { ...roles, [role]: encodeRolePick(review.provider, review.version ? `${review.model}:${review.version}` : review.model) },
-      query: { ...query, durationSec: query.layout?.durationSec ?? review.durationSec, resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
-        hasReferences: Boolean(input.references?.length) || query.hasReferences, hasGuide: Boolean(sourceId) || query.hasGuide, hasFrames: Boolean(input.startImageAssetId || input.lastImageAssetId),
-        hasAudio: frozen && "generateAudio" in frozen ? frozen.generateAudio : query.hasAudio } });
-    const hash = rt.nodeSha256();
-    hash.update(new TextEncoder().encode(JSON.stringify([review.provider, review.model, review.version, review.durationSec, review.aspectRatio, review.resolution, estimate.oneTake, estimate.upTo, estimate.lines, estimate.unknownReasons])));
-    return { ...estimate, reviewKey: hash.digestHex(), review: { output: review.output, model: review.model, durationSec: review.durationSec, aspectRatio: review.aspectRatio, resolution: review.resolution, faceNote: review.faceNote ?? layoutNote, settingsNote: review.settingsNote } };
-  }
-  const resolution = frozen?.resolution && frozen.resolution !== "model default" ? frozen.resolution : role === "videoFinal" ? "1080p" : "480p";
-  const checkpoint = (owned?.checkpoint as { videoPieces?: { pieces: Record<string, { checked?: boolean; paid?: { charged?: boolean }; retryMode?: string }> } } | null)?.videoPieces;
-  let pieceCalls: import("@riff/core").EstimateJob["pieceCalls"];
-  if (redo && planned.piecePlan) {
-    pieceCalls = planned.piecePlan.pieces.filter(piece => !checkpoint?.pieces[String(piece.index)]?.checked).filter(piece => !checkpoint?.pieces[String(piece.index)]?.paid?.charged || checkpoint.pieces[String(piece.index)]?.retryMode === "redo").map(piece => ({ durationSec: piece.callSec, inputDurationSec: source && source.ownerId === user.id ? piece.durationSec : 0, billsInput: Boolean(source && source.ownerId === user.id) }));
-  }
-  const estimate = await rt.estimateFromQuery({
-    dataDir: s.dataDir,
-    settings: s.settings,
-    // A Recast take already started is priced on its own model, not the one Settings name now.
-    recastStarted: (frozen as { faceModel?: { provider: string; id: string } } | undefined)?.faceModel ?? null,
-    query: {
-      ...query,
-      durationSec,
-      resolution,
-      chunked: Boolean(redo && planned.piecePlan),
-      pieceCalls,
-      hasReferences: query.hasReferences || Boolean(query.references?.length),
-      // A start or end picture is a picture, not a clip: only a source clip can be billed by the second as input.
-      hasGuide: query.hasGuide || Boolean(query.sourceAssetId || sourceId),
-      hasFrames: Boolean(query.startImageAssetId || query.lastImageAssetId),
-      ...(redo && frozen?.quality === "final" ? { kind: owned?.kind === "recast" ? "recast-hd" : "hd", upscale: true } : {}),
-    },
-  });
-  const pick = parseRolePick(roles[role]);
-  return {
-    ...estimate,
-    review: {
-      model: frozen?.faceModel?.id ?? pick?.id ?? "",
-      durationSec,
-      aspectRatio: frozen && "aspectRatio" in frozen ? frozen.aspectRatio : "16:9",
-      resolution,
-      faceNote: frozen?.faceNote ?? null,
-      settingsNote: null,
-    },
-  };
+  return rt.quoteJob({ ownerId: user.id, repository: s.repository, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, getStorage: s.getStorage, dataDir: s.dataDir }, query, verified);
 }
 
 export async function subscribeUsageEvents(fn: () => void): Promise<() => void> {
@@ -1162,94 +975,15 @@ async function allShots(repository: import("@riff/core").Repository, projectId: 
   return items;
 }
 
-/** The model a film's clips are made on, from its shots: one can be picked on them, so the default is not always it. */
-const draftModelOf = (shots: ReadonlyArray<import("@riff/core").Shot>): string | null => shots.find((shot) => shot.spec?.route?.model)?.spec?.route?.model ?? null;
-
 export async function readPlanner(_groupId?: string, projectId?: string) {
   const rt = await runtime();
   const user = await identity.currentUser();
   const s = await servicesFor(user);
-  let project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined });
+  const project = await rt.ensurePlannerProject({ ownerId: user.id, repository: s.repository, projectId: projectId ?? (await s.prefs.get(user.id, "activeProjectId")) ?? undefined });
   const projects = await rt.listPlannerProjects(s.repository, user.id);
   if (!(await s.prefs.get(user.id, "activeProjectId"))) await s.prefs.set(user.id, "activeProjectId", project.id);
-  let shots = await allShots(s.repository, project.id);
-  // Every read of the plan routes its shots again, so a change of Settings model, keys, blocking, a length or a picture shows
-  // on the shot (and in what the next run will be asked to confirm) before anything is sent.
-  let routing: { routes: Array<{ model: string; name: string; shots: number[]; reason: string | null }>; problems: Array<{ shotId: string; shot: number; message: string; fix: string }>; lines: string[] } = { routes: [], problems: [], lines: [] };
-  try {
-    // Length follows the voice: a talking shot with its voice and no clip yet shows the length it will be made at.
-    shots = await rt.fitShotsToVoices({ ownerId: user.id, project, shots, queue: s.jobQueue, repository: s.repository });
-    const routed = await rt.refreshShotRoutes({ settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, ownerId: user.id, projectId: project.id, runs: await rt.routedRuns(s.repository, project.id, s.dataDir) });
-    if (routed.shots.length === shots.length) shots = routed.shots;
-    routing = { routes: routed.routes, problems: routed.problems, lines: rt.routeLines(routed) };
-  } catch { /* the plan still opens; the send routes each shot again */ }
-  // One speech route for the whole film, from its video model; kept once a clip exists. Decided here so the voices, the
-  // lip sync and the cut all read the same answer.
-  try { project = await rt.decideFilmSpeech({ project, shots, settings: s.settings, repository: s.repository }); } catch { /* the route is decided at the first render */ }
-  const recipes = await s.recipes.list(user.id);
-  const filter: { ownerId: string; kind: Array<"plan" | "image" | "video" | "stitch" | "qa" | "edit">; groupId?: string } = {
-    ownerId: user.id,
-    kind: ["plan", "image", "video", "stitch", "qa", "edit"],
-  };
-  const root = project.world.variantOf ?? project.id;
-  // Newest first, and nothing of a film is older than the film it was made in: an account's earlier work is never read.
-  const since = projects.find(row => row.id === root)?.createdAt ?? project.createdAt;
-  const all = []; let cursor: string | undefined;
-  do { const page = await s.jobQueue.list(filter, { limit: 200, cursor }); all.push(...page.items); cursor = (page.items.at(-1)?.createdAt ?? "") >= since ? page.nextCursor ?? undefined : undefined; } while (cursor);
-  const family = new Set(projects.filter(row => row.id === root || row.world.variantOf === root).map(row => row.id));
-  const ids = new Set(all.filter(job => { const id = plannerProjectOf(job.payload); return id === project.id || (job.kind === "plan" && id && family.has(id)); }).map(job => job.id));
-  // Voice lines and lip syncs are edits the Planner tracks as they are; only clip improvements are shown as takes.
-  const listed = { items: await rt.withImprovedTakes(all.filter(job => ids.has(job.id) || (job.kind === "qa" && ids.has((job.payload as { sourceJobId: string }).sourceJobId))), id => s.jobQueue.get(id), { keepOtherEdits: true }) };
-  const qaJobs = listed.items.filter((job) => job.kind === "qa");
-  const jobs = {
-    ...listed,
-    items: await rt.attachQa({
-      jobs: listed.items.filter((job) => job.kind !== "qa"),
-      qaJobs,
-      store: s.qa,
-      maxReshoots: s.settings.getQa().maxReshoots,
-      floor: s.settings.getQa().floor,
-      autoReshoot: s.settings.getQa().autoReshoot,
-    }),
-  };
-  const caps = await rt.readGenerateCaps({ settings: s.settings, secrets: s.secrets });
-  const snap = await rt.buildSnapshot({
-    settings: s.settings,
-    secrets: s.secrets,
-    storage: s.getStorage(),
-    queue: s.jobQueue,
-    extraVideoProvider: capabilities.extraVideoProvider,
-  });
-  const planner = parseRolePick(s.settings.getFilmRoles().planner)?.provider ?? defaultProviderFor("planner");
-  const canPlan = Boolean((snap.secrets as Record<string, { last4: string | null } | undefined>)[planner]?.last4);
-  const roleConnected = (role: "image" | "videoPreview" | "videoFinal" | "qaVision" | "speech" | "lipSync" | "sfx" | "music") => {
-    const provider = parseRolePick(snap.modelRoles[role])?.provider ?? defaultProviderFor(role);
-    return Boolean((snap.secrets as Record<string, { last4: string | null } | undefined>)[provider]?.last4);
-  };
-  const lastAssetId: Record<string, string> = {};
-  for (const shot of shots) {
-    if (!shot.latestGenerationId) continue;
-    const gen = await s.repository.getGeneration(shot.latestGenerationId);
-    const id = (gen?.params as { lastAssetId?: unknown } | undefined)?.lastAssetId;
-    if (typeof id === "string" && id) lastAssetId[shot.id] = id;
-  }
-  const seq = await s.repository.getSequence(user.id, project.id);
-  const sequenceMs: { byShot: Record<string, number>; totalMs: number } | null = seq ? { byShot: {}, totalMs: 0 } : null;
-  for (const clip of seq?.clips ?? []) {
-    const kept = Math.max(0, (clip.trimOutMs ?? clip.sourceDurationMs) - clip.trimInMs);
-    sequenceMs!.totalMs += kept;
-    if (clip.shotId) sequenceMs!.byShot[clip.shotId] = (sequenceMs!.byShot[clip.shotId] ?? 0) + kept;
-  }
-  // Following the model: speech is settled from the routed model's live schema (saved on the shot), else its playbook.
-  const routed = shots.find(shot => shot.spec?.route?.model)?.spec?.route;
-  const speechNow = modelSpeech(routed, parseRolePick(routed?.model ?? s.settings.getModelRoles().videoPreview ?? "")?.id);
-  const sound = { ...rt.projectSound(project.world), talking: effectiveTalking(project.world.sound ?? DEFAULT_SOUND, speechNow) };
-  const voice = await rt.voiceStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
-  const effects = await rt.effectsStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
-  const musicBed = await rt.musicStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
-  const lipSync = await rt.lipSyncStatus({ ownerId: user.id, project, shots, queue: s.jobQueue });
-  const planSound = { ...sound, inputs: rt.formatInputs(project.world), voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceCharacters: voice.missing.reduce((sum, line) => sum + line.text.length, 0), voiceWords: voice.words, voiceDefaults: voice.defaults, makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"), voices: await rt.readSpeechVoices({ settings: s.settings, secrets: s.secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced, effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures: project.world.endPictures !== false, endPicturesDue: project.world.endPictures !== false && await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: draftModelOf(shots) }) ? endPicturesDue(shots, { framesOnly: await rt.framesOnlyShots({ settings: s.settings, secrets: s.secrets }, shots, project.world), lastFrames: lastAssetId }).map((shot) => shot.id) : [] };
-  return { project, projects, shots, routing, recipes, sound: planSound, jobs: await Promise.all(jobs.items.map(async job => { const sha = (job.result as { artifactSha256?: string } | null)?.artifactSha256; return { ...job, approved: !!sha && await s.qa.takeApproved(job.id, sha) }; })), modelRoles: snap.modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"), budget: { ...snap.budget, projectCallsUsed: await s.ledger.openCount({ projectId: project.id, kind: "call" }) }, spent: await rt.usageForJobs({ ownerId: user.id, usage: s.usage, jobIds: listed.items.map(job => job.id) }), lastAssetId, film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) } };
+  const film = await rt.readFilm({ ownerId: user.id, repository: s.repository, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, getStorage: s.getStorage, dataDir: s.dataDir, usage: s.usage, ledger: s.ledger, qa: s.qa }, project, projects);
+  return { ...film, projects, recipes: await s.recipes.list(user.id) };
 }
 
 const PLANNER_STARTS = new Set(["plan", "story-help", "variants", "render", "reshoot", "resume", "stitch", "hd", "make-picture", "make-angle", "make-picture-models", "make-preview", "missing-pictures", "delete-project", "clear-script", "cast-pictures", "end-picture", "voices", "lip-sync", "music", "effects"]);
@@ -1531,7 +1265,7 @@ async function runPlannerStep(body: {
   if (action === "make-preview") return rt.enqueueShotPreview({ ...pictureOpts, shotId });
   const pictureScope = action === "missing-pictures" && body.scope !== undefined ? rt.parseRenderScope(body.scope) : null;
   if (action === "missing-pictures" && body.scope !== undefined && pictureScope?.kind !== "all" && pictureScope?.kind !== "shots") throw invalidInput("Choose the shots to make pictures for.", "Pick them on the Board, or make them for the whole short.");
-  if (action === "missing-pictures") return { items: await rt.enqueueMissingPictures({ ...pictureOpts, projectId, ...(pictureScope?.kind === "shots" ? { shotIds: pictureScope.shotIds } : {}), endsTakeLastFrame: await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: projectId ? draftModelOf(await allShots(s.repository, projectId)) : null }) }) };
+  if (action === "missing-pictures") return { items: await rt.enqueueMissingPictures({ ...pictureOpts, projectId, ...(pictureScope?.kind === "shots" ? { shotIds: pictureScope.shotIds } : {}), endsTakeLastFrame: await rt.draftTakesLastFrame({ settings: s.settings, secrets: s.secrets, model: projectId ? rt.draftModelOf(await allShots(s.repository, projectId)) : null }) }) };
   if (action === "end-picture") return rt.enqueueEndPicture({ ...pictureOpts, shotId });
   if (action === "set-end-pictures") return rt.setEndPictures({ ownerId: user.id, projectId, on: (body as { on?: unknown }).on, repository: s.repository });
   if (action === "set-film-models") return rt.setFilmModels({ ownerId: user.id, projectId, models: (body as { models?: unknown }).models, everyShot: (body as { everyShot?: unknown }).everyShot === true, settings: s.settings, repository: s.repository });

@@ -582,6 +582,7 @@ export { subscribeSpent, notifySpent } from "./usage/events.js";
 export { loadRates, refreshRatesCache, setRatesKeySource } from "./usage/rates-cache.js";
 export { estimateFromQuery, estimateSettingsFrom } from "./usage/estimate-job.js";
 export type { EstimateQuery } from "./usage/estimate-job.js";
+export { quoteJob, type JobQuoteQuery, type QuoteEnv } from "./usage/quote-job.js";
 export { defaultPathStyle } from "./storage/s3-storage.js";
 export { enqueueExtensionJob } from "./jobs/extension-api.js";
 export { loadExtensions } from "./mcp/extensions.js";
@@ -647,6 +648,7 @@ export {
 export { addPlannerShot, duplicatePlannerProject, renamePlannerProject, duplicatePlannerShot, removePlannerShot, movePlannerShot, setPlannerDefaults, checkShotPatch } from "./jobs/shot-authoring.js";
 export { enqueueShotPicture, enqueueShotAngle, enqueueShotPictureModels, alternateImagePick, enqueueShotPreview, useShotPicture, enqueueMissingPictures, enqueueEndPicture, draftTakesLastFrame, setEndPictures, setFilmModels } from "./jobs/shot-pictures.js";
 export { framesOnlyShots } from "./jobs/end-pictures.js";
+export { draftModelOf, readFilm, type FilmEnv, type FilmRead } from "./jobs/film-read.js";
 export { cutShortChains, enqueueChainedShot, enqueueResumeShot, type WaitingShot } from "./jobs/chain-api.js";
 export { stopPlannerWork } from "./jobs/stop-work.js";
 export { enqueueStitchJob, enqueuePlannerHd, enqueueFinalStitch, reconcilePlannerFinals } from "./jobs/stitch-api.js";

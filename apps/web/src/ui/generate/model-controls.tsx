@@ -4,13 +4,14 @@ import { TipLine } from "@/ui/engagement/engagement-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   effectiveOverride,
+  listedModels,
+  modelLabel,
+  modelTiers,
   overrideRoleValue,
   parseRolePick,
   picksForTier,
-  presetDisplayName,
-  modelLabel,
-  providerPresets,
   rosterAllows,
+  shownTier,
   QUALITY_LABELS,
   QUALITY_TIERS,
   type ModelOverride,
@@ -51,51 +52,12 @@ function useSavedProviders(active = true): Saved | null {
   return saved;
 }
 
-/**
- * Listed models for one role, only for providers with a saved key. The value is the role value, `provider:id`. Where
- * providers are not named, two providers' copies of a model would read the same, so each name is listed once: the copy
- * `rank` puts highest (one the person can use, one that uses a free generation), else the first.
- */
+/** Listed models for one role, only for providers with a saved key (`listedModels`). The value is the role value, `provider:id`. */
 export function modelChoices(role: OverrideRole, saved: Saved, rank?: (value: string) => number, tier?: QualityTier | null): SelectOption[] {
-  const seen = new Set<string>();
-  const out: SelectOption[] = [];
-  for (const row of providerPresets()) {
-    if (row.role !== role || !saved[row.provider]) continue;
-    if (tier && !modelTiers(role, overrideRoleValue({ provider: row.provider, id: row.id })).includes(tier)) continue;
-    const value = overrideRoleValue({ provider: row.provider, id: row.id });
-    if (seen.has(value)) continue;
-    seen.add(value);
-    out.push({ value, label: modelLabel(deployment, row, presetDisplayName(row)) });
-  }
-  if (deployment.providerNames !== "hidden") return out;
-  const byName = new Map<string, SelectOption>();
-  for (const row of out) {
-    const kept = byName.get(row.label);
-    if (!kept || (rank ? rank(row.value) > rank(kept.value) : false)) byName.set(row.label, row);
-  }
-  return [...byName.values()];
+  return listedModels(deployment, role, saved, rank, tier);
 }
 
-/** The quality tiers a model is listed under for a role: most models have one, a few sit on two. */
-export function modelTiers(role: OverrideRole, value: string): QualityTier[] {
-  const pick = parseRolePick(value);
-  if (!pick) return [];
-  const want = overrideRoleValue(pick);
-  const tiers = providerPresets().filter((row) => row.role === role && overrideRoleValue({ provider: row.provider, id: row.id }) === want).map((row) => row.tier);
-  return QUALITY_TIERS.filter((tier) => tiers.includes(tier));
-}
-
-/**
- * The Quality a model shows: the tier the person chose while the model is still on it, else the tier whose pick the model
- * is, else the first tier the model is listed under. Null for a model on no tier.
- */
-export function shownTier(role: OverrideRole, value: string, chosen: QualityTier | null): QualityTier | null {
-  const tiers = modelTiers(role, value);
-  if (chosen && tiers.includes(chosen)) return chosen;
-  const pick = parseRolePick(value);
-  const named = pick ? QUALITY_TIERS.find((tier) => picksForTier(tier)[role] === overrideRoleValue(pick)) : undefined;
-  return named ?? tiers[0] ?? null;
-}
+export { modelTiers, shownTier };
 
 /** The pick a quality tier names for this role, or null when that provider has no saved key. */
 export function tierOverride(role: OverrideRole, tier: QualityTier, saved: Saved): ModelOverride | null {
