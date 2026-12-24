@@ -1,6 +1,7 @@
 import type { ReferenceUse } from "../types.js";
 import { scriptedLine } from "../harness/dialogue.js";
 import { stylePhrase } from "../styles/packs.js";
+import { onlyAWord, readForName } from "./everyday-names.js";
 import { PICTURED_LOOK_RULE } from "./people.js";
 
 export type NameLookup = {
@@ -82,7 +83,7 @@ export function castEntries(attached: readonly { use: ReferenceUse; name: string
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const mentions = (text: string, name: string) => new RegExp(`(?:^|[^\\w])@?${escape(name)}(?![\\w])`, "i").test(text);
+const mentions = (text: string, name: string, cast: readonly CastEntry[]) => new RegExp(`(?:^|[^\\w])@?${escape(name)}(?![\\w])`, "i").test(readForName(text, name, cast.map((entry) => entry.label)));
 
 /** The cast line the planner sees. Nothing outside the attached list is offered. */
 export function castLine(cast: readonly CastEntry[]): string {
@@ -106,7 +107,7 @@ export function castSentence(text: string, uses: readonly ReferenceUse[], cast: 
   const labels = here.map((entry) => entry.label);
   const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0]!;
   const most = `at most ${COUNT[here.length] ?? `${here.length} people`}`;
-  const named = here.every((entry) => entry.names.some((name) => mentions(text, name)));
+  const named = here.every((entry) => entry.names.some((name) => mentions(text, name, cast)));
   if (run) return `People in frame are limited to ${list}, each the same person in every angle.`;
   // Said as what is in frame, not as "no one else": a video model reads "no one" next to "people" and often draws more of them.
   // The extra people go in the negative field instead (CAST_AVOID), where the model has one.
@@ -133,7 +134,7 @@ function groupOf(text: string): number | null {
 
 export function castForShot(text: string, planned: { cast?: readonly string[]; references?: readonly ReferenceUse[] }, cast: readonly CastEntry[]): ReferenceUse[] {
   const picked = cast.filter((entry) =>
-    entry.names.some((name) => mentions(text, name))
+    entry.names.some((name) => mentions(text, name, cast))
     || (planned.cast ?? []).some((label) => entry.names.some((name) => name.toLowerCase() === label.trim().toLowerCase()))
     || (planned.references ?? []).some((use) => use.source.type === entry.use.source.type && use.source.id === entry.use.source.id));
   // Words that name the whole group by its number ("the three leap", "all three", "the trio") mean everyone in the cast when
@@ -236,7 +237,9 @@ function literalSpans(text: string, lines: readonly string[]): Array<[number, nu
  * Nothing changes for text that names no one, and a prompt already cleaned stays as it is.
  */
 export function hideCastNames(text: string, handles: ReadonlyMap<string, string>, otherNames: readonly string[] = [], lines: readonly string[] = [], /** What someone without a picture here is called instead, by name in small letters (`seenLabels`). */ labels: ReadonlyMap<string, string> = new Map()): string {
-  const target = new Map<string, string>();
+  const target = new Map<string, string>(), everyone = [...handles.keys(), ...otherNames];
+  /** How the cast writes each spelling: a word in small letters is only the name where the cast has it so. */
+  const written = new Map(everyone.flatMap((name) => spellings(name).map((word) => [word.toLowerCase(), word] as const)));
   for (const [name, handle] of handles) for (const word of spellings(name)) target.set(word.toLowerCase(), handle);
   let n = 0;
   for (const name of otherNames) {
@@ -259,6 +262,8 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   const kept = literalSpans(text, lines);
   return text.replace(new RegExp(`(?<![\\w])@?(${pattern})${many}(?![\\w])`, "gi"), (all: string, word: string, plural: string | undefined, at: number) => {
     if (kept.some(([from, to]) => at >= from && at < to)) return all;
+    // "Mark leaves a mark", "winces in pain": the word, and not whoever is called by it.
+    if (!all.startsWith("@") && onlyAWord(text, at, word, written.get(word.toLowerCase()) ?? word, everyone)) return all;
     const said = target.get(word.toLowerCase()) ?? word;
     return plural ? `copies of ${said}` : inPlace(said, at);
   });

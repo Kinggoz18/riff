@@ -1,3 +1,5 @@
+import { readForName } from "../planner/everyday-names.js";
+
 /**
  * Tailor a Recast direction to fit. Riff's own lines come first and in full, so a direction gets only the room
  * they leave. When the person's direction is longer, Tailor asks a text model, once, to take out what Riff's lines already
@@ -26,7 +28,7 @@ export function tailorSystem(opts: TailorOpts): string {
 export type TailorResult = { prompt: string; changed: boolean; error?: "unreadable" | "long" | "lost" | "invented" };
 
 const quoted = (text: string) => [...text.matchAll(/"([^"\n]{2,})"|“([^”\n]{2,})”/g)].map((m) => (m[1] ?? m[2])!.trim());
-const named = (text: string, name: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu").test(text);
+const named = (text: string, name: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu").test(readForName(text, name));
 
 /**
  * Read a Tailor answer. It is taken only when it is within the room and shorter than the direction, keeps every character

@@ -427,6 +427,7 @@ export { filmPictureModel, parseFilmModels, shotClipModel, type FilmModels } fro
 export { comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type FirstFrame, type LastFrames } from "./planner/end-picture.js";
 export { framesShowCast, openingCast, sharedSpots, withSpotsApart, withoutFigures, withEmptyOpening, openingCastLine, NOBODY_YET_LINE } from "./planner/open.js";
 export { CAST_LINE } from "./planner/names.js";
+export { readForName } from "./planner/everyday-names.js";
 export { parsePlan, plannerSystem, plannerCameraIds, PLANNER_LENSES } from "./planner/parse.js";
 export type { PlannedShot, PlannedCharacter } from "./planner/parse.js";
 export { readScript, scriptParts, scriptLines, partsText, type ScriptPart } from "./planner/script.js";

@@ -1,4 +1,5 @@
 import { notAPerson } from "../blocking/body-plan.js";
+import { readForName } from "./everyday-names.js";
 /**
  * A person in the cast always says whether they read as a woman, a man or neither. A look line with no such word
  * ("50s, fair skin, short grey hair, utility jacket") is drawn however the picture model guesses, and it guessed a man
@@ -33,7 +34,7 @@ const HE = /\b(?:he|him|his|himself)\b/gi;
 
 /** Whether a shot's words speak of this person and no one else in the cast, so its pronouns are theirs. */
 function onlyOf(prompt: string, name: string, others: readonly string[]): boolean {
-  const has = (who: string) => new RegExp(`\\b${who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(prompt);
+  const has = (who: string) => new RegExp(`\\b${who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(readForName(prompt, who, [name, ...others]));
   return has(name) && !others.some((other) => other.toLowerCase() !== name.toLowerCase() && has(other));
 }
 
@@ -91,7 +92,7 @@ function couldBe(look: string, sex: Sex): boolean {
  * turns" speaks of the man beside her, and made to agree with Maya it said the opposite.
  */
 export function agreeBeatPronouns(beat: string, people: ReadonlyArray<{ name: string; look: string }>, words = ""): string {
-  const at = (name: string) => unspoken(beat).search(new RegExp(`\\b${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"));
+  const at = (name: string) => readForName(unspoken(beat), name, people.map((row) => row.name)).search(new RegExp(`\\b${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"));
   const subject = people.filter((row) => row.name.trim() && at(row.name) >= 0).sort((a, b) => at(a.name) - at(b.name))[0];
   const sex = subject ? statedSex(subject.look) : null;
   if (!subject || !sex || sex === "neutral" || !pronounsDisagree(beat, sex)) return beat;

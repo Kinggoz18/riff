@@ -2,6 +2,7 @@ import type { ModelProfile } from "./profiles/index.js";
 import type { CastItem } from "./memory.js";
 import { fitPromptLength } from "../planner/lint.js";
 import { CAST_LINE } from "../planner/names.js";
+import { readForName } from "../planner/everyday-names.js";
 import { ownOutfitSaid } from "../planner/outfit.js";
 import { scriptedLine } from "./dialogue.js";
 
@@ -57,7 +58,7 @@ export function improvableWords(prompt: string, lines: ReadonlyArray<{ line: str
   return { words: prompt.slice(0, at).trim(), rejoin: (improved) => `${improved.trim()}${kept ? `${join}${kept}` : ""}` };
 }
 
-const named = (words: string, name: string) => new RegExp(`(^|[^\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(words);
+const named = (words: string, name: string) => new RegExp(`(^|[^\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(readForName(words, name));
 
 /**
  * Who and what is in a take, as plain sentences an Improve or an edit keeps true: each person's look, the product kept

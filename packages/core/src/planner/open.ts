@@ -1,3 +1,4 @@
+import { readForName } from "./everyday-names.js";
 import { samePerson } from "./people.js";
 
 /**
@@ -10,7 +11,7 @@ import { samePerson } from "./people.js";
  */
 
 const escaped = (name: string) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const names = (text: string, name: string) => Boolean(name.trim()) && new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "iu").test(text);
+const names = (text: string, name: string, cast: readonly string[]) => Boolean(name.trim()) && new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "iu").test(readForName(text, name, cast));
 
 /** Words that put several people in frame without naming them: then the names in the opening are not the whole list. */
 const TOGETHER = /\b(?:both|all (?:of them|two|three|four|five|six)|the (?:two|three|four|five|six|pair|trio|team|group|crew|gang|others|rest)|everyone|everybody|together)\b/i;
@@ -23,9 +24,9 @@ const TOGETHER = /\b(?:both|all (?:of them|two|three|four|five|six)|the (?:two|t
 export function openingCast(shot: { openState?: string; openPeople?: readonly string[] }, cast: readonly string[]): string[] | null {
   const opening = shot.openState?.trim() ?? "";
   // Someone the opening line itself names is in it, whatever the list left out.
-  if (shot.openPeople) return cast.filter((name) => shot.openPeople!.some((row) => samePerson(row, name)) || names(opening, name));
+  if (shot.openPeople) return cast.filter((name) => shot.openPeople!.some((row) => samePerson(row, name)) || names(opening, name, cast));
   if (!opening || TOGETHER.test(opening)) return null;
-  const named = cast.filter((name) => names(opening, name));
+  const named = cast.filter((name) => names(opening, name, cast));
   return named.length ? named : null;
 }
 
@@ -44,7 +45,7 @@ const SPOT: ReadonlyArray<[RegExp, string]> = [
  */
 function spotsOf(clause: string, cast: readonly string[]): Array<{ name: string; spot: string }> {
   const spots = SPOT.flatMap(([re, spot]) => [...clause.matchAll(new RegExp(re.source, "gi"))].map((hit) => ({ at: hit.index, spot }))).sort((a, b) => a.at - b.at);
-  const people = cast.filter((name) => names(clause, name)).map((name) => ({ name, at: clause.toLowerCase().indexOf(name.trim().toLowerCase()) })).sort((a, b) => a.at - b.at);
+  const people = cast.filter((name) => names(clause, name, cast)).map((name) => ({ name, at: clause.toLowerCase().indexOf(name.trim().toLowerCase()) })).sort((a, b) => a.at - b.at);
   if (!spots.length || !people.length) return [];
   const placeFirst = spots[0]!.at < people[0]!.at;
   return people.map(({ name, at }) => ({ name, spot: (placeFirst ? spots.filter((row) => row.at < at).at(-1) : spots.find((row) => row.at > at) ?? spots.at(-1))!.spot }));
@@ -61,7 +62,7 @@ export function sharedSpots(opening: string, cast: readonly string[]): string[][
   const at = new Map<string, string[]>();
   const clauses = opening.split(/[,;.]\s+|\s+while\s+/);
   // A clause elsewhere that relates the same people ("Grim and Marella side by side") has already said how they stand.
-  const related = (group: readonly string[]) => clauses.some((clause) => RELATED.test(clause) && group.every((name) => names(clause, name)));
+  const related = (group: readonly string[]) => clauses.some((clause) => RELATED.test(clause) && group.every((name) => names(clause, name, cast)));
   for (const clause of clauses) {
     if (RELATED.test(clause)) continue;
     // In the order the opening writes them, so the line added reads as the opening does.

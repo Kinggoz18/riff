@@ -4,6 +4,7 @@ import type { ProjectScene } from "../planner/world.js";
 import type { ReferenceUse } from "../types.js";
 import { parseReferenceUse } from "../validate.js";
 import type { Json } from "../json.js";
+import { readForName } from "../planner/everyday-names.js";
 
 export const MAX_ALWAYS_PINS = 8;
 
@@ -264,7 +265,7 @@ export function namedCast(text: string, memory: ProjectMemory | null | undefined
     const name = c.name.trim();
     if (!name) continue;
     const re = new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu");
-    if (re.test(text)) out.push(c.name);
+    if (re.test(readForName(text, name, memory.cast.map((row) => row.name)))) out.push(c.name);
   }
   return out;
 }

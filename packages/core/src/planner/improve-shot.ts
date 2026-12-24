@@ -12,6 +12,7 @@ import { samePerson } from "./people.js";
 import { sidesAgainst } from "./spatial.js";
 import { shotCraft, type Craft } from "./craft.js";
 import { describedLine, describedOrder, runMaking, SHOT_MAKING } from "./storyboard.js";
+import { readForName } from "./everyday-names.js";
 import { plainHyphens } from "./words.js";
 
 /**
@@ -109,7 +110,7 @@ export function heldToShot(shot: ImprovableShot, before: string, after: string, 
   const told = /["“]/.test(before) || !voiced.some((row) => has(after, row.line)) ? plainHyphens(after) : withoutSpokenLines(plainHyphens(after), voiced);
   const words = directShots([asPlanned(shot, told, people)], own).shots[0]?.prompt ?? told;
   const names = (ctx.people ?? []).map((row) => row.name);
-  const says = (text: string, name: string) => new RegExp(`(?<![\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(text);
+  const says = (text: string, name: string) => new RegExp(`(?<![\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(readForName(text, name, names));
   // The lines the old words carry, set in quotation marks or, as a script sets them, after a name.
   const lines = [...extractDialogue(before), ...(shot.spec?.sound?.dialogue ?? [])].map((row) => row.line.trim()).filter((line) => line && plain(before).includes(plain(line)));
   const had = new Set(shotIncoherence([asPlanned(shot, before, people)], own).map((row) => row.invariant));

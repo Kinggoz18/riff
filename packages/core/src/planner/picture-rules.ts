@@ -1,4 +1,5 @@
 import { presence } from "./coherence.js";
+import { readForName } from "./everyday-names.js";
 import { CAST_LINE } from "./names.js";
 import type { PlannedShot } from "./parse.js";
 
@@ -162,6 +163,8 @@ export function placeOnly(text: string, names: readonly string[]): string {
   const people = names.map(escapeName).filter(Boolean);
   if (!people.length || !text.trim()) return text;
   const named = new RegExp(`(?<![\\p{L}\\p{N}])(?:${people.join("|")})(?![\\p{L}\\p{N}])`, "iu");
-  const kept = text.split(/(?<=[,;.])\s+/).filter((clause) => !named.test(clause));
+  // "Scorch marks on the wall" is the place, whoever is called Mark. The words are blanked letter for letter, so both split alike.
+  const read = names.reduce((said, name) => readForName(said, name, names), text).split(/(?<=[,;.])\s+/);
+  const kept = text.split(/(?<=[,;.])\s+/).filter((_clause, i) => !named.test(read[i]!));
   return kept.join(" ").replace(/[,;]\s*$/, "").trim();
 }

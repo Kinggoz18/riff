@@ -1,3 +1,4 @@
+import { readForName } from "./everyday-names.js";
 import { statedSex } from "./person-sex.js";
 
 /**
@@ -88,6 +89,8 @@ const TOGETHER = /\b(?:they|both(?! (?:his|her|their|the|hands|arms|palms|feet|l
 /** The line below, as an earlier plan saved it. */
 const SAID = /([^.!?]*?) wears? (?:swimwear|a towel|sleepwear|sportswear|formal wear) in this shot, not (?:the|their) usual clothes/i;
 const wordOf = (name: string) => new RegExp(`(?<![\\p{L}\\d])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "giu");
+/** Everywhere a text names somebody. */
+const saidOf = (text: string, name: string, people: readonly Dressed[]) => [...readForName(text, name, people.map((person) => person.name)).matchAll(wordOf(name))];
 
 /**
  * Who does it: the person named before it, with anyone joined to them ("Ada and Tom swim"), the one a "she" or a "they"
@@ -97,7 +100,7 @@ function whoDoes(words: string, row: Row, people: readonly Dressed[]): Set<strin
   const found = new Set<string>();
   const told: Dressed[] = [];
   for (const sentence of sentencesOf(words)) {
-    const named = people.flatMap((person) => [...sentence.matchAll(wordOf(person.name))].map((m) => ({ person, at: m.index, end: m.index + m[0].length }))).sort((a, b) => a.at - b.at);
+    const named = people.flatMap((person) => saidOf(sentence, person.name, people).map((m) => ({ person, at: m.index, end: m.index + m[0].length }))).sort((a, b) => a.at - b.at);
     for (const call of calls(sentence, row)) {
       const before = named.filter((one) => one.end <= call.at);
       const nearest = before.at(-1);
@@ -127,10 +130,10 @@ export function outfitOf(words: string, person: Dressed, people: readonly Dresse
   const row = rowOf(words);
   if (!row) return null;
   const said = SAID.exec(seen)?.[1];
-  if (said && wordOf(person.name).test(said)) return row.need;
+  if (said && saidOf(said, person.name, people).length) return row.need;
   if (row.suits.test(person.wears ?? "")) return null;
   // An occasion is everyone's; what a person does is their own.
-  const here = people.filter((one) => wordOf(one.name).test(seen));
+  const here = people.filter((one) => saidOf(seen, one.name, people).length);
   return row.need.kind === "formal" || !here.length || whoDoes(words, row, here).has(person.name) ? row.need : null;
 }
 

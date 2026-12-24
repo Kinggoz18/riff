@@ -63,6 +63,7 @@ import {
   peopleOf,
   namedOnce,
   asksForLook,
+  readForName,
   samePerson,
   type PlanPerson,
   castSentence,
@@ -1149,7 +1150,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const subject = isIdea ? briefSubject(payload.short) : null;
     if (isIdea) {
       const names = (peopleSettled?.people ?? []).map((row) => row.name);
-      const inWords = (prompt: string) => names.filter((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(prompt));
+      const inWords = (prompt: string) => names.filter((name) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(readForName(prompt, name, names)));
       // Swimwear and sleepwear are for people: a robot or a creature keeps its own look.
       const beings = new Set((peopleSettled?.people ?? []).filter((row) => notAPerson({ kind: "person", name: row.name, description: row.look })).map((row) => row.name));
       const wears = new Map((peopleSettled?.people ?? []).map((row) => [row.name, [row.look, baseMemory.cast.find((item) => samePerson(item.name, row.name))?.wardrobe].filter(Boolean).join(", ")]));

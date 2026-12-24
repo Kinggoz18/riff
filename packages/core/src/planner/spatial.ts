@@ -1,4 +1,5 @@
 import { clipText, NAME_MAX } from "./clip.js";
+import { readForName } from "./everyday-names.js";
 import type { PlannedShot } from "./parse.js";
 import { actionWords, pieceText, setPiece, wordPieces, type WordPiece } from "./words.js";
 
@@ -218,7 +219,7 @@ export function showsCross(shot: PlannedShot, names: readonly string[]): boolean
   const words = unquoted([shot.prompt, actionWords(shot), shot.blocking ?? ""].join(" . "));
   if (SWAP.test(words)) return true;
   if (new RegExp(`\\b${MOVES}\\b[^.,;]{0,40}?\\bpast (?:her|him|them|each other|one another)\\b`, "i").test(words)) return true;
-  return names.some((name) => new RegExp(`\\b${MOVES}\\b[^.,;]{0,40}?\\b(?:past|around|round|behind|in front of) ${escapeName(name)}(?![\\p{L}])`, "iu").test(words));
+  return names.some((name) => new RegExp(`\\b${MOVES}\\b[^.,;]{0,40}?\\b(?:past|around|round|behind|in front of) ${escapeName(name)}(?![\\p{L}])`, "iu").test(readForName(words, name, names)));
 }
 
 // ---------------------------------------------------------------- the plan
@@ -445,7 +446,7 @@ function ownShoulders(text: string, names: readonly string[]): Array<{ who: stri
   for (const m of plain.matchAll(OWN_SHOULDER)) {
     const sentence = plain.slice(Math.max(plain.lastIndexOf(".", m.index!) + 1, plain.lastIndexOf(";", m.index!) + 1), m.index!);
     let who: string | null = null, last = -1;
-    for (const name of names) { const hit = new RegExp(`(?<![\\p{L}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "giu"); for (const n of sentence.matchAll(hit)) if (n.index! > last) { last = n.index!; who = name; } }
+    for (const name of names) { const hit = new RegExp(`(?<![\\p{L}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "giu"); for (const n of readForName(sentence, name, names).matchAll(hit)) if (n.index! > last) { last = n.index!; who = name; } }
     if (who) out.push({ who, side: m[1]!.toLowerCase(), at: m.index! + m[0].length - m[1]!.length, length: m[1]!.length });
   }
   return out;
