@@ -222,6 +222,20 @@ it("Let it rip makes pictures, or clips, for the picked shots only", async () =>
   expect(posts[1]!.body).toMatchObject({ action: "render", scope: { kind: "shots", shotIds: ["shot-2", "shot-3"] } });
 });
 
+it("says end pictures when the start pictures are made and only those are left", async () => {
+  const option = () => view.root.find(node => node.props.id === "run-makes" && Array.isArray(node.props.options)).props.options[0].label;
+  // A start picture is still missing: it is pictures that are made, whatever else is due after them.
+  unmade(); Object.assign(data, { sound: { endPictures: true, endPicturesDue: ["shot-2", "shot-3"] } });
+  await mount(); await click("Board"); expect(dock()).toBe("Let it rip · Make pictures");
+  await primary(); expect(option()).toBe("Pictures first"); await click("Cancel"); await act(async () => view.unmount());
+  for (const shot of data.shots) Object.assign(shot, { startImageAssetId: `start-${shot.id}` });
+  await mount(); await click("Board"); expect(dock()).toBe("Let it rip · Make end pictures");
+  await primary(); expect(text(view.root)).toContain("Make 2 end pictures"); expect(option()).toBe("End pictures first"); await click("Cancel");
+  // One of them, for the shot picked.
+  await press(boardShot(1)); await press(boardShot(2)); await primary(); await select("render-scope", "selected");
+  expect(text(view.root)).toContain("Make 1 end picture"); expect(option()).toBe("End picture first");
+});
+
 it("a scene picks every shot made from it, and one shot pressed after it is on its own again", async () => {
   unmade(); await mount();
   const scene = (n: number) => view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith(`Scene ${n}`))!;

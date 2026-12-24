@@ -194,7 +194,7 @@ type PlannerData = {
 const CAN_BLOCK = toolShown(deployment, "blocking");
 
 /** What the main button calls each step that is not a run of clips. */
-const STEP_WORD: Record<string, string> = { "missing-pictures": "Make pictures", voices: "Make voices", effects: "Make the sounds", music: "Make the music", "lip-sync": "Lip sync", stitch: "Join the cut" };
+const STEP_WORD: Record<string, string> = { voices: "Make voices", effects: "Make the sounds", music: "Make the music", "lip-sync": "Lip sync", stitch: "Join the cut" };
 const modelKey = (model: { provider: string; id: string } | null | undefined) => (model ? `${model.provider}:${model.id}` : "");
 /** A shot's settings on this model, or on the default with none. */
 function onModel(spec: Shot["spec"], pick: { provider: string; id: string } | null): Record<string, unknown> {
@@ -755,6 +755,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   // With end pictures on, the shots that land on a pose get one once their start pictures exist, before any clip is made.
   const endsDue = (data?.sound?.endPicturesDue ?? []).filter(id => inScope.has(id));
   const shouldPicture = !isPlanning && !skipPictures && (missingPictures.length > 0 || endsDue.length > 0) && !clipsReady;
+  // Once every start picture is made, what is left to make is named: "Pictures" beside a board full of pictures read as making them again.
+  const picturesLeft = missingPictures.length || !endsDue.length ? "pictures" : endsDue.length === 1 ? "end picture" : "end pictures";
   const effectiveRenderOutput = !skipPictures && renderOutput === "draft" && cutReady && !again ? "hd" : renderOutput;
   // HD makes the clips of the joined cut that are not in HD yet, and joins them with the ones that are.
   const hd = planHd(shots, jobs);
@@ -811,7 +813,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       issue: !canPlan ? keyLine("Add a planning key in Settings.") : !short.trim() ? "Describe the short and plan the shots." : alternatives && !format ? "Choose a format for the three alternatives." : formatBlocked,
     };
   } else if (shouldPicture) {
-    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} end ${endsDue.length === 1 ? "picture" : "pictures"}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${andList(peopleFirst.names)} first, then ${peopleFirst.then}.` : missingPictures.length ? (scopeKind === "all" ? "Makes the missing shot pictures before you make clips." : "") : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: pictureQuote({ count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0 }, filmPictures), issue: !data?.canImage ? keyLine("Add an image key in Settings.") : null };
+    generation = { title: missingPictures.length ? "Make pictures" : `Make ${endsDue.length} ${picturesLeft}`, detail: `${scopeKind === "all" ? "" : `${draftScopeLine(scopeKind, scopedShots, shots.length).detail} `}${peopleFirst.names.length ? `${andList(peopleFirst.names)} first, then ${peopleFirst.then}.` : missingPictures.length ? (scopeKind === "all" ? "Makes the missing shot pictures before you make clips." : "") : "Each shot that lands on a pose gets the picture it ends on, made from its start picture."}${missingPictures.length ? fromPhotoLine : ""}`, body: { action: "missing-pictures", ...(scopeKind === "all" ? {} : { scope: { kind: "shots", shotIds: scopedShots.map(shot => shot.id) } }) }, estimate: pictureQuote({ count: (missingPictures.length || endsDue.length) + peopleFirst.count, hasReferences: defaultRefs.length > 0 }, filmPictures), issue: !data?.canImage ? keyLine("Add an image key in Settings.") : null };
   } else if (voicesDue && (clipsReady || sound!.canSpeak) && !cutReady && renderOutput === "draft") {
     // Voices come before the clips: a talking shot is then made at its voice's length. Clips already made stay as they are.
     const unvoiced = sound!.voiceDefaults ?? 0;
@@ -1013,7 +1015,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const paidExtra = generation?.body.action === "effects" ? { id: "effects", action: "set-effects" as const, label: "ambience and effects", detail: "For clips with no sound of their own." }
     : generation?.body.action === "missing-pictures" && !missingPictures.length && endsDue.length ? { id: "end-pictures", action: "set-end-pictures" as const, label: "end pictures", detail: "A shot that ends on a pose gets a picture to land on." } : null;
   // The button names the step it runs, which is the one shown with its price.
-  const primaryTask = isPlanning ? "Plan the shots" : STEP_WORD[String(generation?.body.action)] ?? (effectiveRenderOutput === "hd" && renderOutput === "draft" ? "Make it HD" : outputWord[renderOutput] ?? "Draft clips");
+  const primaryTask = isPlanning ? "Plan the shots" : generation?.body.action === "missing-pictures" ? `Make ${picturesLeft}` : STEP_WORD[String(generation?.body.action)] ?? (effectiveRenderOutput === "hd" && renderOutput === "draft" ? "Make it HD" : outputWord[renderOutput] ?? "Draft clips");
   const docPieces = pieces.length ? pieces : shots.map((shot, index) => ({ index, text: shot.prompt, label: `Scene ${index + 1}` }));
   const scriptRows = rowsOfScript(docPieces, shots.map(shot => shot.id), pieces.length ? savedScript?.madeFrom : undefined);
   const scriptLines = scriptRows.reduce((sum, row) => sum + Math.max(1, row.shots.length), 0);
@@ -1467,7 +1469,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
             <p className="text-muted">{generation.detail}</p>
             {renderOutput === "pick" ? <div className="plan-pick-shots">{shots.map(shot => <label key={shot.id}><input type="checkbox" aria-label={`Include shot ${shot.index + 1}`} checked={pickedShots.includes(shot.id)} onChange={event => setPickedShots(current => event.target.checked ? [...current, shot.id] : current.filter(id => id !== shot.id))} />Shot {shot.index + 1}</label>)}</div> : null}
             {!isPlanning && effectiveRenderOutput === "draft" && (generation.body.action === "render" || generation.body.action === "missing-pictures") ? <div className="batch-grid">
-            {missingPictures.length || endsDue.length ? <div><FieldLabel htmlFor="run-makes">Make</FieldLabel><Select id="run-makes" ariaLabel="What to make" value={shouldPicture ? "pictures" : "clips"} options={[{ value: "pictures", label: "Pictures first" }, { value: "clips", label: "Draft clips" }]} onChange={value => setSkipPictures(value === "clips")} /></div> : null}
+            {missingPictures.length || endsDue.length ? <div><FieldLabel htmlFor="run-makes">Make</FieldLabel><Select id="run-makes" ariaLabel="What to make" value={shouldPicture ? "pictures" : "clips"} options={[{ value: "pictures", label: `${picturesLeft[0]!.toUpperCase()}${picturesLeft.slice(1)} first` }, { value: "clips", label: "Draft clips" }]} onChange={value => setSkipPictures(value === "clips")} /></div> : null}
             <div><FieldLabel htmlFor="render-scope">Scope</FieldLabel><Select id="render-scope" ariaLabel="Render scope" value={scopeKind} options={[{ value: "all", label: "All" }, ...(shots.some(shot => !shot.latestGenerationId) && shots.some(shot => shot.latestGenerationId) ? [{ value: "missing", label: "Shots without a clip" }] : []), { value: "selected", label: "Selected" }, { value: "from", label: "From selected" }]} onChange={value => setScopeKind(value === "selected" || value === "from" || value === "missing" ? value : "all")} /></div></div> : null}
             {unpictured.length ? <p className="text-muted">{unpictured.length === 1 ? `Shot ${unpictured[0]!.index + 1} has no picture yet. Its clip starts from its words and your cast.` : `${unpictured.length} of these shots have no picture yet. Their clips start from the words and your cast.`}</p> : null}
             {draftsStarted && generation.body.action === "render" ? <p>Finished shots in this scope will get new takes.</p> : null}

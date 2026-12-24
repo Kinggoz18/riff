@@ -117,6 +117,11 @@ test("a shot that carries on from the one before can have an end picture, and th
   const kling = { provider: "replicate", id: "kwaivgi/kling-v4.5-preview" };
   for (const at of [0, 1, 2]) await patch(at, { spec: { ...(await plannerState(page)).shots[at].spec, model: kling, ...(at === 1 ? { subjects: [{ label: "The musician", action: "", enters: true }] } : {}) }, ...(at === 1 ? { endImageAssetId: null } : {}) });
   const ready = await plannerState(page); expect(ready.sound.endPicturesDue).toContain(shots[1]!.id); expect(ready.shots.map((row: { spec: { route: { model: string } } }) => row.spec.route.model)).toEqual(shots.map(() => `${kling.provider}:${kling.id}`));
+  // Every start picture is made, so the button and the window name what is left: end pictures, not pictures again.
+  await page.goto("/planner?view=board"); await closeInspector(page);
+  await expect(page.locator(".plan-dock-primary")).toHaveText(/^Let it rip · Make end pictures?$/); await snap(page, dir, info, "end-pictures-dock"); await page.locator(".plan-dock-primary").click();
+  const confirm = page.getByRole("dialog", { name: "Confirm generation" }); await expect(confirm.getByRole("combobox", { name: "What to make" })).toHaveText(/^End pictures? first$/); await expect(confirm.locator("[data-price-line]").first()).toBeVisible();
+  await snap(page, dir, info, "end-pictures-confirm"); await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
   // With its cast attached, a shot is priced on the model it is made on: Kling 4.5 takes no pictures of people, and was passed
   // over in the price alone because of them.
   const cast = { source: { type: "asset", id: ready.shots[2].startImageAssetId }, role: "identity", strength: 1, character: "The musician" };
