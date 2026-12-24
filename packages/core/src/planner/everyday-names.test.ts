@@ -45,3 +45,16 @@ describe("a name that is an everyday word as well", () => {
     expect(readForName("Jiro winces in pain.", "Pain", CAST)).toBe("Jiro winces in ····.");
   });
 });
+
+describe("somebody's look in place of their name", () => {
+  const said = (text: string) => hideCastNames(text, new Map(), ["Aiden", "Mara"], [], new Map([["aiden", "the man in glasses"], ["mara", "the red-haired woman"]]));
+  it("reads on after a copy, a different one and an epithet", () => {
+    expect(said("A second Aiden steps round the well, another Aiden behind him and a third Aiden on the roof.")).toBe("A second man in glasses steps round the well, another man in glasses behind him and a third man in glasses on the roof.");
+    expect(said("In every mirror a different Mara runs. The real Mara falls out of the smoke.")).toBe("In every mirror a different red-haired woman runs. The real red-haired woman falls out of the smoke.");
+    expect(said("Black Aiden drops between them. Young Mara and Captain Aiden look up.")).toBe("Black man in glasses drops between them. Young red-haired woman and Captain man in glasses look up.");
+  });
+  it("makes no copy of anybody out of a moment", () => {
+    expect(said("For a second Mara freezes. At the last second Aiden ducks, and the second Mara lands he strikes.")).toBe("For a second the red-haired woman freezes. At the last second the man in glasses ducks, and the second the red-haired woman lands he strikes.");
+    expect(said("The sword that Mara holds is the one Aiden wants.")).toBe("The sword that the red-haired woman holds is the one the man in glasses wants.");
+  });
+});

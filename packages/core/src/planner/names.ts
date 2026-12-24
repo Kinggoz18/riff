@@ -214,6 +214,14 @@ function spellings(name: string): string[] {
   return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 ? [first] : [])])].filter(Boolean);
 }
 
+/**
+ * What a name can stand after and "the red-haired woman" cannot: "another Mara", "a third Mara", "the real Mara", "young Mara". There
+ * the look goes in without its article, or a copy in a fight is "a second the red-haired woman". "For a second Mara freezes" and
+ * "the second Mara lands" are moments, and read as a copy they would put another one of her in the picture.
+ */
+const BEFORE_A_COPY = new RegExp(String.raw`(?:^|[^\p{L}])(?:(?:the|an?|another|each|every|no) (?:(?:real|true|actual|same|other|original|third|fourth|fifth|sixth|new|different|false|fake|identical|young(?:er)?|old(?:er)?|little|\p{L}{2,}(?:ing|ed)) )?|(?<!\b(?:for|in|within|after|half|about|only|just) )a second )$`, "iu");
+const BEFORE_A_CALLED = /(?:^|[^\p{L}])(?:(?<!\bhow )(?:[Yy]oung|[Oo]ld|[Ll]ittle|[Pp]oor)|Black|White|Dark|Evil|Captain|King|Queen|Prince|Princess|Lord|Lady|Master|Doctor|Agent|Officer) $/u;
+
 /** Quotation marks round someone's words or lettering. An inch mark after a number opens nothing. */
 const QUOTED = /(?<![\p{L}\p{N}])["“](?=\S)[^"”\n]*["”]/gu;
 /** Where a prompt holds words that are said or shown exactly as they are: whatever is quoted, and the lines a script sets without quotation marks. */
@@ -254,7 +262,7 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   const inPlace = (said: string, at: number) => {
     if (!labels.size || !said.startsWith("the ")) return said;
     const before = text.slice(0, at);
-    if (/\bthe (?:(?:real|true|actual|same|other|original|\p{L}{2,}(?:ing|ed)) )?$/iu.test(before)) return said.slice(4);
+    if (BEFORE_A_COPY.test(before) || BEFORE_A_CALLED.test(before)) return said.slice(4);
     return /(?:^|[.!?:]["”]?\s+|\n\s*)$/.test(before) ? `T${said.slice(1)}` : said;
   };
   // "A dozen Maras" are copies of the one person, and still hold the name.
