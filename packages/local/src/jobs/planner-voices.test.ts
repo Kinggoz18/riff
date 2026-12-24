@@ -217,6 +217,81 @@ describe("length follows the voice, for a clip made after it", () => {
   }, 30_000);
 });
 
+describe("a scene cut inside its clip keeps its time and its lines their places", () => {
+  /** Ines speaks in the third view of a fourteen second scene, and a narrator before and after her. */
+  const ANGLES = [{ sec: 3, action: "They carry the chair", says: ["It was his chair."] }, { sec: 1.5, action: "Her hand slips" }, { sec: 4.5, action: "Ines stops", says: ["He'd say we're doing it wrong."] }, { sec: 3, action: "Paul nods" }, { sec: 2, action: "The chair goes down", says: ["It still is."] }];
+  const LINES = [{ who: "Narrator", line: "It was his chair." }, { who: "Ines", line: "He'd say we're doing it wrong." }, { who: "Narrator", line: "It still is." }];
+  async function scene(t: ReturnType<typeof setup>, dialogue: Array<{ who: string; line: string }>, voiceMs: number[], angles: Array<{ sec: number; action: string; says?: string[] }> = ANGLES) {
+    const shot = await addPlannerShot({ ownerId: "local", repository: t.s.repository, prompt: "Ines and Paul carry a chair" });
+    await t.withCast(shot.projectId, [person("cast_ines", "Ines", { voiceId: "Voice_Ines" })], { sound: { talking: "voice", music: null, narratorVoiceId: "Voice_N" } });
+    const now = (await t.s.repository.getShot(shot.id))!;
+    await t.s.repository.updateShot(shot.id, { ...now, durationSec: 14, spec: { ...now.spec, craft: "drama", angles, sound: { dialogue } } } as never);
+    await enqueuePlannerVoices({ ...t.opts, project: await t.project(shot.projectId), consent: true });
+    for (const [i, ms] of voiceMs.entries()) await t.finish({ assetId: await t.media(`ast_V${i}`, "audio", ms / 1000), kind: "audio", durationMs: ms, model: "fake", op: "speech" });
+    return shot;
+  }
+  const fitted = async (t: ReturnType<typeof setup>, projectId: string) => (await fitShotsToVoices({ ownerId: "local", project: await t.project(projectId), shots: await t.shotsOf(projectId), queue: t.s.jobQueue, repository: t.s.repository }))[0]!;
+
+  it("is not cut down to its speech, and is made longer only where the speech needs it", async () => {
+    const t = setup();
+    const shot = await scene(t, LINES, [1200, 2000, 900]);
+    expect(await fitted(t, shot.projectId)).toMatchObject({ durationSec: 14, trimOutMs: null });
+    t.s.db.close();
+    const u = setup();
+    const long = await scene(u, LINES, [6000, 7000, 4000]);
+    expect(await fitted(u, long.projectId)).toMatchObject({ durationSec: voicedSeconds([6000, 7000, 4000]), trimOutMs: null });
+    u.s.db.close();
+  }, 30_000);
+
+  it("lays each voice where its own view opens, a narrator's lines too, and leads none of them into the shot before", async () => {
+    const t = setup();
+    const shot = await scene(t, LINES, [1200, 2000, 900]), project = await t.project(shot.projectId);
+    const clip = { shotId: shot.id, assetId: await t.media("ast_SCENE", "video", 14), inMs: 0, outMs: null, sourceDurationMs: 14_000 } as unknown as StitchFrozenClip;
+    const at = async (clips: StitchFrozenClip[]) => (await plannerTracks({ ownerId: "local", project, clips, queue: t.s.jobQueue, repository: t.s.repository })).filter((row) => row.role === "voice").map((row) => row.startMs);
+    expect(await at([clip])).toEqual([LINE_BREATH_MS, 4500, 12_000]);
+    // Two seconds taken off its start move every voice with the picture.
+    expect((await at([{ ...clip, inMs: 2000 } as StitchFrozenClip])).slice(1)).toEqual([2500, 10_000]);
+    // The end cut off, as Riff does with a dead tail, moves none of them.
+    expect(await at([{ ...clip, outMs: 13_000 } as StitchFrozenClip])).toEqual([LINE_BREATH_MS, 4500, 12_000]);
+    // A clip whose lips were matched to one voice keeps that voice on them, also once its start is cut off.
+    const synced = async (inMs: number) => (await plannerTracks({ ownerId: "local", project, clips: [{ ...clip, inMs } as StitchFrozenClip], placed: new Map([[shot.id, 4500]]), queue: t.s.jobQueue, repository: t.s.repository })).filter((row) => row.role === "voice")[0]!.startMs;
+    expect([await synced(0), await synced(2000), await synced(6000)]).toEqual([4500, 2500, 0]);
+    // After another clip its first line starts a moment before the cut, as always; a line deep in the scene stays there.
+    const before = { shotId: "none", assetId: await t.media("ast_BEFORE", "video", 5), inMs: 0, outMs: null, sourceDurationMs: 5000 } as unknown as StitchFrozenClip;
+    expect(await at([before, clip])).toEqual([5000 - SPLIT_LEAD_MS, 9500, 17_000]);
+    t.s.db.close();
+  }, 30_000);
+
+  it("gives a line that comes back after a pause a take of its own, and one that runs on none", async () => {
+    const twice = [{ who: "Ines", line: "It was his chair." }, { who: "Ines", line: "It still is." }];
+    const voices = async (angles: Array<{ sec: number; action: string; says?: string[] }>, craft?: string) => {
+      const t = setup(), shot = await scene(t, twice, [], angles);
+      if (!craft) { const now = (await t.s.repository.getShot(shot.id))!, { craft: _craft, ...spec } = now.spec!; await t.s.repository.updateShot(shot.id, { ...now, spec } as never); }
+      const project = await t.project(shot.projectId), lines = voiceLines(await t.shotsOf(shot.projectId), project.world.memory, "").map((row) => row.text);
+      t.s.db.close(); return lines;
+    };
+    const apart = [{ sec: 3, action: "a", says: ["It was his chair."] }, { sec: 8, action: "b" }, { sec: 3, action: "c", says: ["It still is."] }];
+    expect(await voices(apart, "drama")).toEqual(["It was his chair.", "It still is."]);
+    expect(await voices([{ sec: 2, action: "a", says: ["It was his chair."] }, { sec: 12, action: "b", says: ["It still is."] }], "drama")).toEqual(["It was his chair. It still is."]);
+    // A shot saved before it said what it was planned as keeps the one take it has.
+    expect(await voices(apart)).toEqual(["It was his chair. It still is."]);
+  }, 60_000);
+
+  it("syncs a speaker's lips from the view they speak in", async () => {
+    const t = setup();
+    const shot = await scene(t, [LINES[1]!], [2000], ANGLES.map(({ says: _says, ...angle }, i) => (i === 2 ? { ...angle, says: [LINES[1]!.line] } : angle)));
+    const draft = await t.media("ast_DRAFT", "video", 14);
+    await t.s.repository.saveGeneration({ id: "gen_d", ownerId: "local", kind: "video", prompt: "x", model: "fake", params: { quality: "draft" }, references: [], jobId: null, outputAssetId: draft, seed: null, createdAt: NOW });
+    await t.s.repository.updateShot(shot.id, { latestGenerationId: "gen_d" } as never);
+    await t.s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "voices", payload: { projectId: shot.projectId, shotId: shot.id, quality: "draft" } as never, idempotencyKey: "draft-test", timeoutMs: 1000, maxAttempts: 1 });
+    const claimed = (await t.s.jobQueue.claim({ kinds: ["video"] }))!;
+    await t.s.jobQueue.complete(claimed.id, claimed.claimToken, { assetId: draft, generationId: "gen_d" } as never);
+    const [sync] = await enqueuePlannerLipSync({ ...t.opts, project: await t.project(shot.projectId), consent: true });
+    expect(sync!.payload).toMatchObject({ op: "lipsync", assetId: draft, audioStartMs: 4500 });
+    t.s.db.close();
+  }, 30_000);
+});
+
 describe("one answer to whether the model speaks", () => {
   it("the route saves what the routed model's schema lists, and that is the answer the screen and the run read", async () => {
     const t = setup();

@@ -22,7 +22,11 @@ import {
   assignVoices,
   iso,
   lineStartMs,
+  LINE_BREATH_MS,
   LINE_GAP_MS,
+  pauseBetween,
+  shotCraft,
+  voicesAt,
   systemClock,
   voiceChoices,
   voicedMs,
@@ -119,21 +123,37 @@ export function listedVoices(schema: OpenApiSchema | null | undefined): string[]
   return Array.isArray(values) ? values.filter((v): v is string => typeof v === "string").slice(0, 60) : [];
 }
 
+/** How long nobody speaks before the next line of one speaker is a take of its own. */
+const OWN_TAKE_SEC = 1;
+/** Whether a line starts after such a pause, where its shot says when each of its lines does. A shot that does not say what it was planned as keeps the takes it was given. */
+function comesBack(shot: Shot, line: number): boolean {
+  const { angles, craft, sound } = shot.spec ?? {};
+  return Boolean(craft && angles?.length) && line > 0 && pauseBetween({ angles: angles!, dialogue: sound?.dialogue ?? [] }, line - 1, line, shotCraft(shot.spec)?.linePace) >= OWN_TAKE_SEC;
+}
+
 /** Every spoken line in the short, with the voice its speaker keeps. A person's own voice wins, else the narrator's, else the model default. */
 export function voiceLines(shots: readonly Shot[], memory: ProjectMemory | undefined, narratorVoiceId: string): VoiceLine[] {
   const out: VoiceLine[] = [];
   for (const shot of shots) {
-    // Lines one person says in a row are one take, so a shot with one speaker has one voice and can be lip synced.
+    // Lines one person says in a row are one take, so a shot with one speaker has one voice and can be lip synced. In a scene cut
+    // between angles a line that comes back after a pause is a take of its own, or it would be heard before its picture.
     (shot.spec?.sound?.dialogue ?? []).forEach((row, line) => {
       const text = row.line.trim();
       if (!text) return;
       const last = out[out.length - 1];
-      if (last && last.shotId === shot.id && samePerson(last.who, row.who)) { last.text = `${last.text} ${text}`; last.delivery ||= row.delivery?.trim() ?? ""; return; }
+      if (last && last.shotId === shot.id && samePerson(last.who, row.who) && !comesBack(shot, line)) { last.text = `${last.text} ${text}`; last.delivery ||= row.delivery?.trim() ?? ""; return; }
       const person = speakerOf(memory, row.who);
       out.push({ shotId: shot.id, shotIndex: shot.index, line, who: row.who, text, voiceId: person?.voiceId ?? (NARRATOR.test(row.who) ? narratorVoiceId : ""), delivery: row.delivery?.trim() ?? "", voiceNote: person?.voice ? voiceWordsFor(memory, person.name, [text]) : "", before: (last?.text ?? "").slice(-300) });
     });
   }
   return out;
+}
+
+/** When a shot's voices start inside its clip, which may be cut before its end (`endMs`): each with its own angle where the shot is cut between them, else one after another from a breath in. */
+function voiceStarts(shot: Shot | undefined, here: readonly VoiceLine[], voiceMs: readonly number[], clipMs: number, endMs = clipMs): number[] {
+  if (shot?.spec?.angles?.length) return voicesAt({ angles: shot.spec.angles, dialogue: shot.spec.sound?.dialogue ?? [] }, here.map((row) => row.line), voiceMs, clipMs, { breathMs: LINE_BREATH_MS, gapMs: LINE_GAP_MS, endMs });
+  let at = lineStartMs(clipMs, voiceMs.reduce((sum, ms) => sum + ms, 0) + LINE_GAP_MS * Math.max(0, voiceMs.length - 1));
+  return voiceMs.map((ms) => { const from = at; at += ms + LINE_GAP_MS; return from; });
 }
 
 /** A shot whose single line is said by someone on screen. Only these are lip synced. */
@@ -336,10 +356,11 @@ export async function ensureProjectVoices(opts: { project: Project; shots: reado
 }
 
 /**
- * Length follows the voice: a talking shot whose voices exist and whose clip does not is set to its speech plus a breath
- * either side, in whole seconds (the route then fits that to a length the model makes), and keeps exactly that much in
- * the cut. A clip already made keeps its
- * length; a pasted script keeps its timing; a format cut to a track and a shot drawn from a layout keep theirs.
+ * Length follows the voice in a shot of one view: a talking shot whose voices exist and whose clip does not is set to its speech
+ * plus a breath either side, in whole seconds (the route then fits that to a length the model makes), and keeps exactly that
+ * much in the cut. A shot told angle by angle is a scene that somebody speaks in: it keeps the time its angles were given, and is
+ * only made longer where its voices need more. A clip already made keeps its length; a pasted script keeps its timing; a
+ * format cut to a track and a shot drawn from a layout keep theirs.
  */
 export async function fitShotsToVoices(opts: { ownerId: string; project: Project; shots: readonly Shot[]; queue: JobQueue; repository: Repository; clock?: Clock }): Promise<Shot[]> {
   const sound = projectSound(opts.project.world);
@@ -354,7 +375,11 @@ export async function fitShotsToVoices(opts: { ownerId: string; project: Project
     const here = lines.filter((row) => row.shotId === shot.id);
     const made = here.map((row) => voiceFor(jobs, row)?.durationMs ?? 0);
     if (!here.length || made.some((ms) => !(ms > 0))) continue;
-    const seconds = voicedSeconds(made);
+    const seconds = shot.spec?.angles?.length ? Math.max(shot.durationSec, voicedSeconds(made)) : voicedSeconds(made);
+    if (shot.spec?.angles?.length) {
+      if (seconds !== shot.durationSec) shots[i] = await opts.repository.updateShot(shot.id, { durationSec: seconds, updatedAt: iso((opts.clock ?? systemClock).now()) });
+      continue;
+    }
     // The clip is made in whole seconds; the cut keeps the speech and a breath either side, so the line is never left
     // hanging in the rest. A trim the person set is theirs and stays.
     const kept = shot.trimInMs === 0 && voicedMs(made) < seconds * 1000 ? voicedMs(made) : null;
@@ -424,7 +449,7 @@ async function hdClips(queue: JobQueue, ownerId: string, projectId: string): Pro
 }
 
 /** A talking shot's lip sync target: the clip the cut uses now (its HD clip once there is one, else its draft) and its voice. */
-export type LipSyncTarget = { shotId: string; shotIndex: number; clipAssetId: string; voiceAssetId: string; /** The voice's length, to place it inside the clip. */ voiceMs: number | null; hd: boolean; /** A lip sync of this clip and voice already failed, was stopped or cut the clip short: only the person starts it again. */ tried: boolean; /** The last one finished but cut the clip short, so the same request is made afresh. */ again: boolean };
+export type LipSyncTarget = { shotId: string; shotIndex: number; clipAssetId: string; voiceAssetId: string; /** The voice's length, to place it inside the clip. */ voiceMs: number | null; /** What it says. */ said: VoiceLine; hd: boolean; /** A lip sync of this clip and voice already failed, was stopped or cut the clip short: only the person starts it again. */ tried: boolean; /** The last one finished but cut the clip short, so the same request is made afresh. */ again: boolean };
 
 /**
  * What lip sync still needs. It runs on each talking shot's current clip: the draft while the short is a draft, the HD
@@ -451,7 +476,7 @@ export async function lipSyncStatus(opts: { ownerId: string; project: Project; s
     const cut = jobs.some((job) => job.status === "succeeded" && job.payload.planner?.use === "lipsync" && job.payload.assetId === clip && job.payload.secondAssetId === voice.assetId);
     if (waiting(jobs, "lipsync", shot.id)) continue;
     const tried = jobs.some((job) => (job.status === "failed" || job.status === "cancelled") && job.payload.planner?.use === "lipsync" && job.payload.assetId === clip && job.payload.secondAssetId === voice.assetId);
-    missing.push({ shotId: shot.id, shotIndex: shot.index, clipAssetId: clip, voiceAssetId: voice.assetId, voiceMs: voice.durationMs, hd: hd.has(shot.id), tried: tried || cut, again: cut });
+    missing.push({ shotId: shot.id, shotIndex: shot.index, clipAssetId: clip, voiceAssetId: voice.assetId, voiceMs: voice.durationMs, said: line, hd: hd.has(shot.id), tried: tried || cut, again: cut });
   }
   return { talking, missing, synced };
 }
@@ -488,19 +513,20 @@ export async function lipSyncWouldRun(opts: { ownerId: string; projectId: string
 
 export async function enqueuePlannerLipSync(opts: SoundOpts & { /** Riff syncing a new clip on its own: never one that already failed. */ auto?: boolean }): Promise<Job<EditPayload>[]> {
   if (!opts.consent) throw invalidInput("Confirm the faces and voices are yours or used with permission.", VOICE_CONSENT_LINE);
-  const status = await lipSyncStatus({ ownerId: opts.ownerId, project: opts.project, shots: await allShotsOf(opts.repository, opts.project.id), queue: opts.queue });
+  const shots = await allShotsOf(opts.repository, opts.project.id);
+  const status = await lipSyncStatus({ ownerId: opts.ownerId, project: opts.project, shots, queue: opts.queue });
   if (opts.auto) status.missing = status.missing.filter((row) => !row.tried);
   if (!status.missing.length) throw invalidInput("No talking shot needs lip sync.", status.talking ? "Make the clips and the voices first." : "Write a line in quotes in a shot's prompt.");
   await assertEditSteps({ op: "lipsync", items: status.missing.map((row) => ({ label: `Shot ${row.shotIndex + 1}`, assetId: row.clipAssetId })), repository: opts.repository, settings: opts.settings, secrets: opts.secrets });
   const out: Job<EditPayload>[] = [];
   for (const row of status.missing) {
-    // The voice starts where the line starts in the shot (a breath in), and is laid into a sound as long as the clip, so
-    // the clip keeps its length whatever the model does with a shorter sound.
+    // The voice starts where the line starts in the shot (a breath in, or with the angle it is said in), and is laid into a
+    // sound as long as the clip, so the clip keeps its length whatever the model does with a shorter sound.
     const clipMs = Math.round(((await opts.repository.getAsset(row.clipAssetId))?.durationSec ?? 0) * 1000);
     const voiceMs = row.voiceMs ?? Math.round(((await opts.repository.getAsset(row.voiceAssetId))?.durationSec ?? 0) * 1000);
     out.push(await enqueueEditJob({
       ownerId: opts.ownerId, groupId: opts.groupId, batch: true,
-      body: { op: "lipsync", assetId: row.clipAssetId, secondAssetId: row.voiceAssetId, audioStartMs: lineStartMs(clipMs, voiceMs), consent: true, name: `Shot ${row.shotIndex + 1} lip sync`, planner: { projectId: opts.project.id, shotId: row.shotId, use: "lipsync", line: 0 } },
+      body: { op: "lipsync", assetId: row.clipAssetId, secondAssetId: row.voiceAssetId, audioStartMs: voiceStarts(shots.find((shot) => shot.id === row.shotId), [row.said], [voiceMs], clipMs)[0]!, consent: true, name: `Shot ${row.shotIndex + 1} lip sync`, planner: { projectId: opts.project.id, shotId: row.shotId, use: "lipsync", line: 0 } },
       ...(row.again ? { again: true } : {}),
       queue: opts.queue, repository: opts.repository, settings: opts.settings, secrets: opts.secrets, hash: opts.hash,
     }));
@@ -527,7 +553,8 @@ export async function lipSyncedClips(opts: { ownerId: string; projectId: string;
 }
 
 /**
- * The sound laid over a Planner cut: each line's voice at its shot's start (one after another inside a shot), then the music.
+ * The sound laid over a Planner cut: each line's voice where it is said (one after another from its shot's start, or with the angle
+ * it is said in), then the music.
  * Music is lowered under voices unless it is the format's own track. A lip-synced clip already carries its voice.
  */
 export async function plannerTracks(opts: { ownerId: string; project: Project; clips: readonly StitchFrozenClip[]; queue: JobQueue; repository: Repository; synced?: ReadonlySet<string>; placed?: ReadonlyMap<string, number> }): Promise<StitchFrozenMusic[]> {
@@ -549,11 +576,14 @@ export async function plannerTracks(opts: { ownerId: string; project: Project; c
     const lengthMs = Math.max(0, (clip.outMs ?? sourceMs) - clip.inMs);
     const here = lines.filter((row) => row.shotId === clip.shotId && !opts.synced?.has(clip.shotId));
     // The shot's speech starts a breath in, not on the first frame; a synced clip's voice starts where it was synced.
-    const speechMs = here.reduce((sum, row) => sum + (voiceFor(jobs, row)?.durationMs ?? 0), 0) + LINE_GAP_MS * Math.max(0, here.length - 1);
-    const fixed = opts.placed?.get(clip.shotId);
-    const lineIn = fixed ?? lineStartMs(lengthMs, speechMs);
+    const synced = opts.placed?.get(clip.shotId), fixed = synced === undefined ? undefined : Math.max(0, synced - clip.inMs), scene = shots.find((shot) => shot.id === clip.shotId), inAngles = Boolean(scene?.spec?.angles?.length);
+    const lengths = here.map((row) => voiceFor(jobs, row)?.durationMs ?? 0);
+    // The angles were timed over the whole clip, and the cut may have left some of its start or its end off.
+    const starts = inAngles ? voiceStarts(scene, here, lengths, sourceMs, clip.outMs ?? sourceMs).map((from) => Math.max(0, from - clip.inMs)) : voiceStarts(scene, here, lengths, lengthMs);
+    const lineIn = fixed ?? starts[0] ?? 0;
     let inShot = lineIn;
-    for (const line of here) {
+    for (const [n, line] of here.entries()) {
+      if (inAngles && fixed === undefined) inShot = Math.max(inShot, starts[n]!);
       const voice = voiceFor(jobs, line);
       const audio = voice ? await opts.repository.getAsset(voice.assetId) : null;
       // A voice whose length could not be read still plays; it is given the rest of its shot.
@@ -561,7 +591,7 @@ export async function plannerTracks(opts: { ownerId: string; project: Project; c
       const durationMs = known > 0 ? known : Math.max(1, lengthMs - inShot);
       if (!voice || !audio) continue;
       // Sound across the cut, always: the first line of a shot starts a moment early, under the end of the shot before.
-      const lead = sound.splitEdits && fixed === undefined && clipIndex > 0 && inShot === lineIn ? Math.min(SPLIT_LEAD_MS + lineIn, Math.max(0, at + lineIn - voiceEnd - LINE_GAP_MS)) : 0;
+      const lead = sound.splitEdits && fixed === undefined && clipIndex > 0 && inShot === lineIn && lineIn <= LINE_BREATH_MS ? Math.min(SPLIT_LEAD_MS + lineIn, Math.max(0, at + lineIn - voiceEnd - LINE_GAP_MS)) : 0;
       const startMs = Math.round(at + inShot - lead);
       // A voice from the speech model is dry: it takes the short voice chain in the mix. Where its speech was measured rides along for the captions.
       out.push({ id: `voice-${clip.shotId}-${line.line}`, assetId: voice.assetId, storageKey: audio.storageKey, title: `${line.who || "Voice"}`, sourceDurationMs: durationMs, trimInMs: 0, trimOutMs: null, startMs, volume: 1, role: "voice", chain: true, ...(voice.speech ? { speech: voice.speech } : {}) });

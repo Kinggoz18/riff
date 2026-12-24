@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseAngles, parseShotSpec, plannedChecks, plannedParts, serialiseShotSpec, type ShotAngle } from "../harness/spec.js";
 import type { PlannedShot } from "./parse.js";
-import { angleCuts, fewerAngles, anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, inOneView, partedAngles, runToSend, sharedAngles, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
+import { angleCuts, fewerAngles, anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, inOneView, partedAngles, pauseBetween, runToSend, sharedAngles, timedAngles, voicesAt, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
 
 const RUN: ShotAngle[] = [
   { sec: 1.5, size: "wide", camera: "low, whipping right with her", action: "Mara vaults the wall" },
@@ -240,6 +240,35 @@ describe("a clip with no time for all its angles", () => {
     // Two lines are two angles, however short the clip is.
     expect(fewerAngles([rows[1]!, { ...rows[1]!, says: ["At last."] }], 1)).toHaveLength(2);
     expect(fewerAngles([rows[0]!], 0)).toEqual([rows[0]]);
+  });
+});
+
+describe("voices laid over a clip that is cut between angles", () => {
+  const TALK: ShotAngle[] = [{ sec: 3, action: "She turns the chair" }, { sec: 1.5, action: "Her hand slips" }, { sec: 4, action: "She stops", says: ["He'd say we're doing it wrong."] }, { sec: 3.5, action: "He nods", says: ["We are."] }];
+  const said = [{ who: "Ines", line: "He'd say we're doing it wrong." }, { who: "Paul", line: "We are." }], room = { breathMs: 350, gapMs: 150 };
+  it("start as the angle that says them opens, at whatever length the clip came back", () => {
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [2000, 700], 12_000, room)).toEqual([4500, 8500]);
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [2000, 700], 24_000, room)).toEqual([9000, 17_000]);
+    // In the first angle a breath comes first, as it does in a clip of one view.
+    expect(voicesAt({ angles: [{ sec: 4, action: "a", says: ["Hi."] }], dialogue: [{ who: "Ines", line: "Hi." }] }, [0], [500], 4000, room)).toEqual([350]);
+  });
+  it("stay with their angles where the end of the clip is cut off, and are over by the cut", () => {
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [2000, 700], 12_000, { ...room, endMs: 10_500 })).toEqual([4500, 8500]);
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [2000, 700], 12_000, { ...room, endMs: 9000 })).toEqual([4500, 8300]);
+  });
+  it("says how long nobody speaks between two lines", () => {
+    // Six words at three a second and a breath, from the angle at 4.5 s to the one at 8.5 s.
+    expect(pauseBetween({ angles: TALK, dialogue: said }, 0, 1, 3)).toBeCloseTo(4 - 6 / 3 - 0.2, 5);
+    expect(pauseBetween({ angles: TALK, dialogue: said }, 0, 1, 1)).toBeLessThan(0);
+  });
+  it("never talk over each other, and are over before the clip is", () => {
+    // The first runs long, so the second waits for it.
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [5000, 700], 12_000, room)).toEqual([4500, 9650]);
+    // The last is longer than its angle: both come forward, and nobody is cut off.
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [3500, 5000], 12_000, room)).toEqual([3350, 7000]);
+    // More speech than clip: one after another from the start, as many as are heard.
+    expect(voicesAt({ angles: TALK, dialogue: said }, [0, 1], [8000, 5000], 12_000, room)).toEqual([0, 8150]);
+    expect(voicesAt({ angles: TALK, dialogue: [] }, [], [], 12_000, room)).toEqual([]);
   });
 });
 

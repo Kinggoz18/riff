@@ -450,7 +450,7 @@ export { filmKind, readFormat, readsAsAd, readsAsChase, readsAsSport, type FilmK
 export { CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, type Seen } from "./planner/seen.js";
 export { PLACE_LOOKS_MAX, planLooks } from "./planner/looks.js";
 export { angleTiming, craftFor, craftInStyle, inViews, plannedFormat, shotCraft, shotCraftOn, type Craft } from "./planner/craft.js";
-export { angleCuts, anglesAsWritten, anglesNeed, angleWords, hasAngles, openingOf, partedAngles, runFits, runToSend, timedAngles, inOneView, sharedAngles, fewerAngles, hasSomebody, withLinesPlaced, withoutPlacedLines, type AngleTiming } from "./planner/angles.js";
+export { angleCuts, anglesAsWritten, anglesNeed, angleWords, hasAngles, openingOf, partedAngles, runFits, runToSend, timedAngles, inOneView, pauseBetween, sharedAngles, fewerAngles, hasSomebody, voicesAt, withLinesPlaced, withoutPlacedLines, type AngleTiming } from "./planner/angles.js";
 export type { PlanStyle } from "./planner/parse.js";
 export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
 export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";

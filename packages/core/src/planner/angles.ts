@@ -72,6 +72,12 @@ export function inOneView<T extends Pick<PlannedShot, "angles" | "beats">>(shot:
   return { ...shot, angles: [angle], beats: [angle.action] };
 }
 
+/** How long the plan leaves nobody speaking between two of a shot's lines: from when the first has been said to when the angle of the second opens. */
+export function pauseBetween(shot: { angles: readonly ShotAngle[]; dialogue: readonly Line[] }, first: number, second: number, pace?: number | null): number {
+  const placed = placesOf(shot.angles, shot.dialogue), opens = (line: number) => shot.angles.slice(0, placed[line] ?? 0).reduce((sum, angle) => sum + angle.sec, 0);
+  return opens(second) - opens(first) - saySeconds([shot.dialogue[first]?.line ?? ""], pace);
+}
+
 /**
  * The angles in stretches, each from the angle a line starts in to the one before the next line. A line runs on over the
  * silent angles after its own, as a film cuts away from whoever speaks, so a stretch needs the time its line takes or the
@@ -134,6 +140,26 @@ function partOf(shot: PlannedShot, own: ShotAngle[], dialogue: NonNullable<Plann
 export function sharedAngles(shot: PlannedShot, pieces: ReadonlyArray<NonNullable<PlannedShot["dialogue"]>>, maxSec: number, timing: AngleTiming): PlannedShot[] {
   const all = shot.angles ?? [], from = (i: number) => Math.floor((i * all.length) / pieces.length);
   return pieces.map((dialogue, i) => partOf(shot, withLinesPlaced(all.slice(from(i), Math.max(from(i + 1), from(i) + 1)), dialogue), dialogue, i, maxSec, timing));
+}
+
+/**
+ * When each voice laid over such a clip starts, in ms from the clip's start: as the angle its line is said in opens, once whoever
+ * spoke before has finished, and early enough that the last word is out by `endMs`, which is where the clip is cut or its end.
+ * `lines` is which of the shot's lines each voice begins with, and `voiceMs` how long it takes. Where there is no room for all
+ * of them they follow one another from its start.
+ */
+export function voicesAt(shot: { angles: readonly ShotAngle[]; dialogue: readonly Line[] }, lines: readonly number[], voiceMs: readonly number[], clipMs: number, { breathMs, gapMs, endMs = clipMs }: { /** The least before the first of them. */ breathMs: number; /** The least between two. */ gapMs: number; endMs?: number }): number[] {
+  const placed = placesOf(shot.angles, shot.dialogue), told = shot.angles.reduce((sum, angle) => sum + angle.sec, 0) || 1;
+  let free = breathMs;
+  const at = lines.map((line, i) => {
+    const opens = (shot.angles.slice(0, placed[line] ?? 0).reduce((sum, angle) => sum + angle.sec, 0) * clipMs) / told, from = Math.max(opens, free);
+    free = from + voiceMs[i]! + gapMs;
+    return from;
+  });
+  let end = endMs;
+  for (let i = at.length - 1; i >= 0; i--) { at[i] = Math.min(at[i]!, end - voiceMs[i]!); end = at[i]! - gapMs; }
+  const over = Math.min(0, at[0] ?? 0);
+  return at.map((from) => Math.round(from - over));
 }
 
 /** A time shared out as it was asked for, with no part under its least. Where there is no room for that, all give way alike. */
