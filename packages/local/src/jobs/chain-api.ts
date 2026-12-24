@@ -175,6 +175,9 @@ export async function enqueueChainedShot(opts: {
         // One look along a continue run: the draft keeps the model the run started on.
         ...(quality === "draft" && start?.startFrom === "previous" && source?.modelOverride ? { modelOverride: source.modelOverride } : {}),
         ...(refused ? { rejectedFaceModels: refused } : {}),
+        // Retakes are counted along the run: a shot carried on from a second take is on its own second one, so a run in which
+        // every check fails ends, where each shot counting afresh made several times more clips with every shot it carries on.
+        ...(quality === "draft" && source?.qaTake ? { qaTake: source.qaTake } : {}),
       },
       sequence,
       referenceSnapshot: priorSnapshot,

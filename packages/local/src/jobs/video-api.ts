@@ -180,6 +180,8 @@ export type EnqueueVideoBody = {
   draftSha256?: string;
   reshoot?: string | null;
   retry?: boolean;
+  /** Which take of its run this is, where the shot before it was made again for its check: retakes are counted along a run. */
+  qaTake?: number | null;
   rejectedFaceModels?: string[];
   motionGuide?: VideoPayload["motionGuide"];
   cameraPresetId?: string | null;
@@ -699,6 +701,7 @@ export async function enqueueVideoJob(opts: {
       ...(opts.body.joinAfter === false || inheritedPayload?.joinAfter === false ? { joinAfter: false } : {}),
       ...(opts.body.shotGroup ?? inheritedPayload?.shotGroup ? { shotGroup: opts.body.shotGroup ?? inheritedPayload!.shotGroup! } : {}),
       thenShotId: typeof opts.body.thenShotId === "string" ? opts.body.thenShotId : null,
+      qaTake: opts.body.qaTake ?? null,
       ...(opts.body.shotCut ? { shotCut: opts.body.shotCut } : {}),
       ...(opts.sequence ? { sequence: { ...opts.sequence, references } } : {}),
       ...(faceNote || opts.autoRouted || autoFallbackNote ? { faceNote: faceNote ?? opts.autoRouted?.note ?? autoFallbackNote ?? undefined } : {}),

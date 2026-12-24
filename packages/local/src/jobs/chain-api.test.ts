@@ -137,6 +137,27 @@ describe("chain", () => {
     s.db.close();
   }, 60_000);
 
+  it("a run counts its retakes along with it, and leaves out a model that refused the next shot", async () => {
+    const s = openLocal({ dataDir: tmp(), start: false }), { repository } = s, pick = resolveRole(picksForTier("medium"), "videoPreview");
+    s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token")); s.settings.set("modelRoles", picksForTier("medium"));
+    await twoShots(s);
+    await s.getStorage().put("assets/local/ast_last/original.png", (async function* () { yield new Uint8Array([1, 2, 3]); })(), { contentType: "image/png" });
+    await repository.saveAsset({ id: "ast_last", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/ast_last/original.png", contentType: "image/png", bytes: 3, width: null, height: null, durationSec: null, posterKey: null, createdAt: NOW });
+    const carriedFrom = async (take: number | null) => {
+      const job = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "group_chain", payload: payload(pick.id, { qaTake: take }) }), id = `gen_take_${take ?? 1}`;
+      await repository.saveGeneration({ id, ownerId: "local", kind: "video", prompt: "walk", model: "fake", params: { lastAssetId: "ast_last" }, references: [], jobId: job.id, outputAssetId: null, seed: null, createdAt: NOW });
+      const next = await enqueueChainedShot({ storage: s.getStorage(), dataDir: s.dataDir, ownerId: "local", groupId: "group_chain", nextShotId: "sht_b", previousGenerationId: id, lastAssetId: "ast_last", quality: "draft", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository, gates: s.gates, hash: nodeSha256 });
+      return next!.payload as import("@riff/core").VideoPayload;
+    };
+    // Carried on from a second take, a shot is on its own second one: it has one retake less left.
+    expect((await carriedFrom(null)).qaTake).toBeNull(); expect((await carriedFrom(2)).qaTake).toBe(2);
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "before", payload: payload(pick.id, { shotId: "sht_b" }), priority: 9 } as never);
+    for (let job = await s.jobQueue.claim({ kinds: ["video"] }); job; job = await s.jobQueue.claim({ kinds: ["video"] })) if (job.groupId === "before") await s.jobQueue.fail(job.id, job.claimToken, { code: "likeness_rejected", message: "Refused.", hint: "" }, { retry: false });
+    const other = await carriedFrom(3);
+    expect(other.rejectedFaceModels).toEqual([pick.id]); expect(other.faceModel?.id).not.toBe(pick.id);
+    s.db.close();
+  });
+
   it("success enqueues the next shot once", async () => {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });
