@@ -47,7 +47,7 @@ export function withoutSpokenLines(text: string, lines: ReadonlyArray<{ line: st
   for (const row of lines) for (let set = scriptedLine(text, row.line); set; set = scriptedLine(text, row.line)) text = `${text.slice(0, set.at)}${text.slice(set.at + set.length)}`;
   return text
     .split("\n")
-    .filter((row) => !/^\s*[A-Z][A-Za-z.' -]{0,30}?\s*(?:\([^)]*\))?\s*:\s*["“]/.test(row))
+    .filter((row) => !/^\s*[A-Z][A-Za-z.' -]{0,30}?\s*(?:\([^)]*\)\s*)?:\s*["“]/.test(row))
     .join("\n")
     // A speaker line written after the action on the same row (`... crests flaring. MARELLA: "Don't be late."`) goes too.
     .replace(INLINE_SPEAKER, "$1")
@@ -58,12 +58,12 @@ export function withoutSpokenLines(text: string, lines: ReadonlyArray<{ line: st
     .trim();
 }
 
-const SPEAKER = /^\s*([A-Z][A-Za-z.' -]{0,30}?)\s*(?:\((?:O\.S\.|V\.O\.|CONT'D)\))?\s*:\s*["“]([^"”\n]{1,300})["”]/;
+const SPEAKER = /^\s*([A-Z][A-Za-z.' -]{0,30}?)\s*(?:\((?:O\.S\.|V\.O\.|CONT'D)\)\s*)?:\s*["“]([^"”\n]{1,300})["”]/;
 /**
  * A speaker line that follows the action on the same row, as a screenplay names it: capitals, then the quoted line. Only
  * capitals count here, so a sentence that ends in a colon before a quote (`The sign reads: "OPEN"`) is not a speaker.
  */
-const INLINE_SPEAKER = /(^|[.!?…;]\s+)([A-Z][A-Z.' -]{1,30}?)\s*(?:\((?:O\.S\.|V\.O\.|CONT'D)\))?\s*:\s*["“]([^"”\n]{1,300})["”]/g;
+const INLINE_SPEAKER = /(^|[.!?…;]\s+)([A-Z][A-Z.' -]{1,30}?)\s*(?:\((?:O\.S\.|V\.O\.|CONT'D)\)\s*)?:\s*["“]([^"”\n]{1,300})["”]/g;
 const SAYS = /\b([A-Z][a-z]{1,20})\s+(?:says|asks|replies|whispers|shouts|answers|calls)(?:\s+\w+){0,3}?\s*[:,]?\s*["“]([^"”\n]{1,300})["”]/g;
 const BARE = /["“]([^"”\n]{2,300})["”]/g;
 

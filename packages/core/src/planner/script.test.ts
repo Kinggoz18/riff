@@ -244,9 +244,9 @@ describe("scripts people write for their own videos", () => {
     expect(pirates.kind === "script" && pirates.scenes.map((scene) => scene.text)).toEqual(["Interior, cabin, night.\nHOOK: Bring me the boy.\nSMEE: Yes, Captain.", "Exterior, deck, night.\nHOOK: Where is he?"]);
   });
   it("a long run of spaces is read as quickly as one", () => {
-    const from = Date.now();
-    readScript(`Hook${" ".repeat(3_000)}x\n${" ".repeat(3_000)}CTA`);
-    expect(Date.now() - from).toBeLessThan(500);
+    // Four times the spaces take about four times as long. Read backwards at each of them, they took sixty-four times as long.
+    const quickest = (spaces: number) => Math.min(...[1, 2, 3, 4, 5].map(() => { const from = performance.now(); readScript(`Hook${" ".repeat(spaces)}x\n${" ".repeat(spaces)}CTA`); return performance.now() - from; }));
+    expect(quickest(3_200) / Math.max(quickest(800), 0.05)).toBeLessThan(30);
   });
   it("a place in capitals at the start of a line opens a scene, and stays its place", () => {
     const vlog = scenesOf("GRWM for my first day, talking to camera\n\nBEDROOM, MORNING. Zee props the camera on the dresser.\nZEE: I have changed my mind four times.\nSTREET. She walks fast.\nZEE: Wish me luck.");

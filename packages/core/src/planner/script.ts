@@ -131,7 +131,7 @@ export function slugWords(line: string): string {
 }
 
 /** A cut marker written on the heading line (`2. Air strike hard cut`, `(hard cut)`) or alone on its own line. The scene still cuts; the words are not sent to the video model. */
-const TRAILING_CUT = /(?:[\s,;:\-–—]+|\s*[(\[]\s*)(?:hard cut|cut to)\s*[)\]]?\s*$/i;
+const TRAILING_CUT = /(?<![\s,;:\-–—])(?:[\s,;:\-–—]+|\s*[(\[]\s*)(?:hard cut|cut to)\s*(?:[)\]]\s*)?$/i;
 const LONE_CUT = /^[\s(\[*_-]*(?:hard cut|cut to)[\s:)\].*_-]*$/i;
 
 /** A heading that only names the scene: a few words, no sentence. */
