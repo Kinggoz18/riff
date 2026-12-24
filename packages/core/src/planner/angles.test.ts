@@ -39,8 +39,8 @@ describe("timing", () => {
     const timed = timedAngles(RUN, 4, { leastSec: 0.8 });
     expect(sum(timed)).toBe(4);
     expect(Math.min(...timed.map((row) => row.sec))).toBeGreaterThanOrEqual(0.8);
-    // "You are slow." is three words: a second, and a breath after it where the clip ends.
-    expect(timed[2]!.sec).toBeGreaterThanOrEqual(1.5);
+    // "You are slow." is three words: a second, a breath, and time to start late where the clip ends.
+    expect(timed[2]!.sec).toBeGreaterThanOrEqual(1.9);
     expect(anglesNeed(RUN, { leastSec: 0.8 })).toBe(4);
   });
   it("lets a line carry on over the silent angles after its own, and gives it no time beside theirs", () => {
@@ -56,7 +56,7 @@ describe("timing", () => {
     expect(Math.max(...timed.map((row) => row.sec))).toBeLessThan(2.2);
     // Said faster, the same scene needs less; with a line in every angle, each is as long as its line.
     expect(anglesNeed(talk, { leastSec: 0.8, pace: 6 })).toBe(4);
-    expect(anglesNeed([talk[0]!, talk[3]!], { leastSec: 0.8 })).toBe(5);
+    expect(anglesNeed([talk[0]!, talk[3]!], { leastSec: 0.8 })).toBe(6);
     const told = angleWords(timed, [{ who: "Mara", line: long }, { who: "Giant", line: "Try." }]);
     expect(told).toContain(`MARA: "${long}" The voice carries on over the next 2 angles. [`);
     expect(told).toContain('GIANT: "Try." [');

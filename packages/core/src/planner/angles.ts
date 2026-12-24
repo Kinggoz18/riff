@@ -22,8 +22,11 @@ export function saySeconds(lines: readonly string[], pace?: number | null): numb
   const words = lines.reduce((n, line) => n + spokenWords(line), 0);
   return words ? words / (pace && pace > 0 ? pace : CLIP_VOICE_PACE) + 0.2 : 0;
 }
-/** What the last line of a clip is given over the others, so the clip never ends on its last word. */
-const LAST_BREATH_SEC = 0.3;
+/**
+ * What the last line of a clip is given over the others, so the clip never ends inside it. In finished clips a line starts
+ * between a quarter of a second and two seconds after the angle it is written in, most of them within one.
+ */
+const LAST_BREATH_SEC = 0.8;
 
 /**
  * Every line of the shot in one angle, once and in order. A line the plan put in an angle stays there; one it left out goes in
