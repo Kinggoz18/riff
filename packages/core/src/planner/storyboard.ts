@@ -211,7 +211,7 @@ function runFields(ask: StoryboardAsk, craft: Craft): string[] {
   return [
     `- openState${under(ask.fields.blocking, "state")}: the first frame, caught in the middle of the move the first angle begins with, and never a standing pose: where in the frame each one is, what every body is doing, and what flies or streams around them. Wide or medium, with everyone in the shot in it, whole, their faces seen.`,
     "- openPeople: the names of everyone in the shot.",
-    `- angles: the run of action, in order${craft.angles > 1 ? `, at most ${craft.angles} of them` : ": exactly one"}. sec: how long it is on screen; together they fill durationSec. size: one of ${SHOT_TYPES.join(", ")}. camera: where it is and what it does (close to the ground, whipping right with him). action: what happens in it, in one or two sentences${under(ask.fields.beat, "line")}. says: a line spoken in it, word for word as it is in dialogue; leave it out where nobody speaks.`,
+    `- angles: the run of action, in order${craft.angles > 1 ? `, about one for every ${craft.angleSec} seconds of durationSec and at most ${craft.angles}` : ": exactly one"}. sec: how long it is on screen; together they fill durationSec. size: one of ${SHOT_TYPES.join(", ")}. camera: where it is and what it does (close to the ground, whipping right with him). action: what happens in it, in one or two sentences${under(ask.fields.beat, "line")}. says: a line spoken in it, word for word as it is in dialogue; leave it out where nobody speaks.`,
     "- cast: the name of everyone in the shot, as the Cast list or characters write it; an empty array when nobody is.",
   ];
 }

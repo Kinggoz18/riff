@@ -3,6 +3,7 @@ import { angleTiming, craftFor } from "./craft.js";
 import { directShots, directionLints } from "./direct.js";
 import type { PlannedShot } from "./parse.js";
 import { applyPlanEdits, beatsPrompt, parseReview, planLints, reviewPrompt, shotsContext } from "./passes.js";
+import { scriptPlanPrompt } from "./script-plan.js";
 import { filmFacts, shownRules, storyboardSystem, type StoryboardAsk } from "./storyboard.js";
 import { fitPromptLength } from "./lint.js";
 import { planFieldRoom } from "./room.js";
@@ -42,6 +43,15 @@ describe("the brief for a fight", () => {
       expect(said).toContain("a view of the place alone, or of one of them, is a later angle and never a shot of its own");
       for (const old of ["starting pose", "before anything has happened", "endState", "One simple move at most", "hardly any while someone speaks", "The camera only holds", "one speaker in each shot"]) expect(said, `${source}: ${old}`).not.toContain(old);
     }
+  });
+  it("says how many angles the seconds hold, so a scene is not cut into more than can be seen", () => {
+    expect(storyboardSystem(ask({ source: "script" }))).toContain("about one for every 1.5 seconds of durationSec and at most 9");
+    const scenes = [{ text: "Mara vaults the wall.\nMARA: \"Late.\"", durationSec: 6, cut: null, endState: null }] as never;
+    const said = scriptPlanPrompt(scenes, [], ["static"], false, { genre: "action", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } });
+    expect(said).toContain("Scene 1 (6 seconds in all, room for about 4 angles)");
+    expect(said).toMatch(/\[2\] \(0\.\d s to say\) MARA: "Late\."/);
+    // A film that is not a fight is told what its scenes hold as it always was.
+    expect(scriptPlanPrompt(scenes, [], ["static"], false, { genre: "drama", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } })).toMatch(/Scene 1 \(at most 2 shots; 6 seconds in all, which its shots add up to\)\n  \[1\] Mara vaults the wall\.\n  \[2\] MARA: "Late\."/);
   });
   it("asks for one angle a clip where the model is not known to follow a list", () => {
     const said = storyboardSystem(ask({ limits: { min: 4, max: 8, durations: [4, 6, 8], modelId: OTHER } }));

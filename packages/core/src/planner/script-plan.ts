@@ -51,12 +51,11 @@ const numbered = (parts: readonly ScriptPart[], from = 0, timing: AngleTiming | 
   return `  [${from + i + 1}] ${say ? `(${say.toFixed(1)} s to say) ` : ""}${part.text}`;
 }).join("\n");
 
-function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null, timing: AngleTiming | null, runs = false): string {
+function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null, timing: AngleTiming | null, /** About how long an angle is, where a scene is one run of them. */ angleSec: number | null = null): string {
   const most = mostShots(scene, limits);
   const rules = [
-    // Where a scene is one run of action, how many views its time could hold is nobody's question.
-    runs ? "" : most === 1 ? "one shot, as the writer made it: one view that holds all of it, as close as that allows" : Number.isFinite(most) ? `at most ${most} shots` : "",
-    scene.durationSec !== null ? `${scene.durationSec} seconds in all${most === 1 || runs ? "" : ", which its shots add up to"}` : "",
+    angleSec ? "" : most === 1 ? "one shot, as the writer made it: one view that holds all of it, as close as that allows" : Number.isFinite(most) ? `at most ${most} shots` : "",
+    scene.durationSec !== null ? `${scene.durationSec} seconds in all${angleSec ? `, room for about ${Math.max(1, Math.round(scene.durationSec / angleSec))} angles` : most === 1 ? "" : ", which its shots add up to"}` : "",
     scene.cut ? "starts on a hard cut" : "",
   ].filter(Boolean);
   return [`Scene ${i + 1}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
@@ -86,7 +85,7 @@ export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonl
         ? `Shoot the scenes in order. A scene is one shot, a run of action that shows all its parts in their order, one or more to an angle. A scene longer than about ${craft.runSec} seconds, or one where someone new arrives, is two. Show every part. Keep any time, cut and ending a scene gives.`
         : "Shoot the scenes in order. A scene with one moment is one shot. A scene where several things happen, several people act or two people talk is several shots, each with its own part of it. Show every part in at least one shot. Keep any time, cut and ending a scene gives.",
       ...(ask.limits?.film || scenes.some((scene) => scene.durationSec !== null) ? [] : [usualLengthLine(ask.format)].filter(Boolean)),
-      ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), Boolean(craft && craft.angles > 1))),
+      ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), craft && craft.angles > 1 ? craft.angleSec : null)),
     ].join("\n"),
   ].join("\n\n");
 }
