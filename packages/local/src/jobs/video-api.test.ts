@@ -285,25 +285,22 @@ describe("enqueueVideoJob compile", () => {
     expect(payload.specHash).toMatch(/^[0-9a-f]{64}$/);
     s.db.close();
   });
-  it("quoted lines in a Planner shot go to the prompt for a model with sound, and to the Voice track for one without", async () => {
+  it("quoted lines in a Planner shot go to the prompt of every video model Riff offers, since each makes its own sound", async () => {
     const { s, common } = await setup();
     const line = 'MARA: "We leave at dawn." She looks out.';
-    s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "fal:minimax/h3-max/reference-to-video" });
-    const noSound = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: "c-dlg-a", shotId: "sht_dlg", projectId: "prj_dlg" } });
-    expect((noSound.payload as VideoPayload).compile?.voice).toEqual([{ who: "MARA", line: "We leave at dawn." }]);
-    expect((noSound.payload as VideoPayload).generateAudio).toBe(false);
-    // A model with a switch for its sound, and one that always makes sound and lists no switch.
-    for (const [i, model] of ["google/veo-3.1", "kwaivgi/kling-v4.0", "kwaivgi/kling-v4.5-preview"].entries()) {
-      s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: `replicate:${model}` });
+    // Models with a switch for their sound, and ones that always make sound and list no switch.
+    const SWITCH = ["replicate:google/veo-3.1", "fal:minimax/h3-max/reference-to-video"], ALWAYS = ["replicate:kwaivgi/kling-v4.0", "replicate:kwaivgi/kling-v4.5-preview", "fal:minimax/h3/reference-to-video"];
+    for (const [i, model] of [...SWITCH, ...ALWAYS].entries()) {
+      s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: model });
       const talks = await enqueueVideoJob({ ...common, body: { prompt: line, groupId: `c-dlg-b${i}`, shotId: `sht_dlg2${i}`, projectId: "prj_dlg" } });
       // The line is sent once, word for word and in its own place, with whose voice it is; the rest is the person's own words, after
       // the one thing a model that cuts a clip by itself is told of a planned shot.
-      const one = model === "kwaivgi/kling-v4.0" ? "One continuous shot from start to end, with no cuts. " : "";
+      const one = model === "replicate:kwaivgi/kling-v4.0" ? "One continuous shot from start to end, with no cuts. " : "";
       expect((talks.payload as VideoPayload).prompt.startsWith(`${one}MARA (`), model).toBe(true);
       expect((talks.payload as VideoPayload).prompt.slice(one.length), model).toMatch(/^MARA \([^)]+\) says: "We leave at dawn\." She looks out\.$/);
       expect((talks.payload as VideoPayload).compile?.voice, model).toBeUndefined();
       // The take says it was made with sound whenever its model always makes some, though nobody asked for it.
-      expect((talks.payload as VideoPayload).generateAudio, model).toBe(model !== "google/veo-3.1");
+      expect((talks.payload as VideoPayload).generateAudio, model).toBe(ALWAYS.includes(model));
     }
     s.db.close();
   });
