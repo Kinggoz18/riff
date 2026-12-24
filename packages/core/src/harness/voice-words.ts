@@ -99,16 +99,17 @@ const VOICE_WORDS_MAX = 120;
 /** A voice and nothing else: "a soft, high and perfectly polite voice", never "a heavy coat and a deep voice". */
 const A_VOICE = String.raw`(?=an? (?:(?!an?\b|the\b)[\p{L}'’-]+,? ){0,9}?voice\b)`;
 /** "FRIDA has a soft, high voice, unhurried", "Tom's voice is low and dry", "MARA: a warm voice, sixties". Nothing anybody says is one. */
-const SOUNDS_LIKE = new RegExp(String.raw`^\s*(?:[-*•]\s*)?(\p{Lu}[\p{L}\p{N} .'’-]{0,40}?)(?:['’]s voice (?:is|sounds)\s+|\s+(?:has|speaks (?:in|with))\s+${A_VOICE}|\s*[:–-]\s+${A_VOICE})([^"“”]+?)[.\s]*$`, "u");
+const SOUNDS_LIKE = new RegExp(String.raw`^\s*(?:[-*•]\s*)?(\p{Lu}[\p{L}\p{N} .'’-]{0,40}?)(?:['’]s voice (?:is|sounds)\s+|\s+(?:has|speaks (?:in|with))\s+${A_VOICE}|\s*[:–-]\s+${A_VOICE})([^"“”]+)$`, "u");
 
 /**
  * How a script says its people sound, in the writer's own words, a line or a sentence to each. The planner is asked for the voice
  * of whoever it invents; somebody who came with pictures of their own was given one Riff drew by lot, whatever the script said.
  */
 export function writtenVoices(note: string): Array<{ who: string; voice: string }> {
-  return note.split(/\n+|(?<=[.!?])\s+/).flatMap((row) => {
+  // Runs of spaces are made one first, line by line, so a note padded with them is read at once.
+  return note.split("\n").flatMap((line) => line.replace(/\s+/g, " ").split(/(?<=[.!?]) /)).flatMap((row) => {
     const found = SOUNDS_LIKE.exec(row);
-    return found ? [{ who: found[1]!.trim(), voice: clipText(found[2]!.replace(/\s+/g, " ").trim(), VOICE_WORDS_MAX).replace(/[,;.\s]+$/, "") }] : [];
+    return found ? [{ who: found[1]!.trim(), voice: clipText(found[2]!.trim(), VOICE_WORDS_MAX).replace(/[,;.\s]+$/, "") }] : [];
   });
 }
 

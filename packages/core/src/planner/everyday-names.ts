@@ -26,18 +26,23 @@ function writesNames(text: string, name: string, others: readonly string[]): boo
 }
 
 /**
- * Whether a word found where a name was looked for is only the word. `name` is the name as the cast has it and `others` the rest
- * of the cast. One written `@name`, one the cast itself writes small, and one in a text with no other sign of how its writer sets
- * names ("Make rose dance") is still the person.
+ * Reads one text: whether a word found in it where a name was looked for is only the word. `name` is the name as the cast has it
+ * and `others` the rest of the cast. One written `@name`, one the cast itself writes small, and one in a text with no other sign
+ * of how its writer sets names ("Make rose dance") is still the person.
  */
-export function onlyAWord(text: string, at: number, found: string, name: string, others: readonly string[] = []): boolean {
-  if (found !== found.toLowerCase() || !EVERYDAY.test(found) || name === name.toLowerCase() || text[at - 1] === "@") return false;
-  return writesNames(text, name, others) || BEFORE_A_THING.test(text.slice(0, at));
+export function wordsIn(text: string, others: readonly string[] = []): (at: number, found: string, name: string) => boolean {
+  const named = new Map<string, boolean>();
+  return (at, found, name) => {
+    if (found !== found.toLowerCase() || !EVERYDAY.test(found) || name === name.toLowerCase() || text[at - 1] === "@") return false;
+    if (!named.has(name)) named.set(name, writesNames(text, name, others));
+    return named.get(name)! || BEFORE_A_THING.test(text.slice(Math.max(0, at - 40), at));
+  };
 }
 
 /** A text as whoever searches it for this person should read it: words that only look like their name are blanked, letter for letter, so nothing in it moves. */
 export function readForName(text: string, name: string, others: readonly string[] = []): string {
   const words = name.trim().split(/\s+/).filter((word) => EVERYDAY.test(word) && word !== word.toLowerCase());
   if (!words.length) return text;
-  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.map((word) => escape(word.toLowerCase())).join("|")})(?![\\p{L}\\p{N}_])`, "gu"), (found, at: number) => (onlyAWord(text, at, found, name, others) ? "·".repeat(found.length) : found));
+  const onlyAWord = wordsIn(text, others);
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.map((word) => escape(word.toLowerCase())).join("|")})(?![\\p{L}\\p{N}_])`, "gu"), (found, at: number) => (onlyAWord(at, found, name) ? "·".repeat(found.length) : found));
 }

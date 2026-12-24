@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyMemory, namedCast } from "../harness/memory.js";
 import type { ReferenceUse } from "../types.js";
-import { onlyAWord, readForName } from "./everyday-names.js";
+import { readForName, wordsIn } from "./everyday-names.js";
 import { castEntries, castForShot, hideCastNames } from "./names.js";
 import { openingCast } from "./open.js";
 import { placeOnly } from "./picture-rules.js";
@@ -25,7 +25,7 @@ describe("a name that is an everyday word as well", () => {
     expect(hide("rose holds a rose", ["Rose"])).toBe("The girl in the red coat holds a rose");
     expect(hide("Make @rose hold a rose in Paris.", ["Rose"])).toBe("Make the girl in the red coat hold a rose in Paris.");
     // A cast that writes it small means it small.
-    expect(onlyAWord("Then Kai pushes storm aside.", 16, "storm", "storm")).toBe(false);
+    expect(wordsIn("Then Kai pushes storm aside.")(16, "storm", "storm")).toBe(false);
   });
   it("gives nobody a place in a shot by the word", () => {
     const use = (id: string): ReferenceUse => ({ source: { type: "asset", id }, role: "identity", strength: 1 });

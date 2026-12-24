@@ -1,7 +1,7 @@
 import type { ReferenceUse } from "../types.js";
 import { scriptedLine } from "../harness/dialogue.js";
 import { stylePhrase } from "../styles/packs.js";
-import { onlyAWord, readForName } from "./everyday-names.js";
+import { readForName, wordsIn } from "./everyday-names.js";
 import { PICTURED_LOOK_RULE } from "./people.js";
 
 export type NameLookup = {
@@ -261,17 +261,18 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   // What someone is seen as reads on in the sentence the name stood in: "Mara runs" is "The red-haired woman runs".
   const inPlace = (said: string, at: number) => {
     if (!labels.size || !said.startsWith("the ")) return said;
-    const before = text.slice(0, at);
+    // Only the words just before it: a long prompt is not read again from its start for every name in it.
+    const before = text.slice(Math.max(0, at - 80), at);
     if (BEFORE_A_COPY.test(before) || BEFORE_A_CALLED.test(before)) return said.slice(4);
     return /(?:^|[.!?:]["”]?\s+|\n\s*)$/.test(before) ? `T${said.slice(1)}` : said;
   };
   // "A dozen Maras" are copies of the one person, and still hold the name.
   const many = labels.size ? "(s(?![\\w]))?" : "()";
-  const kept = literalSpans(text, lines);
+  const kept = literalSpans(text, lines), onlyAWord = wordsIn(text, everyone);
   return text.replace(new RegExp(`(?<![\\w])@?(${pattern})${many}(?![\\w])`, "gi"), (all: string, word: string, plural: string | undefined, at: number) => {
     if (kept.some(([from, to]) => at >= from && at < to)) return all;
     // "Mark leaves a mark", "winces in pain": the word, and not whoever is called by it.
-    if (!all.startsWith("@") && onlyAWord(text, at, word, written.get(word.toLowerCase()) ?? word, everyone)) return all;
+    if (!all.startsWith("@") && onlyAWord(at, word, written.get(word.toLowerCase()) ?? word)) return all;
     const said = target.get(word.toLowerCase()) ?? word;
     return plural ? `copies of ${said}` : inPlace(said, at);
   });

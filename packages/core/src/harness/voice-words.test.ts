@@ -42,6 +42,9 @@ BO says: "She has a lovely voice."`;
     ]);
     const m = memory([{ name: "Frida" }, { name: "Tom", voice: "gravel, slow" }, { name: "Mark", voice: "a crisp, lively man's voice, adult, General American accent, even pace" }, { name: "Greta" }]);
     const saved = withVoiceWords(m, ["Frida", "Tom", "Mark", "Greta"], [], writtenVoices(note)).cast.map((item) => item.voice);
+    const long = " ".repeat(300_000), from = Date.now();
+    expect(writtenVoices(`FRIDA has a low voice${long}x`)).toEqual([{ who: "FRIDA", voice: "a low voice x" }]);
+    expect(Date.now() - from).toBeLessThan(1000);
     // In place of nothing, and of words Riff drew by lot; never in place of words somebody wrote on the cast.
     expect(saved.slice(0, 3)).toEqual(["a soft, high, silky and perfectly polite voice, quietly menacing, native Japanese speaker, unhurried", "gravel, slow", "a young, earnest man's voice, a little hoarse, out of breath"]);
     expect(saved[3]).toMatch(/voice, adult, General American accent/);
