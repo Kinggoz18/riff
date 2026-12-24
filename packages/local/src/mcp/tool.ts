@@ -85,11 +85,17 @@ export function quoteEnv(deps: McpDeps): QuoteEnv {
   return { ownerId: deps.ownerId, repository: deps.repository, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, getStorage: () => spend.storage, dataDir: deps.dataDir };
 }
 
-/** What an error says to an app: its words, and what to do about it. "Reload the page" is for a screen, and says nothing here. */
+/**
+ * What an error says to an app: its words, and what to do about it. "Reload the page" is for a screen, and says nothing here.
+ * An error nobody worded is noted for whoever runs this Riff and never sent: it can hold a path, a query or a provider's text.
+ */
 export function said(error: unknown): string {
-  const message = error instanceof Error && error.message ? error.message : "The tool could not run.";
-  const hint = isRiffError(error) ? error.hint.trim() : "";
-  return hint && !/^Reload\b/.test(hint) && !message.includes(hint) ? `${message} ${hint}` : message;
+  if (!isRiffError(error) && (error as { tool?: unknown } | null)?.tool !== true) {
+    console.error("[riff] unexpected tool error", error);
+    return "The tool could not run. Try again in a moment.";
+  }
+  const { message } = error as Error, hint = isRiffError(error) ? error.hint.trim() : "";
+  return hint && !/^(?:Reload|Refresh)\b/.test(hint) && !message.includes(hint) ? `${message} ${hint}` : message;
 }
 
 /**

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ManualClock, ONLINE, picksForTier, type EditPayload, type ImagePayload, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess, MemoryUsageMeter } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
@@ -52,6 +52,17 @@ describe("MCP server", () => {
     expect((await handle(call(8, "estimate", { kind: "weird" })))!.error?.code).toBe(-32602);
     expect((await handle(call(9, "no_such_tool")))!.error?.message).toMatch(/Unknown tool/);
     s.db.close();
+  });
+
+  it("tells an app what went wrong in Riff's own words, and never an error nobody worded", async () => {
+    const { s, dataDir } = setup(), noted = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const broken = new Proxy(s.repository, { get: (target, prop) => (prop === "getAsset" ? async () => { throw new Error("SQLITE_IOERR: select * from assets"); } : Reflect.get(target, prop, target)) });
+    const handle = createMcpHandler({ ownerId: "local", dataDir, repository: broken, queue: s.jobQueue, settings: s.settings });
+    expect((await handle(call(1, "get_asset", { id: "ast_a" })))!.result).toEqual({ content: [{ type: "text", text: "The tool could not run. Try again in a moment." }], isError: true });
+    expect(noted).toHaveBeenCalledOnce();
+    // A worded one keeps its words, without the hint that is for a screen.
+    expect((await handle(call(2, "job_status", { id: "nope" })))!.result).toEqual({ content: [{ type: "text", text: "The job was not found." }], isError: true });
+    noted.mockRestore(); s.db.close();
   });
 
   it("speaks newline-delimited JSON-RPC over a stream", async () => {
