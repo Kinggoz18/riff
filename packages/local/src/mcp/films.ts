@@ -259,7 +259,7 @@ function planTool(deps: McpDeps): Tool {
         const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
         const { repository, ownerId, settings } = deps;
         return {
-          quote, large: true, binds: ["plan_film", run], claim: run, run: { pictures: 0 },
+          id: run, quote, large: true, binds: [run], run: { pictures: 0 },
           async start() {
             const project = film ?? await createEmptyPlannerProject({ ownerId, repository });
             try {
@@ -563,7 +563,7 @@ function makeTool(deps: McpDeps): Tool {
         // HD and the cut are known by the cut and the clips they are made from, so asked for twice they are the same work already.
         const queue = step === "cut" || step === "hd" ? deps.queue : queueFor(deps.queue, run);
         return {
-          quote, large: true, times: plan.times, binds: ["make_film", run, ...plan.shots.map((shot) => shot.id)], claim: run, run: { pictures: step === "pictures" ? plan.shots.length : 0 },
+          id: run, quote, large: true, times: plan.times, binds: [run, ...plan.shots.map((shot) => shot.id)], run: { pictures: step === "pictures" ? plan.shots.length : 0 },
           async start() {
             let started: readonly Job[] = [], note = plan.note;
             try { started = await withToolWork(deps.queue, deps.ownerId, "planner", () => startFilmStep({ ...env, queue }, film, plan, run), projectId); } catch (error) {

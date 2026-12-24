@@ -232,10 +232,10 @@ function spendingTools(deps: McpDeps): Tool[] {
           const quote = await priced(deps, { kind, ...(kind === "video" ? { durationSec } : {}), ...(aspectRatio ? { aspectRatio } : {}), modelOverride: pick ?? (standing ? { provider: standing.provider, id: standing.id } : null) });
           const spend = deps.spend!;
           const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
-          const body = { prompt, groupId: "mcp", idempotencyKey: `mcp:${key}`, chainKey: `mcp:${key}`, ...(aspectRatio ? { aspectRatio } : {}), ...(kind === "video" ? { durationSec } : {}), ...(pick ? { modelOverride: pick } : {}) };
+          const id = requestId("create_job", key, [kind, prompt, kind === "video" ? durationSec : null, aspectRatio, pickSaid(pick)]);
+          const body = { prompt, groupId: "mcp", idempotencyKey: id, chainKey: id, ...(aspectRatio ? { aspectRatio } : {}), ...(kind === "video" ? { durationSec } : {}), ...(pick ? { modelOverride: pick } : {}) };
           return {
-            quote, large: kind === "video",
-            binds: [key, kind, prompt, String(durationSec), aspectRatio, pickSaid(pick)],
+            id, quote, large: kind === "video", binds: [id],
             start: async () => jobOut(kind === "video"
               ? await enqueueVideoJob({ ...common, body, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })
               : await enqueueImageJob({ ...common, body })),
@@ -290,9 +290,9 @@ function spendingTools(deps: McpDeps): Tool[] {
           if (op === "reframe" && limits?.aspects?.length && isAspectRatio(edit.aspectRatio) && !limits.aspects.includes(edit.aspectRatio as AspectRatio)) throw toolError(`This edit makes ${limits.aspects.join(", ")}. Give aspectRatio as one of those.`);
           const quote = await priced(deps, { kind: "edit", op, durationSec: editUnits({ op, seconds: edit.seconds, durationSec }), modelOverride: pick });
           const spend = deps.spend!;
+          const id = requestId("edit_clip", key, [body]);
           return {
-            quote, large: EDIT_RESULT[op] === "video",
-            binds: ["edit_clip", key, JSON.stringify(body)], claim: requestId("edit_clip", key, [body]),
+            id, quote, large: EDIT_RESULT[op] === "video", binds: [id],
             start: async () => jobOut(await enqueueEditJob({ ownerId: deps.ownerId, body, groupId: "mcp", queue: deps.queue, repository: deps.repository, settings: deps.settings, secrets: spend.secrets, hash: spend.hash })),
           };
         });
@@ -337,9 +337,9 @@ function spendingTools(deps: McpDeps): Tool[] {
           const body: EnqueueRecastBody = { mode: model.modes?.[0] ?? "transfer", motionGuide: "fast", sourceAssetId: source.id, references, prompt, replaceRole: null, quality: "draft", durationSec: source.durationSec ?? undefined, groupId: "mcp" };
           const quote = await priced(deps, { kind: "recast", sourceAssetId: source.id, durationSec: source.durationSec ?? 4, hasReferences: true, hasGuide: true });
           const spend = deps.spend!;
+          const id = requestId("recast_video", key, [source.id, references, prompt]);
           return {
-            quote, large: true,
-            binds: ["recast_video", key, source.id, JSON.stringify(references), prompt], claim: requestId("recast_video", key, [source.id, references, prompt]),
+            id, quote, large: true, binds: [id],
             start: async () => jobOut(await withToolWork(deps.queue, deps.ownerId, "recast", () => enqueueRecastJob({ ownerId: deps.ownerId, body, queue: deps.queue, hash: spend.hash, gates: spend.gates, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, storage: spend.storage, dataDir: deps.dataDir }))),
           };
         });
@@ -362,9 +362,9 @@ function spendingTools(deps: McpDeps): Tool[] {
           const media = row.kind;
           const quote = await priced(deps, { kind: media === "video" ? "matte" : "cutout", durationSec: row.durationSec ?? 4 });
           const spend = deps.spend!;
+          const request = requestId("remove_background", key, [row.id]);
           return {
-            quote, large: media === "video",
-            binds: ["remove_background", key, row.id], claim: requestId("remove_background", key, [row.id]),
+            id: request, quote, large: media === "video", binds: [request],
             start: async () => jobOut(await enqueueCutoutJob({ ownerId: deps.ownerId, assetId: row.id, name: row.name, groupId: "mcp", media, queue: deps.queue, repository: deps.repository, settings: deps.settings, secrets: spend.secrets, hash: spend.hash })),
           };
         });
@@ -414,14 +414,13 @@ function spendingTools(deps: McpDeps): Tool[] {
           const quote: Quote = free ? { oneTake: 0 as MicroUsd, upTo: 0 as MicroUsd, lines: [{ label: "Edit", model: "riff-local", microUsd: 0 as MicroUsd }] }
             : await priced(deps, clip ? { kind: "edit", op: "fix", durationSec: editUnits({ op: "fix", seconds: null, durationSec: spanSec }), modelOverride: madeOn } : { kind: "image-edit", durationSec: 0, ...(str(args.resolution) ? { resolution: str(args.resolution) } : {}) });
           const spend = deps.spend!;
-          const asks = [row.id, kind, str(args.change) ?? "", String(start), String(end), JSON.stringify(args.region ?? null), ...(clip ? [] : [str(args.aspectRatio) ?? "", str(args.resolution) ?? ""])];
+          const id = requestId("improve_take", key, [row.id, kind, str(args.change) ?? "", start, end, args.region ?? null, ...(clip ? [] : [str(args.aspectRatio) ?? "", str(args.resolution) ?? ""])]);
           return {
-            quote, large: clip && !free,
-            binds: ["improve_take", key, ...asks], ...(clip ? { claim: requestId("improve_take", key, asks) } : {}),
+            id, quote, large: clip && !free, binds: [id],
             start: async () => jobOut(await enqueueImproveTake({
               ownerId: deps.ownerId, groupId: "mcp", jobId: job?.id ?? "", assetId: job ? undefined : row.id, kind, change: args.change, region: args.region, startSec: args.startSec, endSec: args.endSec,
               ...(clip ? {} : { aspectRatio: args.aspectRatio, resolution: args.resolution }),
-              replayKey: `mcp:${key}`, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash,
+              replayKey: id, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash,
             })),
           };
         });
@@ -444,17 +443,17 @@ function spendingTools(deps: McpDeps): Tool[] {
           if (place.film && place.shot) throw toolError(`That is shot ${place.shot} of a film. Make it again there: make_film with filmId ${place.film}, step ${job.kind === "image" ? "pictures" : "clips"}, shots [${place.shot}] and again: true.`);
           const spend = deps.spend!;
           const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
-          const quote = await reshootQuote(deps, job);
+          const quote = await reshootQuote(deps, job), id = requestId("reshoot", key, [job.id]);
           if (job.kind === "image") {
-            const body = { retry: true, reshoot: job.id, groupId: "mcp", idempotencyKey: `mcp:${key}`, output: "still", mode: "text", prompt: p.prompt, resolution: p.resolution, n: p.n, viewAngleId: p.viewAngleId, useAs: p.useAs ?? "keyframe", aspectRatio: p.aspectRatio ?? "16:9", stylePresetId: p.stylePresetId ?? null, stylePackId: p.stylePackId ?? null, references: p.references ?? [] };
-            return { quote, large: false, binds: ["reshoot", key, job.id], start: async () => jobOut(await enqueueImageJob({ ...common, body: body as never })) };
+            const body = { retry: true, reshoot: job.id, groupId: "mcp", idempotencyKey: id, output: "still", mode: "text", prompt: p.prompt, resolution: p.resolution, n: p.n, viewAngleId: p.viewAngleId, useAs: p.useAs ?? "keyframe", aspectRatio: p.aspectRatio ?? "16:9", stylePresetId: p.stylePresetId ?? null, stylePackId: p.stylePackId ?? null, references: p.references ?? [] };
+            return { id, quote, large: false, binds: [id], start: async () => jobOut(await enqueueImageJob({ ...common, body: body as never })) };
           }
           const body = {
-            retry: true, reshoot: job.id, groupId: "mcp", chainKey: `mcp:reshoot:${key}`, prompt: p.prompt, mode: p.mode === "image" || p.mode === "style" ? p.mode : "text", resolution: p.resolution, durationSec: typeof p.durationSec === "number" ? p.durationSec : 4, aspectRatio: p.aspectRatio ?? "16:9",
+            retry: true, reshoot: job.id, groupId: "mcp", chainKey: id, prompt: p.prompt, mode: p.mode === "image" || p.mode === "style" ? p.mode : "text", resolution: p.resolution, durationSec: typeof p.durationSec === "number" ? p.durationSec : 4, aspectRatio: p.aspectRatio ?? "16:9",
             startImageAssetId: p.startImageAssetId ?? null, lastImageAssetId: p.lastImageAssetId ?? null, cameraPresetId: p.cameraPresetId ?? null, stylePresetId: p.stylePresetId ?? null,
             generateAudio: p.generateAudio === true, motionGuide: p.motionGuide ?? null, references: p.references ?? [],
           };
-          return { quote, large: true, binds: ["reshoot", key, job.id], start: async () => jobOut(await enqueueVideoJob({ ...common, body: body as never, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })) };
+          return { id, quote, large: true, binds: [id], start: async () => jobOut(await enqueueVideoJob({ ...common, body: body as never, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })) };
         });
       },
     },

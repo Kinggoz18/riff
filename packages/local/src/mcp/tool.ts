@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { creditsToMicroUsd, DEFAULT_PRESIGN_TTL_SEC, isQualityTier, isRiffError, LOCAL, notFound, QUALITY_TIERS, toolShown, usdToMicros, type Asset, type Deployment, type Estimate, type HashFactory, type JobQueue, type MicroUsd, type Project, type QualityTier, type Repository, type Storage, type UsageMeter } from "@riff/core";
+import { creditsToMicroUsd, DEFAULT_PRESIGN_TTL_SEC, isQualityTier, isRiffError, LOCAL, notFound, QUALITY_TIERS, toolShown, usdToMicros, type Asset, type Deployment, type Estimate, type HashFactory, type JobQueue, type McpSpendClaim, type MicroUsd, type Project, type QualityTier, type Repository, type Storage, type UsageMeter } from "@riff/core";
 import type { AgentLog } from "../ledger/agent-log.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
@@ -14,8 +14,8 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 
 /** A daily cap of the caller's own (an API key's or a signed-in app's), claimed before a job is queued. */
 export type McpCallerCap = {
-  /** Room for one request under the cap, keyed so that a replay is not counted twice. */
-  claim(key: string, upToMicroUsd: MicroUsd): Promise<{ ok: true } | { ok: false; spentMicroUsd: MicroUsd }>;
+  /** Room for one request under the cap, keyed so that a replay is not counted twice; `again` says it was counted before. */
+  claim(key: string, upToMicroUsd: MicroUsd): Promise<McpSpendClaim>;
   /** Gives the room back when the job did not start. */
   release(key: string): Promise<void>;
   dailyCapMicroUsd: MicroUsd | null;
@@ -150,6 +150,11 @@ function confirmationValid(deps: McpDeps, fields: string[], token: string): bool
 
 /** What one spending call would start: its quote, whether a large one waits for the person, and how to start it. */
 export type SpendPlan = {
+  /**
+   * The request's own name (`requestId`): its job goes by it, or by what it makes, and the caller's daily limit counts it under
+   * it. So the same request is one job counted once, and another request sent under the same key is another job, counted too.
+   */
+  id: string;
   quote: Quote;
   /** Above a set price it waits for the person's confirmation: a clip does, and any step of a film. One sound or picture does not. */
   large: boolean;
@@ -157,11 +162,6 @@ export type SpendPlan = {
   binds: string[];
   /** The most times over its price it may come to, where what it makes may have to be made again. */
   times?: number;
-  /**
-   * What the caller's daily limit counts this request under, where the same key could start different work (a job told apart
-   * by what it asks, not by the key): then each request counts, not only the first sent with that key.
-   */
-  claim?: string;
   /** One request that leads to many calls: it is not started where the person's balance cannot cover it. */
   run?: { pictures: number };
   start: () => Promise<{ [key: string]: Json }>;
@@ -243,15 +243,17 @@ export async function startGuarded(tool: string, args: Record<string, unknown>, 
     if (!confirmationValid(deps, fields, token)) throw toolError(`That confirmation is not for this request or has expired. Call ${tool} again without confirmToken to get a new one.`);
   }
 
-  const claim = plan.claim ?? key;
+  let own = false;
   if (deps.cap) {
-    const room = await deps.cap.claim(claim, price);
+    const room = await deps.cap.claim(plan.id, price);
     if (!room.ok) return { refused: "This key or app has reached its daily limit, so the job was not started. The person can raise it in Settings, Connect apps.", spentToday: priceOut(deps, room.spentMicroUsd), dailyLimit: priceOut(deps, deps.cap.dailyCapMicroUsd), estimate };
+    own = !room.again;
   }
   try {
     return { ...(await plan.start()), estimate, ...upTo };
   } catch (e) {
-    await deps.cap?.release(claim);
+    // Only the request that took the room gives it back: a repeat that fails leaves the job the first one started, and its room.
+    if (own) await deps.cap?.release(plan.id);
     throw e;
   }
 }
@@ -325,7 +327,7 @@ export function guardWords(deps: McpDeps, tool: string): string[] {
   const limit = limitName(deps);
   const unit = prepaid(deps) ? "credits" : "US dollars";
   return [
-    `Give ${limit}, the most this one job may cost in ${unit} including the checks that run inside it (a later HD is its own job), and an idempotencyKey; a repeat with the same key returns the same job.`,
+    `Give ${limit}, the most this one job may cost in ${unit} including the checks that run inside it (a later HD is its own job), and an idempotencyKey; the same request sent again with the same key returns the same job.`,
     `If the listed price is above ${limit}, or there is no listed price, nothing starts and the price is returned.`,
     ...confirmWords(deps, tool, "A clip"),
   ];

@@ -50,7 +50,7 @@ export function mcpAccessContract(t: Runner, make: (ctx: ContractContext) => Pro
       const made = await a().createKey("u1", { name: "Capped", scopes: ["riff.read", "riff.spend"], dailyCapMicroUsd: 1_000_000 });
       const caller = (await a().authenticate(made.secret, RESOURCE))!;
       assertEqual(await a().claimSpend(caller, "job-1", 600_000), { ok: true }, "first fits");
-      assertEqual(await a().claimSpend(caller, "job-1", 600_000), { ok: true }, "a replay answers the same");
+      assertEqual(await a().claimSpend(caller, "job-1", 600_000), { ok: true, again: true }, "a replay passes too, and says it was counted before");
       assertEqual(await a().claimSpend(caller, "job-2", 500_000), { ok: false, spentMicroUsd: 600_000 }, "the second would pass the limit");
       assertEqual(await a().claimSpend(caller, "job-3", 400_000), { ok: true }, "one that fits still does");
       await a().releaseSpend(caller, "job-1");

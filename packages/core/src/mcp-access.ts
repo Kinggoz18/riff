@@ -44,7 +44,8 @@ export type McpApp = {
   lastUsedAt: IsoTime | null;
 };
 
-export type McpSpendClaim = { ok: true } | { ok: false; spentMicroUsd: MicroUsd };
+/** `again`: this claim was counted before, so the room it has is the first request's, not this one's to give back. */
+export type McpSpendClaim = { ok: true; again?: true } | { ok: false; spentMicroUsd: MicroUsd };
 
 export const MCP_KEY_NAME_MAX = 60;
 
@@ -58,8 +59,8 @@ export const MCP_KEY_NAME_MAX = 60;
  *   this service only, whatever `resource` says.
  * - claimSpend counts the claims of the caller's grant made in the same UTC day and not released. It refuses (with the
  *   sum so far) a claim that would take that sum past the caller's `dailyCapMicroUsd`; with no cap it always allows.
- *   A claim under a key already claimed answers as the first did and is not counted twice. Two claims at once never
- *   both pass a cap that only one fits under.
+ *   A claim under a key already claimed is allowed as the first was, says so (`again`) and is not counted twice. Two
+ *   claims at once never both pass a cap that only one fits under.
  * - releaseSpend drops a claim (its job did not start), so its room is free again.
  * - revokeKey and revokeApp act only on the owner's own; they answer false for anything else. A revoked app's tokens
  *   stop working at once.

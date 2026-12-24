@@ -25,7 +25,7 @@ export class MemoryMcpAccess implements McpAccess {
   async claimSpend(caller: McpCaller, key: string, upToMicroUsd: MicroUsd): Promise<McpSpendClaim> {
     const today = day(this.clock.now());
     const mine = this.claims.filter((c) => c.grantId === caller.grantId && c.day === today && !c.released);
-    if (mine.some((c) => c.key === key)) return { ok: true };
+    if (mine.some((c) => c.key === key)) return { ok: true, again: true };
     const spent = mine.reduce((sum, c) => sum + c.upTo, 0);
     const cap = this.capOf(caller);
     if (cap !== null && spent + upToMicroUsd > cap) return { ok: false, spentMicroUsd: spent };

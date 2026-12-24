@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ManualClock, ONLINE, picksForTier, type EditPayload, type ImagePayload, type VideoPayload } from "@riff/core";
+import { conflict, ManualClock, ONLINE, picksForTier, type EditPayload, type ImagePayload, type JobQueue, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess, MemoryUsageMeter } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { writeRatesCache } from "../usage/rates-cache.js";
@@ -411,21 +411,44 @@ describe("MCP server, prices and limits that hold in the online service", () => 
     s.db.close();
   });
 
-  it("counts every edit toward an app's daily limit, though each is sent under the same key", async () => {
-    const { s, dataDir } = setup(), clock = new ManualClock(), access = new MemoryMcpAccess(clock), now = new Date().toISOString();
-    writeRatesCache(dataDir, { "kwaivgi/kling-o1": { model: "kwaivgi/kling-o1", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } } });
+  /** A key with a daily limit of 50 credits, and a two-second clip that costs 20 to edit. */
+  async function limited(wrap?: (queue: JobQueue) => JobQueue) {
+    const { s, dataDir } = setup(), clock = new ManualClock(), access = new MemoryMcpAccess(clock);
+    writeRatesCache(dataDir, { "kwaivgi/kling-o1": { model: "kwaivgi/kling-o1", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } }, "bytedance/seedream-4.5": { model: "bytedance/seedream-4.5", unit: "image", microUsd: 40_000, tariffs: { usd_per_image: "0.04" } } });
     const made = await access.createKey("local", { name: "Agent", scopes: ["riff.read", "riff.spend"], dailyCapMicroUsd: 500_000 }), caller = (await access.authenticate(made.secret, "https://mcp.example.test/mcp"))!;
     const handle = createMcpHandler({
-      ownerId: "local", dataDir, repository: s.repository, queue: s.jobQueue, settings: s.settings, deployment: ONLINE, canSpend: () => true,
+      ownerId: "local", dataDir, repository: s.repository, queue: wrap?.(s.jobQueue) ?? s.jobQueue, settings: s.settings, deployment: ONLINE, canSpend: () => true,
       cap: { claim: (key, upTo) => access.claimSpend(caller, key, upTo), release: (key) => access.releaseSpend(caller, key), dailyCapMicroUsd: caller.dailyCapMicroUsd },
       spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: nodeSha256 },
     });
-    await s.repository.saveAsset({ id: "clip", ownerId: "local", kind: "video", source: "generated", storageKey: "assets/local/clip.mp4", contentType: "video/mp4", bytes: 1, width: 640, height: 360, durationSec: 2, posterKey: null, createdAt: now });
+    await s.repository.saveAsset({ id: "clip", ownerId: "local", kind: "video", source: "generated", storageKey: "assets/local/clip.mp4", contentType: "video/mp4", bytes: 1, width: 640, height: 360, durationSec: 2, posterKey: null, createdAt: new Date().toISOString() });
     const edit = (aspectRatio: string) => handle(call(1, "edit_clip", { op: "reframe", assetId: "clip", aspectRatio, maxCredits: 100, idempotencyKey: "one-key" }));
+    return { s, handle, edit };
+  }
+
+  it("counts every request toward an app's daily limit once, though all are sent under one key", async () => {
+    const { s, handle, edit } = await limited();
     expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("1:1")).job.kind).toBe("edit");
     const third = text(await edit("16:9"));
     expect(third.refused).toMatch(/daily limit/); expect(third.spentToday).toEqual({ credits: 40 });
-    expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(2);
+    // A small picture under that key does not make room for a clip under it.
+    const make = (args: Record<string, unknown>) => handle(call(2, "create_job", { prompt: "a boat", maxCredits: 100, idempotencyKey: "one-key", ...args }));
+    expect(text(await make({ kind: "image" })).job.kind).toBe("image"); expect(text(await make({ kind: "video", durationSec: 4 })).refused).toMatch(/daily limit/);
+    // Under that key the same words are the same picture, and other words are another, which counts too.
+    const boat = text(await make({ kind: "image" })).job.id, ship = text(await make({ kind: "image", prompt: "a ship" })).job.id;
+    expect(text(await make({ kind: "image" })).job.id).toBe(boat); expect(ship).not.toBe(boat);
+    expect(text(await make({ kind: "image", prompt: "a raft" }))).toMatchObject({ refused: expect.stringMatching(/daily limit/), spentToday: { credits: 48 } });
+    s.db.close();
+  });
+
+  it("keeps the room of a request that started when a repeat of it fails", async () => {
+    let full = false;
+    const { s, edit } = await limited((queue) => new Proxy(queue, { get: (target, prop) => (prop === "enqueue" ? async (input: never) => { if (full) throw conflict("3 edits are already working.", "Wait for one to finish."); return target.enqueue(input); } : Reflect.get(target, prop, target)) }));
+    expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("1:1")).job.kind).toBe("edit");
+    full = true;
+    expect((await edit("9:16"))!.result).toMatchObject({ isError: true });
+    full = false;
+    expect(text(await edit("16:9"))).toMatchObject({ refused: expect.stringMatching(/daily limit/), spentToday: { credits: 40 } });
     s.db.close();
   });
 
