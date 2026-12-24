@@ -153,13 +153,13 @@ const kling: ModelProfile = {
 /**
  * Kling 4.5 reads one long prompt as a small storyboard: its page asks for a scene and not a caption, says long and complex
  * prompts are followed closely, that fast action and large movements stay smooth, and that a five-shot, 45-second prompt was
- * followed in order. A fight of nine angles in eleven seconds came back with every cut within a tenth of a second of its time.
+ * followed in order. A fight of ten angles in twelve seconds came back with every cut within a tenth of a second of its time.
  */
 const kling45: ModelProfile = {
   ...kling, id: "kling-4.5", version: 2, label: "Kling 4.5", negativeField: false,
   rules: ["Takes a first and a last frame, and no reference pictures.", "Makes speech, effects and music with every clip; there is no switch for them.", "Several shots go in one prompt with their times: [0-8s] wide shot of ..., [8-17s] close-up as ..."],
   planningHint: "The video model is strongest at cinematic motion and character acting, and follows long, detailed prompts: write each shot as a scene, with what happens in order and what is heard, and give people clear, physical actions.",
-  playbook: { ...kling.playbook, clipShotsMax: 9, clipSecondsMax: 45, bigMoves: true },
+  playbook: { ...kling.playbook, clipShotsMax: 10, clipSecondsMax: 45, bigMoves: true },
 };
 const seedance: ModelProfile = {
   id: "seedance", version: 2, label: "Seedance", nativeAudio: true, negativeField: false,

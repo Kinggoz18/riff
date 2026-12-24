@@ -14,7 +14,7 @@ const ask = (over: Partial<StoryboardAsk> = {}): StoryboardAsk => ({ source: "id
 
 describe("how a kind of film is shot", () => {
   it("is asked of the genre, the style and the video model together", () => {
-    expect(craftFor({ genre: "action", stylePackId: "cel", modelId: KLING })).toMatchObject({ angles: 9, bigMoves: true });
+    expect(craftFor({ genre: "action", stylePackId: "cel", modelId: KLING })).toMatchObject({ angles: 10, bigMoves: true });
     expect(craftFor({ genre: "action", stylePackId: "cel", modelId: OTHER })).toMatchObject({ angles: 1, bigMoves: true });
     // Footage of a whole-body stunt warps on a model that is not known to hold one, and on this one it does not.
     expect(craftFor({ genre: "action", stylePackId: null, modelId: OTHER })).toMatchObject({ bigMoves: false });
@@ -37,7 +37,7 @@ describe("the brief for a fight", () => {
   it("says what a shot is, and nowhere asks for a pose, a still camera or a last view", () => {
     for (const source of ["idea", "script", "text"] as const) {
       const said = storyboardSystem(ask({ source }));
-      expect(said).toContain("up to 9 angles, about one for every 1.7 seconds, the exchanges long and the details short");
+      expect(said).toContain("up to 10 angles, about one for every 1.7 seconds, the exchanges long and the details short");
       expect(said).toContain('"angles":[{"sec"');
       // A raised hand and a staff, with nobody told which hand held it, was drawn as a man with three.
       expect(said).toContain("what every body is doing and which hand holds what");
@@ -47,7 +47,7 @@ describe("the brief for a fight", () => {
     }
   });
   it("makes a scene two clips when it needs more angles than the model's clip holds", () => {
-    expect(storyboardSystem(ask({ source: "script" }))).toContain("So is one that needs more than 9 angles to show its blows: cut it in the middle of a move.");
+    expect(storyboardSystem(ask({ source: "script" }))).toContain("So is one that needs more than 10 angles to show its blows: cut it in the middle of a move.");
   });
   it("opens and ends a shot on a move and never on someone talking, and its example does", () => {
     expect(storyboardSystem(ask({ source: "script" }))).toContain("no line starts in its first one or its last");
@@ -74,7 +74,7 @@ describe("the brief for a fight", () => {
     expect(example.angles[example.angles.indexOf(exchange) + 1]).toMatchObject({ size: "close", action: expect.stringMatching(/lands in the side of its head/) });
   });
   it("says how many angles the seconds hold, so a scene is not cut into more than can be seen", () => {
-    expect(storyboardSystem(ask({ source: "script" }))).toContain("about one for every 1.7 seconds of durationSec and at most 9");
+    expect(storyboardSystem(ask({ source: "script" }))).toContain("about one for every 1.7 seconds of durationSec and at most 10");
     const scenes = [{ text: "Mara vaults the wall.\nMARA: \"Late.\"", durationSec: 6, cut: null, endState: null }] as never;
     const said = scriptPlanPrompt(scenes, [], ["static"], false, { genre: "action", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } });
     expect(said).toContain("Scene 1 (6 seconds in all, room for about 4 angles)");
