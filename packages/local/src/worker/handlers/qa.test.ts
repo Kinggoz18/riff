@@ -648,6 +648,25 @@ describe("checks see the whole clip, on every shot", () => {
     expect(result).toMatchObject({ identity: null, style: null, status: "pass" });
   }, 60_000);
 
+  it("a take of a fight is asked about its angles, never blamed for its cuts, and fails when it hardly moves", async () => {
+    const fight = (angles: Array<Record<string, unknown>>): VideoPayload["compile"] => ({ prompt: "x", notes: [], dropped: [], flags: [], profileId: "kling-4.5", profileVersion: 2, compileVersion: 1, asWritten: false, check: { spec: { angles, camera: { motion: "with the action" }, beats: [], subjects: [], durationSec: 2, aspect: "16:9", userText: "" } as never, rules: [] } });
+    const RUN = [{ sec: 1, size: "wide", camera: "racing beside her", action: "Mara vaults the wall" }, { sec: 1, size: "close", action: "The blade lands" }];
+    const measured = (result: Record<string, unknown>) => result.measures as { travel: number; plannedCuts: number; action?: true; findings: Array<{ kind: string }> };
+    const posed = await run({ dataDir: tmp(), compile: fight(RUN), holdSec: 3 });
+    expect(String(posed.input.prompt)).toContain("the clip cuts between 2 angles, in this order: 1. wide, racing beside her, Mara vaults the wall 2. close, The blade lands");
+    expect(String(posed.input.prompt)).toContain("Cuts inside the clip, a camera that whips");
+    expect(String(posed.input.prompt)).not.toContain("camera: with the action");
+    expect(measured(posed.result)).toMatchObject({ plannedCuts: 1, action: true });
+    expect(measured(posed.result).travel).toBeLessThan(4);
+    expect(measured(posed.result).findings.map((row) => row.kind)).toContain("still-action");
+    // The same clip of anything else passes on its scores, and says nothing of how far it moves.
+    expect(posed.result).toMatchObject({ status: "fail", identity: 86, motion: 80 });
+    const talk = await run({ dataDir: tmp(), holdSec: 3 });
+    expect(talk.result).toMatchObject({ status: "pass", identity: 86 });
+    expect(measured(talk.result).findings.map((row) => row.kind)).not.toContain("still-action");
+    expect(measured(talk.result).action).toBeUndefined();
+  }, 60_000);
+
   it("saves the free measures with the score, and adds frames each side of a planned cut", async () => {
     const layout = { sceneSpec: { cuts: [1] } } as unknown as VideoPayload["layout"];
     const { result, input } = await run({ dataDir: tmp(), layout });

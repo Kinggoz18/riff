@@ -151,6 +151,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       // A shot of fast action says its own cuts: one at the end of every angle but the last. How such a film is judged is its kind's.
       const angles = videoTake ? (source.payload as VideoPayload).compile?.check?.spec.angles ?? [] : [];
       const craft = angles.length ? genreCraft("action") : null;
+      const leastTravel = craft ? (angles.length > 1 ? craft.leastTravel.run : craft.leastTravel.alone) : 0;
       const plannedCuts = videoTake ? (source.payload as VideoPayload).layout?.sceneSpec.cuts ?? angles.slice(0, -1).map(((at) => (angle) => (at += angle.sec))(0)) : [];
       // Free local measures first: they are saved with the score whatever the vision model says.
       const measured = videoTake ? await measureClip({ inputPath: clipPath, workDir: join(tmp, "measure") }).then((m) => ({ m }), () => ({ error: "The take could not be measured on this computer." })) : null;
@@ -284,10 +285,10 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
       const frozen = Boolean(videoTake && measured && "m" in measured && frozenTake(measured.m));
       if (frozen && (status === "pass" || status === "unreadable")) status = payload.take > qa.maxReshoots ? "held" : "fail";
       // A fight that hardly moves has missed the shot, however well its people are drawn.
-      if (craft && status === "pass" && measured && "m" in measured && (measured.m.travel ?? craft.leastTravel) < craft.leastTravel) status = payload.take > qa.maxReshoots ? "held" : "fail";
+      if (craft && status === "pass" && measured && "m" in measured && (measured.m.travel ?? leastTravel) < leastTravel) status = payload.take > qa.maxReshoots ? "held" : "fail";
       // A field the shot asked for and the take missed is a failed take, even when the scores clear the floor.
       if (status === "pass" && critique && !("error" in critique) && failedFields(critique).length) status = payload.take > qa.maxReshoots ? "held" : "fail";
-      const findings = measured && "m" in measured ? measureFindings(measured.m, plannedCuts.length, craft) : [];
+      const findings = measured && "m" in measured ? measureFindings(measured.m, plannedCuts.length, craft ? { leastTravel } : null) : [];
       // The self-checking loop (Settings, Quality): a blocked take is also checked for framing against its layout, and every
       // failed check gets its one fix, which fails the take so its reshoot carries the fix. A fix is tried once.
       const fixesOn = qaSettings.measureFixes && videoTake;
