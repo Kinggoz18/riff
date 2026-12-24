@@ -220,7 +220,7 @@ export async function estimateFromQuery(opts: {
   const withPictures = imagePick ? offeredPictureEndpoint({ ...imagePick, version: null }, opts.settings.getModelRoster()) : null;
   const roles = opts.query.kind.startsWith("recast") ? { ...selected, videoPreview: recastAt("draft"), videoFinal: recastAt("final") }
     : withPictures ? { ...selected, image: encodeRolePick(withPictures.provider, withPictures.id) } : selected;
-  const job = jobFromQuery(opts.query, roles);
+  const job = jobFromQuery(opts.query, roles, opts.settings.getModelRoster());
   // A layout clip is billed per shot at the model's minimum length plus a flat request fee, both read from the routing policy.
   if (opts.query.layout && (job.kind === "video" || job.kind === "reshoot" || job.kind === "hd")) {
     const model = job.kind === "hd" ? job.finalModel : job.previewModel;

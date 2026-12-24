@@ -520,7 +520,8 @@ export function openRuntime(opts: {
   syncProviderExtensions({ dataDir, enabled: toolShown(deployment, "extensions") ? settings.getEnabledProviderExtensions() : BUNDLED_PROVIDERS.map((p) => p.id), store: extensionStore });
   setRatesKeySource(dataDir, {
     getKey: (kind) => services.secrets.getText(kind),
-    extraIds: () => Object.values(settings.getModelRoles()).map((raw) => parseRolePick(raw)).filter((pick) => pick?.provider === "fal").map((pick) => pick!.id),
+    // A service's own background-removal models have no role, so no role's pick brings their prices.
+    extraIds: () => [...Object.values(settings.getModelRoles()), ...Object.values(settings.getModelRoster()?.cutout ?? {})].map((raw) => parseRolePick(raw ?? "")).filter((pick) => pick?.provider === "fal").map((pick) => pick!.id),
   });
   if (opts.start) {
     void styleCoverUrl("/styles/cel.webp").then(url => {

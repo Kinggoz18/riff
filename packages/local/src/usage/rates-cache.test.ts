@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -57,6 +58,19 @@ it("keeps the Replicate table and retries soon when the Fal price list call fail
   expect(rates["google/nano-banana-2.1/edit"]).toMatchObject({ unit: "image", microUsd: 180_000 });
   expect(rates["fal-ai/kling-video/o3/standard/video-to-video/edit"]).toBeDefined();
   for (const preset of providerPresets().filter((p) => p.provider === "fal" && !p.id.startsWith("fal-ai/birefnet"))) expect(rates[preset.id], preset.id).toBeDefined();
+});
+
+it("lists the price of a service's own background removal, which no role names", async () => {
+  const dir = tmp();
+  mkdirSync(join(dir, "files")); mkdirSync(join(dir, "tmp")); writeFileSync(join(dir, "secret.key"), randomBytes(32));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ prices: [], next_cursor: null })));
+  const { openLocal } = await import("../runtime.js");
+  const s = openLocal({ dataDir: dir, start: false });
+  s.secrets.set("fal", Buffer.from("secret"));
+  s.settings.set("modelRoster", { roles: {}, cutout: { image: "fal:bria/rmbg-3", video: "fal:bria/video/background-removal/v3" } });
+  const rates = await loadRates(dir);
+  expect(rates["bria/rmbg-3"]).toMatchObject({ unit: "image", microUsd: 18_000 }); expect(rates["bria/video/background-removal/v3"]).toMatchObject({ unit: "second", microUsd: 50_000 });
+  s.db.close();
 });
 
 it("a real run never charges by the prices a demo saved in the same folder", async () => {
