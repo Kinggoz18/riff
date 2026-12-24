@@ -25,7 +25,7 @@ import type { SettingsStore } from "../settings/settings-store.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { AgentLog } from "../ledger/agent-log.js";
 import { enqueueVideoJob } from "./video-api.js";
-import { listPlannerProjects, sentSpec, sequenceForShot, shotWithContext } from "./plan-api.js";
+import { listPlannerProjects, refusedFaceModels, sentSpec, sequenceForShot, shotWithContext } from "./plan-api.js";
 
 async function allShots(repository: Repository, projectId: string): Promise<Shot[]> {
   const items: Shot[] = [];
@@ -133,6 +133,7 @@ export async function enqueueChainedShot(opts: {
   const live = matches.find((job) => job.status === "queued" || job.status === "running" || job.status === "succeeded");
   if (live) return live;
   const chainKey = chainIdempotencyKey(shot.id, opts.previousGenerationId, matches.length);
+  const refused = quality === "draft" ? (await refusedFaceModels(opts.queue, opts.ownerId)).get(shot.id) : undefined;
   opts.log?.append({
     jobId: null,
     projectId: project.id,
@@ -173,6 +174,7 @@ export async function enqueueChainedShot(opts: {
         chainKey,
         // One look along a continue run: the draft keeps the model the run started on.
         ...(quality === "draft" && start?.startFrom === "previous" && source?.modelOverride ? { modelOverride: source.modelOverride } : {}),
+        ...(refused ? { rejectedFaceModels: refused } : {}),
       },
       sequence,
       referenceSnapshot: priorSnapshot,

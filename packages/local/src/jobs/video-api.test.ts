@@ -10,6 +10,7 @@ import { openLocal } from "../runtime.js";
 import { createVideoHandler } from "../worker/handlers/video.js";
 import { writeRatesCache } from "../usage/rates-cache.js";
 import { SameInputsError } from "./same-inputs.js";
+import { addPlannerShot } from "./shot-authoring.js";
 import { chooseHdMode, enqueueVideoJob } from "./video-api.js";
 
 const dirs: string[] = [];
@@ -525,6 +526,14 @@ describe("auto routing", () => {
     const p = draft.payload as VideoPayload;
     expect(p.routed?.rule).toBe(2);
     expect(p.faceModel?.id).toBe("fal-ai/kling-video/o3/standard/reference-to-video");
+    s.db.close();
+  });
+
+  it("routes a planned shot every time it is made, and leaves any other take that is tried again on its model", async () => {
+    const { s, args } = setup(), shot = await addPlannerShot({ ownerId: "local", prompt: "A van stops.", repository: s.repository });
+    const make = async (more: Record<string, unknown>) => ((await enqueueVideoJob({ ...args, body: { prompt: "a van stops", groupId: "auto-again", shotCut: "continue", retry: true, ...more } })).payload as VideoPayload).faceModel?.id;
+    expect(await make({ shotId: shot.id, projectId: shot.projectId })).toBe("minimax/h3-max/reference-to-video");
+    expect(await make({})).toBe("alibaba/wan-3.0/reference-to-video");
     s.db.close();
   });
 

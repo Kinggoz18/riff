@@ -365,9 +365,11 @@ export async function enqueueVideoJob(opts: {
     return await enqueueVideoJob({ ...opts, autoRouted: planned, body: { ...opts.body, modelOverride: planned.override, ...sized } });
   }
   let autoFallbackNote: string | null = null;
+  // A planned shot is routed every time it is made: its route is said on the shot, and is what it is priced on. Any other take
+  // that is tried again stays on the model it was asked for.
   if (
     quality === "draft" && !opts.autoRouted && opts.settings.getRoutingMode() === "auto" && opts.body.modelOverride === undefined &&
-    !opts.body.reshoot && !opts.body.retry && !opts.body.chainKey && !opts.body.rejectedFaceModels?.length
+    !opts.body.reshoot && !(opts.body.retry && !opts.body.shotId) && !opts.body.chainKey && !opts.body.rejectedFaceModels?.length
   ) {
     const planned = await planAutoRoute({ body: { ...opts.body, stylePresetId: routeStyle }, roles: filledRoles(opts.settings), secrets: opts.secrets, dataDir: opts.dataDir });
     const auto = planned && "decision" in planned ? planned : null;

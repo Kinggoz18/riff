@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clipsQuote, emptyRecastPayload, ONLINE, picksForTier } from "@riff/core";
-import { createEmptyPlannerProject } from "../jobs/plan-api.js";
+import { clipsQuote, emptyRecastPayload, ONLINE, picksForTier, type Shot } from "@riff/core";
+import { FAKE_LAYOUT_SCENE_JSON } from "../../../core/src/provider/fake/scenarios.js";
+import { nodeSha256 } from "../hash.js";
+import { createEmptyPlannerProject, enqueueReshootShot } from "../jobs/plan-api.js";
 import { addPlannerShot } from "../jobs/shot-authoring.js";
 import { openLocal } from "../runtime.js";
 import { quoteJob, type JobQuoteQuery } from "./quote-job.js";
@@ -79,6 +81,61 @@ describe("a price before a job runs", () => {
     const shots = (await s.repository.listShots(project.id, { limit: 10 })).items;
     // Veo makes 4, 6 or 8 seconds, so a shot of 5 is made at 6 and the cut takes 5 of it.
     expect((await quote(clipsQuote(shots, shots, { kind: "hd", hasAudio: false }) as never)).map((line) => [line.label, line.microUsd])).toEqual([["HD", 1_200_000]]);
+    s.db.close();
+  });
+
+  /** A film of these shots. Nobody is in it, so only its models decide where a shot goes. */
+  async function film(s: ReturnType<typeof openLocal>, rows: Array<Partial<Shot>>) {
+    const project = await createEmptyPlannerProject({ ownerId: "local", repository: s.repository });
+    for (const [i, row] of rows.entries()) { const shot = await addPlannerShot({ ownerId: "local", projectId: project.id, atIndex: i, prompt: "A boat.", repository: s.repository }); await s.repository.updateShot(shot.id, { cut: "hard", durationSec: 5, ...row }); }
+    const shots = (await s.repository.listShots(project.id, { limit: 50 })).items;
+    return { project, shots, clips: clipsQuote(shots, shots, { hasAudio: false }) as Partial<JobQuoteQuery> & { kind: string } };
+  }
+  const start = { startFrom: "image", startImageAssetId: "ast_start" } as const, OMNI = "replicate:kwaivgi/kling-v3-omni-video", O3 = "fal:fal-ai/kling-video/o3/standard/reference-to-video", H3 = "fal:minimax/h3-max/reference-to-video", id = (model: string) => model.slice(model.indexOf(":") + 1);
+  const pick = (model: string) => ({ model: { provider: model.split(":")[0], id: id(model) } }) as never;
+  const models = (quotes: Array<{ label: string; model: string }>) => quotes.filter((line) => line.label.startsWith("Draft")).map((line) => line.model);
+  const picture = (s: ReturnType<typeof openLocal>) => s.repository.saveAsset({ id: "ast_start", ownerId: "local", kind: "image", source: "generated", storageKey: "assets/local/ast_start/original.png", contentType: "image/png", bytes: 1, width: 1280, height: 720, durationSec: null, posterKey: null, createdAt: "2027-01-01T10:00:00.000Z" });
+
+  it("is asked of a shot that carries on from another on the model that one was given", async () => {
+    const { s, quote } = setup(); await picture(s); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: O3 });
+    const { shots } = await film(s, [{ ...start, spec: pick(OMNI) }, { cut: "continue" }, { ...start }]), of = async (n: number[], more = {}) => models(await quote({ ...clipsQuote(n.map((i) => shots[i]!), shots, { hasAudio: false }), ...more } as never));
+    // One look along a run: the second is made on the model picked for the first. Made later, by itself, it is on the film's own.
+    expect(await of([0, 1])).toEqual([id(OMNI)]); expect(await of([1])).toEqual([id(O3)]); expect(await of([2])).toEqual([id(O3)]);
+    // Where Riff picks each shot's model, the run keeps the first one's too.
+    s.settings.set("routingMode", "auto");
+    expect(await of([2])).toEqual([id(H3)]); expect(await of([0, 1])).toEqual([id(OMNI)]);
+    s.db.close();
+  });
+
+  it("is asked of a shot with no picture yet as it would be made now, where that is what is asked", async () => {
+    const { s, quote } = setup(); s.settings.set("routingMode", "auto"); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: O3 });
+    const { clips, shots } = await film(s, [{}, { cut: "continue" }]), said = async () => (await s.repository.listShots(shots[0]!.projectId, { limit: 5 })).items.map((shot) => shot.spec?.route?.model);
+    // Read ahead, each clip starts from its picture. Sent now, the first is made from words, which no route picks a model for,
+    // and the one that carries on from it is made on the same.
+    expect(models(await quote(clips))).toEqual([id(H3)]);
+    expect(models(await quote({ ...clips, asItIs: true }))).toEqual([id(O3)]);
+    // The shots go on saying where they go once they are pictured.
+    expect(await said()).toEqual([H3, H3]);
+    s.db.close();
+  });
+
+  it("is asked of a shot whose model refused its faces on the model it goes to instead", async () => {
+    const { s, quote } = setup(); await picture(s); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: O3 });
+    const { clips, shots } = await film(s, [start]), before = models(await quote(clips));
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "video", payload: { shotId: shots[0]!.id, model: id(O3) } }); const job = (await s.jobQueue.claim({ kinds: ["video"] }))!;
+    await s.jobQueue.fail(job.id, job.claimToken, { code: "likeness_rejected", message: "Refused.", hint: "" }, { retry: false });
+    const after = models(await quote(clips)), made = await enqueueReshootShot({ ownerId: "local", groupId: "again", shotId: shots[0]!.id, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, gates: s.gates, hash: nodeSha256 });
+    expect(before).toEqual([id(O3)]); expect(after).not.toEqual(before);
+    expect(after[0]!.split(":")[0]).toBe(made.payload.faceModel?.id ?? made.payload.model);
+    s.db.close();
+  });
+
+  it("is asked of a shot made from a layout with what its model charges for one", async () => {
+    const { s, quote } = setup(), scene = (durationSec: number, cuts: number[]) => ({ blocking: "model", setting: "pier", scene: { ...JSON.parse(FAKE_LAYOUT_SCENE_JSON), durationSec, cuts } }) as never;
+    const { clips } = await film(s, [{ durationSec: 6, spec: scene(6, [2, 4]) }]), lines = await quote(clips);
+    // Its three shots are billed as five seconds each at least, with a fee for the request and one for the picture it is given.
+    expect(lines.find((line) => line.label === "Draft")).toMatchObject({ units: 15, microUsd: 750_000 });
+    expect(lines.filter((line) => !line.later && /fee|picture/.test(line.label)).reduce((sum, line) => sum + (line.microUsd ?? 0), 0)).toBe(600_000);
     s.db.close();
   });
 

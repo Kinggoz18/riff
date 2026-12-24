@@ -318,6 +318,36 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
   return { ...summary, shots };
 }
 
+/**
+ * Where drafts asked for together go, for those that go elsewhere than their shot says. A shot that carries on from one made with
+ * it is made on the model that one was given, chosen or routed, so a run keeps one look; it is never routed by itself. With
+ * `asItIs` a shot with no picture yet is read as sent from its words alone, not as it will be once it is pictured. Nothing is
+ * saved: the shots go on saying where they go once they have their pictures.
+ */
+export async function routesTogether(env: RouteEnv, opts: { routing: RouteSummary & { shots: readonly Shot[] }; only: readonly string[]; asItIs?: boolean }): Promise<Map<string, ShotRoute>> {
+  const { shots, routes } = opts.routing, ids = new Set(opts.only), out = new Map<string, ShotRoute>();
+  const project = shots[0] ? await env.repository.getProject(shots[0].projectId) : null;
+  if (!project || project.ownerId !== env.ownerId) return out;
+  const auto = env.settings.getRoutingMode() === "auto", settings = parseRolePick(filledRoles(env.settings).videoPreview);
+  // The model each clip of a run is given, which the next one is made on. Null leaves it to Settings.
+  const given = new Map<string, ModelOverride | null>();
+  for (const shot of shots) {
+    if (!ids.has(shot.id) || !shot.prompt.trim() || isBlockedShot(shot)) continue;
+    const before = shot.index > 0 && shot.cut === "continue" ? shots[shot.index - 1] : undefined;
+    const own = shotClipModel(shot, project.world), carried = before && given.get(before.id), bare = opts.asItIs === true && !before && !shot.startImageAssetId;
+    const routed = !before && routes.some((row) => row.via === "auto" && row.shots.includes(shot.index + 1)) ? parseRolePick(shot.spec?.route?.model ?? "") : null;
+    given.set(shot.id, carried ?? own ?? routed);
+    const pick = carried ?? (before && ids.has(before.id) && auto && !own ? settings : null);
+    if (!pick && !bare) continue;
+    const ask = await askFor(env, shot, shots, project, false);
+    if (!ask) continue;
+    const route = await routeShot(env, { ...ask, ...(bare ? { startFrame: false } : {}), ...(pick ? { model: pick } : {}) });
+    out.set(shot.id, route);
+    if (bare && !own) given.set(shot.id, route.via === "auto" ? parseRolePick(route.requested) : null);
+  }
+  return out;
+}
+
 /** Whether a picture holds a real face. Null when it cannot be looked at, so it is tried again on the next read. */
 async function pictureHasFace(env: RouteEnv, assetId: string): Promise<boolean | null> {
   const tmp = await mkdtemp(join(tmpdir(), "riff-route-faces-"));

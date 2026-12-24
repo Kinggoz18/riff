@@ -4,12 +4,12 @@ import {
 } from "@riff/core";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { reviewVideoInputs, type VideoInputReview } from "../jobs/input-review.js";
-import { routedRuns } from "../jobs/plan-api.js";
+import { refusedFaceModels, routedRuns } from "../jobs/plan-api.js";
 import { castBehindPicture, projectReviewInputs } from "../jobs/project-inputs.js";
 import { recastResolution, recastSourceLimits } from "../jobs/recast-length.js";
 import { planAutoRoute } from "../jobs/route-auto.js";
 import { projectShots } from "../jobs/sequence-api.js";
-import { PLANNED_PICTURE, refreshShotRoutes, routeLines, routeRefusal } from "../jobs/shot-route.js";
+import { PLANNED_PICTURE, refreshShotRoutes, routeLines, routeRefusal, routesTogether } from "../jobs/shot-route.js";
 import { chooseHdMode } from "../jobs/video-api.js";
 import { nodeSha256 } from "../hash.js";
 import { plannedPiecesFrom } from "../person-track/freeze.js";
@@ -67,6 +67,8 @@ export type JobQuoteQuery = VideoInputReview & {
   takeShotsSec?: number[];
   /** A Planner shot's HD: made at a length its model takes, where that is not the shot's own. */
   fitLength?: boolean;
+  /** Planner drafts: priced as they would be sent now. A shot with no picture yet is made from its words, not from one to come. */
+  asItIs?: boolean;
 };
 
 /**
@@ -138,14 +140,17 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     return estimateFromQuery({ dataDir: env.dataDir, settings: env.settings, query, ...(editRole && ownPick ? { roles } : {}) });
   }
   if (query.shotIds?.length) {
-    const quotes: Estimate[] = [];
+    const quotes: Estimate[] = [], shotSec: Record<string, number> = {};
     // A Planner draft is priced on the model each shot is really routed to, at the length that model makes. A shot no model
     // can make is named, with its fix, and left out of the sum; it no longer takes the whole price with it.
     const drafts = query.kind === "video";
     const firstShot = drafts ? await env.repository.getShot(query.shotIds[0]!) : null;
-    const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: query.shotIds, runs: await routedRuns(env.repository, firstShot.projectId, env.dataDir) }) : null;
-    const refused = routing ? routeRefusal(routing, query.shotIds) : null;
-    const unmakeable = new Set(routing?.problems.map(row => row.shotId) ?? []);
+    const runs = firstShot ? await routedRuns(env.repository, firstShot.projectId, env.dataDir) : [];
+    const refusals = drafts ? await refusedFaceModels(env.queue, env.ownerId) : null;
+    const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: query.shotIds, runs }) : null;
+    const elsewhere = routing && !ownPick ? await routesTogether({ settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId }, { routing, only: query.shotIds, asItIs: query.asItIs }) : null;
+    const refused = (routing ? routeRefusal(routing, query.shotIds) : null) ?? [...elsewhere ?? []].map(([, row]) => row.problem).find(Boolean) ?? null;
+    const unmakeable = new Set([...(routing?.problems.map(row => row.shotId) ?? []), ...[...elsewhere ?? []].flatMap(([id, row]) => (row.problem ? [id] : []))]);
     // Several drafts of a shot at once: each shot's price holds its own extra ones. A shot the next one carries on from gets none.
     const film = firstShot && query.takeShotsSec?.length ? await projectShots(env.repository, firstShot.projectId) : [];
     const extraSec = (shot: Shot, seconds: number) => (film.length && film.find(row => row.index === shot.index + 1)?.cut !== "continue" ? [seconds] : undefined);
@@ -156,21 +161,26 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
       // A shot made inside an earlier shot's clip (several blocked shots as one) is paid for there, at the run's length.
       if (unmakeable.has(id) || (drafts && shot.spec?.route?.joined)) continue;
       const generation = shot.latestGenerationId ? await env.repository.getGeneration(shot.latestGenerationId) : null;
-      const route = drafts && !ownPick ? shot.spec?.route : undefined;
+      const sent = elsewhere?.get(id), route = !drafts || ownPick ? undefined : sent ? { ...shot.spec?.route, model: sent.model, madeSec: sent.durationSec } : shot.spec?.route;
       // HD of a shot with no draft yet is priced on the model its HD goes to; once there is a draft, on what that draft froze.
       const hdModel = query.kind === "hd" && !ownPick && !generation ? shot.spec?.route?.final?.model : undefined;
       const routed = route?.model ? parseRolePick(route.model) : hdModel ? parseRolePick(hdModel) : null;
       const durationSec = route?.madeSec || shot.durationSec;
-      quotes.push(await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
+      // A layout clip is billed for its cuts too, the whole of a run's where several shots are one clip.
+      const layout = !drafts || !isBlockedShot(shot) ? undefined : runs.find((run) => run.shotIds[0] === id) ?? shot.spec!.scene!;
+      const quote = await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
-        startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) ? PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
+        startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) && !(query.asItIs && (shot.index === 0 || shot.cut !== "continue")) ? PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
         ...(query.kind === "hd" && !isBlockedShot(shot) ? { fitLength: true } : {}),
         // The route has already settled what this shot is made on. Asked again without its frames, a model that takes no pictures
         // of people was passed over for its cast, and the shot was priced on another model than the one it was made on.
-        ...(routed && !isBlockedShot(shot) ? { framesShowCast: true } : {}), ...(route?.final?.model ? { finalModel: route.final.model } : {}) }));
+        ...(routed && !isBlockedShot(shot) ? { framesShowCast: true } : {}), ...(route?.final?.model ? { finalModel: route.final.model } : {}),
+        ...(layout ? { layout: { durationSec: layout.durationSec, cuts: [...(layout.cuts ?? [])] } } : {}), ...(refusals?.has(id) ? { rejectedFaceModels: refusals.get(id) } : {}) });
+      quotes.push(quote);
+      shotSec[id] = quote.review?.durationSec ?? durationSec;
     }
     const lines = routing ? routeLines(routing) : [];
-    return { ...combineEstimates(quotes), ...(lines.length ? { routeLines: lines } : {}), ...(refused ? { reviewError: `${refused.message} ${refused.fix}` } : {}) };
+    return { ...combineEstimates(quotes), shotSec, ...(lines.length ? { routeLines: lines } : {}), ...(refused ? { reviewError: `${refused.message} ${refused.fix}` } : {}) };
   }
   const owned = query.jobId ? await env.queue.get(query.jobId) : null;
   if (query.jobId && (!owned || owned.ownerId !== env.ownerId)) throw invalidInput("That clip was not found.", "Reload the page.");
@@ -203,11 +213,13 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     if (!ownPick && otherProviderFor(env.settings, role, reachablePick(env.settings, role, frozenPick))) return quoteJob(asked, { ...query, modelOverride: frozenPick }, verified);
     const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
     const review = verified ?? await reviewVideoInputs({ input, fitLength: query.fitLength === true, inspectMedia: false, roles: reviewRoles, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, getKey: kind => env.secrets.getText(kind), roster: env.settings.getModelRoster() });
-    const finish = query.kind === "hd" ? await hdFinish(env, query.hdMode, owned, review, reviewRoles) : {};
+    const finish = query.kind === "hd" ? await hdFinish(env, query.hdMode, owned, review, reviewRoles) : {}, enlarged = "hdMode" in finish && finish.hdMode === "upscale-draft";
+    // A take that was made from a layout clip sends it again, in HD too.
+    const scene = (frozen as VideoPayload | undefined)?.layout?.sceneSpec, layout = enlarged ? undefined : query.layout ?? (scene ? { durationSec: scene.durationSec, cuts: [...(scene.cuts ?? [])] } : undefined);
     const estimate = await estimateFromQuery({ dataDir: env.dataDir, settings: env.settings,
       roles: { ...roles, [role]: encodeRolePick(review.provider, review.version ? `${review.model}:${review.version}` : review.model) },
       // The draft is enlarged as long as it is.
-      query: { ...query, ...finish, durationSec: query.layout?.durationSec ?? ("hdMode" in finish && finish.hdMode === "upscale-draft" ? durationSec : review.durationSec), resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
+      query: { ...query, ...finish, layout, durationSec: layout?.durationSec ?? (enlarged ? durationSec : review.durationSec), resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
         hasReferences: Boolean(input.references?.length) || query.hasReferences, hasGuide: Boolean(sourceId) || query.hasGuide, hasFrames: Boolean(input.startImageAssetId || input.lastImageAssetId),
         hasAudio: frozen && "generateAudio" in frozen ? frozen.generateAudio : query.hasAudio } });
     const hash = nodeSha256();

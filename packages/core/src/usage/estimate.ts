@@ -40,6 +40,8 @@ export type Estimate = {
   reviewError?: string;
   /** Planner shots: how many go to which model, and why when it is not the model asked for. */
   routeLines?: string[];
+  /** Planner shots: how long the clip of each is made, by the shot's id. */
+  shotSec?: Record<string, number>;
   reviewKey?: string;
   review?: { output?: import("../provider/output-settings.js").OutputCapabilities; model: string; durationSec: number; aspectRatio: string; resolution: string; faceNote: string | null; settingsNote: string | null };
 };
