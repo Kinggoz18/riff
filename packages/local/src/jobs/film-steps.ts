@@ -1,4 +1,4 @@
-import { clipsQuote, combineEstimates, filmCut, invalidInput, LOCAL_FIX, musicQuote, picturesQuote, planHd, scriptPieces, scriptRows, soundsQuote, type Estimate, type HashFactory, type Job, type Project, type Shot } from "@riff/core";
+import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, invalidInput, isBlockedShot, LOCAL_FIX, musicQuote, picturesQuote, planHd, planTemplate, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
 import type { AgentLog } from "../ledger/agent-log.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
@@ -11,7 +11,7 @@ import { keepApprovedVoices } from "./cast-voice.js";
 import { draftModelOf, type FilmEnv, type FilmRead } from "./film-read.js";
 import { enqueueRenderScope } from "./plan-api.js";
 import { enqueuePlannerEffects, enqueuePlannerMusic } from "./planner-sound.js";
-import { draftTakesLastFrame, enqueueMissingPictures, enqueueShotPicture, needsShotPicture, placeOf, takesPicture } from "./shot-pictures.js";
+import { draftTakesLastFrame, enqueueMissingPictures, enqueueShotPicture, isProductHero, needsShotPicture, placeOf, takesPicture } from "./shot-pictures.js";
 import { enqueuePlannerHd, enqueueStitchJob } from "./stitch-api.js";
 
 /**
@@ -42,6 +42,9 @@ export type FilmStepPlan = FilmStepAsk & {
   times: number;
 };
 
+/** The most times a draft clip may be made: once, and again as often as Settings allow for one that fails its check. */
+export const clipTakes = (checks: Pick<ReturnType<SettingsStore["getQa"]>, "autoReshoot" | "maxReshoots">): number => (checks.autoReshoot ? 1 + checks.maxReshoots : 1);
+
 const ASK = { durationSec: 4, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false } as const;
 
 /** "Shot 2", "Shots 1, 3 and 4". */
@@ -54,13 +57,37 @@ const isWorking = (job: { status: string }) => job.status === "queued" || job.st
 /**
  * How long after a picture, a clip or a sound ends its film still counts as being made. A step's next job is queued by the one
  * that ended, a moment later: an app that asks in that moment would be told the film is ready, and ask for work already on its
- * way.
+ * way. A job that is known to start another has longer, since what it made is read from storage first, which can be far away.
  */
-const HANDS_ON_MS = 3_000;
+const HANDS_ON_MS = 3_000, LEADS_ON_MS = 30_000;
 const HANDS_ON: ReadonlySet<string> = new Set(["image", "video", "edit"]);
-const handingOn = (job: FilmRead["jobs"][number], now: number) => HANDS_ON.has(job.kind) && job.status !== "cancelled" && Boolean(job.finishedAt) && now - Date.parse(job.finishedAt!) < HANDS_ON_MS;
-/** Whether anything of the film is being made or checked now. */
-export const filmBusy = (film: Pick<FilmRead, "jobs">, now = Date.now()): boolean => film.jobs.some((job) => isWorking(job) || job.qa?.status === "running" || handingOn(job, now));
+type FilmJob = FilmRead["jobs"][number];
+/**
+ * Whether another job starts by itself once this one is done: the shot that carries on from it, the shots' pictures after the
+ * cast's, a picture made again for its fault, an HD run's next clip or its cut, or the cut of mouths newly synced.
+ */
+function leadsOn(job: FilmJob): boolean {
+  if (job.status !== "succeeded") return false;
+  if (job.kind === "video") {
+    const { thenShotId, hdRun, shotId } = job.payload as Partial<VideoPayload>;
+    return hdRun ? hdRun.shots.slice(hdRun.shots.findIndex((row) => row.shotId === shotId) + 1).some((row) => !row.kept && !row.within && !row.left) || !hdRun.shots.some((row) => row.left) : Boolean(thenShotId);
+  }
+  if (job.kind === "image") {
+    const p = job.payload as Partial<ImagePayload>, made = job.result as ImageResult | null;
+    return Boolean(p.castSheet?.then || p.placeLead || (!p.replaces && (made?.check?.faults?.length || made?.split)));
+  }
+  return job.kind === "edit" && (job.payload as Partial<EditPayload>).planner?.use === "lipsync";
+}
+/** Whether anything of the film is being made or checked now, or is about to be. */
+export function filmBusy(film: Pick<FilmRead, "jobs">, now = Date.now()): boolean {
+  const since = (at: string) => film.jobs.some((job) => job.createdAt >= at);
+  return film.jobs.some((job) => {
+    if (isWorking(job) || job.qa?.status === "running") return true;
+    if (!HANDS_ON.has(job.kind) || job.status === "cancelled" || !job.finishedAt) return false;
+    const ago = now - Date.parse(job.finishedAt);
+    return ago < HANDS_ON_MS || (ago < LEADS_ON_MS && leadsOn(job) && !since(job.finishedAt));
+  });
+}
 
 /** The clips speak and sound by themselves, or stay silent and get their sound afterwards. */
 const speaks = (film: FilmRead) => film.sound.talking === "native";
@@ -69,6 +96,64 @@ const speaks = (film: FilmRead) => film.sound.talking === "native";
 function talkingAlone(shot: Shot): boolean {
   const who = (shot.spec?.sound?.dialogue ?? []).map((row) => row.who.trim().toLowerCase());
   return new Set(who).size === 1 && who[0] !== "narrator";
+}
+
+/**
+ * Why clips of these shots cannot be started as they are asked for, where shots carry on from one to the next; null when they
+ * can. A shot starts on the last frame of the one before it, so that one comes first, and a run that is made goes on through
+ * every shot after it that carries on: one of them left out would be made again unasked.
+ */
+function brokenRun(make: readonly Shot[], shots: readonly Shot[]): string | null {
+  const ids = new Set(make.map((shot) => shot.id)), goesOn = (shot: Shot | undefined) => Boolean(shot) && shot!.index > 0 && shot!.cut === "continue";
+  for (const shot of make) {
+    const before = shots[shot.index - 1], n = shot.index + 1;
+    if (goesOn(shot) && ids.has(before!.id)) continue;
+    if (goesOn(shot) && !shot.startImageAssetId && !before!.latestGenerationId) return `Shot ${n} carries on from shot ${n - 1}, which has no clip yet. Make shot ${n - 1} first, or both together.`;
+    let next = shot.index + 1;
+    while (goesOn(shots[next]) && ids.has(shots[next]!.id)) next += 1;
+    if (next === shot.index + 1 || !goesOn(shots[next])) continue;
+    let last = next;
+    while (goesOn(shots[last + 1])) last += 1;
+    return `Shot ${next + 1} carries on from shot ${next}, so it is made again with it. Ask for shots ${n} to ${last + 1} together with again: true, or give shot ${next + 1} cut: hard.`;
+  }
+  return null;
+}
+
+/**
+ * Whether the captions, the end card or the music chosen for the film are other than the ones on this cut, which holds them as
+ * they were when it was joined. Sound made for the film since is known by when it was made.
+ */
+function chosenSince(film: FilmRead, cut: Pick<Job, "payload">): boolean {
+  const { clips = [], mix, music: tracks = [] } = (cut.payload ?? {}) as Partial<StitchPayload>, { sound, project } = film;
+  const texts = clips.flatMap((clip) => clip.texts ?? []), spoken = mix?.spoken ?? [];
+  const captioned = texts.some((row) => row.id !== END_CARD_ID) || spoken.some((row) => row.caption !== false);
+  // With captions on, a cut has some only where something is said that they can be placed on.
+  const captions = sound.captions ?? planTemplate(project.world.format)?.captions ?? false;
+  if (captions ? !captioned && (spoken.length > 0 || tracks.some((row) => row.role === "voice")) : captioned) return true;
+  if ((texts.find((row) => row.id === END_CARD_ID)?.text ?? "") !== (sound.endCard ?? "").trim()) return true;
+  return !sound.makeMusic && !sound.musicGone && (tracks.find((row) => row.id.startsWith("music"))?.assetId ?? null) !== (sound.music?.assetId ?? null);
+}
+
+/** What a cut is without that the film has now: sound made since it was joined, or what was chosen for it since. Null when it has it all. */
+function cutLacks(film: FilmRead, cut: FilmJob): string | null {
+  const since = cut.createdAt;
+  if (film.jobs.some((job) => job.kind === "edit" && job.status === "succeeded" && Boolean((job.payload as { planner?: unknown }).planner) && (job.finishedAt ?? job.createdAt) > since)) return "New sound was made since the last cut.";
+  return chosenSince(film, cut) ? "The captions, end card or music changed since the last cut." : null;
+}
+
+/**
+ * The joined cut of the clips the shots use now, and what it lacks. Of several joined from the same clips it is the newest that
+ * lacks nothing: a caption turned off again is the cut joined before it was turned on, which joining again gives back.
+ */
+export function cutNow(film: FilmRead): ReturnType<typeof filmCut<FilmJob>> & { lacks: string | null } {
+  const newest = filmCut(film.shots, film.jobs);
+  let jobs = film.jobs;
+  for (let cut = newest; cut.current; cut = filmCut(film.shots, jobs)) {
+    const tried = cut.current;
+    if (!cutLacks(film, tried)) return { ...cut, lacks: null };
+    jobs = jobs.filter((job) => job !== tried);
+  }
+  return { ...newest, lacks: newest.current && cutLacks(film, newest.current) };
 }
 
 /** What a step would make of the film as it is now. */
@@ -92,20 +177,29 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       const memory = project.world.memory;
       const model = project.world.models?.pictures ?? null;
       const hasReferences = Boolean(memory?.cast.some((item) => item.references.length) || memory?.sceneReferences.length);
-      const priced = (count: number) => [{ ...ASK, ...picturesQuote({ count, hasReferences }, model) }];
+      // A picture is drawn afresh, or edited from one there is, on another model: a product from its own photo, the end of a shot
+      // from its start, and a blocked shot's empty place from its drawn picture, which makes that shot two.
+      const asks = (drawn: number, edited: number) => [
+        ...(drawn ? [{ ...ASK, ...picturesQuote({ count: drawn, hasReferences }, model) }] : []),
+        ...(edited ? [{ ...ASK, ...picturesQuote({ count: edited, hasReferences: true }, film.pictureEditModel), imageTask: "edit" }] : []),
+      ];
+      const priced = (own: readonly Shot[], people = 0) => {
+        const blocked = own.filter(isBlockedShot).length, products = own.filter((shot) => !isBlockedShot(shot) && isProductHero(shot, memory?.cast ?? [])).length;
+        return asks(own.length - products + people, products + blocked);
+      };
       if (ask.again) {
         const own = scope.filter((shot) => takesPicture(shot) && shot.prompt.trim());
-        return own.length ? plan({ shots: own, quotes: priced(own.length), times: 2, note: "A shot keeps the picture it has. The new one is listed with it, to choose instead." })
+        return own.length ? plan({ shots: own, quotes: priced(own), times: 2, note: "A shot keeps the picture it has. The new one is listed with it, to choose instead." })
           : plan({ waits: `${shotsSaid(scope)} ${scope.length === 1 ? "carries" : "carry"} on from the shot before, so ${scope.length === 1 ? "it has" : "they have"} no picture of ${scope.length === 1 ? "its" : "their"} own.` });
       }
       const missing = scope.filter(needsShotPicture);
       if (missing.length) {
         // People with no picture get one first, so every shot shows the same face and clothes.
         const people = castWithoutPictures(memory?.cast ?? []).filter((item) => missing.some((shot) => shot.spec?.subjects?.some((row) => row.castId === item.id)));
-        return plan({ shots: missing, quotes: priced(missing.length + people.length), times: 2, note: people.length ? `Pictures of ${people.map((item) => item.name).join(", ")} are made first, then the shots'.` : null });
+        return plan({ shots: missing, quotes: priced(missing, people.length), times: 2, note: people.length ? `Pictures of ${people.map((item) => item.name).join(", ")} are made first, then the shots'.` : null });
       }
       const ends = scope.filter((shot) => film.sound.endPicturesDue.includes(shot.id));
-      return ends.length ? plan({ shots: ends, quotes: priced(ends.length), note: "Every start picture is made. These are the pictures the shots end on, which are optional." })
+      return ends.length ? plan({ shots: ends, quotes: asks(0, ends.length), note: "Every start picture is made. These are the pictures the shots end on, which are optional." })
         : plan({ done: true, note: "Every shot has its picture." });
     }
     case "clips": {
@@ -114,12 +208,13 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       const empty = make.filter((shot) => !shot.prompt.trim());
       const stuck = film.routing.problems.find((row) => make.some((shot) => shot.id === row.shotId));
       const undrawn = make.filter((shot) => shot.spec?.blocking && !shot.spec.scene);
-      const bare = make.filter(needsShotPicture);
+      const bare = make.filter(needsShotPicture), broken = make.length < shots.length ? brokenRun(make, shots) : null;
       return plan({
-        shots: make, times: checks.autoReshoot ? 1 + checks.maxReshoots : 1,
+        shots: make, times: clipTakes(checks),
         quotes: [{ ...ASK, ...clipsQuote(make, shots, { hasAudio: speaks(film) }) }],
         waits: empty.length ? `${shotsSaid(empty)} ${empty.length === 1 ? "has" : "have"} no words yet.`
           : stuck ? `Shot ${stuck.shot} cannot be made: ${stuck.message} ${stuck.fix}`
+          : broken ? broken
           : undrawn.length ? `${shotsSaid(undrawn)} ${undrawn.length === 1 ? "waits" : "wait"} for a layout. Draft it in Riff's Planner, or turn blocking off there.` : null,
         note: bare.length ? `${shotsSaid(bare)} ${bare.length === 1 ? "has" : "have"} no picture to start from, so ${bare.length === 1 ? "its clip is" : "their clips are"} made from words alone. Make the pictures first to keep people and places the same.` : null,
       });
@@ -137,10 +232,8 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
         : plan({ done: true, note: film.sound.music ? "The film has its music." : "No music is asked for." });
     case "cut": {
       if (needsClips) return plan({ waits: needsClips });
-      const now = filmCut(shots, film.jobs), since = now.current?.createdAt ?? "";
-      const newSound = film.jobs.some((job) => job.kind === "edit" && job.status === "succeeded" && Boolean((job.payload as { planner?: unknown }).planner) && (job.finishedAt ?? job.createdAt) > since);
-      const changed = shots.filter((shot) => now.changed.includes(shot.id));
-      return plan({ shots: [...shots], done: Boolean(now.current) && !newSound, note: changed.length ? `${shotsSaid(changed)} ${changed.length === 1 ? "has a new clip" : "have new clips"} since the last cut.` : now.current && newSound ? "New sound was made since the last cut." : null });
+      const now = cutNow(film), changed = shots.filter((shot) => now.changed.includes(shot.id));
+      return plan({ shots: [...shots], done: Boolean(now.current) && !now.lacks, note: changed.length ? `${shotsSaid(changed)} ${changed.length === 1 ? "has a new clip" : "have new clips"} since the last cut.` : now.lacks });
     }
     case "hd": {
       const hd = planHd(shots, film.jobs, only ?? undefined);
@@ -151,12 +244,14 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
         return plan({ waits: `${hd.problem.message} ${hd.problem.hint}`.trim(), quotes: cut.current ? [] : [{ ...ASK, ...clipsQuote(scope, shots, { kind: "hd", hasAudio: speaks(film) }) }] });
       }
       const make = shots.filter((shot) => hd.make.includes(shot.id));
-      // Mouths the person had synced to their voices are synced again on the new clips.
-      const synced = speaks(film) ? 0 : Math.min(film.sound.lipSyncSynced, make.filter(talkingAlone).length);
-      const seconds = make.filter(talkingAlone).reduce((sum, shot) => sum + shot.durationSec, 0);
+      // Mouths the person had synced to their voices are synced again once the whole film is in HD: on the clips made now, and on
+      // any that were made HD before without it.
+      const chose = film.jobs.some((job) => job.kind === "edit" && job.status === "succeeded" && (job.payload as { planner?: { use?: string } }).planner?.use === "lipsync");
+      const talk = speaks(film) || !chose || hd.run.some((row) => row.left) ? [] : shots.filter((shot) => talkingAlone(shot) && (make.includes(shot) || film.sound.lipSyncMissing > 0));
+      const synced = Math.min(talk.length, make.filter(talkingAlone).length + film.sound.lipSyncMissing), seconds = talk.reduce((sum, shot) => sum + shot.durationSec, 0);
       return plan({
         shots: make,
-        quotes: [{ ...ASK, ...clipsQuote(make, shots, { kind: "hd", hasAudio: speaks(film) }) }, ...(synced ? [{ ...ASK, kind: "edit", op: "lipsync", count: synced, durationSec: Math.max(1, Math.round(seconds / synced)) }] : [])],
+        quotes: [{ ...ASK, ...clipsQuote(make, shots, { kind: "hd", hasAudio: speaks(film) }) }, ...(synced ? [{ ...ASK, kind: "edit", op: "lipsync", count: synced, durationSec: Math.max(1, Math.ceil(seconds / talk.length)) }] : [])],
         note: "Each shot of the joined cut is made again in HD, one after another, and joined when the last is done.",
       });
     }

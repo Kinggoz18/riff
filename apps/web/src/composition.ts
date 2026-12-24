@@ -2710,6 +2710,7 @@ export async function mcpHttpRequest(req: Request, meta: { ip: string }): Promis
     deployment: s.deployment,
     usage: s.usage,
     canSpend: () => caller.scopes.includes("riff.spend"),
+    callerId: caller.grantId,
     cap: { claim: (key, upTo) => mcp.access.claimSpend(caller, key, upTo), release: (key) => mcp.access.releaseSpend(caller, key), dailyCapMicroUsd: caller.dailyCapMicroUsd },
     ...(above === null ? {} : { confirm: { secret: mcp.confirmSecret, aboveMicroUsd: above, now: () => Date.now() } }),
     spend: { secrets: s.secrets, gates: s.gates, ledger: s.ledger, storage: s.getStorage(), log: s.log, hash: rt.nodeSha256 },

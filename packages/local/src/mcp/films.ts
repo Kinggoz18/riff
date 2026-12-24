@@ -1,11 +1,12 @@
 import {
-  ASPECT_RATIOS, briefTitle, CLIP_VOICE_PACE, defaultRoleForKind, formatBlocker, GENRES, isAspectRatio, isGenreId, notFound, parseSound, PLAN_TEMPLATES, planTemplate, QUALITY_TIERS, readScript, startPictures, statedLength, STYLE_PACKS,
-  type FilmModels, type Job, type JobQueue, type ModelOverride, type PlanPayload, type Project, type ReferenceUse, type Shot,
+  ASPECT_RATIOS, briefTitle, CLIP_VOICE_PACE, defaultRoleForKind, formatBlocker, GENRES, isAspectRatio, isGenreId, notFound, overrideRoleValue, parseSound, PLAN_TEMPLATES, planTemplate, QUALITY_TIERS, readScript, rosterAllows, startPictures, statedLength, STYLE_PACKS, validateShot,
+  type CastItem, type FilmModels, type Job, type JobQueue, type ModelOverride, type ModelRole, type PlanPayload, type Project, type ReferenceUse, type Shot,
 } from "@riff/core";
 import { readFilm, type FilmRead } from "../jobs/film-read.js";
-import { FILM_STEPS, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, startFilmStep, type FilmMakeEnv, type FilmStep } from "../jobs/film-steps.js";
+import { FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, startFilmStep, type FilmMakeEnv, type FilmStep } from "../jobs/film-steps.js";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { createEmptyPlannerProject, enqueuePlanJob, formatInputs, isPlaceholderTitle, listPlannerProjects, patchPlannerShot, resetPlannerShots, setPlannerSound, setProjectAspect } from "../jobs/plan-api.js";
+import { projectShots } from "../jobs/sequence-api.js";
 import { addPlannerShot, checkShotPatch, removePlannerShot, renamePlannerProject, setPlannerDefaults } from "../jobs/shot-authoring.js";
 import { linesInWords, linesOf, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
 import { setFilmModels, useShotClip, useShotPicture } from "../jobs/shot-pictures.js";
@@ -16,7 +17,10 @@ import { modelsLine, ownPick, pickModel, standingModel } from "../settings/model
 import { quoteJob } from "../usage/quote-job.js";
 import { withoutLastPlan } from "../worker/handlers/plan.js";
 import { filmOut, isFilmStep, shotOut, stepsOut } from "./film-view.js";
-import { bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, requestId, said, secondsSaid, soon, startGuarded, str, toolError, type Json, type McpDeps, type Tool } from "./tool.js";
+import {
+  bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, runOf, said, secondsSaid, soon, startGuarded, str, toolError,
+  type Json, type McpDeps, type Started, type Tool,
+} from "./tool.js";
 
 /**
  * The Planner for AI apps: a script or an idea becomes a plan, the plan is read and changed, and its pictures, clips and cut
@@ -44,27 +48,30 @@ export const SCRIPT_EXAMPLE = [
   "Scene 1. The bakery before dawn, one lamp lit. Sol pulls a tray of black loaves from the oven and freezes. Mara stops in the doorway behind him.",
   'MARA (quietly): "Tell me those are the test batch."',
   "",
-  "Scene 2. Sol swings the tray behind his back. One loaf drops and rolls to her feet.",
+  "Scene 2. The same bakery. Sol swings the tray behind his back.",
   'SOL: "They are now."',
+  "One loaf drops and rolls to her feet.",
 ].join("\n");
 
 /** How to write one, for the app that writes it. */
 const SCRIPT_HOW = [
   "The script, or an idea in a few sentences. A script plans best like this.",
   "First, above any scene, what holds for the whole film: who each person is and what they look like, the feeling, and about how long it runs.",
-  "Then numbered scenes, or screenplay headings such as INT. KITCHEN - NIGHT, two or more. Each says what is seen and done, in the order it happens: who does what to what, not what they feel. Riff makes one or more shots of each; head one Shot 1 and not Scene 1 to keep it a single shot.",
-  'Each spoken line stands on a line of its own, as NAME: "the words", with the name in capitals and the same in every scene; how it is said goes in brackets after the name. Lines are kept word for word. NARRATOR is heard and not seen.',
-  `A shot lasts at least as long as its lines, at about ${CLIP_VOICE_PACE} words a second, so short lines keep a film short. A scene may give its own length, such as (5s), where the timing matters; then the scenes set how long the film runs.`,
+  "Then two or more scenes, numbered or under screenplay headings such as INT. KITCHEN - NIGHT. With fewer it is read as an idea, and Riff may change its words. Each scene says where it is, also when that is the same place, and what is seen and done, in the order it happens: who does what to what, not what they feel. Riff makes one or more shots of a scene; head it Shot 2 and not Scene 2 to keep it a single shot.",
+  'A line stands where it is said, on a line of its own, as NAME: "the words", with the name in capitals and the same in every scene; how it is said goes in brackets after the name. Lines are kept word for word, and none are added: a script with no lines is a film with no speech. NARRATOR is heard and not seen.',
+  `A shot lasts at least as long as its lines, at about ${CLIP_VOICE_PACE} words a second, so short lines keep a film short. Where the timing matters, give every scene its length after its heading, as in Scene 2 (5s); then the scenes set how long the film runs.`,
   "For a fight, write each blow, who lands it and what it does, one after another.",
   `Example:\n${SCRIPT_EXAMPLE}`,
 ].join(" ");
 
 /** The kinds of film planned from words and pictures. Those cut from the person's own clips start in the Editor. */
 const KINDS = PLAN_TEMPLATES.filter((row) => !row.media.clips);
-const kindSaid = (row: (typeof KINDS)[number]): string => {
-  const needs = [row.needs.includes("product") ? "needs a product in cast" : "", row.needs.includes("track") ? "needs track" : "", row.media.pictures === "start" ? "needs a picture in cast to open on" : ""].filter(Boolean);
-  return `${row.id} (${[row.aspect, row.seconds ? `usually ${row.seconds[0]} to ${row.seconds[1]} s` : "", ...needs].filter(Boolean).join(", ")})`;
-};
+/** What a kind cannot be planned without, beside its words. */
+const kindNeeds = (row: (typeof KINDS)[number]): string[] => [
+  row.needs.includes("product") ? "needs a product in cast" : "", row.needs.includes("track") ? "needs track" : "",
+  row.media.pictures === "start" ? "needs a picture in cast to open on" : row.media.suits.none === undefined ? "needs pictures in cast" : "",
+].filter(Boolean);
+const kindSaid = (row: (typeof KINDS)[number]) => `${row.id} (${[row.aspect, row.seconds ? `usually ${row.seconds[0]} to ${row.seconds[1]} s` : "", ...kindNeeds(row)].filter(Boolean).join(", ")}): ${row.idea}`;
 
 /** What plan_film's description says of the clip model in use now: how long a clip it makes, where it says. */
 export async function clipLimitsLine(deps: McpDeps): Promise<string> {
@@ -77,18 +84,21 @@ export async function clipLimitsLine(deps: McpDeps): Promise<string> {
   return `${name}, the clip model until another is chosen, makes clips of ${lengths}: a scene that needs longer becomes several shots.`;
 }
 
-const linesSchema = { type: "array", description: "What is said, in order, word for word. how is the manner, such as whispered.", items: { type: "object", properties: { who: { type: "string" }, line: { type: "string" }, how: { type: "string" } }, required: ["who", "line"] } } satisfies Json;
+const linesSchema = { type: "array", description: "Everything said in the shot, in order, word for word. An empty list makes it silent.", items: { type: "object", properties: { who: { type: "string" }, line: { type: "string" }, how: { type: "string", description: "The manner, such as whispered. Left out, it stays as it was." } }, required: ["who", "line"] } } satisfies Json;
 
-/** Quality and model for a whole film, as beside Let it rip in the Planner. */
-function modelProps(deps: McpDeps): Record<string, Json> {
+/** Quality and model for a whole film, as beside Let it rip in the Planner. `leftOut` says what holds when none is given. */
+function modelProps(deps: McpDeps, leftOut: string): Record<string, Json> {
   const env = deps.spend ? { settings: deps.settings, secrets: deps.spend.secrets } : null;
   const clips = env ? modelsLine(env, "videoPreview") : "", pictures = env ? modelsLine(env, "image") : "";
   return {
-    quality: { type: "string", enum: [...QUALITY_TIERS], description: "The level its clips and pictures are made at. It decides what they cost." },
-    ...(clips ? { model: { type: "string", description: `The clip model, by name. ${clips}` } } : {}),
-    ...(pictures ? { pictureModel: { type: "string", description: `The picture model, by name. ${pictures}` } } : {}),
+    quality: { type: "string", enum: [...QUALITY_TIERS], description: "The level of the models its clips and pictures are made on, which decides what they cost. Clips are drafts at every level, and the hd step finishes them. " + leftOut },
+    ...(clips ? { model: { type: "string", description: `The clip model by name, whatever the quality. ${clips}` } } : {}),
+    ...(pictures ? { pictureModel: { type: "string", description: `The picture model by name, whatever the quality. ${pictures}` } } : {}),
   };
 }
+
+/** Whether a model the film was given before can still be made on. One taken off the list since is not, and its work then follows Settings. */
+const stillOffered = (deps: McpDeps, role: ModelRole, pick: ModelOverride | undefined): boolean => !pick || rosterAllows(deps.settings.getOfferedRoster(), role, overrideRoleValue(pick));
 
 /** The models a film is asked to be made on, or undefined when nothing is said of them. A role left alone keeps what it had. */
 function filmModels(deps: FilmDeps, args: Record<string, unknown>, now: FilmModels | undefined): FilmModels | null | undefined {
@@ -98,8 +108,8 @@ function filmModels(deps: FilmDeps, args: Record<string, unknown>, now: FilmMode
   // A model named for one of the two may sit on another level than the one asked for the rest.
   const clips = pickModel(env, "videoPreview", model ? { model } : { quality: level }), pictures = pickModel(env, "image", pictureModel ? { model: pictureModel } : { quality: level });
   const next: FilmModels = { ...(level ? { tier: level } : now?.tier ? { tier: now.tier } : {}) };
-  const keep = (asked: ModelOverride | null, was: ModelOverride | undefined, standing: string) => (asked ? ownPick(asked, standing) : was ?? null);
-  const own = { clips: keep(clips, now?.clips, roles.videoPreview), pictures: keep(pictures, now?.pictures, roles.image) };
+  const keep = (role: "videoPreview" | "image", asked: ModelOverride | null, was: ModelOverride | undefined) => (asked ? ownPick(asked, roles[role]) : was && stillOffered(deps, role, was) ? was : null);
+  const own = { clips: keep("videoPreview", clips, now?.clips), pictures: keep("image", pictures, now?.pictures) };
   if (own.clips) next.clips = own.clips;
   if (own.pictures) next.pictures = own.pictures;
   return Object.keys(next).length ? next : null;
@@ -110,8 +120,8 @@ function filmModels(deps: FilmDeps, args: Record<string, unknown>, now: FilmMode
 type Cast = { uses: ReferenceUse[]; starts: ReferenceUse[]; product: boolean };
 const AS = ["person", "product", "place", "start"] as const;
 
-/** The people, things and places the film is made with, from the person's Library: a cast member, a saved set of pictures, or one picture. */
-async function castFrom(deps: McpDeps, raw: unknown, kind: string | null): Promise<Cast> {
+/** The people, things and places the film is made with, from the person's Library: a cast member, a saved set of pictures, or one picture. `was` holds who is in the film already, by the names it knows them by. */
+async function castFrom(deps: McpDeps, raw: unknown, kind: string | null, was: readonly CastItem[] = []): Promise<Cast> {
   if (!Array.isArray(raw)) throw bad("cast must be a list.");
   const out: Cast = { uses: [], starts: [], product: false };
   for (const [i, row] of raw.entries()) {
@@ -123,7 +133,7 @@ async function castFrom(deps: McpDeps, raw: unknown, kind: string | null): Promi
     const avatar = mine(await deps.repository.getAvatar(id)), set = avatar ? null : mine(await deps.repository.getReference(id)), picture = avatar || set ? null : mine(await deps.repository.getAsset(id));
     const found = avatar ?? set ?? (picture?.kind === "image" ? picture : null);
     if (!found) throw notFound(`Nobody and no picture in cast[${i}]`);
-    const name = (str(item.name) ?? found.name ?? "").slice(0, 60).trim();
+    const name = (str(item.name) ?? was.find((row) => row.references.some((use) => use.source.id === id))?.name ?? found.name ?? "").slice(0, 60).trim();
     const source: ReferenceUse["source"] = { type: avatar ? "avatar" : set ? "reference" : "asset", id };
     const start = as === "start" || (!as && planTemplate(kind)?.media.pictures === "start" && !avatar);
     if (start && avatar) throw bad(`cast[${i}] is a person. The picture a film opens on is one picture.`);
@@ -155,10 +165,6 @@ export function briefOf(script: string, seconds: unknown): string {
   return noted;
 }
 
-/** What one request started: the film and every job it has led to so far. Null when nothing was started under it. */
-async function runOf(deps: McpDeps, run: string): Promise<Job[]> {
-  return (await deps.queue.list({ ownerId: deps.ownerId, groupId: run }, { limit: 200 })).items.reverse();
-}
 const jobsOut = (jobs: readonly Job[]): Json => jobs.map((job) => ({ id: job.id, kind: job.kind, status: job.status }));
 
 /**
@@ -176,20 +182,11 @@ function queueFor(queue: JobQueue, run: string): JobQueue {
   });
 }
 
-/** Requests being answered in this process, so a second copy of one waits for the first one's answer instead of racing it. */
-const answering = new Map<string, Promise<Json>>();
-async function once(run: string, work: () => Promise<Json>): Promise<Json> {
-  const going = answering.get(run);
-  if (going) return going;
-  const answer = work().finally(() => answering.delete(run));
-  answering.set(run, answer);
-  return answer;
-}
-
-/** What a request asks, without what only says how it may be answered: its limit, its key and its confirmation. */
-function asked(args: Record<string, unknown>): string {
-  const { maxUsd: _u, maxCredits: _c, idempotencyKey: _k, confirmToken: _t, ...rest } = args;
-  return JSON.stringify(Object.fromEntries(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1))));
+/** Puts a film back as it was before a plan that could not start after all: what was chosen for it, and its shots in their places. */
+async function putBack(deps: McpDeps, film: Project, shots: readonly Shot[]): Promise<void> {
+  const there = new Set((await projectShots(deps.repository, film.id)).map((shot) => shot.id));
+  for (const shot of shots) if (!there.has(shot.id)) await deps.repository.insertShot(shot);
+  await deps.repository.saveProject(film);
 }
 
 function planTool(deps: McpDeps): Tool {
@@ -197,9 +194,9 @@ function planTool(deps: McpDeps): Tool {
   return {
     name: "plan_film",
     description: [
-      "Plan a whole film in Riff's Planner from a script you wrote, or from an idea. Riff keeps a script's words and splits its scenes into shots, each with its picture, camera, length and model; an idea it writes itself. script says how to write one.",
-      "Nothing is filmed yet: read the plan with get_film, change it with edit_plan, then make it with make_film.",
-      `Give ${limit}, the most planning may cost, and an idempotencyKey; the same request with the same key returns the same film. A price above ${limit} starts nothing and is returned.`,
+      "Plan a whole film in Riff's Planner, from a script or from an idea. Write the script yourself where you can, as the script field says: Riff keeps its words, every line word for word, and splits its scenes into shots, each with its camera, length and model. An idea it writes out itself.",
+      "Planning makes no picture and no clip. It answers at once: get_film reads the plan when it is ready, edit_plan changes it for nothing, and make_film makes the film.",
+      `Give ${limit}, the most planning may cost (estimate with kind: plan gives its price), and an idempotencyKey; the same request with the same key returns the same film. Above ${limit} nothing starts, and the answer says which ${limit} it needs.`,
       ...confirmWords(deps, "plan_film", "A plan"),
     ].join(" "),
     inputSchema: {
@@ -207,31 +204,31 @@ function planTool(deps: McpDeps): Tool {
       properties: {
         script: { type: "string", description: SCRIPT_HOW },
         title: { type: "string" },
-        kind: { type: "string", enum: KINDS.map((row) => row.id), description: `The kind of film, which sets how it is shot and sounds: ${KINDS.map(kindSaid).join("; ")}. Left out, the words alone decide.` },
+        kind: { type: "string", enum: KINDS.map((row) => row.id), description: `The kind of film, which sets how it is shot and sounds. The lengths are what each usually runs, not limits. Left out, the words alone decide. ${KINDS.map(kindSaid).join(" ")}` },
         style: { type: "string", description: `How it looks: ${STYLE_PACKS.map((row) => row.id).join(", ")}, or the id of one of the person's own style sets. Left out, it is filmed as live action.` },
         genre: { type: "string", enum: GENRES.map((row) => row.id), description: "Left out, Riff picks the one that fits. action plans a fight as quick runs of camera angles." },
         aspectRatio: { type: "string", enum: [...ASPECT_RATIOS], description: "Left out, the shape its kind is made in, else 16:9." },
         seconds: { type: "number", description: "About how long the film runs, where the script does not say." },
-        ...modelProps(deps),
+        ...modelProps(deps, "Left out, as set in Settings."),
         cast: {
-          type: "array", description: "Who and what the film is made with, from list_assets: cast members, sets of pictures or single pictures. name is what the script calls them. Someone with no picture here is given one later.",
+          type: "array", description: "Who and what the film is made with, from list_assets: people, products and places saved there, or any picture. name is what the script calls them. Their pictures decide how they look. Everyone else gets a picture in the pictures step.",
           items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, as: { type: "string", enum: [...AS], description: "person when left out. start: the picture the film opens on, for photo-to-life." } }, required: ["id"] },
         },
-        track: { type: "string", description: "A sound from the library to cut the film to or to lay under it." },
-        filmId: { type: "string", description: "A film to plan again. What is not given here stays as it is." },
-        replace: { type: "boolean", description: "With filmId: its shots give way to the new plan. Clips already made stay in the library." },
+        track: { type: "string", description: "A sound from the library: the song a music-video is cut to, or music to lay under any other film." },
+        filmId: { type: "string", description: "A film to plan again from this script. Its other choices stay as they are unless given here." },
+        replace: { type: "boolean", description: "Needed when that film has shots: they give way to the new plan. Clips already made stay in the library." },
         ...limitProps(deps),
       },
       required: ["script", limit, "idempotencyKey"],
     },
     async run(args, given) {
-      const deps = filmDeps(given), key = str(args.idempotencyKey) ?? "", run = requestId("plan_film", key, [asked(args)]);
-      const answer = async (jobs: readonly Job[], more: { [key: string]: Json } = {}): Promise<Json> => {
-        const film = await deps.repository.getProject((jobs[0]!.payload as PlanPayload).projectId);
+      const deps = filmDeps(given), { repository, ownerId, settings } = deps;
+      const answer = async (jobs: readonly Job[]): Promise<{ [key: string]: Json }> => {
+        const film = await repository.getProject((jobs[0]!.payload as PlanPayload).projectId);
         if (!film) throw notFound("The film this request planned");
-        return { film: { id: film.id, title: film.title }, jobs: jobsOut(jobs), next: "Riff is writing the plan. Read it with get_film.", ...more };
+        return { film: { id: film.id, title: film.title }, jobs: jobsOut(jobs), next: "Riff is writing the plan. Read it with get_film." };
       };
-      return once(run, () => startGuarded("plan_film", args, deps, async () => {
+      return startGuarded("plan_film", args, deps, { repeated: answer, prepare: async (run) => {
         const words = str(args.script);
         if (!words) throw bad("script is required.");
         const script = briefOf(words, args.seconds);
@@ -241,29 +238,33 @@ function planTool(deps: McpDeps): Tool {
         const genre = str(args.genre) ?? film?.world.genre ?? null;
         if (args.genre !== undefined && !isGenreId(args.genre)) throw bad(`genre must be one of ${GENRES.map((row) => row.id).join(", ")}.`);
         if (args.aspectRatio !== undefined && !isAspectRatio(args.aspectRatio)) throw bad(`aspectRatio must be one of ${ASPECT_RATIOS.join(", ")}.`);
-        const styleAsked = str(args.style), style = styleAsked ? await resolveStylePresetId({ id: styleAsked, repository: deps.repository }) : null;
-        const styleSet = style && !STYLE_PACKS.some((row) => row.id === style) ? await deps.repository.getReference(style) : null;
-        if (styleAsked && (!style || (styleSet && styleSet.ownerId !== deps.ownerId))) throw bad(`style must be one of ${STYLE_PACKS.map((row) => row.id).join(", ")}, or the id of the person's own style set.`);
-        const cast = args.cast === undefined ? null : await castFrom(deps, args.cast, kindId);
+        const styleAsked = str(args.style), style = styleAsked ? await resolveStylePresetId({ id: styleAsked, repository }) : null;
+        const styleSet = style && !STYLE_PACKS.some((row) => row.id === style) ? await repository.getReference(style) : null;
+        if (styleAsked && (!style || (styleSet && styleSet.ownerId !== ownerId))) throw bad(`style must be one of ${STYLE_PACKS.map((row) => row.id).join(", ")}, or the id of the person's own style set.`);
+        const cast = args.cast === undefined ? null : await castFrom(deps, args.cast, kindId, film?.world.memory?.cast);
         const track = args.track === undefined ? null : await ownAsset(deps, args.track, "audio", "track");
         const models = filmModels(deps, args, film?.world.models);
         const template = planTemplate(kindId), had = film ? formatInputs(film.world) : { product: false, track: false };
         const blocked = formatBlocker(template, { product: cast ? cast.product : had.product, track: Boolean(track) || had.track });
         if (blocked) throw toolError(`${blocked} ${template!.label} films need it: give it in ${/product/i.test(blocked) ? "cast, as: product" : "track"}.`);
         if (template?.media.pictures === "start" && !cast?.starts.length) throw toolError(`${template.label} starts from a picture. Give it in cast, as: start.`);
-        const shots = film ? (await deps.repository.listShots(film.id, { limit: 200 })).items : [];
+        const pictured = cast ? cast.uses.length : film?.world.defaults?.references?.length ?? 0;
+        if (template && template.media.pictures !== "start" && template.media.suits.none === undefined && !pictured) throw toolError(`${template.label} is made from pictures. Give them in cast.`);
+        const shots = film ? await projectShots(repository, film.id) : [];
         const made = shots.filter((shot) => shot.latestGenerationId).length;
         if (shots.length && args.replace !== true) throw toolError(`This film has a plan of ${shots.length} ${shots.length === 1 ? "shot" : "shots"}${made ? `, ${made} with a clip` : ""}. Send replace: true to plan it again, or leave filmId out to start a new film.`);
         // A missing key is said before anything of the film is touched.
-        clientForRole({ roles: deps.settings.getFilmRoles(), role: "planner", getKey: (kind) => deps.spend.secrets.getText(kind) });
+        clientForRole({ roles: settings.getFilmRoles(), role: "planner", getKey: (kind) => deps.spend.secrets.getText(kind) });
         const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
-        const { repository, ownerId, settings } = deps;
         return {
-          id: run, quote, large: true, binds: [run], run: { pictures: 0 },
-          async start() {
+          quote, large: true, run: { pictures: 0 },
+          async start(): Promise<Started> {
             const project = film ?? await createEmptyPlannerProject({ ownerId, repository });
+            // Should the plan not be queued after all, a new film goes again and one that was there is as it was.
+            let undo: (() => Promise<unknown>) | null = film ? null : () => repository.deleteProject(project.id);
             try {
               const job = await withToolWork(deps.queue, ownerId, "planner", async () => {
+                if (film) undo = () => putBack(deps, film, shots);
                 if (film && shots.length) {
                   // A plan from other words is another plan: the people and the place the last one made up go with it.
                   const mine = withoutLastPlan(film, { short: script });
@@ -285,16 +286,17 @@ function planTool(deps: McpDeps): Tool {
                   body: { projectId: project.id, short: script, format: kindId, genre, ...(starts.length ? { starts, references: [...(cast?.uses ?? []), ...starts] } : {}), groupId: run },
                 });
               }, project.id);
+              undo = null;
               // The same request was started a moment ago by another process: its film is the answer, not this empty one.
               if (!film && job.payload.projectId !== project.id) await repository.deleteProject(project.id);
-              return (await answer([job])) as { [key: string]: Json };
+              return { jobs: [job], answer: await answer([job]) };
             } catch (error) {
-              if (!film) await repository.deleteProject(project.id).catch(() => undefined);
+              await undo?.().catch(() => undefined);
               throw error;
             }
           },
         };
-      }, async () => { const jobs = await runOf(deps, run); return jobs.length ? answer(jobs, { repeated: true }) : null; }));
+      } });
     },
   };
 }
@@ -309,7 +311,7 @@ function shotAt(shots: readonly Shot[], raw: unknown, arg: string): Shot {
 }
 
 /** Part of a film: some of its shots, or one scene. */
-const scopeProps = { shots: { type: "array", items: { type: "number" }, description: "Shots by their numbers." }, scene: { type: "number", description: "One scene by its number." } } satisfies Record<string, Json>;
+const scopeProps = { shots: { type: "array", items: { type: "number" }, description: "Shots by their numbers." }, scene: { type: "number", description: "One scene by its number, in place of shots." } } satisfies Record<string, Json>;
 
 /** The shots a request names, by number or as one scene; null for the whole film. */
 function scopeOf(film: FilmRead, args: Record<string, unknown>): string[] | null {
@@ -329,8 +331,8 @@ function getTool(deps: McpDeps): Tool {
   return {
     name: "get_film",
     description: [
-      "Read a film in the Planner: its scenes and shots with their words, spoken lines, seconds and model, how far each picture and clip is and why one failed, what Riff says about them, the joined cut, and each step that is left with its price.",
-      "With progress: true, only how far it is, which is what to ask for while something is being made. With scene or shots, only those. With no filmId, the person's films, newest first.",
+      "Read a film in the Planner: its scenes and shots with their words, spoken lines, seconds and model; how far each picture and clip is, its library id (get_asset opens it) and why one failed; what Riff says about them; captions, end card and music; the joined cut and how to open it; and each step that is left with its price.",
+      "With progress: true, only how far it is: ask for that every 15 seconds or so while something is being made. With scene or shots, only those. With no filmId, the person's films, newest first.",
       "The words of a shot are what its clip is made from: what happens, then Riff's directions (Opens with, Motion, Ends with). A shot of a fight lists its camera angles there, each with its seconds in square brackets.",
       maySpend(deps) ? "" : "Changing and making films is for apps the person allowed to start jobs.",
     ].filter(Boolean).join(" "),
@@ -364,6 +366,13 @@ function spokenLines(raw: unknown, arg: string): SpokenLine[] {
   });
 }
 
+const sameLine = (a: SpokenLine, b: SpokenLine) => a.line === b.line && a.who.trim().toLowerCase() === b.who.trim().toLowerCase();
+/** Everyone the film knows by name, whose lines are theirs without quotation marks too. */
+const speakersOf = (film: FilmRead) => ["Narrator", ...(film.project.world.memory?.cast ?? []).map((item) => item.name)];
+
+/** A new shot before anything is said of it, as `addPlannerShot` makes one. */
+const BLANK_SHOT = { prompt: "", durationSec: 4, startFrom: "blank", startImageAssetId: null, cut: "continue", mood: "", lighting: "", framing: "", trimInMs: 0, trimOutMs: null, references: [] } as const;
+
 type Change = { shot: Shot; patch: Record<string, unknown>; picture?: string | null; take?: string; hardCut: boolean };
 
 /** One shot's changes, checked whole before anything is saved. */
@@ -371,13 +380,19 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
   const patch: Record<string, unknown> = {}, spec = (shot.spec ?? {}) as Record<string, unknown>, was = linesOf(shot);
   const words = row.words === undefined ? null : str(row.words);
   if (row.words !== undefined && !words) throw bad(`${at}.words is empty.`);
-  const lines = row.lines === undefined ? null : spokenLines(row.lines, `${at}.lines`);
+  // A line keeps how it was said unless that is given: the line itself where it stands, else the one it takes the place of.
+  const lines = row.lines === undefined ? null : spokenLines(row.lines, `${at}.lines`).map((line, i) => {
+    const old = was.find((old) => old.line === line.line) ?? (was[i]?.who.toLowerCase() === line.who.toLowerCase() ? was[i] : undefined);
+    return line.delivery || !old?.delivery ? line : { ...line, delivery: old.delivery };
+  });
   let next = spec;
   if (words) {
     patch.prompt = words;
-    const said = linesInWords(words, was), stray = lines ? said.find((own) => !lines.some((line) => line.line === own.line)) : undefined;
+    const said = linesInWords(words, was, speakersOf(film)), stray = lines ? said.find((own) => !lines.some((line) => sameLine(line, own))) : undefined;
     if (stray) throw bad(`${at}.words has ${stray.who} say a line that ${at}.lines leaves out. Give it in both, or in neither.`);
-    if (lines ?? said.length) next = { ...next, sound: { ...(shot.spec?.sound ?? {}), dialogue: lines ?? said } };
+    // The lines in new words are all that is said. Words with none leave what is said as it was.
+    const dialogue = lines ?? (said.length ? said : was);
+    if (dialogue.length || was.length) next = { ...next, sound: { ...(shot.spec?.sound ?? {}), dialogue } };
   } else if (lines) {
     const told = wordsWithLines(shot.prompt, was, lines);
     if (told === null) throw toolError(`Shot ${shot.index + 1} says that line inside a sentence of its words. Give words as well, with the sentence rewritten.`);
@@ -399,6 +414,7 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
     patch.cut = row.cut;
   }
   const out: Change = { shot, patch: checkShotPatch(patch), hardCut: row.cut === "hard" };
+  validateShot({ ...shot, ...out.patch } as Shot);
   if (row.picture !== undefined) {
     out.picture = row.picture === null ? null : (await ownAsset(deps, row.picture, "image", `${at}.picture`)).id;
     if (out.picture && shot.index > 0 && (row.cut ?? shot.cut) === "continue") throw toolError(`Shot ${shot.index + 1} carries on from the shot before it. Send cut: hard with its picture to start it from the picture instead.`);
@@ -417,10 +433,10 @@ function editTool(deps: McpDeps): Tool {
   return {
     name: "edit_plan",
     description: [
-      "Change a film's plan. It costs nothing and makes nothing: a shot's words, lines, seconds, model or cut, shots added or taken out, and the film's own quality, models, captions, end card and music. A clip already made stays as it was made until the shot is made again.",
-      "Shots go by their numbers in get_film, as they are before this change. lines is everything said in the shot: a line left out is no longer said. Leave words alone to change only what is said.",
-      "take and picture choose another version of a shot that get_film lists under others, or a picture from the library for it to start from.",
-      "The answer is each changed shot as it is now, with what Riff says about its length and model, and the new prices.",
+      "Change a film's plan, for nothing: what a shot says and shows, its length, model or cut, shots added or taken out, and the film's own quality, models, captions, end card and music. Nothing is made: a clip that is there stays as it is until its shot is made again. All of the changes are saved, or none where one of them is wrong.",
+      "Name shots by their numbers in get_film. After shots are added or taken out the rest are numbered again, so read the film again before the next change.",
+      "Give lines alone to change what is said, and words alone to change what happens. words takes the place of all of the shot's words, Riff's directions in them included, so keep the parts that still hold; lines written in them are then all that is said, and with none what is said stays.",
+      "While something of the film is being made its shots and models stay as they are; its title, captions, end card and music can change. The answer has each changed shot as it is now, with what Riff says about its length and model, and the new prices.",
     ].join(" "),
     inputSchema: {
       type: "object",
@@ -431,18 +447,20 @@ function editTool(deps: McpDeps): Tool {
           items: {
             type: "object",
             properties: {
-              shot: { type: "number" }, words: { type: "string" }, lines: linesSchema, seconds: { type: "number" }, model: { type: "string", description: "A clip model by name for this shot alone, or film to follow the film's." },
-              cut: { type: "string", enum: ["hard", "continue"], description: "continue starts it on the last frame of the shot before." }, take: { type: "string" }, picture: { type: "string" }, remove: { type: "boolean" },
+              shot: { type: "number" }, words: { type: "string" }, lines: linesSchema, seconds: { type: "number", description: "Stays as it is when the lines change, unless given." },
+              model: { type: "string", description: 'A clip model by name for this shot alone, or "film" to follow the film\'s.' }, cut: { type: "string", enum: ["hard", "continue"], description: "How it starts: continue, on the last frame of the shot before." },
+              take: { type: "string", description: "The jobId of another clip of this shot, listed under others in get_film, to use in place of the one it has." },
+              picture: { type: "string", description: "The id of another picture of this shot, or of one from the library, for its clip to start from." }, remove: { type: "boolean" },
             },
             required: ["shot"],
           },
         },
         add: { type: "array", items: { type: "object", properties: { after: { type: "number", description: "The number of the shot it follows; 0 puts it first." }, words: { type: "string" }, lines: linesSchema, seconds: { type: "number" }, cut: { type: "string", enum: ["hard", "continue"] } }, required: ["after", "words"] } },
         title: { type: "string" },
-        ...modelProps(deps),
+        ...modelProps(deps, "Left out, they stay as they are."),
         captions: { type: "boolean", description: "Whether spoken lines show on the cut." },
         endCard: { type: "string", description: "The line the cut ends on; empty for none." },
-        music: { type: "string", description: "A sound from the library to lay under the cut, make for a bed Riff makes (priced as its own step), or none." },
+        music: { type: "string", description: 'A sound from the library to lay under the cut, "make" for a bed Riff makes to suit the film (priced as its own step), or "none".' },
       },
       required: ["filmId"],
     },
@@ -452,6 +470,8 @@ function editTool(deps: McpDeps): Tool {
       const { ownerId, repository, settings } = deps;
       const film = await openFilm(deps, await ownFilm(deps, args.filmId)), projectId = film.project.id;
       if (film.jobs.some((job) => job.kind === "plan" && !(job.payload as PlanPayload).mode && (job.status === "queued" || job.status === "running"))) throw toolError("This film is being planned. Read it with get_film when that is done, then change it.");
+      // What a step makes next starts by itself, from the shots and models as they are then: a shot put in now would be made unasked, at a price nobody was shown.
+      if ([args.shots, args.add, args.quality, args.model, args.pictureModel].some((given) => given !== undefined) && filmBusy(film)) throw toolError("Riff is still making something for this film, from its shots and models as they are. Wait until it is done, or stop it with cancel_job, then change them. Title, captions, end card and music can change now.");
       // Everything is checked before anything is saved, so a mistake in one shot never leaves the plan half changed.
       const rows = args.shots === undefined ? [] : args.shots, extra = args.add === undefined ? [] : args.add;
       if (!Array.isArray(rows) || !Array.isArray(extra)) throw bad("shots and add must be lists.");
@@ -466,16 +486,23 @@ function editTool(deps: McpDeps): Tool {
         const row = record(raw), words = str(row.words), after = row.after;
         if (!words) throw bad(`add[${i}].words is required.`);
         if (typeof after !== "number" || !Number.isInteger(after) || after < 0 || after > film.shots.length) throw bad(`add[${i}].after must be 0 to ${film.shots.length}.`);
-        const said = linesInWords(words, []), lines = row.lines === undefined ? said : spokenLines(row.lines, `add[${i}].lines`);
-        return { after, words, patch: checkShotPatch({ cut: row.cut ?? "hard", ...(row.seconds !== undefined ? { durationSec: row.seconds } : {}) }), lines };
+        const said = linesInWords(words, [], speakersOf(film)), lines = row.lines === undefined ? said : spokenLines(row.lines, `add[${i}].lines`);
+        const stray = said.find((own) => !lines.some((line) => sameLine(line, own)));
+        if (stray) throw bad(`add[${i}].words has ${stray.who} say a line that add[${i}].lines leaves out. Give it in both, or in neither.`);
+        const patch = checkShotPatch({ cut: row.cut ?? "hard", ...(row.seconds !== undefined ? { durationSec: row.seconds } : {}) });
+        validateShot({ ...BLANK_SHOT, prompt: words, ...patch } as Shot);
+        return { after, words, patch, lines };
       });
-      const models = filmModels(deps, args, film.project.world.models);
+      const models = filmModels(deps, args, film.project.world.models), before = film.project.world.models;
+      const modelsGone = models === undefined ? [] : [...(stillOffered(deps, "videoPreview", before?.clips) || args.model !== undefined || args.quality !== undefined ? [] : ["clips"]), ...(stillOffered(deps, "image", before?.pictures) || args.pictureModel !== undefined || args.quality !== undefined ? [] : ["pictures"])];
       const music = args.music === undefined ? undefined : str(args.music)?.toLowerCase() === "make" ? "make" : ["none", undefined].includes(str(args.music)?.toLowerCase()) ? null : (await ownAsset(deps, args.music, "audio", "music")).id;
       if (args.captions !== undefined && typeof args.captions !== "boolean") throw bad("captions must be true or false.");
       if (args.endCard !== undefined && typeof args.endCard !== "string") throw bad("endCard must be the words of the card, or empty for none.");
       const soundAsked = music !== undefined || args.captions !== undefined || args.endCard !== undefined;
+      // Music deleted from the library since would stop every other change to the film's sound. It is silent already, so it goes.
+      const musicGone = film.sound.musicGone === true && soundAsked && music === undefined;
       const sound = {
-        ...(film.project.world.sound ?? {}), ...(args.captions !== undefined ? { captions: args.captions } : {}), ...(args.endCard !== undefined ? { endCard: args.endCard } : {}),
+        ...(film.project.world.sound ?? {}), ...(musicGone ? { music: null } : {}), ...(args.captions !== undefined ? { captions: args.captions } : {}), ...(args.endCard !== undefined ? { endCard: args.endCard } : {}),
         ...(music === undefined ? {} : music === "make" ? { music: null, makeMusic: true } : { music: music ? { assetId: music } : null, makeMusic: false }),
       };
       const card = typeof args.endCard === "string" ? args.endCard.replace(/\s+/g, " ").trim() : "", kept = parseSound(sound)?.endCard ?? "";
@@ -510,10 +537,18 @@ function editTool(deps: McpDeps): Tool {
 
       const now = await openFilm(deps, await ownFilm(deps, projectId));
       const again = now.shots.filter((shot) => stale.some((row) => row.id === shot.id));
+      // A shot that carries on starts on the last frame of the one before it, which is another shot now.
+      const shotBefore = (list: readonly Shot[], id: string) => list[list.findIndex((shot) => shot.id === id) - 1]?.id;
+      const loose = now.shots.filter((shot) => shot.index > 0 && shot.cut === "continue" && film.shots.some((row) => row.id === shot.id && row.cut === "continue") && shotBefore(film.shots, shot.id) !== shotBefore(now.shots, shot.id));
       return plain({
         film: { id: projectId, title: now.project.title, shots: now.shots.length, seconds: now.shots.reduce((sum, shot) => sum + shot.durationSec, 0) },
         changed: now.shots.filter((shot) => touched.has(shot.id)).map((shot) => shotOut(deps, now, shot, { words: true })),
-        note: again.length ? `${shotsSaid(again)} ${again.length === 1 ? "has a clip" : "have clips"} from before this change. Make ${again.length === 1 ? "it" : "them"} again with make_film: step clips, shots [${again.map((shot) => shot.index + 1).join(", ")}] and again: true.` : undefined,
+        note: [
+          musicGone ? "The music this film had is not in the library any more, so its cut has none now." : "",
+          ...modelsGone.map((what) => `The model this film's ${what} were made on is not offered any more, so they follow Settings now.`),
+          again.length ? `${shotsSaid(again)} ${again.length === 1 ? "has a clip" : "have clips"} from before this change. Make ${again.length === 1 ? "it" : "them"} again with make_film: step clips, shots [${again.map((shot) => shot.index + 1).join(", ")}] and again: true.` : "",
+          loose.length ? `${shotsSaid(loose)} carried on from a shot that is not before ${loose.length === 1 ? "it" : "them"} now. Send cut: hard to start ${loose.length === 1 ? "it" : "them"} afresh.` : "",
+        ].filter(Boolean).join(" ") || undefined,
         steps: await stepsOut(deps, now),
       });
     },
@@ -523,12 +558,12 @@ function editTool(deps: McpDeps): Tool {
 /* make_film */
 
 const STEP_SAYS: Record<FilmStep, string> = {
-  pictures: "pictures makes the picture each shot starts from, with one of everyone who has none first, so people and places stay the same",
-  clips: "clips makes the draft clips",
-  sounds: "sounds makes ambience and effects for clips with none of their own",
-  music: "music makes the bed edit_plan asked for",
-  cut: "cut joins the clips, with their voices, sound, captions and end card, and is free",
-  hd: "hd makes the joined cut's clips again in HD and joins them",
+  pictures: "pictures: the picture each shot starts from; people with none of their own get one first, so they look the same in every shot",
+  clips: "clips: the draft clips, their lines spoken in them",
+  sounds: "sounds: ambience and effects for clips with none of their own",
+  music: "music: the bed edit_plan asked for",
+  cut: "cut: joins the clips, with their sound, captions and end card; free",
+  hd: "hd: makes each clip of that cut once more in HD, as a new take, and joins them; asked for later, only what changed",
 };
 
 function makeTool(deps: McpDeps): Tool {
@@ -536,25 +571,24 @@ function makeTool(deps: McpDeps): Tool {
   return {
     name: "make_film",
     description: [
-      `Make a planned film, one step at a time: ${FILM_STEPS.map((step) => STEP_SAYS[step]).join("; ")}.`,
-      "Go in that order, and show the person what each step made before the next, above all the cut before hd: asking for hd says yes to that cut. get_film lists the steps that are left with their prices.",
-      "It makes what is missing for the whole film, or only for shots (their numbers) or one scene. again: true makes them once more: a new clip takes the old one's place, and a new picture is listed beside the one in use.",
-      "A shot that carries on from the one before waits for it by itself. Follow the step with get_film, progress: true.",
-      `Give ${limit}, the most the whole step may cost with its checks, and an idempotencyKey; the same request with the same key returns the same work and is never made or paid for twice. A step that may cost more than ${limit}, or has no listed price, starts nothing and the price is returned. A picture its check finds a fault in is made once more, so pictures may cost up to twice their price.`,
+      `Make a planned film, one step at a time. ${FILM_STEPS.map((step) => STEP_SAYS[step]).join(". ")}.`,
+      "Go in that order, and show the person what each step made before the next, above all the cut before hd: asking for hd says yes to that cut. A step makes what is missing for the whole film; pictures, clips and hd also take shots (their numbers) or one scene. again: true makes it once more: a new clip takes the old one's place, and a new picture waits beside the old one until edit_plan puts it in. A shot that carries on from the one before waits for it by itself. It answers at once: follow it with get_film, progress: true.",
+      `Give ${limit}, the most the step may cost, and an idempotencyKey. get_film gives each step's price with its checks, and upTo where part of it may have to be made once more: give upTo where there is one. Above ${limit}, or with no listed price, nothing starts and the answer says which ${limit} it needs. The same request sent again with the same key is the same work, never made or paid for twice.`,
       ...confirmWords(deps, "make_film", "A step"),
     ].join(" "),
     inputSchema: {
       type: "object",
-      properties: { filmId: { type: "string" }, step: { type: "string", enum: [...FILM_STEPS] }, ...scopeProps, again: { type: "boolean" }, ...limitProps(deps) },
+      properties: { filmId: { type: "string" }, step: { type: "string", enum: [...FILM_STEPS] }, ...scopeProps, again: { type: "boolean", description: "For pictures and clips that are there already." }, ...limitProps(deps) },
       required: ["filmId", "step", limit, "idempotencyKey"],
     },
     async run(args, given) {
-      const deps = filmDeps(given), key = str(args.idempotencyKey) ?? "", run = requestId("make_film", key, [asked(args)]);
+      const deps = filmDeps(given);
       const answer = (projectId: string, step: FilmStep, jobs: readonly Job[], more: { [key: string]: Json } = {}): { [key: string]: Json } => ({ film: { id: projectId }, step, jobs: jobsOut(jobs), ...more });
-      return once(run, () => startGuarded("make_film", args, deps, async () => {
+      return startGuarded("make_film", args, deps, { repeated: (jobs) => answer(str(args.filmId) ?? "", args.step as FilmStep, jobs), prepare: async (run) => {
         const step = args.step;
         if (!isFilmStep(step)) throw bad(`step must be one of ${FILM_STEPS.join(", ")}.`);
         const film = await openFilm(deps, await ownFilm(deps, args.filmId)), shotIds = scopeOf(film, args);
+        if (shotIds && (step === "sounds" || step === "music" || step === "cut")) throw bad(`${step} is for the whole film: leave out shots and scene.`);
         const plan = planFilmStep(film, { step, shotIds, again: args.again === true }, deps.settings.getQa());
         if (plan.waits) throw toolError(plan.waits);
         // Joining the same clips again gives back the cut there is: free, and right after a change to its captions or music.
@@ -563,19 +597,19 @@ function makeTool(deps: McpDeps): Tool {
         // HD and the cut are known by the cut and the clips they are made from, so asked for twice they are the same work already.
         const queue = step === "cut" || step === "hd" ? deps.queue : queueFor(deps.queue, run);
         return {
-          id: run, quote, large: true, times: plan.times, binds: [run, ...plan.shots.map((shot) => shot.id)], run: { pictures: step === "pictures" ? plan.shots.length : 0 },
-          async start() {
+          quote, large: true, times: plan.times, binds: plan.shots.map((shot) => shot.id), run: { pictures: step === "pictures" ? plan.quotes.reduce((sum, query) => sum + query.count, 0) : 0 },
+          async start(): Promise<Started> {
             let started: readonly Job[] = [], note = plan.note;
             try { started = await withToolWork(deps.queue, deps.ownerId, "planner", () => startFilmStep({ ...env, queue }, film, plan, run), projectId); } catch (error) {
               // What was queued before something went wrong is being made, and is paid for: the app is told of it, and why the rest is not.
               if (!(await runOf(deps, run)).length) throw error;
               note = `Some of this started and the rest did not: ${said(error)}`;
             }
-            const jobs = await runOf(deps, run);
-            return answer(projectId, step, [...jobs, ...started.filter((job) => !jobs.some((row) => row.id === job.id))], plain({ shots: step === "cut" || !plan.shots.length ? undefined : plan.shots.map((shot) => shot.index + 1), note: note ?? undefined }) as { [key: string]: Json });
+            const own = await runOf(deps, run), jobs = [...own, ...started.filter((job) => !own.some((row) => row.id === job.id))];
+            return { jobs, answer: answer(projectId, step, jobs, plain({ shots: step === "cut" || !plan.shots.length ? undefined : plan.shots.map((shot) => shot.index + 1), note: note ?? undefined }) as { [key: string]: Json }) };
           },
         };
-      }, async () => { const jobs = await runOf(deps, run); return jobs.length && isFilmStep(args.step) ? answer(str(args.filmId) ?? "", args.step, jobs, { repeated: true }) : null; }));
+      } });
     },
   };
 }

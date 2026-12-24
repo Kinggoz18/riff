@@ -89,19 +89,22 @@ describe("MCP server", () => {
 
     s.settings.set("mcpSpend", true);
     expect(await names()).toEqual(["list_assets", "get_asset", "estimate", "job_status", "create_job", "edit_clip", "recast_video", "remove_background", "improve_take", "reshoot", "cancel_job"]);
-    for (const bad of [{ prompt: "x", maxUsd: 1, idempotencyKey: "k" }, { kind: "video", prompt: "x", idempotencyKey: "k" }, { kind: "video", prompt: "x", maxUsd: 1 }, { kind: "video", prompt: "x", maxUsd: 0, idempotencyKey: "k" }]) {
+    for (const bad of [{ prompt: "x", maxUsd: 1, idempotencyKey: "k" }, { kind: "video", prompt: "x", idempotencyKey: "k" }, { kind: "video", prompt: "x", maxUsd: 1 }, { kind: "video", prompt: "x", maxUsd: -1, idempotencyKey: "k" }]) {
       expect((await handle(call(3, "create_job", bad)))!.error?.code).toBe(-32602);
     }
     const tooMuch = text(await handle(call(4, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 0.1, idempotencyKey: "k2" })));
     expect(tooMuch.refused).toMatch(/above maxUsd/);
     // The price of the draft it makes (480p), as Create shows it, not of the largest clip the model can make.
     expect(tooMuch.estimate.lines[0]).toMatchObject({ label: "Draft", microUsd: 200000 });
+    // The limit it needs comes back under the argument's own name, and is enough.
+    expect(text(await handle(call(4, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 0, idempotencyKey: "k2" }))).maxUsd).toBe(tooMuch.maxUsd);
+    expect(text(await handle(call(4, "estimate", { kind: "video", durationSec: 4 }))).maxUsd).toBe(tooMuch.maxUsd);
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(0);
 
     const made = text(await handle(call(5, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 1, idempotencyKey: "k3" })));
     expect(made.job).toMatchObject({ kind: "video", status: "queued" });
     const again = text(await handle(call(6, "create_job", { kind: "video", prompt: "a boat", durationSec: 4, maxUsd: 1, idempotencyKey: "k3" })));
-    expect(again.job.id).toBe(made.job.id);
+    expect(again).toEqual({ job: made.job, repeated: true });
     expect((await s.jobQueue.list({ ownerId: "local" })).items).toHaveLength(1);
 
     expect(text(await handle(call(7, "cancel_job", { id: made.job.id }))).ok).toBe(true);
@@ -414,7 +417,7 @@ describe("MCP server, prices and limits that hold in the online service", () => 
   /** A key with a daily limit of 50 credits, and a two-second clip that costs 20 to edit. */
   async function limited(wrap?: (queue: JobQueue) => JobQueue) {
     const { s, dataDir } = setup(), clock = new ManualClock(), access = new MemoryMcpAccess(clock);
-    writeRatesCache(dataDir, { "kwaivgi/kling-o1": { model: "kwaivgi/kling-o1", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } }, "bytedance/seedream-4.5": { model: "bytedance/seedream-4.5", unit: "image", microUsd: 40_000, tariffs: { usd_per_image: "0.04" } } });
+    writeRatesCache(dataDir, { "kwaivgi/kling-o1": { model: "kwaivgi/kling-o1", unit: "second", microUsd: 100_000, tariffs: { usd_per_second: "0.1" } }, "bytedance/seedream-4.5": { model: "bytedance/seedream-4.5", unit: "image", microUsd: 20_000, tariffs: { usd_per_image: "0.02" } } });
     const made = await access.createKey("local", { name: "Agent", scopes: ["riff.read", "riff.spend"], dailyCapMicroUsd: 500_000 }), caller = (await access.authenticate(made.secret, "https://mcp.example.test/mcp"))!;
     const handle = createMcpHandler({
       ownerId: "local", dataDir, repository: s.repository, queue: wrap?.(s.jobQueue) ?? s.jobQueue, settings: s.settings, deployment: ONLINE, canSpend: () => true,
@@ -431,7 +434,7 @@ describe("MCP server, prices and limits that hold in the online service", () => 
     expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("1:1")).job.kind).toBe("edit");
     const third = text(await edit("16:9"));
     expect(third.refused).toMatch(/daily limit/); expect(third.spentToday).toEqual({ credits: 40 });
-    // A small picture under that key does not make room for a clip under it.
+    // A small picture under that key does not make room for a clip under it. It is counted twice over: one that shows a fault is made once more.
     const make = (args: Record<string, unknown>) => handle(call(2, "create_job", { prompt: "a boat", maxCredits: 100, idempotencyKey: "one-key", ...args }));
     expect(text(await make({ kind: "image" })).job.kind).toBe("image"); expect(text(await make({ kind: "video", durationSec: 4 })).refused).toMatch(/daily limit/);
     // Under that key the same words are the same picture, and other words are another, which counts too.
@@ -441,14 +444,54 @@ describe("MCP server, prices and limits that hold in the online service", () => 
     s.db.close();
   });
 
-  it("keeps the room of a request that started when a repeat of it fails", async () => {
+  it("gives a request's room back when its job does not start, and keeps the room of one that did", async () => {
     let full = false;
     const { s, edit } = await limited((queue) => new Proxy(queue, { get: (target, prop) => (prop === "enqueue" ? async (input: never) => { if (full) throw conflict("3 edits are already working.", "Wait for one to finish."); return target.enqueue(input); } : Reflect.get(target, prop, target)) }));
-    expect(text(await edit("9:16")).job.kind).toBe("edit"); expect(text(await edit("1:1")).job.kind).toBe("edit");
+    expect(text(await edit("9:16")).job.kind).toBe("edit");
     full = true;
-    expect((await edit("9:16"))!.result).toMatchObject({ isError: true });
+    expect((await edit("1:1"))!.result).toMatchObject({ isError: true });
+    // The same request again is the job it started, whatever stops new ones now.
+    expect(text(await edit("9:16"))).toMatchObject({ job: { kind: "edit" }, repeated: true });
     full = false;
+    expect(text(await edit("1:1")).job.kind).toBe("edit");
     expect(text(await edit("16:9"))).toMatchObject({ refused: expect.stringMatching(/daily limit/), spentToday: { credits: 40 } });
+    s.db.close();
+  });
+
+  it("gives a request that failed or was stopped back as it ended, and starts nothing in its place", async () => {
+    const { s, handle } = await limited(), list = async () => (await s.jobQueue.list({ ownerId: "local" })).items;
+    const still = (idempotencyKey: string) => handle(call(1, "create_job", { kind: "image", prompt: "a boat", maxCredits: 100, idempotencyKey })), edit = (idempotencyKey: string) => handle(call(1, "edit_clip", { op: "reframe", assetId: "clip", aspectRatio: "9:16", maxCredits: 100, idempotencyKey }));
+    for (const send of [still, edit]) {
+      const first = text(await send("a")), before = (await list()).length;
+      const claimed = (await s.jobQueue.claim({ kinds: [first.job.kind] }))!;
+      await s.jobQueue.fail(claimed.id, claimed.claimToken, { code: "provider", message: "It failed.", hint: "Try again." } as never);
+      expect(text(await send("a"))).toEqual({ job: { ...first.job, status: "failed" }, repeated: true }); expect(await list()).toHaveLength(before);
+      // Asked for afresh, it is made again.
+      expect(text(await send("b")).job).toMatchObject({ status: "queued" }); expect(await list()).toHaveLength(before + 1);
+    }
+    s.db.close();
+  });
+
+  it("counts nothing toward the daily limit for something made before, which is given back as it is", async () => {
+    const { s, handle } = await limited(), edit = (aspectRatio: string, idempotencyKey: string) => handle(call(1, "edit_clip", { op: "reframe", assetId: "clip", aspectRatio, maxCredits: 100, idempotencyKey }));
+    const first = text(await edit("9:16", "a")).job.id;
+    for (const key of ["b", "c", "d"]) expect(text(await edit("9:16", key)).job.id).toBe(first);
+    // Fifty credits a day hold two of these at twenty.
+    expect(text(await edit("1:1", "e")).job.kind).toBe("edit"); expect(text(await edit("16:9", "f"))).toMatchObject({ refused: expect.stringMatching(/daily limit/), spentToday: { credits: 40 } });
+    s.db.close();
+  });
+
+  it("prices a picture with its check and one remake, and a clip with the takes Settings may add", async () => {
+    const { s, handle } = await limited(), limit = async (args: Record<string, unknown>) => text(await handle(call(1, "estimate", args)));
+    type Line = { label: string; later?: boolean; price: { credits: number } | null };
+    const once = (quote: { lines: Line[] }) => quote.lines.filter((line) => !line.later).reduce((sum, line) => sum + (line.price?.credits ?? 0), 0), labels = (quote: { lines: Line[] }) => quote.lines.map((line) => line.label);
+    const still = await limit({ kind: "image" });
+    expect(labels(still)).toEqual(expect.arrayContaining(["Still", "Checking the pictures"])); expect(still.maxCredits).toBeCloseTo(2 * once(still), 1);
+    // What it says is enough is enough, and a little less is not.
+    const make = (maxCredits: number) => handle(call(2, "create_job", { kind: "image", prompt: "a boat", maxCredits, idempotencyKey: "one" }));
+    expect(text(await make(still.maxCredits - 0.01))).toMatchObject({ refused: expect.stringMatching(/may cost more than maxCredits/), maxCredits: still.maxCredits }); expect(text(await make(still.maxCredits)).job.kind).toBe("image");
+    s.settings.set("qa", { ...s.settings.getQa(), pictureCheck: false });
+    const plain = await limit({ kind: "image" }); expect(labels(plain)).not.toContain("Checking the pictures"); expect(plain.maxCredits).toBeCloseTo(once(plain), 1);
     s.db.close();
   });
 

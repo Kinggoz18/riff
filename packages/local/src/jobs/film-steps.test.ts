@@ -4,7 +4,7 @@ import type { FilmRead } from "./film-read.js";
 import { filmBusy, filmScenes, shotsSaid } from "./film-steps.js";
 
 const shot = (index: number, setting?: string): Shot => ({ id: `sht_${index + 1}`, index, prompt: "x", spec: setting ? { setting } : {} }) as unknown as Shot;
-const film = (jobs: Array<Record<string, unknown>>) => ({ jobs }) as unknown as Pick<FilmRead, "jobs">;
+const film = (jobs: Array<Record<string, unknown>>) => ({ jobs: jobs.map((job) => ({ payload: {}, result: null, createdAt: "2027-01-01T11:00:00.000Z", ...job })) }) as unknown as Pick<FilmRead, "jobs">;
 
 describe("a film's scenes", () => {
   it("are its writer's, with the shots made from each, where it was planned from a script", () => {
@@ -30,6 +30,21 @@ describe("a film that is being made", () => {
     // Nothing follows a plan, a cut or something stopped, so the next step can be asked for at once.
     for (const [kind, status] of [["plan", "succeeded"], ["stitch", "succeeded"], ["video", "cancelled"]]) expect(filmBusy(film([{ kind, status, finishedAt: ago(500) }]), now), kind).toBe(false);
     expect(filmBusy(film([{ kind: "video", status: "succeeded", finishedAt: ago(9_000), qa: { status: "running" } }]), now)).toBe(true);
+  });
+
+  it("stays so for longer after a job that starts another, until that one is there", () => {
+    const ended = { status: "succeeded", finishedAt: ago(9_000) }, run = (...shots: Array<Record<string, unknown>>) => ({ shotId: "sht_1", hdRun: { cutId: "cut", shots: [{ shotId: "sht_1" }, ...shots] } });
+    const leads = [
+      { kind: "video", payload: { thenShotId: "sht_2" } }, { kind: "video", payload: run({ shotId: "sht_2" }) }, { kind: "video", payload: run({ shotId: "sht_2", kept: "ast" }) },
+      { kind: "image", payload: { castSheet: { castId: "c", then: "pictures" } } }, { kind: "image", payload: { placeLead: { projectId: "p" } } }, { kind: "image", result: { check: { faults: [{ id: "hands" }] } } }, { kind: "edit", payload: { planner: { use: "lipsync" } } },
+    ];
+    for (const job of leads) {
+      expect(filmBusy(film([{ ...job, ...ended }]), now), JSON.stringify(job)).toBe(true);
+      expect(filmBusy(film([{ ...job, ...ended }, { kind: "video", status: "succeeded", createdAt: ago(8_000), finishedAt: ago(4_000) }]), now), JSON.stringify(job)).toBe(false);
+      expect(filmBusy(film([{ ...job, ...ended, finishedAt: ago(60_000) }]), now)).toBe(false);
+    }
+    // The last clip of a run for some of the shots, a picture made again and a plain clip lead to nothing.
+    for (const job of [{ kind: "video", payload: run({ shotId: "sht_2", left: true }) }, { kind: "image", payload: { replaces: "ast" }, result: { check: { faults: [{ id: "hands" }] } } }, { kind: "video" }]) expect(filmBusy(film([{ ...job, ...ended }]), now), JSON.stringify(job)).toBe(false);
   });
 
   it("names its shots as a person would", () => {

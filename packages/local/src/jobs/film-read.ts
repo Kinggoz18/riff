@@ -1,4 +1,4 @@
-import { DEFAULT_SOUND, defaultProviderFor, effectiveTalking, endPicturesDue, filmKey, modelSpeech, parseRolePick, plannerProjectOf, type Job, type ModelRole, type Project, type Shot, type UsageMeter } from "@riff/core";
+import { DEFAULT_SOUND, defaultProviderFor, effectiveTalking, endPicturesDue, filmKey, filmPictureModel, modelSpeech, parseRolePick, plannerProjectOf, type Job, type ModelRole, type Project, type Shot, type UsageMeter } from "@riff/core";
 import type { Ledger } from "../ledger/reservations.js";
 import type { QaStore } from "../qa/store.js";
 import { attachQa } from "../qa/view.js";
@@ -84,10 +84,11 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
   const musicBed = await musicStatus(status);
   const lipSync = await lipSyncStatus(status);
   const endPictures = project.world.endPictures !== false;
+  const music = project.world.sound?.music ?? null, track = music ? await repository.getAsset(music.assetId) : null;
   const sound = {
     ...projectSound(project.world), talking: effectiveTalking(project.world.sound ?? DEFAULT_SOUND, speechNow), inputs: formatInputs(project.world),
     voiceLines: voice.lines, voicesMissing: voice.missing.length, voiceCharacters: voice.missing.reduce((sum, line) => sum + line.text.length, 0), voiceWords: voice.words, voiceDefaults: voice.defaults,
-    makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"),
+    ...(music && track?.ownerId !== ownerId ? { /** The sound chosen as its music was deleted from the library. */ musicGone: true } : {}), makeMusic: project.world.sound?.makeMusic === true, musicDue: musicBed.due, musicSeconds: musicBed.seconds, canMusic: roleConnected("music"),
     voices: await readSpeechVoices({ settings, secrets }), canSpeak: roleConnected("speech"), canLipSync: roleConnected("lipSync"), lipSyncMissing: lipSync.missing.length, lipSyncSynced: lipSync.synced,
     effectsMissing: effects.missing.length, effectsSeconds: effects.seconds, canEffects: roleConnected("sfx"), talkingChoice: project.world.sound?.talking ?? "voice", modelSpeaks: speechNow === "native", endPictures,
     endPicturesDue: endPictures && await draftTakesLastFrame({ settings, secrets, model: draftModelOf(shots) }) ? endPicturesDue(shots, { framesOnly: await framesOnlyShots({ settings, secrets }, shots, project.world), lastFrames: lastAssetId }).map((shot) => shot.id) : [],
@@ -98,6 +99,8 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
     modelRoles, caps, sequenceMs, canPlan, canImage: roleConnected("image"), canRender: roleConnected("videoPreview"), canHd: roleConnected("videoFinal"), canScore: roleConnected("qaVision"),
     budget: { ...settings.getBudget(), projectCallsUsed: await env.ledger.openCount({ projectId: project.id, kind: "call" }) },
     spent: await usageForJobs({ ownerId, usage: env.usage, jobIds: listed.map((job) => job.id) }), lastAssetId,
+    /** The model this film's edited pictures are made on, where one was chosen for the film. */
+    pictureEditModel: filmPictureModel(project.world, "imageEdit", settings.getOfferedRoster()),
     film: { gate: project.world.approveFilm === true, approved: project.world.filmApproved === filmKey(shots) },
   };
 }

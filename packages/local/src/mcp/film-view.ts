@@ -1,6 +1,6 @@
-import { filmCut, filmLength, filmLengthLine, isLocalFix, JOIN_JUMP_LIMIT, lengthProblem, modelLabel, parseRolePick, planTemplate, readScript, STYLE_PACKS, type EditPayload, type ImagePayload, type Job, type PlanJobResult, type PlanPayload, type ReferenceUse, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
+import { filmLength, filmLengthLine, isLocalFix, JOIN_JUMP_LIMIT, lengthProblem, modelLabel, parseRolePick, planTemplate, readScript, STYLE_PACKS, type EditPayload, type ImagePayload, type Job, type PlanJobResult, type PlanPayload, type ReferenceUse, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
 import type { FilmRead } from "../jobs/film-read.js";
-import { FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep, type FilmStepPlan } from "../jobs/film-steps.js";
+import { cutNow, FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep, type FilmStepPlan } from "../jobs/film-steps.js";
 import { linesOf } from "../jobs/shot-lines.js";
 import { needsShotPicture, takesPicture } from "../jobs/shot-pictures.js";
 import { deploymentOf, mediaOut, onceThrough, plain, priceOut, quoteEnv, type Json, type McpDeps, type Quote } from "./tool.js";
@@ -144,15 +144,15 @@ function workingOut(film: FilmRead): Json {
 /** The joined film: the cut of the clips the shots use now, or, once one changed, the last one with what changed since. */
 async function cutOut(deps: McpDeps, film: FilmRead): Promise<Json | undefined> {
   const stitches = film.jobs.filter((job) => job.kind === "stitch" && (payloadOf<StitchPayload>(job).shotIds?.length ?? 0) === film.shots.length);
-  const now = filmCut(film.shots, film.jobs), shown = now.current ?? stitches.find((job) => job.status === "succeeded"), last = stitches[0];
+  const now = cutNow(film), shown = now.current ?? stitches.find((job) => job.status === "succeeded"), last = stitches[0];
   const asset = shown ? await deps.repository.getAsset(resultOf(shown).assetId ?? "") : null;
   const attempt = last && last !== shown && (isWorking(last) || last.status === "failed") ? { newCut: { state: stateOf(last), hd: payloadOf<StitchPayload>(last).quality === "final" || undefined, why: last.status === "failed" ? whyOf(last) : undefined } } : {};
   if (!shown || !asset || asset.ownerId !== deps.ownerId) return Object.keys(attempt).length ? plain({ state: "none", ...attempt }) : undefined;
   const changed = film.shots.filter((shot) => now.changed.includes(shot.id));
   const result = (shown.result ?? {}) as { joins?: Array<{ shotId: string; jump: number }>; sound?: { problems?: Array<{ problem: string }> } };
   const jumps = film.shots.filter((shot) => (result.joins ?? []).some((row) => row.shotId === shot.id && row.jump > JOIN_JUMP_LIMIT));
-  const notes = [changed.length ? `${shotsSaid(changed)} ${changed.length === 1 ? "has" : "have"} a new clip since this was joined.` : !now.current ? "The shots changed since this was joined." : "", jumps.length ? `The picture jumps where ${shotsSaid(jumps).toLowerCase()} ${jumps.length === 1 ? "carries" : "carry"} on from the shot before.` : "", ...(result.sound?.problems ?? []).map((row) => row.problem)].filter(Boolean);
-  return plain({ state: now.current ? "ready" : "old", assetId: asset.id, seconds: asset.durationSec, hd: now.finished || undefined, ...(await mediaOut(deps, asset)), notes: notes.length ? notes : undefined, ...attempt });
+  const notes = [changed.length ? `${shotsSaid(changed)} ${changed.length === 1 ? "has" : "have"} a new clip since this was joined.` : !now.current ? "The shots changed since this was joined." : now.lacks ? `${now.lacks} Join it again: it is free.` : "", jumps.length ? `The picture jumps where ${shotsSaid(jumps).toLowerCase()} ${jumps.length === 1 ? "carries" : "carry"} on from the shot before.` : "", ...(result.sound?.problems ?? []).map((row) => row.problem)].filter(Boolean);
+  return plain({ state: now.current && !now.lacks ? "ready" : "old", assetId: asset.id, seconds: asset.durationSec, hd: now.finished || undefined, ...(await mediaOut(deps, asset)), notes: notes.length ? notes : undefined, ...attempt });
 }
 
 /** What Riff says about the whole film. */
@@ -180,7 +180,7 @@ export async function filmOut(deps: McpDeps, film: FilmRead, opts: { words: bool
       kind: planTemplate(world.format)?.id, genre: world.genre, style: style ? STYLE_PACKS.find((row) => row.id === style)?.id ?? style : undefined, aspectRatio: project.aspectRatio,
       model: modelSaid(deps, world.models?.clips ? `${world.models.clips.provider}:${world.models.clips.id}` : film.modelRoles.videoPreview) ?? undefined,
       pictureModel: modelSaid(deps, world.models?.pictures ? `${world.models.pictures.provider}:${world.models.pictures.id}` : film.modelRoles.image) ?? undefined,
-      captions: film.sound.captions ?? planTemplate(world.format)?.captions ?? false, endCard: film.sound.endCard || undefined, music: film.sound.music ? { assetId: film.sound.music.assetId } : film.sound.makeMusic ? "make" : undefined,
+      captions: film.sound.captions ?? planTemplate(world.format)?.captions ?? false, endCard: film.sound.endCard || undefined, music: film.sound.music ? { assetId: film.sound.music.assetId, deleted: film.sound.musicGone } : film.sound.makeMusic ? "make" : undefined,
     } : {}),
     spent: priceOut(deps, film.spent.microUsd),
   };
