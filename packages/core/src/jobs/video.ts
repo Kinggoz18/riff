@@ -387,6 +387,9 @@ export function isStartFrameType(value: string): boolean {
 }
 
 /** Map a clip onto the live Upscale Input field names. */
+/** The size a finished clip is enlarged to, whatever else its model can make: what the call asks for, holds credit for and is quoted at. */
+export const ENLARGED_TO = "1080p";
+
 export function buildUpscaleInput(
   schema: OpenApiSchema | null | undefined,
   opts: { videoUrl: string; targetResolution: string },

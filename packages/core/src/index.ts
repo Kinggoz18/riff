@@ -209,6 +209,7 @@ export {
   assertVideoPayload,
   buildVideoInput,
   buildUpscaleInput,
+  ENLARGED_TO,
   emptyVideoPayload,
   videoContentKey,
   videoIdempotencyKey,

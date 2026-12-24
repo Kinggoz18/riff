@@ -65,6 +65,8 @@ export type JobQuoteQuery = VideoInputReview & {
   characters?: number;
   /** Planner drafts: the lengths of the shots that get extra takes. */
   takeShotsSec?: number[];
+  /** A Planner shot's HD: made at a length its model takes, where that is not the shot's own. */
+  fitLength?: boolean;
 };
 
 /**
@@ -162,6 +164,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
       quotes.push(await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
         startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) ? PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
+        ...(query.kind === "hd" && !isBlockedShot(shot) ? { fitLength: true } : {}),
         // The route has already settled what this shot is made on. Asked again without its frames, a model that takes no pictures
         // of people was passed over for its cast, and the shot was priced on another model than the one it was made on.
         ...(routed && !isBlockedShot(shot) ? { framesShowCast: true } : {}), ...(route?.final?.model ? { finalModel: route.final.model } : {}) }));
@@ -199,11 +202,12 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     const frozenPick = parseModelOverride(query.kind === "hd" && frozenVideo?.routed?.final ? frozenVideo.routed.final : frozenVideo?.modelOverride);
     if (!ownPick && otherProviderFor(env.settings, role, reachablePick(env.settings, role, frozenPick))) return quoteJob(asked, { ...query, modelOverride: frozenPick }, verified);
     const reviewRoles = ownPick ? roles : withModelOverride(roles, role, frozenPick);
-    const review = verified ?? await reviewVideoInputs({ input, inspectMedia: false, roles: reviewRoles, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, getKey: kind => env.secrets.getText(kind), roster: env.settings.getModelRoster() });
+    const review = verified ?? await reviewVideoInputs({ input, fitLength: query.fitLength === true, inspectMedia: false, roles: reviewRoles, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, getKey: kind => env.secrets.getText(kind), roster: env.settings.getModelRoster() });
     const finish = query.kind === "hd" ? await hdFinish(env, query.hdMode, owned, review, reviewRoles) : {};
     const estimate = await estimateFromQuery({ dataDir: env.dataDir, settings: env.settings,
       roles: { ...roles, [role]: encodeRolePick(review.provider, review.version ? `${review.model}:${review.version}` : review.model) },
-      query: { ...query, ...finish, durationSec: query.layout?.durationSec ?? review.durationSec, resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
+      // The draft is enlarged as long as it is.
+      query: { ...query, ...finish, durationSec: query.layout?.durationSec ?? ("hdMode" in finish && finish.hdMode === "upscale-draft" ? durationSec : review.durationSec), resolution: review.resolution, modelRates: { id: review.model, rates: review.rates },
         hasReferences: Boolean(input.references?.length) || query.hasReferences, hasGuide: Boolean(sourceId) || query.hasGuide, hasFrames: Boolean(input.startImageAssetId || input.lastImageAssetId),
         hasAudio: frozen && "generateAudio" in frozen ? frozen.generateAudio : query.hasAudio } });
     const hash = nodeSha256();

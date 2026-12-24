@@ -2,6 +2,7 @@ import { usdToMicros } from "../money.js";
 import { DEFAULT_BUDGET } from "../paid/budget.js";
 import type { MicroUsd } from "../types.js";
 import { estimateVideo, estimateVideoCall, inputVideoRateListed } from "../provider/rates.js";
+import { ENLARGED_TO } from "../jobs/video.js";
 import { modelIdKey } from "../provider/real-faces.js";
 import { sizeTierEdge } from "../provider/image-size.js";
 
@@ -263,9 +264,6 @@ function videoLine(label: string, model: string, durationSec: number, shots: num
 function runLine(label: string, model: string, count: number, rates: RateTable): EstimateLine {
   return priceCallPlan([{ label, model, calls: count, images: 1 }], rates)[0]!;
 }
-
-/** The size a finished clip is enlarged to, whatever else its model can make: what the job asks for (`buildUpscaleInput`), so what it costs. */
-const ENLARGED_TO = "1080p";
 
 /** Pre-job estimate. `upTo` follows Settings: one take plus HD when auto is off, caps when auto is on. */
 function estimateBase(job: EstimateJob, rates: RateTable, settings: EstimateSettings = DEFAULT_ESTIMATE_SETTINGS): Estimate {

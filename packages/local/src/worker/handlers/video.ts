@@ -14,6 +14,7 @@ import {
   assertVideoPayload,
   assertVideoModel,
   buildUpscaleInput,
+  ENLARGED_TO,
   assertReferenceSemantics,
   buildVideoInput,
   cameraCap,
@@ -440,7 +441,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
         const upPick = upResolved.pick;
         const upModel = await loadRoleModel(upClient, upPick);
         const videoUrl = await assetLink({ storage: deps.storage, storageKey: src.storageKey, assetId: "upscale-in" });
-        const upInput = buildUpscaleInput(upModel.schema, { videoUrl, targetResolution: "1080p" });
+        const upInput = buildUpscaleInput(upModel.schema, { videoUrl, targetResolution: ENLARGED_TO });
         const result = await runPaid(
           { jobId: job.id, projectId: payload.projectId, role: "upscale", inputs: upInput },
           {
@@ -490,7 +491,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
                 projectId: payload.projectId,
                 caps: deps.settings.getBudget(),
                 provider: upPick.provider,
-                upToMicroUsd: listedCallCost({ pick: upPick, modelRates: upModel.rates, units: payload.durationSec }),
+                upToMicroUsd: listedCallCost({ pick: upPick, modelRates: upModel.rates, units: payload.durationSec, resolution: ENLARGED_TO }),
               });
               return { id: row.id };
             },
@@ -537,6 +538,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
             modelRates: upModel.rates,
             units: payload.durationSec,
             unit: "second",
+            resolution: ENLARGED_TO,
           }),
         );
         if (!lastSha) throw new RiffError("internal", "The clip could not be saved.", "Reshoot.");

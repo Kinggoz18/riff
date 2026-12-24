@@ -71,6 +71,17 @@ describe("a price before a job runs", () => {
     s.db.close();
   });
 
+  it("is asked of a film's HD at a length its model makes, as the shot is made", async () => {
+    const { s, dataDir, quote } = setup(), project = await createEmptyPlannerProject({ ownerId: "local", repository: s.repository });
+    s.settings.set("autoTagNewItems", false); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v3-omni-video", videoFinal: "replicate:google/veo-3.1" });
+    writeRatesCache(dataDir, { "google/veo-3.1": { model: "google/veo-3.1", unit: "second", microUsd: 200_000, tariffs: { usd_per_second: "0.20" } } });
+    const shot = await addPlannerShot({ ownerId: "local", projectId: project.id, prompt: "A boat.", repository: s.repository }); await s.repository.updateShot(shot.id, { durationSec: 5, cut: "hard" });
+    const shots = (await s.repository.listShots(project.id, { limit: 10 })).items;
+    // Veo makes 4, 6 or 8 seconds, so a shot of 5 is made at 6 and the cut takes 5 of it.
+    expect((await quote(clipsQuote(shots, shots, { kind: "hd", hasAudio: false }) as never)).map((line) => [line.label, line.microUsd])).toEqual([["HD", 1_200_000]]);
+    s.db.close();
+  });
+
   it("counts the extra drafts of a shot once, on that shot", async () => {
     const { s, quote } = setup(), project = await createEmptyPlannerProject({ ownerId: "local", repository: s.repository }), ids: string[] = [];
     for (const [i, cut] of (["hard", "continue", "hard"] as const).entries()) { const shot = await addPlannerShot({ ownerId: "local", projectId: project.id, atIndex: i, prompt: "A boat.", repository: s.repository }); await s.repository.updateShot(shot.id, { cut, durationSec: 5 }); ids.push(shot.id); }
