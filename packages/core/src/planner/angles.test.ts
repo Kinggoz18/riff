@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseAngles, parseShotSpec, plannedChecks, plannedParts, serialiseShotSpec, type ShotAngle } from "../harness/spec.js";
-import { angleCuts, anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, partedAngles, runToSend, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
+import type { PlannedShot } from "./parse.js";
+import { angleCuts, fewerAngles, anglesAsWritten, anglesNeed, angleWords, clockedTo, openingOf, inOneView, partedAngles, runToSend, sharedAngles, timedAngles, withCheckedActions, withLinesPlaced, withoutPlacedLines } from "./angles.js";
 
 const RUN: ShotAngle[] = [
   { sec: 1.5, size: "wide", camera: "low, whipping right with her", action: "Mara vaults the wall" },
@@ -193,7 +194,7 @@ describe("spoken lines", () => {
     // A clip begins on its wide first picture, so a run that opens on an eye is told to get there from it.
     expect(angleWords([RUN[1]!, RUN[0]!])).toMatch(/^\[0-0\.5s\] From the first frame into an extreme close-up, snapping in: The giant's eye finds her\. \[0\.5-2s\] Full shot, whole bodies filling the height of the frame, low/);
     // Of a watch or a person at their sink a wide view is a wide shot, and it is no body filling the frame.
-    expect(angleWords([{ sec: 1, size: "wide", action: "The watch stands on black slate" }], [], "", null, { fast: false })).toBe("Wide shot: The watch stands on black slate.");
+    expect(angleWords([{ sec: 1, size: "wide", action: "The watch stands on black slate" }], [], "", null, { people: false })).toBe("Wide shot: The watch stands on black slate.");
     // Only a view of the place itself is a wide shot: told as one, an exchange came back as two specks on a plain.
     expect(angleWords([{ sec: 1, size: "extreme-wide", action: "The gate falls" }])).toBe("Wide shot: The gate falls.");
   });
@@ -211,4 +212,49 @@ it("a correction the checks made to a shot's actions reaches its angles", () => 
   const shot = { angles: RUN, beats: ["one", "two", "three"] };
   expect(withCheckedActions(shot).angles!.map((row) => row.action)).toEqual(["one", "two", "three"]);
   expect(withCheckedActions({ ...shot, beats: ["one"] }).angles).toBe(RUN);
+});
+
+describe("whose view a wide one is", () => {
+  const view = (action: string, camera = "still", people: readonly string[] = ["Vera"]) => angleWords([{ sec: 4, size: "wide", camera, action }], [], "", null, { people });
+  it("is of whoever is in it, by their name or by any other word for somebody", () => {
+    for (const action of ["Vera crosses the yard with a ladder", "She drags the boat up the stones", "Two men swing a box over the rail"]) expect(view(action), action).toMatch(/^Full shot, whole bodies filling the height of the frame, still: /);
+    expect(view("The bus pulls out", "over her shoulder")).toMatch(/^Full shot/);
+  });
+  it("is of the place where nobody is in it, or where they are meant to look small", () => {
+    for (const action of ["The empty rowing boat drifts out past the lamp", "One harbour light after another goes out", "Vera is small in the lit doorway", "The ship turns, and Vera is a speck on its deck"]) expect(view(action), action).toMatch(/^Wide shot, still: /);
+    // A word is not somebody whose name it happens to be, or to hold.
+    expect(view("The veranda door bangs")).toMatch(/^Wide shot/);
+    expect(view("A window slams on with a dancing shadow in it", "still", ["Shadow"])).toMatch(/^Wide shot/);
+    expect(view("Shadow stamps on its pedals", "still", ["Shadow"])).toMatch(/^Full shot/);
+    // Only they can be small in it: anything else there may be.
+    expect(view("She smacks the switch, and tiny white flashes jump up the wall")).toMatch(/^Full shot/);
+    expect(view("A tiny figure in red, she climbs the dune")).toMatch(/^Wide shot/);
+  });
+});
+
+describe("a clip with no time for all its angles", () => {
+  const rows: ShotAngle[] = [{ sec: 1, action: "She lifts the lid." }, { sec: 1.2, action: "Steam rolls out", says: ["Finally."] }, { sec: 0.4, action: "A fly lands" }, { sec: 0.9, action: "She waves it off" }];
+  it("shows two of them as one, and loses nothing that happens or is said", () => {
+    expect(fewerAngles(rows, 4)).toEqual(rows);
+    expect(fewerAngles(rows, 2)).toEqual([rows[0], { sec: 2.5, action: "Steam rolls out. A fly lands. She waves it off", says: ["Finally."] }]);
+    // Two lines are two angles, however short the clip is.
+    expect(fewerAngles([rows[1]!, { ...rows[1]!, says: ["At last."] }], 1)).toHaveLength(2);
+    expect(fewerAngles([rows[0]!], 0)).toEqual([rows[0]]);
+  });
+});
+
+it("a shot that is one view keeps everything planned for it, in one angle", () => {
+  const shot = { angles: [{ sec: 2, size: "medium", camera: "held still", action: "The wind lifts his shirt" }, { sec: 2, size: "close", action: "His foot finds the pedal.", says: ["Wait."] }, { sec: 1.5, action: "The dog runs" }] as ShotAngle[], beats: ["a", "b", "c"] };
+  expect(inOneView(shot)).toEqual({ angles: [{ sec: 5.5, size: "medium", camera: "held still", action: "The wind lifts his shirt. His foot finds the pedal. The dog runs", says: ["Wait."] }], beats: ["The wind lifts his shirt. His foot finds the pedal. The dog runs"] });
+  for (const same of [{ angles: shot.angles.slice(0, 1) }, { beats: ["a"] }]) expect(inOneView(same)).toBe(same);
+});
+
+it("a line too long for one clip takes its scene with it, a share of what happens to each clip", () => {
+  const shot: PlannedShot = { prompt: "Marta prises the lid off a tin. A cup tips over.", durationSec: 14, cameraPreset: null, mood: "", lighting: "", cut: "hard", references: [], openState: "Marta at a table.", dialogue: [{ who: "Marta", line: "one two" }], angles: [{ sec: 4, action: "The lid clatters down", says: ["one two"] }, { sec: 4, action: "A cup tips over" }, { sec: 3, action: "She lifts the letters out" }, { sec: 3, action: "She tears one open" }] };
+  const parts = sharedAngles(shot, [[{ who: "Marta", line: "one" }], [{ who: "Marta", line: "two" }], [{ who: "Marta", line: "three" }]], 8, { leastSec: 1, pace: 3 });
+  expect(parts.map((part) => part.angles!.map((angle) => angle.action))).toEqual([["The lid clatters down"], ["A cup tips over"], ["She lifts the letters out", "She tears one open"]]);
+  expect(parts.map((part) => part.angles![0]!.says)).toEqual([["one"], ["two"], ["three"]]);
+  expect(parts.map((part) => part.openState)).toEqual(["Marta at a table.", "A cup tips over.", "She lifts the letters out."]);
+  // With fewer things happening than clips, one of them goes on, and none is left out.
+  expect(sharedAngles({ ...shot, angles: shot.angles!.slice(0, 2) }, [[{ who: "Marta", line: "one" }], [{ who: "Marta", line: "two" }], [{ who: "Marta", line: "three" }]], 8, { leastSec: 1, pace: 3 }).map((part) => part.angles![0]!.action)).toEqual(["The lid clatters down", "The lid clatters down", "A cup tips over"]);
 });

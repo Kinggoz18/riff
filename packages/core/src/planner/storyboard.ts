@@ -4,7 +4,7 @@ import { SHOT_TYPES } from "../harness/spec.js";
 import { styleCameras, styleInAction, styleProfile } from "../styles/profile.js";
 import { timedAngles } from "./angles.js";
 import { BEAT_SEC } from "./beats.js";
-import { craftFor, type Craft } from "./craft.js";
+import { craftOfPlan, inViews, type Craft } from "./craft.js";
 import { directionLines, filmableFields } from "./direct.js";
 import { lengthLine, scriptLengthLine, trackLength } from "./film-length.js";
 import { fitDurationToModel } from "./fit.js";
@@ -32,6 +32,8 @@ export type StoryboardAsk = PlanStyle & {
   cameras: readonly string[];
   fields: PlanFieldRoom;
   limits: PlanLimits | null;
+  /** Every shot of the script is one its writer made (`ScriptScene.view`), so each is one view whatever the model can cut. */
+  asViews?: boolean;
 };
 
 /** How the request for a plan opens, whatever the shots come from. A stand-in provider knows the request by it. */
@@ -63,7 +65,10 @@ ${many
 }
 
 /** What a film whose kind has a way of its own is shot by, or null for every other. */
-const craftOf = (ask: Pick<StoryboardAsk, "format" | "genre" | "stylePackId" | "limits">): Craft | null => craftFor({ format: ask.format, genre: ask.genre, stylePackId: ask.stylePackId, modelId: ask.limits?.modelId, longestSec: ask.limits?.max });
+const craftOf = (ask: StoryboardAsk): Craft | null => {
+  const craft = craftOfPlan(ask, ask.limits);
+  return craft && ask.asViews ? inViews(craft) : craft;
+};
 
 /** How such a shot is built, from the kind's own record. The writer's words come first, whatever the source. */
 function buildingRuns(ask: StoryboardAsk, craft: Craft): string {
@@ -135,6 +140,9 @@ function modelLines(ask: StoryboardAsk): string[] {
   return out;
 }
 
+/** Whether its shots are whole scenes, spoken in and cut inside. A fast kind is one run of movement, and is told its format as it stands. */
+const wholeScenes = (craft: Pick<Craft, "fast"> | null): boolean => craft !== null && !craft.fast;
+
 /** What suits this film: its kind, its genre, its style, and what comes out well on screen. */
 function film(ask: StoryboardAsk): string {
   const craft = craftOf(ask);
@@ -146,8 +154,8 @@ function film(ask: StoryboardAsk): string {
   const genre = genreOf(ask.genre) || (idea && format?.story !== false) ? genreLine(ask.genre, craft) : "";
   return [
     "THIS FILM",
-    ...(format ? [`- ${formatRulesFor(format, style.medium === "live", !idea)}${craft ? ` ${SHOT_ITS_WAY}` : ""}`] : []),
-    ...(style.staging ? [`- ${style.staging}${idea && !craft ? " Where a genre's habits and this style disagree, the style wins." : ""}`] : []),
+    ...(format ? [`- ${formatRulesFor(format, style.medium === "live", { script: !idea, scenes: wholeScenes(craft) })}${craft ? ` ${SHOT_ITS_WAY}` : ""}`] : []),
+    ...(style.staging ? [`- ${style.staging}${craft && !craft.fast && style.inAngles ? ` What it says of a shot holds for each angle, and where it and how a shot is made disagree, the style wins.` : idea && !craft ? " Where a genre's habits and this style disagree, the style wins." : ""}`] : []),
     ...modelLines(ask).map((line) => `- ${line}`),
     ...(idea ? [`- ${shapeRule(ask)}`] : []),
     ...(idea ? directionLines({ format: ask.format, stylePackId: ask.stylePackId, craft }).map((line) => `- ${line}`) : [`- ${filmableFields(ask.stylePackId)}`]),
@@ -161,11 +169,11 @@ function film(ask: StoryboardAsk): string {
  * as the storyboard is, so none of them writes a film the shots cannot be.
  */
 export function filmFacts(style: PlanStyle, limits: PlanLimits | null): string[] {
-  const craft = craftFor({ format: style.format, genre: style.genre, stylePackId: style.stylePackId, modelId: limits?.modelId, longestSec: limits?.max });
+  const craft = craftOfPlan(style, limits);
   const { medium, staging, beatSec } = styleInAction(style.stylePackId, craft);
   const format = planTemplate(style.format);
   return [
-    format ? formatRulesFor(format, medium === "live") : "",
+    format ? formatRulesFor(format, medium === "live", { scenes: wholeScenes(craft) }) : "",
     staging,
     limits?.targetSec ? `The film lasts about ${Math.round(limits.targetSec)} seconds, the length of its track.` : limits?.film ? (craft?.sharesTime ? sharedTime(limits.film, craft) : lengthLine(limits.film, beatSec / BEAT_SEC).trim()) : "",
     shapeRule(style),
@@ -181,7 +189,7 @@ const ANGLES_A_MOMENT = 1.5;
 export function momentsIn(style: PlanStyle, limits: PlanLimits | null): [number, number] | null {
   const film = limits?.targetSec ? trackLength(limits.targetSec) : limits?.film;
   if (!film) return null;
-  const craft = craftFor({ format: style.format, genre: style.genre, stylePackId: style.stylePackId, modelId: limits?.modelId, longestSec: limits?.max });
+  const craft = craftOfPlan(style, limits);
   if (craft?.sharesTime) return film.seconds.map((sec) => Math.max(1, Math.round(sec / (craft.angleSec * ANGLES_A_MOMENT)))) as [number, number];
   if (film.counted) return film.shots;
   const pace = styleProfile(style.stylePackId).beatSec / BEAT_SEC;
@@ -192,7 +200,7 @@ export function momentsIn(style: PlanStyle, limits: PlanLimits | null): [number,
 export function shownRules(style: PlanStyle, script: boolean, oneShot = false, craft: Craft | null = null): string[] {
   const format = planTemplate(style.format);
   const { staging, medium } = styleInAction(style.stylePackId, craft);
-  return [format ? formatRulesFor(format, medium === "live", script) : "", staging, ...(craft?.building ?? []), ...directionLines({ format: style.format, stylePackId: style.stylePackId, craft }, oneShot)].filter(Boolean);
+  return [format ? formatRulesFor(format, medium === "live", { script, scenes: wholeScenes(craft) }) : "", staging, ...(craft?.building ?? []), ...directionLines({ format: style.format, stylePackId: style.stylePackId, craft }, oneShot)].filter(Boolean);
 }
 
 /** What a finished plan is held to when it is read over: what its pictures are and, where its lines may change, how they sound. */

@@ -18,11 +18,12 @@ const EVERYDAY = new RegExp(String.raw`^(?:${[
 /** What stands before a thing and never before somebody's name: "a mark", "the storm", "in pain". */
 const BEFORE_A_THING = /(?:^|[^\p{L}])(?:an?|the|his|her|its|their|my|your|our|no|some|any|this|that|each|every|in|with)\s+$/iu;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const holds = (text: string, name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, "u").test(text);
+/** Whether a text has this name in it, written just so, as a word of its own. */
+export const holdsName = (text: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, "u").test(text);
 
 /** Whether whoever wrote this writes names with their capital: a capital inside a sentence, or this name or somebody else's written with its own. */
 function writesNames(text: string, name: string, others: readonly string[]): boolean {
-  return /(?<=[\p{Ll}\p{N},;] )\p{Lu}\p{Ll}/u.test(text) || [name, ...others].some((one) => one !== one.toLowerCase() && holds(text, one));
+  return /(?<=[\p{Ll}\p{N},;] )\p{Lu}\p{Ll}/u.test(text) || [name, ...others].some((one) => one !== one.toLowerCase() && holdsName(text, one));
 }
 
 /**

@@ -64,6 +64,15 @@ export interface StyleProfile {
   /** Told to the check: what is the style here and so not a fault. Empty for live action. */
   checks: string;
   /**
+   * How a shot cut between angles is seen in this style, in every kind of film but a fast one (`inAction`): what one angle is and
+   * what the camera may do in it, about how long one lasts at the least, how they last beside each other where the kind would cut
+   * faster than that, and that camera as an example of how to write it. `view` is the same for a kind that never cuts inside a clip,
+   * and `slow` says that nothing in it can be seen in less than two seconds, whatever the kind. Absent: as footage is.
+   */
+  inAngles?: { rule: string; view: string; leastSec: number; lengths: string; like: readonly string[]; slow?: true };
+  /** How far a good clip moves beside footage, by the free measure: a painting that hardly stirs is not a stuck clip. */
+  stirs: number;
+  /**
    * How the same style moves in a fight, a chase or sport, where that is not how it moves in a talk: `film` says which of them it
    * is (`GenreCraft.fast`). A style that has none here moves the one way it knows.
    */
@@ -73,7 +82,7 @@ type FastFilm = NonNullable<GenreCraft["fast"]>;
 /** Said in two styles of a fight and a chase alike; any other kind is called what it is. */
 const fightOrChase = (film: FastFilm) => (film.is === "a fight" ? "a fight or a chase" : film.is);
 
-const LIVE: StyleProfile = { id: "live", medium: "live", photoreal: true, lensLooks: true, realFaces: true, layoutMotion: MOTION_LINE, clipMotion: "", flatCamera: false, staging: "", beatSec: BEAT_SEC, drawings: 24, cameras: null, bigMoves: false, drawnFaces: false, avoid: [], checks: "" };
+const LIVE: StyleProfile = { id: "live", medium: "live", photoreal: true, lensLooks: true, realFaces: true, layoutMotion: MOTION_LINE, clipMotion: "", flatCamera: false, staging: "", beatSec: BEAT_SEC, drawings: 24, cameras: null, bigMoves: false, drawnFaces: false, avoid: [], checks: "", stirs: 1 };
 
 const FLAT_CAMERA = "the camera only holds, pans, tilts or pushes in on the flat artwork: no orbit, crane, fly-through, dolly zoom or handheld shake";
 const NO_LENS = "describe staging, poses and camera moves in plain animation terms, with no lens sizes in mm, film stock, grain or camera brands";
@@ -81,6 +90,13 @@ const NO_LENS = "describe staging, poses and camera moves in plain animation ter
 const FREE_CAMERA = { flatCamera: false, cameras: null, drawings: 24 } as const;
 /** What a held drawing is to the check: the way the style moves, never a stuck clip. */
 const HELD = "A pose that holds still while only hair, cloth or a mouth moves, and visible steps from one drawing to the next, are how it is animated, not a frozen or broken take.";
+
+/** One angle of a film drawn on flat artwork: the cut does what the camera cannot. */
+const DRAWN_ANGLES = {
+  rule: "Each angle is a drawing of its own, from its own side. On it the camera holds, pans, tilts or pushes in, and nothing else: where footage would circle or travel through the place, cut to the next drawing. A pose may be held for a second or two while hair, cloth, water or a mouth goes on moving in it.",
+  view: "It is one drawing from its start to its end: the camera holds, pans, tilts or pushes in on it, and nothing else. A pose may be held for a second or two while hair, cloth, water or a mouth goes on moving in it.",
+  leastSec: 0, lengths: "", like: ["panning right along with them", "held still", "pushing in slowly", "held still, from the other side", "panning left to what comes next"],
+} as const;
 
 /** Picks that keep to the surface of flat artwork. */
 const FLAT = ["static", "push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "top-down"] as const;
@@ -105,6 +121,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
       avoid: ["photographic skin", "plastic 3D render", "soft airbrushed shading", "slow motion", "standing still"],
       checks: "This take is drawn: thin even outlines, flat colour, a few clear shadow shapes, and visible steps from one drawing to the next are the style, not faults. Judge it against the style and the references, not against a photograph.",
     }),
+    inAngles: DRAWN_ANGLES, stirs: 0.5,
     checks: `This take is drawn: thin even outlines, flat colour and a few clear shadow shapes are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   // Cel is anime as it was painted by hand on film. This is anime as it is made now: drawn the same way, then lit and put together
@@ -123,6 +140,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
       avoid: ["photographic skin", "plastic 3D render", "film grain", "slow motion", "standing still"],
       checks: "This take is modern anime: crisp outlines, two-tone shading, glow and light trails, and visible steps from one drawing to the next are the style, not faults. Judge it against the style and the references, not against a photograph.",
     }),
+    inAngles: { ...DRAWN_ANGLES, rule: "Each angle is a drawing of its own, from its own side. On it the camera holds, pans, tilts or pushes in, and nothing else: where footage would circle or travel through the place, cut to the next drawing. A pose may be held for a second or two while hair, cloth, eyes and light go on moving in it. A quiet picture of the place (a sky, a street lamp coming on, rain on glass) may stand for a breath in an angle of its own.", view: DRAWN_ANGLES.view.replace("hair, cloth, water or a mouth goes on moving", "hair, cloth, eyes and light go on moving") }, stirs: 0.5,
     checks: `This take is modern anime: crisp outlines, two-tone shading, soft gradients and glowing light are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   comic: {
@@ -139,6 +157,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
       avoid: ["photographic skin", "plastic 3D render", "slow motion", "standing still", "speech balloons"],
       checks: "This take is drawn as a comic: bold ink shapes, flat colour, and visible steps from one drawing to the next are the style, not faults. Judge it against the style and the references, not against a photograph.",
     }),
+    inAngles: DRAWN_ANGLES, stirs: 0.5,
     checks: `This take is drawn as a comic: bold ink shapes and flat colour are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   caricature: {
@@ -155,6 +174,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
       avoid: ["photographic skin", "slow motion", "standing still"],
       checks: "This take is a caricature: exaggerated features, clean shapes, stretch and squash, and visible steps from one drawing to the next are the style, not faults. Judge likeness by the features the references stress, not against a photograph.",
     }),
+    inAngles: DRAWN_ANGLES, stirs: 0.5,
     checks: `This take is a caricature: exaggerated features and clean shapes are the style, not faults. ${HELD} Judge likeness by the features the references stress, not against a photograph.`,
   },
   watercolor: {
@@ -162,8 +182,9 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the watercolour style: gentle, readable moves and soft held poses; washes stay soft; no live-action shake or lens blur.",
     clipMotion: "A watercolour painting that moves gently: most of it stays still while one or two things move a little, in unhurried steps with soft held poses. The washes stay soft and the paper grain stays put. No sudden moves, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
     flatCamera: true, cameras: FLAT, beatSec: 2.5, drawings: 12, bigMoves: false, drawnFaces: false,
-    staging: `The film is painted in watercolour and moves gently: most of the painting stays still while one or two things move a little, such as a hand, a bird, leaves, water or light. Plan fewer, longer shots, each with one unhurried action and a soft held ending, and let weather, light and small details carry the feeling. It is poor at fights, chases, sudden moves, fine faces and busy detail: suggest those by what is seen just before or just after. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
+    staging: `The film is painted in watercolour and moves gently: most of the painting stays still while one or two things move a little, such as a hand, a bird, leaves, water or light. Plan fewer, longer shots, each with one unhurried action, and let weather, light and small details carry the feeling. It is poor at fights, chases, sudden moves, fine faces and busy detail: suggest those by what is seen just before or just after. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "hard digital edges"],
+    inAngles: { rule: "Each angle is a painting of its own, looked at for three or four seconds while one or two things in it move. The camera holds, or drifts across it or in towards it. Cut from painting to painting, on a thing that goes on in the next (a wing, a wave, a hand).", view: "It is one painting from its start to its end, in which one or two things move. The camera holds, or drifts across it or in towards it.", slow: true, leastSec: 3.2, lengths: "Most paintings are looked at for three to five seconds, so that what moves in them can be seen to; something quick, such as a wing or a splash, may take two. Count them: a shot of ten seconds holds about three.", like: ["drifting slowly to the right", "held still", "drifting in slowly", "held still, from further off"] }, stirs: 0.2,
     checks: `This take is painted in watercolour: soft edges, bleeding washes and paper texture are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   painterly: {
@@ -173,6 +194,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: true, cameras: FLAT, beatSec: 2, drawings: 12, bigMoves: false, drawnFaces: false,
     staging: `The film is painted in oils, about twelve paintings a second, so brush strokes shift softly while shapes stay put. Plan it as paintings that come alive: strong light, large clear shapes, one readable action to a shot and time to look at it. It is good at wide views, a person by a window and slow changes of light. It is poor at quick cutting, fast action and small faces far away. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "plastic 3D render"],
+    inAngles: { rule: "Each angle is an oil painting of its own, with one thing in it that changes and time to look at it. The camera holds, or drifts across it or in towards it. Cut from painting to painting.", view: "It is one oil painting from its start to its end, with one thing in it that changes. The camera holds, or drifts across it or in towards it.", slow: true, leastSec: 2.8, lengths: "Most paintings are looked at for about three seconds, and the strongest for four or five; a hand or a flame may take two. Count them: a shot of ten seconds holds about three.", like: ["drifting in slowly", "held still", "drifting slowly to the left", "held still, from the other side"] }, stirs: 0.3,
     checks: `This take is painted: visible brush strokes, strokes that shift a little and painted light are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
   pixel: {
@@ -183,6 +205,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: true, cameras: ["static", "pan-left", "pan-right", "tilt-up", "top-down"], beatSec: 1.5, drawings: 10, bigMoves: true, drawnFaces: false,
     staging: `The film is pixel art, animated like a game sprite: a few frames for each action, about ten a second, on a fixed pixel grid. Plan side-on or slightly raised views with whole figures read by their outline. It is good at jumps and falls, simple cause and effect, weather, and small loops (a bob, a blink, a flickering lamp) that keep a held shot alive. People enter and leave from the sides, and depth comes from overlap and size. It is poor at faces in close-up, fine gestures and anything that turns in space. In all of it, ${NO_LENS}; the camera holds still or scrolls sideways, and never moves closer, because the pixels would change size: cut to a nearer view instead.`,
     avoid: ["depth of field blur", "smooth gradients", "photographic skin"],
+    inAngles: { rule: "Each angle is a screen of its own, side-on or a little raised. The camera holds or scrolls sideways. To see something nearer, cut to a bigger drawing of it: never move closer in.", view: "It is one screen from its start to its end, side-on or a little raised. The camera holds or scrolls sideways, and never moves closer in.", leastSec: 1.8, lengths: "Most screens last about two seconds; a jump, a flash or a blink takes one. Count them: a shot of eight seconds holds about four.", like: ["scrolling right along with them", "held still, side-on", "held still, a bigger drawing of it", "held still, a little raised"] }, stirs: 0.3,
     checks: `This take is pixel art: chunky pixels, a limited palette and no real shading or depth blur are the style, not faults. ${HELD} Judge it against the style and the references.`,
   },
   "realistic-3d": {
@@ -197,6 +220,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
       clipMotion: `3D animated action at full speed, with weight: ${film.bodies.clip} The camera races, swings and shakes with them. No floating, nobody standing idle.`,
       avoid: ["photographic skin pores", "waxy shine", "slow motion", "standing still"],
     }),
+    stirs: 1,
     checks: "This take is a 3D render: clean modelled surfaces and studio light are the style, not faults. Judge it against the style and the references, not against a photograph.",
   },
   clay: {
@@ -206,6 +230,7 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: false, cameras: FLAT, beatSec: 2, drawings: 12, bigMoves: false, drawnFaces: true,
     staging: `The film is clay stop motion on a tabletop set: about twelve poses a second, so moves go in small steps with a slight stutter and a hold is completely still. Everything is hand-sized and built. Plan simple, deliberate actions with real weight (pick up, turn, push, squash, look) and let a figure stop before it does the next thing. It is good at faces that change expression in one step, props, and jokes told by a pause. It is poor at fast flowing movement, flips, splashing water, smoke, loose hair and big crowds. In all of it, ${NO_LENS}; the camera is locked, or slides or pushes in slowly.`,
     avoid: ["smooth digital motion", "photographic skin"],
+    inAngles: { rule: "Each angle is a set-up of its own on the table top, with the camera locked, or sliding or pushing in slowly. One thing is done in it, in small steps, and the cut comes once it is done.", view: "It is one set-up on the table top from its start to its end, with the camera locked, or sliding or pushing in slowly. One thing is done in it, in small steps.", leastSec: 2.2, lengths: "One thing done, in its small steps, takes two or three seconds; a click, a look or a drop takes one. Count them: a shot of eight seconds holds three or four.", like: ["locked, level with their hands", "sliding left slowly", "locked, from the other side", "pushing in slowly"] }, stirs: 0.4,
     checks: "This take is clay stop motion: finger and tool marks, sculpted hair, a slight stutter in the motion and figures that hold completely still between moves are the style, not faults. Judge it against the style and the references.",
   },
 };
@@ -228,13 +253,14 @@ const ASKS_SLOW = /\bslow(?:ed)?[- ]?mo(?:tion)?\b/i;
 /**
  * The same record for a kind of film with a way of its own (`GenreCraft`), null being any other. Footage has no motion of its own
  * and is told how that kind moves. A drawn or modelled style says itself how it moves in a fight, a chase or sport, and is told
- * the rest beside its own words. Nothing is slowed in a kind that is made at full speed unless the shot's own `words` ask for it.
+ * the rest beside its own words, less what only a frame held in a hand can do. Nothing is slowed in a kind that is made at full speed unless the shot's own `words` ask for it.
  */
-export function styleInAction(stylePackId: string | null | undefined, craft: Pick<GenreCraft, "fast" | "motion" | "avoid" | "fullSpeed"> | null, words = ""): StyleProfile {
+export function styleInAction(stylePackId: string | null | undefined, craft: Pick<GenreCraft, "fast" | "motion" | "motionAlone" | "avoid" | "fullSpeed" | "styled"> | null, words = "", nobody = false): StyleProfile {
   const style = styleProfile(stylePackId);
   if (!craft) return style;
-  const moved: StyleProfile = style.medium === "live" ? { ...style, clipMotion: craft.motion, avoid: [...style.avoid, ...craft.avoid] }
-    : craft.fast ? { ...style, ...style.inAction?.(craft.fast) } : { ...style, clipMotion: `${style.clipMotion} ${craft.motion}`.trim() };
+  const alone = nobody ? craft.motionAlone : undefined;
+  const moved: StyleProfile = style.medium === "live" ? { ...style, clipMotion: alone ?? craft.motion, avoid: [...style.avoid, ...craft.avoid] }
+    : craft.fast ? { ...style, ...style.inAction?.(craft.fast) } : { ...style, clipMotion: `${style.clipMotion} ${alone ?? (style.inAngles && craft.styled ? craft.styled.motion : craft.motion)}`.trim() };
   if (!craft.fullSpeed) return moved;
   return ASKS_SLOW.test(words) ? { ...moved, avoid: moved.avoid.filter((term) => term !== "slow motion") } : { ...moved, clipMotion: moved.clipMotion && `${moved.clipMotion} No slow motion.` };
 }

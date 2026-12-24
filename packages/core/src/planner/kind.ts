@@ -163,7 +163,7 @@ export function filmKind(film: KindWords): FilmKind {
   // A fight is a fight, whatever else its words sound like, unless it is one with rounds and a bell.
   const fight = !chosen && readsAsFight(words) && !(readsAsSport(words) && BOUT.test(words));
   const format = picked ?? (fight ? null : readFormat(words)), template = planTemplate(format);
-  if (chosen || fight) return { format, genre: fight && !template?.craft ? "action" : genre };
+  if (chosen || fight) return { format, genre: fight && (!template?.craft || template.mayFight) ? "action" : genre };
   // A kind that says for itself how it is shot (an ad, a vlog, an explainer, a film cut to a track) is not made into another.
   if (format && !template?.anyKind) return { format, genre: null };
   if (!format && readsAsAd(words)) return { format, genre: "commercial" };

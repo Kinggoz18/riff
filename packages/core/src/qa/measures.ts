@@ -90,7 +90,7 @@ export function clipMeasures(opts: { durationSec: number; log: string; scores: s
 }
 
 /** How a kind of film with a way of its own is measured: the least its clip moves, how Review names the kind, and whether its cuts go to nearly the same view. */
-export type MeasuredAs = { leastTravel: number; of?: string; jumpCuts?: boolean };
+export type MeasuredAs = { leastTravel: number; of?: string; jumpCuts?: boolean; /** It is never cut inside a clip, so any cut is a fault. */ oneView?: boolean };
 
 /**
  * Plain findings: a dead head or tail, blank frames, and cuts that do not match the plan. In a kind of film that is cut inside
@@ -106,7 +106,7 @@ export function measureFindings(m: ClipMeasures, plannedCuts = 0, as: MeasuredAs
   if (tail && tail !== head) out.push({ kind: "still-tail", seconds: round(tail.end - tail.start) });
   const blank = m.blank.reduce((sum, s) => sum + (s.end - s.start), 0);
   if (blank > 0) out.push({ kind: "blank", seconds: round(blank) });
-  if (as ? plannedCuts > 0 && !m.cuts.length && !as.jumpCuts : m.cuts.length !== plannedCuts) out.push({ kind: "cuts", found: m.cuts.length, planned: plannedCuts });
+  if (as && !as.oneView ? plannedCuts > 0 && !m.cuts.length && !as.jumpCuts : m.cuts.length !== plannedCuts) out.push({ kind: "cuts", found: m.cuts.length, planned: plannedCuts });
   if (as && m.travel !== undefined && m.travel < as.leastTravel) out.push({ kind: "still-action", travel: m.travel, ...(as.of ? { of: as.of } : {}) });
   return out;
 }

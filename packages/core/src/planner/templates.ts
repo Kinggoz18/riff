@@ -2,6 +2,7 @@ import type { AspectRatio } from "../types.js";
 import { spokenWords } from "../harness/spoken.js";
 import type { GenreCraft } from "./genres.js";
 import { suitedTo, type FormatMedia, type MediaMix } from "./media.js";
+import { BETWEEN_CLIPS_CRAFT, EXPLAINER_CRAFT, MUSIC_CRAFT, PHOTO_CRAFT, PHOTO_STORY_CRAFT } from "./format-crafts.js";
 import { DEMO_CRAFT, INFLUENCER_CRAFT, UGC_CRAFT } from "./selling-crafts.js";
 
 export * from "./media.js";
@@ -46,6 +47,8 @@ export type PlanTemplate = {
   craft?: GenreCraft;
   /** Its words may also say what kind of footage it is, sport or a chase (`filmKind`). A story may be either; a film cut to a track or made of brought photos is shot as its own rules say. */
   anyKind?: true;
+  /** It is shot as a fight where it is one: a music video, an explainer or a film of photos may be. An ad, a vlog and a demo stay what they are. */
+  mayFight?: true;
   talking: FormatTalking;
   sound: FormatMusic;
   /** Planner instructions for this format, sent with the brief. Written for live action. */
@@ -61,6 +64,8 @@ export type PlanTemplate = {
    * Each first string is found in `rules` exactly.
    */
   scriptWords?: ReadonlyArray<readonly [string, string]>;
+  /** The same for a film whose shots are whole scenes, cut inside their clips: the parts of `rules` that say how one single view is cut to the next. */
+  sceneWords?: ReadonlyArray<readonly [string, string]>;
   /** How the second of three alternative plans opens instead: a way in that suits this kind of film and is not its usual one. */
   otherOpening?: string;
   /** Spoken lines appear on screen by default. Social formats are watched with the sound off. */
@@ -95,7 +100,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: Influencer. Vertical, walk and talk, handheld. Quick hard cuts between two to four places. The same presenter in the same outfit in every shot unless the brief says otherwise or the shot calls for other clothes (a swim, a bed, a gym). They talk as they go.",
   },
   {
-    id: "explainer", label: "Explainer", aspect: "16:9", shots: 6, seconds: [30, 60], needs: [], moves: true, story: false, talking: "narration", sound: "bed", captions: false, endCard: true,
+    id: "explainer", label: "Explainer", aspect: "16:9", shots: 6, seconds: [30, 60], needs: [], moves: true, story: false, craft: EXPLAINER_CRAFT, mayFight: true, talking: "narration", sound: "bed", captions: false, endCard: true,
     media: { suits: { none: 3, pictures: 3 }, pictures: "cast", clips: null },
     idea: "A calm explainer: state the problem, show the idea step by step with simple visuals, and finish on the result.",
     otherOpening: "Open on the result, then go back to the problem it solves.",
@@ -104,7 +109,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: Explainer. Calm and clear, one idea per shot, simple visuals a camera can show. A narrator is heard and not seen: put the narration for each shot in dialogue with who set to Narrator. Nobody on screen speaks.",
   },
   {
-    id: "music-video", label: "Music video", aspect: "16:9", shots: 8, music: true, needs: ["track", "presenter"], moves: true, story: true, talking: "none", sound: "track", captions: false, endCard: false,
+    id: "music-video", label: "Music video", aspect: "16:9", shots: 8, music: true, needs: ["track", "presenter"], moves: true, story: true, craft: MUSIC_CRAFT, mayFight: true, talking: "none", sound: "track", captions: false, endCard: false,
     media: { suits: { none: 4, picture: 6 }, pictures: "cast", clips: null },
     idea: "A music video: a performer in a few striking places, cutting on the beat, ending on a held final image.",
     otherOpening: "Open on a story moment with the performer nowhere in it, and keep them for the first strong beat.",
@@ -125,10 +130,14 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     idea: "A short story with a beginning, a turning point and an end, told through one character in one place.",
     otherOpening: "Open in the middle of what goes wrong, with nothing explained yet, then let the story catch up.",
     rules: "Format: Short story. A beginning, a turning point and an end. Inside one scene, cut between angles with hard cuts that keep the same place, light and clothes; use continue only when a shot carries straight on from the last frame with the same camera. Hard cut between scenes. Characters may speak short lines when it helps the story; a conversation cuts between the speakers, one speaker per shot.",
+    sceneWords: [
+      ["Inside one scene, cut between angles with hard cuts that keep the same place, light and clothes; use continue only when a shot carries straight on from the last frame with the same camera. Hard cut between scenes.", "The place, the light and the clothes stay the same through a scene."],
+      ["; a conversation cuts between the speakers, one speaker per shot", ""],
+    ],
   },
   // Started from what the person brings: offered only once something is brought, so a start from words lists the six above.
   {
-    id: "photo-to-life", label: "Bring a photo to life", aspect: "16:9", shots: 3, seconds: [8, 20], needs: [], moves: false, story: false, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "photo-to-life", label: "Bring a photo to life", aspect: "16:9", shots: 3, seconds: [8, 20], needs: [], moves: false, story: false, craft: PHOTO_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
     // The photo itself moves: the first shot starts from it as it is. Photo story keeps its photos as cast instead: the planner
     // writes each shot without seeing them, so a photo set as some later shot's first frame could fight that shot's words.
     media: { suits: { picture: 1 }, pictures: "start", clips: null },
@@ -137,20 +146,20 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: Photo to life. The film starts from the attached photo itself: the first shot opens on it exactly as it is and lets what is in it begin to move. Every later shot keeps its people, things, place and light exactly as pictured, never redesigned, and moves a little more, with gentle and believable motion. Nobody speaks. End on a held moment.",
   },
   {
-    id: "photo-story", label: "Turn photos into a film", aspect: "16:9", shots: 6, seconds: [20, 45], needs: [], moves: true, story: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "photo-story", label: "Turn photos into a film", aspect: "16:9", shots: 6, seconds: [20, 45], needs: [], moves: true, story: true, craft: PHOTO_STORY_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { pictures: 1 }, pictures: "cast", clips: null },
     idea: "A short film made from my photos: the people, things and places in them become one small story, told with gentle movement and a calm pace.",
     otherOpening: "Open close on one detail of a photo, before the place it belongs to is seen.",
     rules: "Format: Photo story. The attached photos are the film's people, things and places: keep each exactly as pictured, never redesign it. Tell one small story through them, one moment per shot, and show every photo's place or subject at least once. Gentle movement and a calm pace. Nobody speaks.",
   },
   {
-    id: "clip-cut", label: "Cut my clips into a film", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "clip-cut", label: "Cut my clips into a film", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, craft: BETWEEN_CLIPS_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { clip: 1, clips: 1 }, pictures: "hold", clips: "cut-in" },
     idea: "My clips cut into one film, in the order I added them, ready to trim, add text and music, and export.",
     rules: "Format: Cut my clips. The person's own clips are the film's shots, in the order they were added. Plan a new shot only where the brief asks for one, and match it to the clips around it: the same place, light and people.",
   },
   {
-    id: "clips-and-photos", label: "Mix my clips and photos", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "clips-and-photos", label: "Mix my clips and photos", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, craft: BETWEEN_CLIPS_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { "clips-and-pictures": 1 }, pictures: "hold", clips: "cut-in" },
     idea: "My clips and photos in one film, in the order I added them: each photo holds for a moment between the clips.",
     rules: "Format: Clips and photos. The person's own clips and photos are the film, in the order they were added, and each photo holds on screen for a moment. Plan a new shot only where the brief asks for one, and match it to the clips and photos around it: the same place, light and people.",
@@ -301,9 +310,10 @@ export function briefTitle(brief: string, max = 60): string {
 /**
  * The format's planner instructions for a film in this style: live action gets `rules` exactly; a drawn, painted, rendered or
  * clay style gets the same rules with its live-action words in their styled form (a drawn UGC ad is not "handheld footage").
- * A pasted script gets the same rules with who talks left to its writer.
+ * A pasted script gets the same rules with who talks left to its writer, and a film whose shots are whole scenes (`scenes`) gets
+ * them without the ones for cutting from one single view to the next.
  */
-export function formatRulesFor(template: Pick<PlanTemplate, "rules" | "styledWords" | "scriptWords">, live: boolean, script = false): string {
-  const swaps = [...(live ? [] : template.styledWords ?? []), ...(script ? template.scriptWords ?? [] : [])];
+export function formatRulesFor(template: Pick<PlanTemplate, "rules" | "styledWords" | "scriptWords" | "sceneWords">, live: boolean, { script = false, scenes = false }: { script?: boolean; scenes?: boolean } = {}): string {
+  const swaps = [...(live ? [] : template.styledWords ?? []), ...(script ? template.scriptWords ?? [] : []), ...(scenes ? template.sceneWords ?? [] : [])];
   return swaps.reduce((rules, [from, to]) => rules.replace(from, to), template.rules);
 }

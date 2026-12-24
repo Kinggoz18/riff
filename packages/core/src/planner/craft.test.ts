@@ -7,7 +7,11 @@ import { scriptPlanPrompt } from "./script-plan.js";
 import { filmFacts, shownRules, storyboardSystem, type StoryboardAsk } from "./storyboard.js";
 import { fitPromptLength } from "./lint.js";
 import { planFieldRoom } from "./room.js";
+import { standsStill, styleProfile } from "../styles/profile.js";
+import { GENRES, READ_GENRES } from "./genres.js";
+import { PLAN_TEMPLATES } from "./templates.js";
 import { parsePlan } from "./parse.js";
+import { readScript } from "./script.js";
 
 // One model that follows a long list of timed shots, and one nothing is known of.
 const KLING = "kwaivgi/kling-v4.5-preview", OTHER = "acme/image-to-video";
@@ -21,27 +25,97 @@ describe("how a kind of film is shot", () => {
     expect(craftFor({ genre: "action", stylePackId: null, modelId: OTHER })).toMatchObject({ bigMoves: false });
     expect(craftFor({ genre: "action", stylePackId: null, modelId: KLING })).toMatchObject({ bigMoves: true });
   });
-  it("is left to the step for every other genre, and for a style with no way of its own to fight", () => {
-    for (const genre of ["drama", "comedy", "thriller", "romance", "documentary", "sci-fi", null]) for (const stylePackId of ["cel", null]) expect(craftFor({ genre, stylePackId, modelId: KLING }), String(genre)).toBeNull();
-    for (const stylePackId of ["watercolor", "painterly", "clay", "pixel"]) expect(craftFor({ genre: "action", stylePackId, modelId: KLING }), stylePackId).toBeNull();
+  it("is a scene's where nobody chose a kind, and each genre's own where somebody did", () => {
+    for (const stylePackId of [null, "cel", "watercolor", "clay"]) {
+      expect(craftFor({ stylePackId, modelId: KLING }), String(stylePackId)).toMatchObject({ id: "film", angles: 10, fast: null });
+      for (const genre of ["drama", "comedy", "thriller", "romance", "documentary", "sci-fi"]) expect(craftFor({ genre, stylePackId, modelId: KLING }), `${genre} ${stylePackId}`).toMatchObject({ id: genre, angles: 10, fast: null });
+    }
+    // An ad style that only older projects have is planned in single views, as it was.
+    expect(craftFor({ format: "talking-head", modelId: KLING })).toBeNull();
+  });
+  it("stages what a style cannot throw about as that film's scenes are staged", () => {
+    for (const stylePackId of ["watercolor", "painterly", "clay", "pixel"]) for (const genre of ["action", "sport", "chase"]) {
+      expect(craftFor({ genre, stylePackId, modelId: KLING }), `${genre} ${stylePackId}`).toMatchObject({ id: "film", fast: null });
+      expect(craftFor({ format: "short-story", genre, stylePackId, modelId: KLING })).toMatchObject({ id: "film" });
+    }
+    expect(craftFor({ format: "music-video", genre: "action", stylePackId: "clay", modelId: KLING })).toMatchObject({ id: "music-video" });
+    for (const genre of ["action", "sport", "chase"]) expect(craftFor({ genre, stylePackId: "cel", modelId: KLING })).toMatchObject({ id: genre });
   });
   it("is the format's before it is the genre's: a creator's ad for boxing gloves is a creator's ad", () => {
     for (const [format, id] of [["ugc-ad", "ugc-ad"], ["influencer", "influencer"], ["product-demo", "product-demo"]] as const) expect(craftFor({ format, genre: "action", stylePackId: null, modelId: KLING }), format).toMatchObject({ id });
-    for (const format of ["explainer", "music-video", "short-story", "photo-to-life", "photo-story", "clip-cut", "talking-head", null]) {
-      expect(craftFor({ format, genre: null, stylePackId: null, modelId: KLING }), String(format)).toBeNull();
-      // A fight is one in any of them. Sport, a chase and a product ad are a story's or a film's own, and never made of a track or brought photos.
+    const OWN: Array<[format: string | null, id: string | null]> = [["explainer", "explainer"], ["music-video", "music-video"], ["short-story", "film"], ["photo-to-life", "photo-to-life"], ["photo-story", "photo-story"], ["clip-cut", "between-clips"], ["clips-and-photos", "between-clips"], ["talking-head", null], [null, "film"]];
+    for (const [format, id] of OWN) {
+      expect(craftFor({ format, genre: null, stylePackId: null, modelId: KLING })?.id ?? null, String(format)).toBe(id);
+      // A fight is one in any of them. Any other genre is a story's or a film's own, and never makes a kind of its own into another.
       expect(craftFor({ format, genre: "action", stylePackId: null, modelId: KLING }), String(format)).toMatchObject({ id: "action" });
-      for (const genre of ["sport", "chase", "commercial"]) expect(craftFor({ format, genre, stylePackId: null, modelId: KLING })?.id ?? null, `${format} ${genre}`).toBe(format === null || format === "short-story" ? genre : null);
+      for (const genre of ["sport", "chase", "commercial", "drama"]) expect(craftFor({ format, genre, stylePackId: null, modelId: KLING })?.id ?? null, `${format} ${genre}`).toBe(format === null || format === "short-story" ? genre : id);
     }
     expect(craftFor({ genre: "commercial", modelId: KLING })).toMatchObject({ id: "commercial" });
   });
-  it("needs footage, or a render that moves as smoothly, for a hand-held camera, sliding light or hands at work", () => {
-    for (const film of [{ format: "ugc-ad" }, { format: "influencer" }, { format: "product-demo" }, { genre: "commercial" }]) {
-      for (const stylePackId of [null, "realistic", "realistic-3d"]) expect(craftFor({ ...film, stylePackId, modelId: KLING }), `${JSON.stringify(film)} ${stylePackId}`).not.toBeNull();
-      for (const stylePackId of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel", "clay"]) expect(craftFor({ ...film, stylePackId, modelId: KLING }), `${JSON.stringify(film)} ${stylePackId}`).toBeNull();
+  it("tells footage, and a render that moves as smoothly, its own camera, and a drawn, painted, pixel or clay film its style's", () => {
+    // What only a camera in the place can do. Flat artwork is cut to the next picture where footage would do it.
+    const ONLY_FILMED = /\b(?:orbits?|cranes?|circles|circling|hand-?held|shakes|shaking|sways|swings|comes round|whips|runs backwards|never locked off|a frame that is locked off|a camera that is locked off)\b/i;
+    for (const film of [{ format: "ugc-ad" }, { format: "influencer" }, { format: "product-demo" }, { genre: "commercial" }, { format: "explainer" }, { format: "music-video" }, { format: "photo-story" }, { genre: "drama" }, { genre: "thriller" }, { genre: "documentary" }, { genre: "sci-fi" }, {}]) {
+      const plain = craftFor({ ...film, modelId: KLING })!;
+      for (const stylePackId of ["realistic", "realistic-3d"]) expect(craftFor({ ...film, stylePackId, modelId: KLING })!.motion, `${plain.id} ${stylePackId}`).toBe(plain.motion);
+      for (const stylePackId of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel", "clay"]) {
+        const drawn = craftFor({ ...film, stylePackId, modelId: KLING })!, { inAngles } = styleProfile(stylePackId), where = `${plain.id} ${stylePackId}`;
+        expect(drawn.id, where).toBe(plain.id);
+        expect(drawn.building.join(" "), where).toContain(inAngles!.rule);
+        expect([...drawn.building, ...drawn.review, drawn.motion, drawn.livelier, drawn.cameraLike, ...drawn.example.angles.map((angle) => angle.camera)].join(" ").replace(inAngles!.rule, "").match(ONLY_FILMED)?.[0] ?? null, where).toBeNull();
+        // A slower style is cut no faster than its pictures can be looked at.
+        expect(drawn.angleSec, where).toBeGreaterThanOrEqual(inAngles!.leastSec);
+        expect(drawn.building.join(" ").includes(plain.lengths!), where).toBe(!inAngles!.slow && plain.angleSec >= inAngles!.leastSec);
+        // Its example is cut at the pace it is told, and shows nothing for less time than the style can.
+        const mean = (craft: typeof drawn) => craft.example.angles.reduce((sum, angle) => sum + angle.sec, 0) / craft.example.angles.length;
+        const pace = mean(drawn) / mean(plain) / Math.max(1, inAngles!.leastSec / plain.angleSec);
+        expect(pace, where).toBeGreaterThan(0.95);
+        expect(pace, where).toBeLessThan(inAngles!.slow ? 1.25 : 1.05);
+        expect(Math.min(...drawn.example.angles.map((angle) => angle.sec)), where).toBeGreaterThanOrEqual(inAngles!.slow ? 2 : 0);
+      }
     }
-    // Sport and a chase are carried by whatever carries a fight.
-    for (const genre of ["sport", "chase"]) { expect(craftFor({ genre, stylePackId: "cel", modelId: KLING })).not.toBeNull(); expect(craftFor({ genre, stylePackId: "clay", modelId: KLING })).toBeNull(); }
+  });
+  it("shows a joke, and a photo that comes alive, with a camera that stands still, in every style", () => {
+    for (const stylePackId of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel", "clay"]) {
+      const cameras = (film: Parameters<typeof craftFor>[0]) => craftFor({ ...film, stylePackId, modelId: KLING })!.example.angles.map((angle) => standsStill(angle.camera));
+      expect(cameras({ genre: "comedy" }).slice(0, 3), stylePackId).toEqual([true, true, true]);
+      expect(cameras({ format: "photo-to-life" }), stylePackId).toEqual([true]);
+      expect(cameras({ genre: "drama" }), stylePackId).toContain(false);
+    }
+  });
+  it("tells a kind that is one view nothing of cutting to the next, in any style", () => {
+    for (const format of ["photo-to-life", "clip-cut", "clips-and-photos"]) for (const stylePackId of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel", "clay"]) {
+      const said = craftFor({ format, stylePackId, modelId: KLING })!.building.join(" ");
+      expect(said, `${format} ${stylePackId}`).toContain(styleProfile(stylePackId).inAngles!.view);
+      expect(said, `${format} ${stylePackId}`).not.toMatch(/\bcut (?:to|from) (?:the next|a bigger|painting)|each angle is/i);
+    }
+  });
+  it("gives everybody who speaks shots of their own where Riff makes the voices itself, since it can match one person's lips to them in a clip", () => {
+    for (const film of [{}, ...["drama", "comedy", "thriller", "romance", "documentary", "sci-fi"].map((genre) => ({ genre }))]) for (const stylePackId of [null, "cel", "watercolor"]) {
+      const [spoken, apart] = [false, true].map((ownVoices) => craftFor({ ...film, stylePackId, modelId: KLING, ownVoices })!) as [NonNullable<ReturnType<typeof craftFor>>, NonNullable<ReturnType<typeof craftFor>>], where = `${spoken.id} ${stylePackId}`;
+      expect(spoken.building.join(" "), where).toContain("runs on over the one who hears it");
+      expect(apart.building.join(" "), where).not.toContain("runs on over the one who hears it");
+      expect(apart.building.join(" "), where).toContain("one person speaks in each shot");
+      expect([apart.building.length, apart.shot.splitIf.length], where).toEqual([spoken.building.length, spoken.shot.splitIf.length + 1]);
+      // Its example has one speaker too, and the rest of it is the same.
+      expect(new Set((apart.example.dialogue ?? []).map((row) => row.who)).size, where).toBeLessThanOrEqual(1);
+      expect(apart.example.angles.flatMap((angle) => angle.says ?? []), where).toEqual((apart.example.dialogue ?? []).map((row) => row.line));
+      expect(apart.example.angles.map((angle) => angle.action), where).toEqual(spoken.example.angles.map((angle) => angle.action));
+    }
+    // One person speaks in most shots of these already, or a fight shouts over its own blows.
+    for (const film of [{ genre: "action" }, { genre: "sport" }, { format: "ugc-ad" }, { format: "influencer" }, { format: "explainer" }, { format: "product-demo" }, { format: "music-video" }]) expect(craftFor({ ...film, modelId: KLING, ownVoices: true }), JSON.stringify(film)).toEqual(craftFor({ ...film, modelId: KLING }));
+    // The planner is told so whatever the shots come from, and so is whoever reads the plan over.
+    const said = (over: Partial<StoryboardAsk>) => storyboardSystem(ask({ genre: "drama", stylePackId: null, ...over }));
+    for (const source of ["idea", "script", "text"] as const) { expect(said({ source, ownVoices: true }), source).toContain("whoever answers has the next shot"); expect(said({ source }), source).not.toContain("whoever answers has the next shot"); }
+    expect(filmFacts({ genre: "drama", ownVoices: true }, { min: 3, max: 45, modelId: KLING }).join(" ")).toContain("whoever answers has the next shot");
+  });
+  it("leaves no gap in what it says, in any style", () => {
+    for (const row of [...GENRES, ...READ_GENRES]) for (const stylePackId of [null, "cel", "watercolor", "clay"]) expect(craftFor({ genre: row.id, stylePackId, modelId: KLING })!.building.every((rule) => rule.length > 20 && !/[{}]/.test(rule)), `${row.id} ${stylePackId}`).toBe(true);
+    for (const row of PLAN_TEMPLATES) for (const stylePackId of [null, "cel", "watercolor", "clay"]) expect(craftFor({ format: row.id, stylePackId, modelId: KLING })!.building.every((rule) => rule.length > 20 && !/[{}]/.test(rule)), `${row.id} ${stylePackId}`).toBe(true);
+  });
+  it("never cuts inside a photo that comes alive, or a take that goes between somebody's own clips", () => {
+    for (const format of ["photo-to-life", "clip-cut", "clips-and-photos"]) for (const modelId of [KLING, OTHER, "google/veo-3.1"]) expect(craftFor({ format, modelId }), `${format} ${modelId}`).toMatchObject({ angles: 1 });
+    expect(storyboardSystem(ask({ format: "photo-to-life", genre: null, stylePackId: null }))).toContain("in one view that is never cut");
   });
   it("cuts no finer and holds no longer than the video model does", () => {
     const on = (modelId: string, film: Parameters<typeof craftFor>[0] = { genre: "sport" }) => craftFor({ ...film, modelId })!;
@@ -75,9 +149,38 @@ describe("how a kind of film is shot", () => {
     expect(shotCraft({ angles, craft: "nothing-riff-knows" })?.id).toBe("action");
     for (const spec of [{ craft: "sport" }, { angles: [], craft: "sport" }, null, undefined]) expect(shotCraft(spec)).toBeNull();
     expect(shotCraftOn({ angles, craft: "ugc-ad" }, { modelId: KLING })).toMatchObject({ id: "ugc-ad", angles: 10 });
-    expect(shotCraftOn({ angles, craft: "ugc-ad" }, { modelId: KLING, stylePackId: "cel" })).toBeNull();
+    expect(shotCraftOn({ angles, craft: "ugc-ad" }, { modelId: KLING, stylePackId: "cel" })).toMatchObject({ id: "ugc-ad", motion: PLAN_TEMPLATES.find((row) => row.id === "ugc-ad")!.craft!.styled!.motion });
+    expect(shotCraftOn({ angles, craft: "sport" }, { modelId: KLING, stylePackId: "clay" })).toBeNull();
+    // Every kind a film can be planned as is one its shots can be read back as.
+    for (const film of [...PLAN_TEMPLATES.map((row) => ({ format: row.id })), ...[...GENRES, ...READ_GENRES].map((row) => ({ genre: row.id })), {}]) { const { id } = craftFor({ ...film, modelId: KLING })!; expect(shotCraft({ angles, craft: id })?.id).toBe(id); }
     // Cut already, it is spoken of as cut, also where no model is named or the one that is makes one view to a clip.
     expect(shotCraftOn({ angles, craft: "ugc-ad" }, { modelId: null })?.angles).toBe(angles.length);
+  });
+});
+
+describe("a film whose writer has already cut it", () => {
+  const LIST = "Shot 1 (4s)\nWide. The harbour at dawn, one boat coming in.\nShot 2 (3s)\nClose on Marit's hands tying the rope.\nShot 3 (5s)\nShe looks up. MARIT: \"You're late.\"";
+  const briefed = (text: string, film: Partial<StoryboardAsk> = {}) => { const read = readScript(text); if (read.kind !== "script") throw new Error("not a script"); return scriptPlanPrompt(read.scenes, [], ["static"], false, { stylePackId: null, limits: { min: 3, max: 45, modelId: KLING }, ...film }); };
+  it("keeps each of its shots one view, whatever the model can cut", () => {
+    for (const film of [{}, { genre: "drama" }, { format: "explainer" }, { genre: "commercial" }]) {
+      const said = briefed(LIST, film);
+      expect(said, JSON.stringify(film)).toContain("Return one shot for each scene, in order.");
+      expect(said, JSON.stringify(film)).toContain("exactly one");
+      expect(said, JSON.stringify(film)).not.toMatch(/room for|cut inside between|cut inside on|and cuts inside it/);
+    }
+    // Where only some of it is written so, those are the ones that stay whole.
+    const mixed = briefed(`${LIST}\nScene 4 (9s)\nIn the shed they mend the net together and do not speak of the storm.`);
+    expect(mixed).toContain("Scene 1 (one angle for all of it, as its writer made it one shot; 4 seconds in all)");
+    expect(mixed).toContain("Scene 4 (9 seconds in all, room for about 4 angles");
+  });
+  it("lets one that asks for quick cuts have them, and leaves a fight a run of blows", () => {
+    expect(briefed("Shot 1 (6s)\nFast cuts: hooves, a whip, the finish line.\nShot 2 (4s)\nThe horse stops.")).toContain("Scene 1 (6 seconds in all, room for about 2 angles");
+    const fight = briefed("Shot 1 (6s)\nMara vaults the wall and kicks the giant.\nShot 2 (5s)\nIt throws her through a door.", { genre: "action", stylePackId: "cel" });
+    expect(fight).toContain("room for about 4 angles");
+    expect(fight).not.toContain("one angle for all of it");
+  });
+  it("may ask for one take with no cut in it", () => {
+    for (const film of [{ genre: "drama" }, {}, { format: "music-video" }]) expect(storyboardSystem(ask({ genre: null, stylePackId: null, ...film }))).toContain("Asked for one take with no cuts in it");
   });
 });
 
@@ -141,8 +244,13 @@ describe("the brief for a fight", () => {
     const briefed = (modelId: string) => scriptPlanPrompt(long, [], ["static"], false, { genre: "action", stylePackId: "cel", limits: { min: 3, max: 45, modelId } });
     expect(briefed(KLING)).toMatch(/\[1\] \(3\.\d s to say: starts in one angle and runs on over the next one\) MARA:/);
     expect(briefed(OTHER)).toMatch(/\[1\] \(3\.\d s to say\) MARA:/);
-    // A film that is not a fight is told what its scenes hold as it always was.
-    expect(scriptPlanPrompt(scenes, [], ["static"], false, { genre: "drama", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } })).toMatch(/Scene 1 \(at most 2 shots; 6 seconds in all, which its shots add up to\)\n  \[1\] Mara vaults the wall\.\n  \[2\] MARA: "Late\."/);
+    // A quieter kind holds fewer in the same time, and its speaker may stay on screen for one of its own angles.
+    const quiet = (blocks: typeof scenes) => scriptPlanPrompt(blocks, [], ["static"], false, { genre: "drama", stylePackId: null, limits: { min: 3, max: 45, modelId: KLING } });
+    expect(quiet(scenes)).toContain("Scene 1 (6 seconds in all, room for about 2 angles)");
+    expect(quiet([{ text: "Mara folds the coat.", durationSec: 3, cut: null, endState: null }] as never)).toContain("Scene 1 (3 seconds in all, room for one angle, or two at most)");
+    expect(quiet(long)).toMatch(/\[1\] \((?:4|5)\.\d s to say: starts in one angle and runs on over the next one\) MARA:/);
+    // A film made of single views is told what its scenes hold as it always was.
+    expect(scriptPlanPrompt(scenes, [], ["static"], false, { format: "talking-head", genre: "drama", stylePackId: "cel", limits: { min: 3, max: 45, modelId: KLING } })).toMatch(/Scene 1 \(at most 2 shots; 6 seconds in all, which its shots add up to\)\n  \[1\] Mara vaults the wall\.\n  \[2\] MARA: "Late\."/);
   });
   it("keeps a script's lines where its writer put them, and leaves the order of an idea to the planner", () => {
     for (const source of ["script", "text"] as const) expect(storyboardSystem(ask({ source })), source).toContain("it starts after what is written before it has been seen");

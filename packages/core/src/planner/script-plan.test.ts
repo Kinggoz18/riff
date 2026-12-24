@@ -175,6 +175,19 @@ describe("script planning", () => {
         const silent = { ...loaf, text: "Pip climbs up. Pip slips. Pip climbs up again.", durationSec: 4 };
         expect(plan(silent, [from(1, [1, 2, 3], { beats: ["a", "b", "c"] })])).toMatchObject({ shots: [{ durationSec: 4 }], notes: [null] });
       });
+      it("a silent scene cut between angles keeps its writer's time, whatever the planner filled it with", () => {
+        const silent = { ...loaf, text: "Pip climbs up. Pip slips. Pip climbs up again.", durationSec: 4 }, inAngles = { leastSec: 0.8 }, does = (n: number) => Array.from({ length: n }, (_row, i) => ({ sec: 1, action: `Pip does thing ${i + 1}` }));
+        const made = mergeScriptPlan([silent], [from(1, [1, 2, 3], { angles: does(7) })], KLING, { angles: inAngles });
+        expect(made).toMatchObject({ shots: [{ durationSec: 4 }], notes: [null] });
+        const kept = made.shots[0]!.angles!;
+        expect(kept).toHaveLength(5);
+        expect(kept.every((angle) => angle.sec >= 0.8)).toBe(true);
+        for (let i = 1; i <= 7; i += 1) expect(kept.map((angle) => angle.action).join(" ")).toContain(`thing ${i}`);
+        // Only what is said may ask for more, and then the person is told that it is the lines.
+        const spoken = mergeScriptPlan([{ ...loaf, durationSec: 3 }], [from(1, [1, 2, 3], { angles: [{ sec: 1.5, action: "Mara raps on the loaf" }, { sec: 1.5, action: "She turns it over", says: ["I baked it a whole hour."] }] })], KLING, { angles: inAngles });
+        expect(spoken.shots[0]!.durationSec).toBeGreaterThan(3);
+        expect(spoken.notes[0]).toMatch(/^Script asks 3 s\. Its lines need \d+ s to be heard to the end/);
+      });
       it("is made at a length the model has", () => {
         expect(plan(loaf, [from(1, [1, 2, 3], { beats: ["a", "b"] })], { min: null, max: null, durations: [5, 10] }).shots.map((shot) => shot.durationSec)).toEqual([10]);
       });

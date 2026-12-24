@@ -102,7 +102,7 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   if (peopleListed.length && peopleListed.every((item) => lateIds.has(item.id))) shot = { ...shot, prompt: withEmptyOpening(shot.prompt) };
   const said = stillWords(withoutSpokenLines(withoutShownWords(shot.prompt), shot.spec?.sound?.dialogue));
   let words = pictureWords(shot, project);
-  if (craft) words = words.replace(FIRST_MOMENT, craft.firstFrame.picture);
+  if (craft) words = words.replace(FIRST_MOMENT, (!peopleListed.length && craft.firstFrame.nobody) || craft.firstFrame.picture);
   const backs: string[] = [];
   const gone = new Set<string>();
   let full = 0;
@@ -183,8 +183,8 @@ export function dayPartOf(shot: Shot): string | null {
  * the next room. Two shots whose own words give different times of day are not one picture's place either (a hull at
  * night, then at dawn).
  *
- * A picture of the place stands for all of this in most films. A shot of fast action (one with angles) is made beside an
- * earlier picture as well: its fight stays in one arena, and drawn from the place's picture alone each shot found its own sky.
+ * A picture of the place stands for all of this where a shot is a single view. One that is cut between angles is a whole scene, and
+ * is made beside an earlier picture as well: drawn from the place's picture alone, each scene in one place found its own sky.
  */
 export function placeAnchor(shot: Shot, shots: readonly Shot[], apart = false): string | null {
   if (!shot.spec?.angles?.length && shot.references.some((use) => use.role === "scene")) return null;

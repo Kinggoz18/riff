@@ -53,7 +53,7 @@ export type DirectionContext = {
   craft?: CraftRules | null;
 };
 /** What the checks read of such a kind. */
-type CraftRules = Pick<Craft, "bigMoves" | "fast" | "delivery">;
+type CraftRules = Pick<Craft, "bigMoves" | "fast" | "delivery" | "plainFaces">;
 
 /**
  * One line for each thing the checks below hold a plan to, with its reason, so a planner can judge the case in front of it. How
@@ -409,7 +409,7 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
   // Who is in each frame is read from the words, so a cast a fix or the planner padded does not change a count.
   const view = shots.map((shot) => ({ ...shot, cast: castByWords(shot, names) }));
   const walk = sidesByShot(view, { names, layout: ctx.layout, scene: ctx.scene });
-  const drawnFaces = styleProfile(ctx.stylePackId).drawnFaces || Boolean(ctx.craft);
+  const drawnFaces = styleProfile(ctx.stylePackId).drawnFaces || Boolean(ctx.craft && !ctx.craft.plainFaces);
   const extra = story && !drawnFaces ? new Set(extraPortraits(view)) : new Set<number>();
   shots.forEach((shot, i) => {
     const n = i + 1;
@@ -474,7 +474,7 @@ const toMedium = (text: string) => text
 export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: DirectionContext): { shots: T[]; fixes: DirectionLint[]; /** People the plan uses but never listed, each with a look. */ characters: PlannedCharacter[] } {
   const fixes: DirectionLint[] = [];
   const story = isStory(ctx);
-  const drawnFaces = styleProfile(ctx.stylePackId).drawnFaces || Boolean(ctx.craft);
+  const drawnFaces = styleProfile(ctx.stylePackId).drawnFaces || Boolean(ctx.craft && !ctx.craft.plainFaces);
   const next = shots.map((shot) => ({ ...shot }));
   const note = (i: number, kind: DirectionKind, problem: string) => { fixes.push({ shot: i + 1, kind, problem }); };
 

@@ -57,6 +57,11 @@ describe("how much a clip moves", () => {
     // Every other clip is one view, and says so.
     expect(measureFindings(fast, 0).map(measureLine)).toEqual(["Cuts 1 time where none was planned."]);
   });
+  it("a kind that is one view is told of a cut nobody planned", () => {
+    const photo = { leastTravel: 0.5, oneView: true };
+    expect(measureFindings(fast, 0, photo).map(measureLine)).toEqual(["Cuts 1 time where none was planned."]);
+    expect(measureFindings({ ...fast, cuts: [] }, 0, photo)).toEqual([]);
+  });
   it("is held to its own kind's least, and Review names that kind", () => {
     const phone = { leastTravel: 2, of: "for a creator's ad", jumpCuts: true }, slow = { ...posed, travel: 1.4 };
     expect(measureFindings(slow, 3, phone).map(measureLine)).toEqual(["Hardly moves, for a creator's ad."]);

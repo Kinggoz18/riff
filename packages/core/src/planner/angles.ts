@@ -2,6 +2,7 @@ import { scriptedLine } from "../harness/dialogue.js";
 import { EACH_AT_ITS_SECOND, onWholeSeconds, SHOT_CLOCK } from "../harness/shot-list.js";
 import { spokenWords } from "../harness/spoken.js";
 import type { ShotAngle, ShotType } from "../harness/spec.js";
+import { holdsName } from "./everyday-names.js";
 import { CLIP_VOICE_PACE } from "./line-time.js";
 import type { PlannedShot } from "./parse.js";
 
@@ -61,6 +62,14 @@ export function withLinesPlaced(angles: readonly ShotAngle[], dialogue: readonly
 export function withLinesChanged(angles: readonly ShotAngle[], was: readonly Line[], now: readonly Line[]): ShotAngle[] {
   const placed = placesOf(angles, was);
   return angles.map(({ says: _says, ...angle }, i) => { const says = now.filter((_row, n) => placed[n] === i).map((row) => row.line); return { ...angle, ...(says.length ? { says } : {}) }; });
+}
+
+/** A shot told as several angles, as the one view it is made in: everything in it happens in the first of them, in its order. */
+export function inOneView<T extends Pick<PlannedShot, "angles" | "beats">>(shot: T): T {
+  if ((shot.angles?.length ?? 0) < 2) return shot;
+  const [first, ...rest] = shot.angles!, says = shot.angles!.flatMap((angle) => angle.says ?? []);
+  const angle: ShotAngle = { ...first!, sec: tenth(shot.angles!.reduce((sum, row) => sum + row.sec, 0)), action: [first!, ...rest].map((row) => row.action.trim().replace(/[.;,\s]+$/, "")).join(". "), ...(says.length ? { says } : {}) };
+  return { ...shot, angles: [angle], beats: [angle.action] };
 }
 
 /**
@@ -156,6 +165,21 @@ const DETAIL: ReadonlySet<string | undefined> = new Set(["close", "extreme-close
 const wanted = (angle: ShotAngle, fast?: boolean): number => !fast || DETAIL.has(angle.size) ? angle.sec : Math.max(angle.sec, (angle.action.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length / SEEN_WORDS_A_SEC);
 
 /**
+ * No more angles than a clip has the time for: the shortest silent one becomes the end of the one before it, until each that is
+ * left can be seen. Nothing that happens is lost, and no line moves.
+ */
+export function fewerAngles(angles: readonly ShotAngle[], most: number): ShotAngle[] {
+  const out = [...angles];
+  while (out.length > Math.max(1, most)) {
+    const silent = out.map((angle, i) => ({ i, sec: angle.sec })).filter(({ i }) => i > 0 && !out[i]!.says?.length).sort((a, b) => a.sec - b.sec)[0];
+    if (!silent) break;
+    const into = out[silent.i - 1]!, gone = out[silent.i]!;
+    out.splice(silent.i - 1, 2, { ...into, sec: tenth(into.sec + gone.sec), action: `${plain(into.action)}. ${plain(gone.action)}` });
+  }
+  return out;
+}
+
+/**
  * The angles timed to fill the clip exactly, each by what the plan asked for it and what happens in it: a plan gives a look and
  * an exchange of four blows about the same time, and the blows go by unseen. None is shorter than an angle may be, and every
  * line is over before the next one starts and before the clip ends, unless the clip has no room for that.
@@ -176,10 +200,20 @@ export function timedAngles(angles: readonly ShotAngle[], durationSec: number, t
 /** How an angle's size is said to the video model. */
 const SIZE_SAID: Record<ShotType, string> = { "extreme-wide": "Extreme wide shot", wide: "Wide shot", medium: "Medium shot", "medium-close": "Medium close-up", close: "Close-up", "extreme-close": "Extreme close-up" };
 /**
- * The same where bodies are thrown about. A model takes "wide shot" for a view of the place: whole exchanges and throws came back
- * as two specks on a plain. Whoever is in a wide angle of a run is what it is of, so it is told as a full shot.
+ * The same where the angle is of people. A model takes "wide shot" for a view of the place: whole exchanges and throws came back
+ * as two specks on a plain. Whoever is in a wide angle of a scene is what it is of, so it is told as a full shot.
  */
 const SIZE_OF_BODIES: Record<ShotType, string> = { ...SIZE_SAID, "extreme-wide": "Wide shot", wide: "Full shot, whole bodies filling the height of the frame" };
+/** Words that somebody is in an angle, whatever they are called there. */
+const SOMEBODY = /\b(?:he|she|they|him|her|his|hers|their|them|man|men|woman|women|girls?|boys?|child(?:ren)?|people|crowd|everybody|somebody|figures?|faces?|hands?)\b/i;
+/** Words that whoever is in it is meant to look small there: the place is what it is of. */
+const SMALL_THERE = /\b(?:specks?|dwarfed|smaller and smaller|(?:small|tiny) (?:in|on|under|below|beside|between|against|among|figures?|shapes?|dots?)|far (?:off|away|below)|in the distance)\b/i;
+/** Whether an angle is of somebody: one of those in the shot, or anybody its own words speak of. */
+export function hasSomebody(angle: Pick<ShotAngle, "action" | "camera">, names: readonly string[]): boolean {
+  const told = `${angle.action} ${angle.camera ?? ""}`;
+  // As the cast has it, or in the capitals of a script: "a dancing shadow" is not Shadow.
+  return SOMEBODY.test(told) || names.map((name) => name.trim().replace(/^(?:the|an?)\s+/i, "")).some((name) => name !== "" && (holdsName(told, name) || holdsName(told, name.toUpperCase())));
+}
 const plain = (text: string) => text.trim().replace(/[.;,\s]+$/, "");
 const clock = (n: number) => String(tenth(n));
 
@@ -196,16 +230,17 @@ function runsOn(angles: readonly ShotAngle[], i: number, pace?: number | null): 
 /**
  * What the clip is told happens, as a list of its angles with the second each starts and ends. One angle is told without a
  * clock. `words` are the shot's own, from which a line keeps the form its writer gave it. `wide` says that its first picture is
- * wider than its first angle, whatever that is (`GenreCraft.firstFrame`), and `fast` that bodies are thrown about in it.
+ * wider than its first angle, whatever that is (`GenreCraft.firstFrame`). `people` says that a wide angle in it is of whoever is
+ * there: always, or, given the names of those in the shot, where one of them or anybody else is seen in it and not made small.
  */
-export function angleWords(angles: readonly ShotAngle[], dialogue: readonly Line[] = [], words = "", pace?: number | null, { wide = true, fast = true }: { wide?: boolean; fast?: boolean } = {}): string {
-  const sizes = fast ? SIZE_OF_BODIES : SIZE_SAID;
+export function angleWords(angles: readonly ShotAngle[], dialogue: readonly Line[] = [], words = "", pace?: number | null, { wide = true, people = true }: { wide?: boolean; people?: boolean | readonly string[] } = {}): string {
+  const ofThem = (angle: ShotAngle) => (typeof people === "boolean" ? people : hasSomebody(angle, people) && !SMALL_THERE.test(`${angle.action} ${angle.camera ?? ""}`));
   let at = 0;
   return angles.map((angle, i) => {
     const from = at; at = tenth(at + angle.sec);
     // The clip begins on its first picture. Where that is wide enough for everyone, a run that opens on an eye gets there from it.
     const near = wide && i === 0 && angles.length > 1 && angle.size && ["medium-close", "close", "extreme-close"].includes(angle.size);
-    const view = [near ? `From the first frame into ${angle.size === "extreme-close" ? "an" : "a"} ${sizes[angle.size!].toLowerCase()}` : angle.size ? sizes[angle.size] : "", angle.camera ? plain(angle.camera) : ""].filter(Boolean).join(", ");
+    const view = [near ? `From the first frame into ${angle.size === "extreme-close" ? "an" : "a"} ${(ofThem(angle) ? SIZE_OF_BODIES : SIZE_SAID)[angle.size!].toLowerCase()}` : angle.size ? (ofThem(angle) ? SIZE_OF_BODIES : SIZE_SAID)[angle.size] : "", angle.camera ? plain(angle.camera) : ""].filter(Boolean).join(", ");
     const lines = (angle.says ?? []).flatMap((line) => { const row = dialogue.find((said) => said.line === line); return row ? [asSaid(words, row)] : []; });
     const told = `${view ? `${view[0]!.toUpperCase()}${view.slice(1)}: ` : ""}${plain(angle.action)}.`;
     return [angles.length > 1 ? `[${clock(from)}-${clock(at)}s]` : "", told, ...lines, lines.length ? runsOn(angles, i, pace) : ""].filter(Boolean).join(" ");

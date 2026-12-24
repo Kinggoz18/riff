@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { emptyRecastPayload, emptyVideoPayload, picksForTier, QA_RECAST_SCORE_SYSTEM, QA_SCORE_SYSTEM, recipeScene, resolveRole, type VideoPayload } from "@riff/core";
+import { emptyRecastPayload, emptyVideoPayload, genreCraft, picksForTier, QA_RECAST_SCORE_SYSTEM, QA_SCORE_SYSTEM, recipeScene, resolveRole, styleProfile, type VideoPayload } from "@riff/core";
 import { createFakeProvider, fakeStillBytes, imageOnlyVisionSchema } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
 import { enqueueQaJob } from "../../jobs/qa-api.js";
@@ -44,7 +44,7 @@ function writeClip(dir: string, holdSec = 0, lively = false): string {
 }
 
 /** `vision`: "frames" (the default here) gives the vision model an image-only schema; "clip" keeps its video field. `pictures: false` makes a take with no cast or style pictures. */
-async function seed(opts: { dataDir: string; prompt?: string; take?: number; projectId?: string | null; sequenceClip?: VideoPayload["sequenceClip"]; compile?: VideoPayload["compile"]; vision?: "frames" | "clip"; pictures?: boolean; layout?: VideoPayload["layout"]; holdSec?: number; /** Every frame far from the last, as in a clip full of movement. */ lively?: boolean; shotId?: string; takeSet?: VideoPayload["takeSet"] }) {
+async function seed(opts: { dataDir: string; prompt?: string; take?: number; projectId?: string | null; sequenceClip?: VideoPayload["sequenceClip"]; compile?: VideoPayload["compile"]; style?: string; vision?: "frames" | "clip"; pictures?: boolean; layout?: VideoPayload["layout"]; holdSec?: number; /** Every frame far from the last, as in a clip full of movement. */ lively?: boolean; shotId?: string; takeSet?: VideoPayload["takeSet"] }) {
   const s = openLocal({ dataDir: opts.dataDir, start: false });
   s.secrets.set("replicate", Buffer.from("fake-token"));
   const roles = picksForTier("medium");
@@ -128,6 +128,7 @@ async function seed(opts: { dataDir: string; prompt?: string; take?: number; pro
       ...emptyVideoPayload(),
       ...(opts.sequenceClip ? { sequenceClip: opts.sequenceClip } : {}),
       ...(opts.compile ? { compile: opts.compile } : {}),
+      ...(opts.style ? { stylePresetId: opts.style } : {}),
       ...(opts.layout ? { layout: opts.layout } : {}),
       ...(opts.takeSet ? { takeSet: opts.takeSet } : {}),
       ...(opts.shotId ? { shotId: opts.shotId } : {}),
@@ -683,6 +684,25 @@ describe("checks see the whole clip, on every shot", () => {
     expect((await run({ ...gentle, dataDir: tmp(), compile: of("ugc-ad") })).result).toMatchObject({ motion: 60, status: "pass" });
     expect((await run({ ...gentle, dataDir: tmp(), compile: of("sport") })).result).toMatchObject({ motion: 60, status: "fail" });
   }, 90_000);
+
+  it("a quiet scene is held to less than a fight, and a painting of it to less again", async () => {
+    const of = (craft: string): VideoPayload["compile"] => ({ prompt: "x", notes: [], dropped: [], flags: [], profileId: "kling-4.5", profileVersion: 2, compileVersion: 1, asWritten: false, check: { spec: { craft, angles: [{ sec: 1, size: "medium", camera: "still", action: "Ruth folds a sheet" }, { sec: 1, size: "close", camera: "still", action: "Her thumb finds the seam" }], camera: { motion: "with the action" }, beats: [], subjects: [] }, checks: null } } as unknown as VideoPayload["compile"]);
+    const still = async (craft: string, style?: string) => { const { result, input } = await run({ dataDir: tmp(), compile: of(craft), holdSec: 3, ...(style ? { style } : {}) }); const { travel, findings } = result.measures as { travel: number; findings: Array<{ kind: string; of?: string }> }; return { travel, found: findings.find((row) => row.kind === "still-action")?.of ?? null, asked: String(input.prompt) }; };
+    // Two seconds of movement, and then three in which nothing does: the same clip each time.
+    const drama = await still("drama"), painted = await still("drama", "watercolor");
+    expect(drama.asked).toContain("This kind is quiet: a camera that stands still, a pause and a long look are how it is told, never faults");
+    expect(painted.travel).toBe(drama.travel);
+    const least = genreCraft("drama")!.leastTravel.run;
+    expect(drama.travel).toBeLessThan(least); expect(drama.travel).toBeGreaterThanOrEqual(least * styleProfile("watercolor").stirs);
+    expect([drama.found, painted.found]).toEqual(["even for a quiet scene", null]);
+  }, 90_000);
+
+  it("a photo that comes alive is one view, so a take of it that never cuts has left nothing out", async () => {
+    const check = (angles: number, craft: string): VideoPayload["compile"] => ({ prompt: "x", notes: [], dropped: [], flags: [], profileId: "kling-4.5", profileVersion: 2, compileVersion: 1, asWritten: false, check: { spec: { craft, angles: Array.from({ length: angles }, () => ({ sec: 1, size: "medium", camera: "still", action: "The wind lifts his shirt" })), camera: { motion: "still" }, beats: [], subjects: [], durationSec: 2, aspect: "16:9", userText: "" } as never, rules: [] } });
+    const found = async (angles: number, craft: string) => ((await run({ dataDir: tmp(), compile: check(angles, craft) })).result.measures as { findings: Array<{ kind: string }>; plannedCuts: number });
+    expect(await found(1, "photo-to-life")).toMatchObject({ plannedCuts: 0, findings: [] });
+    expect((await found(2, "drama")).findings.map((row) => row.kind)).toContain("cuts");
+  }, 60_000);
 
   it("saves the free measures with the score, and adds frames each side of a planned cut", async () => {
     const layout = { sceneSpec: { cuts: [1] } } as unknown as VideoPayload["layout"];

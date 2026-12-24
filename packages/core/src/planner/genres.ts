@@ -1,5 +1,6 @@
 import { ACTION_CRAFT, CHASE_CRAFT, SPORT_CRAFT } from "./moving-crafts.js";
 import { AD_CRAFT } from "./selling-crafts.js";
+import { COMEDY_CRAFT, DOCUMENTARY_CRAFT, DRAMA_CRAFT, ROMANCE_CRAFT, THRILLER_CRAFT, WORLD_CRAFT } from "./story-crafts.js";
 
 /**
  * Film grammar per genre: how long shots run, which sizes and moves carry it, and its light. One plan follows one genre. The
@@ -18,13 +19,14 @@ export type Genre = {
 
 /**
  * How a kind of film is shot, cut, spoken and judged. The same steps run for every kind, in the same order; each reads its answer
- * here. A quiet story is made of single views that begin and end at rest, and has none: a fight, a match or someone filming
- * themselves, made that way, is a row of posed pictures.
+ * here. Made of single views that begin and end at rest, any film is a row of posed pictures, a quiet one too: what differs is how
+ * long a view is worth, what the camera does in it and what has to happen there.
  *
- * A shot of such a kind is cut between several camera angles inside its one clip, on a video model that follows a list of them
+ * A shot is cut between several camera angles inside its one clip, on a video model that follows a list of them
  * (`ModelPlaybook.clipShotsMax`). On any other model it is one angle, and the cutting is between the clips.
  *
- * It belongs to a genre (a fight, a chase, sport, a product ad) or to a format (`PlanTemplate.craft`: a creator's ad, a vlog, a demo).
+ * It belongs to a genre (a fight, a drama, a product ad) or to a format (`PlanTemplate.craft`: a creator's ad, an explainer, a
+ * music video). A story nobody gave a genre, and a film nobody gave a format, is shot as any scene of a film is (`FILM_CRAFT`).
  */
 export interface GenreCraft {
   /** What a shot planned by it keeps (`ShotSpec.craft`), so its pictures, its clip, its check and Improve read the same record. */
@@ -62,13 +64,41 @@ export interface GenreCraft {
   };
   /** Where the planner starts: from an idea, and from words that are the writer's. */
   open: { idea: string; written: string };
-  /** How such a film is built and cut, told to the planner a line to a rule in place of how other scenes are. */
+  /** How such a film is built and cut, told to the planner a line to a rule. `{camera}` stands where `camera` goes, and `{lengths}` where `lengths` does. */
   building: readonly string[];
+  /** What the camera does in it, where a style that is not filmed says that its own way (`styled`). */
+  camera?: string;
+  /** How long its angles last beside each other, where a style that is looked at for longer says that its own way (`StyleProfile.inAngles`). */
+  lengths?: string;
+  /**
+   * The same in a drawn, painted, pixel or clay film, in place of the words that only footage can follow. The style says how its
+   * own camera and its own cuts behave (`StyleProfile.inAngles`), and that is told after it. A fast kind has none: a style that
+   * can carry one says all of it (`StyleProfile.inAction`).
+   */
+  styled?: { camera: string; motion: string; livelier: string; /** What `review` faults only in footage, and what stands there instead. */ review?: ReadonlyArray<readonly [string, string]> };
+  /**
+   * What changes where Riff makes the voices itself: it can match one person's lips to one voice in a clip, so people who talk
+   * together each have shots of their own. `rule` stands in `building` in place of `instead`, and `splitIf` is one more reason to
+   * split a scene. Absent: one person speaks in most shots of it already, or nobody's mouth is what it is about.
+   */
+  ownVoices?: { instead: string; rule: string; splitIf: string };
+  /** Every shot of it is made as one view, whatever the model can cut or the planner writes: a photo that comes alive shows what the photo shows. */
+  oneView?: true;
+  /** `motion` for a shot with nobody in it: told of hands and faces, a model draws them. Absent: `motion`. */
+  motionAlone?: string;
+  /** A wide angle is of the people in it, and is told as a full shot. Absent: it is of a place or a thing. Every fast kind's is. */
+  wideOfPeople?: true;
+  /** In footage its faces are played in one clear move at a time, as they are in any story: tears and trembling come out wrong. */
+  plainFaces?: true;
+  /** Its lines are the planner's best guess and may be written again when the plan is read over, as a story's are. */
+  linesReviewed?: true;
   /** The same, only for footage: what holds in life and not in a drawing. */
   inLife?: readonly string[];
   /** Its first frame: what the planner is asked for, the same in a few words, and what its picture is told. */
   firstFrame: {
     ask: string; short: string; picture: string;
+    /** The same where nobody is in the shot: told of busy hands, a picture model draws somebody. Absent: `picture`. */
+    nobody?: string;
     /** It is drawn wide whatever the first angle is, because it is where the video model learns everybody. Otherwise it is drawn at the first angle's own size. */
     wide: boolean;
   };
@@ -131,15 +161,15 @@ export type CraftExample = {
 };
 
 export const GENRES: readonly Genre[] = [
-  { id: "drama", label: "Drama", gist: "mostly medium and wide shots of people doing things, one close shot kept for the turning point; soft light from a real source", rules: "Drama: each shot lasts as long as its action and no longer; medium and wide shots of people doing things, with a close shot kept for the turning point; a still or gently moving camera; soft light from a real source; the feeling is shown by what people do with their hands, a prop or the space between them, never by a named emotion or tears." },
-  { id: "comedy", label: "Comedy", gist: "also a parody or a send-up, played completely straight; frames wide enough to see the whole gag, bright even light, a beat held on the reaction, the punchline at the end of a shot and the biggest joke last", rules: "Comedy: also for a parody, a spoof or a send-up of a soap opera, a drama or an advert, played completely straight and never sincere; bright, even light and frames wide enough to see the whole gag; big, clear physical actions with props; a still camera for gags and lines, with one simple move kept for an entrance or a reveal; short shots; hold a beat on the reaction before cutting; the punchline lands at the end of a shot, and the last shot is the biggest joke." },
+  { id: "drama", label: "Drama", gist: "mostly medium and wide shots of people doing things, one close shot kept for the turning point; soft light from a real source", rules: "Drama: each shot lasts as long as its action and no longer; medium and wide shots of people doing things, with a close shot kept for the turning point; a still or gently moving camera; soft light from a real source; the feeling is shown by what people do with their hands, a prop or the space between them, never by a named emotion or tears.", craft: DRAMA_CRAFT },
+  { id: "comedy", label: "Comedy", gist: "also a parody or a send-up, played completely straight; frames wide enough to see the whole gag, bright even light, a beat held on the reaction, the punchline at the end of a shot and the biggest joke last", rules: "Comedy: also for a parody, a spoof or a send-up of a soap opera, a drama or an advert, played completely straight and never sincere; bright, even light and frames wide enough to see the whole gag; big, clear physical actions with props; a still camera for gags and lines, with one simple move kept for an entrance or a reveal; short shots; hold a beat on the reaction before cutting; the punchline lands at the end of a shot, and the last shot is the biggest joke.", craft: COMEDY_CRAFT },
   { id: "action", label: "Action", motionGates: true, gist: "short shots with one move in each and a clear direction of travel; a wide view of who is where before the close impacts",
     rules: "Action: it never stops to pose. Somebody is always driving at somebody, being thrown, or coiling to go; each exchange costs more than the last, and the place shows the damage. The camera is in the middle of it.",
     craft: ACTION_CRAFT },
-  { id: "thriller", label: "Thriller or horror", gist: "long holds and slow push-ins; one hard light and deep shadow; the threat partly hidden and shown late", rules: "Thriller or horror: slow push-ins and long holds; low-key light with one hard source and deep shadow; leave empty space where something could appear; keep the threat partly hidden and reveal it late." },
-  { id: "romance", label: "Romance", gist: "the two of them in one frame, warm soft light, gentle moves, one close shot kept for the key look", rules: "Romance: two-shots and medium shots with shallow depth of field, a close shot kept for the key look; warm, soft light such as golden hour or lamps; gentle moves; the feeling is carried by what the two do together (sharing an umbrella, passing a cup), with one simple touch staged wide." },
-  { id: "documentary", label: "Documentary", gist: "eye level, real places and ordinary actions, the light that is there; nobody poses", rules: "Documentary: observational handheld at eye level; natural available light; real places, textures and ordinary actions; no posed or staged looks into the lens unless someone is interviewed." },
-  { id: "sci-fi", label: "Sci-fi or fantasy", gist: "a wide shot of the world's scale first, then closer; one design, one set of colours, smooth gliding moves", rules: "Sci-fi or fantasy: open on a wide shot that shows the world's scale, then go closer; keep the world's design, colours and light the same in every shot; slow, smooth, gliding moves." },
+  { id: "thriller", label: "Thriller or horror", gist: "long holds and slow push-ins; one hard light and deep shadow; the threat partly hidden and shown late", rules: "Thriller or horror: slow push-ins and long holds; low-key light with one hard source and deep shadow; leave empty space where something could appear; keep the threat partly hidden and reveal it late.", craft: THRILLER_CRAFT },
+  { id: "romance", label: "Romance", gist: "the two of them in one frame, warm soft light, gentle moves, one close shot kept for the key look", rules: "Romance: two-shots and medium shots with shallow depth of field, a close shot kept for the key look; warm, soft light such as golden hour or lamps; gentle moves; the feeling is carried by what the two do together (sharing an umbrella, passing a cup), with one simple touch staged wide.", craft: ROMANCE_CRAFT },
+  { id: "documentary", label: "Documentary", gist: "eye level, real places and ordinary actions, the light that is there; nobody poses", rules: "Documentary: observational handheld at eye level; natural available light; real places, textures and ordinary actions; no posed or staged looks into the lens unless someone is interviewed.", craft: DOCUMENTARY_CRAFT },
+  { id: "sci-fi", label: "Sci-fi or fantasy", gist: "a wide shot of the world's scale first, then closer; one design, one set of colours, smooth gliding moves", rules: "Sci-fi or fantasy: open on a wide shot that shows the world's scale, then go closer; keep the world's design, colours and light the same in every shot; slow, smooth, gliding moves.", craft: WORLD_CRAFT },
   { id: "commercial", label: "Commercial", gist: "the product or person is the hero of every shot; clean bright light, simple moves; it ends on the product",
     rules: "Commercial: hook within 2 seconds; clean, bright, well-lit frames; the product or person is the clear hero of every shot; smooth simple moves; end on the product or the message.",
     craft: AD_CRAFT },
@@ -185,5 +215,5 @@ export function genreCraft(id: string | null | undefined): GenreCraft | null {
 export function genreLine(id: string | null | undefined, craft: Pick<GenreCraft, "id" | "line"> | null = null): string {
   const chosen = genreOf(id);
   if (chosen) return `Genre: ${!craft ? chosen.rules : craft.id === chosen.craft?.id ? craft.line ?? chosen.rules : `${chosen.rules} ${SHOT_ITS_WAY}`}`;
-  return `Decide which one kind of story this is and film it that way throughout. ${GENRES.map((row) => `${row.label}: ${row.gist}.`).join(" ")}`;
+  return `Decide which one kind of story this is and film it that way throughout. ${GENRES.map((row) => `${row.label}: ${row.gist}.`).join(" ")}${craft ? ` ${SHOT_ITS_WAY}` : ""}`;
 }

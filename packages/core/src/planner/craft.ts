@@ -1,14 +1,15 @@
 import { playbookFor } from "../harness/profiles/index.js";
-import { styleProfile, takesFastAction } from "../styles/profile.js";
+import { standsStill, styleProfile, takesFastAction } from "../styles/profile.js";
 import type { AngleTiming } from "./angles.js";
+import type { PlanLimits, PlanStyle } from "./parse.js";
 import { ACTION_CRAFT } from "./moving-crafts.js";
 import { GENRES, genreCraft, READ_GENRES, type GenreCraft } from "./genres.js";
+import { FILM_CRAFT } from "./story-crafts.js";
 import { PLAN_TEMPLATES, planTemplate } from "./templates.js";
 
 /**
- * How a film is shot where its kind has a way of its own (`GenreCraft`): the format or the genre says how, the style says whether
- * it can be drawn that way, and the video model says how many angles one clip may hold. Null for every other film, which each step
- * then treats as it treats them all.
+ * How a film is shot (`GenreCraft`): the format or the genre says how, the style says how its angles are seen, and the video model
+ * says how many of them one clip may hold. Null only for a format that makes no clip of its own, and for one nobody knows.
  */
 export type Craft = GenreCraft & {
   /** The most angles in one clip: one on a model that is not known to follow a list of them. */
@@ -20,34 +21,80 @@ export type Craft = GenreCraft & {
 };
 
 /**
- * Whether a style can carry a kind of film. Bodies thrown about need footage or a style with a way of its own for that. A creator
- * holding the camera, light sliding over a product and hands at work need footage, or a render that moves as smoothly: drawn
- * artwork and clay hold their poses, and are planned as they always are.
+ * Whether a style can carry a kind of film. Bodies thrown about need footage or a style with a way of its own for that. A gentler
+ * one stages a fight, a chase or a match as it stages any scene: by what is seen just before and just after.
  */
-const carries = (stylePackId: string | null | undefined, craft: GenreCraft): boolean => (craft.fast ? takesFastAction(stylePackId) : ["live", "render"].includes(styleProfile(stylePackId).medium));
+const carries = (stylePackId: string | null | undefined, craft: GenreCraft): boolean => !craft.fast || takesFastAction(stylePackId);
 
-export function craftFor(film: { format?: string | null; genre?: string | null; stylePackId?: string | null; modelId?: string | null; /** The longest clip the model makes, by its own schema. */ longestSec?: number | null }): Craft | null {
-  // How somebody films themselves, or shows a product at work, holds whatever happens in it: the format comes first. A format
-  // that says for itself how it is shot (cut to a track, made of brought photos) is made into a fight and nothing else.
+export function craftFor(film: { format?: string | null; genre?: string | null; stylePackId?: string | null; modelId?: string | null; /** The longest clip the model makes, by its own schema. */ longestSec?: number | null; /** Riff makes the voices itself, whatever the model can say. */ ownVoices?: boolean }): Craft | null {
+  // How somebody films themselves, or shows a product at work, holds whatever happens in it: the format comes first. One that is
+  // cut to a track, explains or is made of brought photos says for itself how it is shot too, and is made into a fight and nothing else.
   const template = planTemplate(film.format), own = !film.format || template?.anyKind === true;
-  const genre = genreCraft(film.genre), craft = template?.craft ?? (own || genre === ACTION_CRAFT ? genre : null);
-  return craft && carries(film.stylePackId, craft) ? onModel(craft, film) : null;
+  const genre = genreCraft(film.genre), fight = genre === ACTION_CRAFT && (template?.mayFight === true || !template?.craft);
+  const craft = fight ? genre : template?.craft ?? (own ? genre ?? FILM_CRAFT : null);
+  if (!craft) return null;
+  const shotAs = carries(film.stylePackId, craft) ? craft : template?.craft ?? FILM_CRAFT;
+  return onModel(film.ownVoices ? withOwnVoices(shotAs) : shotAs, film);
 }
+
+/** The craft a plan is asked for by. */
+export const craftOfPlan = (style: PlanStyle, limits: PlanLimits | null | undefined): Craft | null => craftFor({ ...style, modelId: limits?.modelId, longestSec: limits?.max });
+
+/** A kind's record where Riff makes the voices itself (`GenreCraft.ownVoices`): one person speaks in each shot, in its example too. */
+function withOwnVoices(craft: GenreCraft): GenreCraft {
+  const { ownVoices: apart, example, shot } = craft;
+  if (!apart) return craft;
+  const dialogue = example.dialogue?.filter((row) => row.who === example.dialogue![0]!.who), kept = new Set(dialogue?.map((row) => row.line));
+  return {
+    ...craft, building: craft.building.map((rule) => (rule === apart.instead ? apart.rule : rule)),
+    shot: { ...shot, split: `${shot.split} Split it, too, wherever somebody else speaks.`, splitIf: [...shot.splitIf, apart.splitIf] },
+    example: { ...example, ...(dialogue ? { dialogue } : {}), angles: example.angles.map(({ says, ...angle }) => (says && kept.has(says) ? { ...angle, says } : angle)) },
+  };
+}
+
+/** The shortest anything can be seen in, in a style that is slow to look at (`StyleProfile.inAngles`). */
+const SLOW_SEC = 2;
+
+/** The same for a film whose writer made every shot of it: one view to a clip. A fast kind is a run of movement however it is written. */
+export const inViews = (craft: Craft): Craft => (craft.fast ? craft : { ...craft, angles: 1, wholeSeconds: false });
 
 /** A kind's record as it can be made in this style on this model. */
 function onModel(craft: GenreCraft, film: { stylePackId?: string | null; modelId?: string | null; longestSec?: number | null }): Craft {
   const model = playbookFor(film.modelId), style = styleProfile(film.stylePackId);
   const longest = film.longestSec ?? model.clipSecondsMax ?? Number.POSITIVE_INFINITY, least = model.shotLeastSec ?? 0;
   // A maker that asks for fast action clip by clip is given it so, whatever else its clips can hold.
-  const angles = craft.fast && model.fastApart ? 1 : Math.max(1, model.clipShotsMax ?? 1);
+  const angles = craft.oneView || (craft.fast && model.fastApart) ? 1 : Math.max(1, model.clipShotsMax ?? 1);
+  const seen = craftInStyle(craft, film.stylePackId), atLeast = Math.max(angles > 1 ? least : 0, seen === craft ? 0 : style.inAngles?.leastSec ?? 0);
   return {
-    ...craft, angles, wholeSeconds: angles > 1 && model.shotWholeSec, bigMoves: style.bigMoves || model.bigMoves,
-    runSec: Math.min(craft.runSec, longest), angleSec: Math.max(craft.angleSec, angles > 1 ? least : 0), angleLeastSec: Math.max(craft.angleLeastSec, angles > 1 ? least : 0),
-    ...(craft.inLife && style.medium === "live" ? { building: [...craft.building, ...craft.inLife] } : {}),
+    ...seen, angles, wholeSeconds: angles > 1 && model.shotWholeSec, bigMoves: style.bigMoves || model.bigMoves,
+    runSec: Math.min(craft.runSec, longest), angleSec: Math.max(craft.angleSec, atLeast), angleLeastSec: Math.max(craft.angleLeastSec, angles > 1 ? least : 0, seen !== craft && style.inAngles?.slow ? SLOW_SEC : 0),
   };
 }
 
-const CRAFTS = new Map([...GENRES, ...READ_GENRES, ...PLAN_TEMPLATES].flatMap((row) => (row.craft ? [[row.craft.id, row.craft] as const] : [])));
+/**
+ * A kind's record as one style tells it. Footage, and a render that moves as smoothly, is told all of it. A film on drawn or painted
+ * artwork, in pixels or in clay is told the same scene and the same cutting, with its own camera and its own angles in place of
+ * a frame held in a hand. A fast kind's words are its style's own already (`StyleProfile.inAction`).
+ */
+export function craftInStyle(craft: GenreCraft, stylePackId: string | null | undefined): GenreCraft {
+  const { medium, inAngles } = styleProfile(stylePackId), { styled } = craft;
+  const told = (camera = "", lengths = "") => craft.building.map((rule) => (rule === "{camera}" ? camera : rule === "{lengths}" ? lengths : rule));
+  if (craft.fast || !inAngles || !styled) return !craft.camera && !(craft.inLife && medium === "live") ? craft : { ...craft, building: [...told(craft.camera, craft.lengths), ...(medium === "live" ? craft.inLife ?? [] : [])] };
+  const { example } = craft, { like, slow } = inAngles, slower = Math.max(1, inAngles.leastSec / craft.angleSec);
+  // The example's cameras are the style's own, one after another: a still one wherever the kind's own stands still, or never leaves its one view.
+  let at = 0;
+  const seen = (still: boolean) => { while (still && !standsStill(like[at % like.length]!)) at += 1; return like[at++ % like.length]!; };
+  return {
+    // A style that is looked at for longer than this kind is cut says itself how long its angles last.
+    ...craft, building: told(`${styled.camera} ${craft.oneView ? inAngles.view : inAngles.rule}`, slow || craft.angleSec < inAngles.leastSec ? inAngles.lengths : craft.lengths), cameraLike: craft.oneView ? like.find(standsStill)! : like[0]!,
+    review: craft.review.map((line) => (styled.review ?? []).reduce((said, [from, to]) => said.replace(from, to), line)),
+    motion: styled.motion, livelier: styled.livelier,
+    example: { ...example, angles: example.angles.map((angle) => ({ ...angle, sec: Math.max(slow ? SLOW_SEC : 0, Math.round(angle.sec * slower * 10) / 10), camera: seen(craft.oneView === true || standsStill(angle.camera)) })) },
+  };
+}
+
+/** Every kind's record, by what a shot planned by it keeps. */
+const CRAFTS = new Map([FILM_CRAFT, ...[...GENRES, ...READ_GENRES, ...PLAN_TEMPLATES].flatMap((row) => (row.craft ? [row.craft] : []))].map((craft) => [craft.id, craft]));
 
 /**
  * The record a shot was planned by, from the shot itself: every step after the plan reads the same one, whatever is chosen for the

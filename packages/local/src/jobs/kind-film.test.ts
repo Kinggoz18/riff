@@ -79,11 +79,11 @@ function setup(model: string) {
     return asset;
   }
   /** A live-action project planned from these words, with nothing else chosen. `person` has a picture; without one the plan brings its own people. */
-  async function planned(words: string, reply: string, person?: string) {
+  async function planned(words: string, reply: string, person?: string, world: Record<string, unknown> = {}) {
     const now = new Date().toISOString(), memory = emptyMemory();
     const use: ReferenceUse[] = person ? [{ source: { type: "asset", id: await picture("ast_PERSON") }, role: "identity", strength: 1, character: person }] : [];
     const cast: CastItem[] = person ? [{ id: "cast_person", name: person, kind: "person", sourceId: null, references: use, sheetAssetId: null, viewAssetIds: [], description: "", pin: "named", identityAssets: [] }] : [];
-    await s.repository.saveProject({ id: "prj_KIND", ownerId: "local", title: "Film", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: null, shots: [], models: { clips: { provider, id } }, memory: { ...memory, cast } } as never, createdAt: now, updatedAt: now });
+    await s.repository.saveProject({ id: "prj_KIND", ownerId: "local", title: "Film", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format: null, shots: [], models: { clips: { provider, id } }, memory: { ...memory, cast }, ...world } as never, createdAt: now, updatedAt: now });
     await enqueuePlanJob({ ownerId: "local", projectId: "prj_KIND", body: { short: words, groupId: "group_KIND0000000000", references: use }, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: nodeSha256 });
     await run("plan", reply);
     return { project: (await s.repository.getProject("prj_KIND"))!, shots: (await s.repository.listShots("prj_KIND", { limit: 50 })).items, brief: String(sent.filter((row) => row.role === "planner")[0]?.input.prompt ?? "") };
@@ -202,6 +202,83 @@ describe("a match, with no genre chosen", () => {
     expect(brief).toContain("So a shot here is one angle on one moment of the play. Open in the middle of a stride, a swing or a breath and end in the middle of the next");
     expect(brief).toContain("exactly one");
     expect(brief).toContain("Cut it: the take-off in one angle");
+    t.s.db.close();
+  }, 60_000);
+});
+
+describe("a quiet story, with nothing chosen", () => {
+  const WASHING = "The week after her mother's funeral, a daughter teaches her father to use the washing machine. He already knows how.";
+  const SCENES = JSON.stringify({ story: "", characters: [{ name: "Ruth", look: "woman, late 30s, grey jumper, dark hair in a clip", voice: "warm and low" }, { name: "Desmond", look: "man, early 70s, brown cardigan, white hair", voice: "dry, unhurried" }], scene: { setting: "a narrow utility room", lighting: "soft grey daylight", props: "the washing machine in the middle" }, shots: [
+    { prompt: "Ruth marks the dial for Desmond, and he sets it right behind her back.", durationSec: 11, openState: "Medium: Ruth frame-left on one knee, a shirt halfway into the drum in her right hand; Desmond frame-right, bent to see, both hands behind his back.", openPeople: ["Ruth", "Desmond"], cast: ["Ruth", "Desmond"], cut: "hard",
+      dialogue: [{ who: "Ruth", line: "So you turn it till it's on the red.", delivery: "brisk and clear" }, { who: "Desmond", line: "On the red.", delivery: "straight-faced" }],
+      angles: [angle(3, "medium", "standing still", "Ruth presses red tape on the dial with her thumb and turns it", "So you turn it till it's on the red."), angle(2.5, "medium-close", "a step nearer to him", "Desmond nods at the tape", "On the red."), angle(2, "close", "still, level with the dial", "His right hand turns the dial on past the tape, and back"), angle(3.5, "wide", "from across the room, standing still", "Ruth holds the scoop out to him, and one of his hands comes out from behind his back to take it")] },
+    { prompt: "One yellow cardigan goes round alone in the drum.", durationSec: 4, openState: "Close: the round glass door, water sliding down it, a yellow cardigan rolling over behind it.", openPeople: [], cast: [], cut: "hard",
+      angles: [angle(2, "close", "still", "The yellow sleeve comes round and lies along the glass"), angle(2, "extreme-close", "still", "Suds slide off a small green button")] },
+  ] });
+
+  it("is planned as scenes cut inside their clips, in which nobody waits to speak and nothing ends in a pose", async () => {
+    const t = setup("replicate:kwaivgi/kling-v4.5-preview");
+    const { shots, brief, project } = await t.planned(WASHING, SCENES);
+    expect(brief).toContain("It is one scene, in one place and one stretch of time, cut inside between several angles");
+    expect(brief).toContain("Nobody stands, sits or gazes to show what they feel");
+    expect(brief).not.toMatch(/starting pose|before anything has happened|One simple move at most|endState/);
+    expect(shots.map((shot) => [shot.durationSec, shot.spec!.craft, shot.spec!.angles!.length, shot.cameraPresetId])).toEqual([[11, "film", 4, null], [4, "film", 2, null]]);
+    expect(project.world.genre).toBeUndefined();
+    const { input, payload } = await t.clip(shots[0]!.id), words = String(input.prompt);
+    // His line runs on over what he does, and hers is over before it.
+    expect(words).toMatch(/\[0-3(?:\.\d)?s\][^[]*"So you turn it till it's on the red\."/);
+    expect(words).toContain("whoever listens reacts while the other speaks");
+    expect(words).not.toMatch(/Ends with:|camera holds still|Slow, steady|like a relay/);
+    expect(input).not.toHaveProperty("end_image");
+    expect(payload.compile!.check!.spec).toMatchObject({ craft: "film" });
+    t.s.db.close();
+  }, 60_000);
+
+  it("starts from a picture of busy hands, and from one of nobody where nobody is there", async () => {
+    const t = setup("replicate:kwaivgi/kling-v4.5-preview");
+    const { shots } = await t.planned(WASHING, SCENES);
+    const [scene, drum] = [(await t.still(shots[0]!.id)).prompt, (await t.still(shots[1]!.id)).prompt];
+    expect(scene).toContain("Caught in the middle of something: hands busy");
+    expect(drum).toContain("Caught while something in it is already on the move");
+    expect(drum).not.toMatch(/hands busy|a hand more than their own picture/);
+    // The same of its clip: told of hands and faces, a video model draws them.
+    const words = String((await t.clip(shots[1]!.id)).input.prompt);
+    expect(words).toContain("Something in it is always on the move");
+    expect(words).not.toMatch(/hands go on|whoever listens|whole bodies/);
+    expect(String((await t.clip(shots[0]!.id)).input.prompt)).toMatch(/Full shot, whole bodies[^[]*Ruth|Full shot, whole bodies[^[]*woman/);
+    t.s.db.close();
+  }, 60_000);
+
+  it("asks for one speaker to a shot where Riff makes the voices itself, and never where the video model speaks", async () => {
+    const brief = async (talking: "voice" | "native" | "model", model = "replicate:kwaivgi/kling-v4.5-preview") => { const t = setup(model); const made = await t.planned(WASHING, SCENES, undefined, { sound: { talking, music: null, narratorVoiceId: "" } }); t.s.db.close(); return made.brief; };
+    const apart = "one person speaks in each shot, all in one go, and whoever answers has the next shot";
+    expect(await brief("voice")).toContain(apart);
+    expect(await brief("model")).not.toContain(apart);
+    // A model that cannot speak leaves the voices to Riff, unless the person asked for its own sound.
+    expect(await brief("model", "replicate:acme/image-to-video")).toContain(apart);
+    expect(await brief("native", "replicate:acme/image-to-video")).not.toContain(apart);
+  }, 90_000);
+
+  it("leaves a storyteller out of the picture they only talk over", async () => {
+    const t = setup("replicate:kwaivgi/kling-v4.5-preview");
+    const TALE = "THE POND\nScene 1 (4s)\nA long road at noon. Dust.\nNOOR (V.O.): Nobody had come this way for a year.\nScene 2 (5s)\nNoor shuts the gate.\nNOOR: Until today.";
+    const { shots } = await t.planned(TALE, JSON.stringify({ story: "", characters: [], shots: [
+      { from: { scene: 1, parts: [1, 2, 3] }, visual: "Dust rolls over a long road.", durationSec: 4, openState: "Wide: a long road at noon, dust already rolling across it.", openPeople: [], cast: [], cut: "hard", dialogue: [{ who: "Noor", line: "Nobody had come this way for a year.", delivery: "low" }], angles: [angle(4, "wide", "still", "Dust rolls over the road", "Nobody had come this way for a year.")] },
+      { from: { scene: 2, parts: [1, 2] }, durationSec: 5, openState: "Medium: Noor with both hands on a gate.", openPeople: ["Noor"], cast: ["Noor"], cut: "hard", dialogue: [{ who: "Noor", line: "Until today.", delivery: "dry" }], angles: [angle(5, "medium", "a step nearer", "Noor shuts the gate", "Until today.")] },
+    ] }), "Noor");
+    expect(shots.map((shot) => (shot.spec!.subjects ?? []).map((row) => row.label))).toEqual([[], ["Noor"]]);
+    expect(shots[0]!.references).toEqual([]);
+    expect(shots[0]!.prompt).not.toContain("People in frame are limited to Noor");
+    const { input } = await t.clip(shots[0]!.id);
+    expect(String(input.prompt)).toMatch(/heard off screen, says[^"]*"Nobody had come this way for a year\."/);
+    t.s.db.close();
+  }, 60_000);
+
+  it("is one angle to a clip on a model that is not known to cut inside one", async () => {
+    const t = setup("replicate:kwaivgi/kling-v4.5-preview");
+    t.s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:acme/image-to-video", videoFinal: "replicate:acme/image-to-video" });
+    const { brief } = await t.planned(WASHING, SCENES);
+    expect(brief).toMatch(/one angle on one thing that happens|up to \d+ angles/);
     t.s.db.close();
   }, 60_000);
 });

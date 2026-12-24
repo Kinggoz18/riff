@@ -4,8 +4,10 @@ import { parseShotSpec, plannedChecks } from "../../harness/spec.js";
 import { RECIPES, startingSceneForShot } from "./index.js";
 
 describe("the planner and recipes", () => {
-  it("is given the recipe list and may return one per shot; an unknown id is dropped", () => {
-    expect(plannerSystem(["static"])).toContain("walk-and-talk (");
+  it("is given the recipe list for a shot of one view and may return one per shot; an unknown id is dropped", () => {
+    // Only for a shot of one view: one that is cut between angles is no single staged move.
+    expect(plannerSystem(["static"], { limits: null, format: "talking-head" })).toContain("walk-and-talk (");
+    expect(plannerSystem(["static"], { limits: null })).not.toContain("walk-and-talk (");
     const plan = parsePlan(JSON.stringify({ shots: [{ prompt: "Two friends walk and talk", durationSec: 4, recipe: "Walk-And-Talk" }, { prompt: "x", durationSec: 4, recipe: "moonwalk" }] }));
     if ("error" in plan) throw new Error("unreadable");
     expect(plan.shots[0]!.recipe).toBe("walk-and-talk");

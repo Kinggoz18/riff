@@ -77,7 +77,7 @@ export const PRODUCT_EDIT = "Keep the product exactly as in its picture: same sh
 
 /** The one clause a failed field adds. Replaces, never stacks: a clause from an earlier reshoot is swapped out. */
 export function fieldEdit(field: AdherenceField, spec: Partial<ShotSpec>, rules: readonly string[] = []): string | null {
-  if (spec.angles?.length && (field === "shotType" || field === "camera" || field === "endState")) return field === "camera" ? "Cut between the angles in the order they are listed." : null;
+  if (spec.angles?.length && (field === "shotType" || field === "camera" || field === "endState")) return field !== "camera" ? null : spec.angles.length > 1 ? "Cut between the angles in the order they are listed." : "Keep to the one view, with no cut in it.";
   switch (field) {
     case "shotType": return spec.shotType ? `${spec.shotType.replace("-", " ").replace(/^./, (c) => c.toUpperCase())} shot, framed exactly so.` : null;
     case "cast": return spec.subjects?.length ? `Keep ${spec.subjects.map((s) => s.label).join(" and ")} clearly visible.` : null;

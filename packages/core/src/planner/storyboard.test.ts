@@ -10,16 +10,18 @@ import { filmRules, SHOT_MAKING, storyboardSystem, type StoryboardAsk } from "./
 import { PLAN_TEMPLATES } from "./templates.js";
 
 const ask = (over: Partial<StoryboardAsk> = {}): StoryboardAsk => ({ source: "idea", cameras: plannerCameraIds(), fields: planFieldRoom(2500), limits: { min: 3, max: 15 }, ...over });
+/** The same for an ad style that older projects still have: the one kind of film planned as single views. */
+const views = (over: Partial<StoryboardAsk> = {}): StoryboardAsk => ask({ format: "talking-head", ...over });
 const exampleShots = (text: string) => JSON.parse(`{${text.slice(text.indexOf('"shots":[', text.indexOf("AN EXAMPLE")))}}`) as { shots: Array<Record<string, unknown>> };
 
 describe("the planner is told how a film is made before it is told what to avoid", () => {
   it("says how a shot becomes a clip, how a film is built of them, what suits this film, then what to send back", () => {
-    for (const source of ["idea", "script", "text"] as const) {
-      const text = storyboardSystem(ask({ source }));
+    for (const source of ["idea", "script", "text"] as const) for (const film of [ask({ source }), views({ source })]) {
+      const text = storyboardSystem(film);
       const at = ["HOW A SHOT IS MADE", source === "idea" ? "HOW TO BUILD THE FILM" : "HOW TO SHOOT IT", "THIS FILM", "WHAT TO RETURN", "AN EXAMPLE OF THE SHAPE"].map((title) => text.indexOf(title));
       expect(at.every((n) => n > 0), source).toBe(true);
       expect(at, source).toEqual([...at].sort((a, b) => a - b));
-      expect(text).toContain(SHOT_MAKING);
+      expect(text.includes(SHOT_MAKING), source).toBe(film.format === "talking-head");
     }
   });
   it("puts the person's own words last, set apart, and what the film already has before them", () => {
@@ -34,7 +36,7 @@ describe("the planner is told how a film is made before it is told what to avoid
   });
   it("its example is a plan the app reads whole, at lengths the model makes, in every source's own shape", () => {
     for (const source of ["idea", "script", "text"] as const) for (const limits of [null, { min: 3, max: 15 }, { min: null, max: null, durations: [5, 10] }]) {
-      const example = exampleShots(storyboardSystem(ask({ source, limits })));
+      const example = exampleShots(storyboardSystem(views({ source, limits })));
       const plan = parsePlan(JSON.stringify(example), plannerCameraIds());
       if ("error" in plan) throw new Error(`${source} example unreadable`);
       expect(plan.shots).toHaveLength(3);
@@ -58,27 +60,29 @@ describe("each style is told its own craft and offered only what it can make", (
   const cameraLine = (text: string) => /cameraPreset: one of ([^.]+)\./.exec(text)![1]!.split(", ");
   it("offers the camera moves the style can make, and no lens where the style has none", () => {
     for (const pack of STYLE_PACKS) {
-      const text = storyboardSystem(ask({ stylePackId: pack.id }));
+      const text = storyboardSystem(views({ stylePackId: pack.id }));
       const style = styleProfile(pack.id);
       const all = CAMERA_PRESETS.map((row) => row.id);
       expect(cameraLine(text), pack.id).toEqual(style.cameras ? all.filter((id) => style.cameras!.includes(id)) : all);
       expect(text.includes("lens (24mm"), pack.id).toBe(style.lensLooks);
-      if (style.staging) expect(text, pack.id).toContain(style.staging);
+      if (style.staging) for (const said of [text, storyboardSystem(ask({ stylePackId: pack.id }))]) expect(said, pack.id).toContain(style.staging);
     }
   });
   it("never offers a staged move a flat style is told not to make", () => {
     for (const id of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel"]) {
-      const picks = storyboardSystem(ask({ stylePackId: id })).split("recipe, a staged move (")[1]!;
+      const picks = storyboardSystem(views({ stylePackId: id })).split("recipe, a staged move (")[1]!;
       expect(picks, id).not.toMatch(/circle-round|object-orbit|orbit-then-push|crane-into-follow|come-down|close-handheld/);
     }
-    expect(storyboardSystem(ask({ stylePackId: "pixel" })).split("recipe, a staged move (")[1]).not.toMatch(/lean-in|pull-back-reveal|two-shot-push/);
-    expect(storyboardSystem(ask())).toContain("circle-round (");
+    expect(storyboardSystem(views({ stylePackId: "pixel" })).split("recipe, a staged move (")[1]).not.toMatch(/lean-in|pull-back-reveal|two-shot-push/);
+    expect(storyboardSystem(views())).toContain("circle-round (");
   });
   it("tells footage to plan smaller than a flip and to act across a room, and tells cel neither", () => {
-    expect(storyboardSystem(ask())).toMatch(/whole-body stunt/);
-    expect(storyboardSystem(ask())).toMatch(/played from across a room/);
+    for (const film of [ask(), views()]) expect(storyboardSystem(film)).toMatch(/whole-body stunt/);
+    expect(storyboardSystem(views())).toMatch(/played from across a room/);
+    // Cut between angles, a face may be near, and does one thing at a time.
+    expect(storyboardSystem(ask())).toMatch(/A face is played in one clear move at a time/);
     const cel = storyboardSystem(ask({ stylePackId: "cel" }));
-    expect(cel).not.toMatch(/whole-body stunt|played from across a room|At most one face close-up/);
+    for (const said of [cel, storyboardSystem(views({ stylePackId: "cel" }))]) expect(said).not.toMatch(/whole-body stunt|played from across a room|played in one clear move|At most one face close-up/);
     // The same for a pasted script, whose fields the planner fills.
     expect(storyboardSystem(ask({ source: "script" }))).toMatch(/no tears, trembling/);
     expect(storyboardSystem(ask({ source: "script", stylePackId: "cel" }))).not.toMatch(/no tears, trembling/);
@@ -121,10 +125,19 @@ describe("each style is told its own craft and offered only what it can make", (
   });
   it("gives an action the time it takes to read in this style, and a slow style fewer shots for the same time", () => {
     const film = { shots: [6, 12] as [number, number], seconds: [34, 46] as [number, number], from: "brief" as const };
-    const told = (stylePackId?: string) => storyboardSystem(ask({ stylePackId, limits: { min: 3, max: 15, film } }));
+    const told = (stylePackId?: string) => storyboardSystem(views({ stylePackId, limits: { min: 3, max: 15, film } }));
     expect(told()).toContain("about 1.5 seconds to read one action");
     expect(told()).toContain("usually take 6 to 12 shots");
     expect(told("watercolor")).toContain("about 2.5 seconds to read one action");
     expect(told("watercolor")).toContain("usually take 4 to 7 shots");
+    // The same where scenes are cut inside their clips: a painting is looked at for longer than a drawing.
+    const cut = (stylePackId: string, genre?: string) => storyboardSystem(ask({ stylePackId, genre, limits: { min: 3, max: 45, modelId: "kwaivgi/kling-v4.5-preview" } }));
+    expect(cut("cel")).toContain("most of them about 2.5 seconds");
+    expect(cut("watercolor")).toContain("most of them about 3.2 seconds");
+    expect(cut("watercolor")).toContain("Most paintings are looked at for three to five seconds");
+    // The shortest look in a thriller is shorter than a painting can be read in, so the style says how long each is there too.
+    expect(cut("cel", "thriller")).toContain("Long, long, short.");
+    expect(cut("watercolor", "thriller")).toContain("Most paintings are looked at for three to five seconds");
+    expect(cut("watercolor", "thriller")).not.toContain("Long, long, short.");
   });
 });

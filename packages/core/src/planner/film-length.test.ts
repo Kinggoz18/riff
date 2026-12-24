@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { craftFor } from "./craft.js";
 import { DEFAULT_FILM_LENGTH, filmLength, fitSeconds, fitToLength, formatLength, lengthLine, lengthProblem, lineBudget, shorterLinesPrompt, statedLength, trackLength, withShorterLines } from "./film-length.js";
 import { plannerSystem } from "./parse.js";
 import { PLAN_TEMPLATES } from "./templates.js";
@@ -38,12 +39,13 @@ describe("a film with no stated length is planned to its format's own short leng
       expect(length!.seconds[1], format.id).toBeLessThanOrEqual(90);
       const told = plannerSystem(["static"], { limits: { min: 3, max: 15, film: length }, format: format.id });
       expect(told, format.id).not.toContain("as many shots as the story needs");
-      // A kind whose shots are cut between angles is held to the time, and shares it between them.
-      if (format.craft) { expect(told, format.id).toContain(`The film runs ${length!.seconds[0]} to ${length!.seconds[1]} seconds in all. That time is the limit: share it between the ${format.craft.noun[1]}.`); continue; }
-      expect(told, format.id).toContain(lengthLine(length!).trim());
-      // The count is a pace to plan by; the time is what is held.
-      expect(told, format.id).toMatch(/That time is the limit\. Films like this usually take \d+ to \d+ shots; take more when the action is quick/);
+      // It is held to the time, and shares it between its scenes, its takes or whatever its shots are.
+      expect(told, format.id).toContain(`The film runs ${length!.seconds[0]} to ${length!.seconds[1]} seconds in all. That time is the limit: share it between the ${craftFor({ format: format.id })!.noun[1]}.`);
     }
+    // In a film of single views the count is a pace to plan by; the time is what is held.
+    const views = plannerSystem(["static"], { limits: { min: 3, max: 15, film: filmLength("explainer", BRIEF) }, format: "talking-head" });
+    expect(views).toContain(lengthLine(filmLength("explainer", BRIEF)!).trim());
+    expect(views).toMatch(/That time is the limit\. Films like this usually take \d+ to \d+ shots; take more when the action is quick/);
     // No format and no stated length: a story takes the shots it needs, as before. A stated length still holds.
     expect(filmLength(null, BRIEF)).toBeNull();
     expect(filmLength(null, "A 30 second film about a courier")).toMatchObject({ from: "brief" });

@@ -172,6 +172,9 @@ export type ReviewOpts = { /** What the plan was written to, a rule to a line (`
 /** How the request for a review opens. A stand-in provider knows the request by it. */
 export const REVIEW_OPENING = "You are the editor of a short film, and its script supervisor.";
 
+/** Asked of the lines of a story, which are the planner's own. */
+const LINES_READ = 'The spoken lines, read aloud. For one that sounds written, sums up what the picture shows or repeats another, quote it in your notes and return a rewrite of about the same length in lines ([{"who":"","line":"","delivery":""}], every line of that shot in order). Change no other line.';
+
 /**
  * What the review is asked: to read the storyboard as an editor would, holding each shot to what one clip can be, and to send
  * back edits by shot number. It is told how a shot is made in the planner's own words, so the two never disagree on what a shot is.
@@ -201,14 +204,14 @@ export function reviewPrompt(shots: readonly PlannedShot[], lints: readonly Plan
       "WHAT TO LOOK FOR, in this order",
       "1. Each problem already found, listed below: fix it.",
       ...craft.review.map((line, i) => `${i + 2}. ${line}`),
-      `${craft.review.length + 2}. ${opts.keepWords ? "The lines are the writer's, and everything the writer says happens: never change a line or drop a moment." : "The spoken lines, read aloud: quote one that sounds written in your notes and leave it."}`,
+      `${craft.review.length + 2}. ${opts.keepWords ? "The lines are the writer's, and everything the writer says happens: never change a line or drop a moment." : craft.linesReviewed ? LINES_READ : "The spoken lines, read aloud: quote one that sounds written in your notes and leave it."}`,
     ].join("\n") : [
       "WHAT TO LOOK FOR, in this order",
       "1. Each problem already found, listed below: fix it.",
       `2. A shot one clip cannot be: it opens on one view and ends on another, or it crowds in more than its seconds hold. ${opts.keepWords ? "Give it the one view that holds all of it, and beats in the order they happen." : "Keep the moment the story needs there, in one view, with the seconds its actions take."}`,
       "3. A cut that jumps or confuses: the same size and angle twice in a row in one place, a close shot before its place has been seen, someone on the wrong side of the frame, clothes, light or a prop that change for no reason, two people speaking in one shot.",
       "4. A shot where nothing happens, one with no purpose, or one where several things happen and no beats say in what order.",
-      opts.keepWords ? "5. The lines are the writer's: never change one." : '5. The spoken lines, read aloud. For one that sounds written, sums up what the picture shows or repeats another, quote it in your notes and return a rewrite of about the same length in lines ([{"who":"","line":"","delivery":""}], every line of that shot in order). Change no other line.',
+      `5. ${opts.keepWords ? "The lines are the writer's: never change one." : LINES_READ}`,
     ].join("\n"),
     ...(opts.rules?.length ? [`WHAT THE FILM IS HELD TO\n${opts.rules.map((rule) => `- ${rule}`).join("\n")}`] : []),
     [

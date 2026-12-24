@@ -14,6 +14,9 @@ const shot = {
   references: [],
 };
 
+/** An ad style that older projects still have: the one kind of film planned as single views. */
+const ONE_VIEW = "talking-head";
+
 describe("parsePlan", () => {
   it("parser strips one fence", () => {
     const text = "```json\n" + JSON.stringify({ shots: [shot] }) + "\n```";
@@ -84,11 +87,14 @@ describe("parsePlan", () => {
   it("parser cameras come from CAMERA_PRESETS", () => {
     const ids = plannerCameraIds();
     expect(ids).toEqual(CAMERA_PRESETS.map((row) => row.id));
-    expect(plannerSystem(ids)).toContain(ids[0]!);
+    const views = (cameras: string[]) => plannerSystem(cameras, { limits: null, format: ONE_VIEW });
+    expect(views(ids)).toContain(ids[0]!);
     // Only the moves offered are offered, and the example uses no other.
-    expect(plannerSystem(["only-cam"])).toContain("cameraPreset: one of only-cam.");
-    expect(plannerSystem(["only-cam"])).not.toContain('"push-in"');
-    expect(plannerSystem(["static", "push-in"])).toContain('"cameraPreset":"push-in"');
+    expect(views(["only-cam"])).toContain("cameraPreset: one of only-cam.");
+    expect(views(["only-cam"])).not.toContain('"push-in"');
+    expect(views(["static", "push-in"])).toContain('"cameraPreset":"push-in"');
+    // In a film cut inside its clips every angle says its own camera, and no pick stands for all of them.
+    expect(plannerSystem(["only-cam"], { limits: null })).not.toMatch(/cameraPreset|only-cam/);
     const parsed = parsePlan(JSON.stringify({ shots: [{ ...shot, cameraPreset: "push-in" }] }), ["only-cam"]);
     expect(parsed).toEqual({ shots: [{ ...shot, cameraPreset: null }], story: "" });
   });
@@ -135,9 +141,9 @@ describe("planner motion", () => {
   });
 
   it("asks for what happens as the actions in order, which are the movement the clip plays", () => {
-    expect(plannerSystem(["static"])).toContain("This is all the movement the clip plays. Each takes about 1.5 seconds, so a 5-second shot holds 3 at most");
+    expect(plannerSystem(["static"], { limits: null, format: ONE_VIEW })).toContain("This is all the movement the clip plays. Each takes about 1.5 seconds, so a 5-second shot holds 3 at most");
     // A gentler style reads fewer in the same time.
-    expect(plannerSystem(["static"], { limits: null, stylePackId: "watercolor" })).toContain("Each takes about 2.5 seconds, so a 5-second shot holds 2 at most");
+    expect(plannerSystem(["static"], { limits: null, format: ONE_VIEW, stylePackId: "watercolor" })).toContain("Each takes about 2.5 seconds, so a 5-second shot holds 2 at most");
   });
 });
 
@@ -159,23 +165,29 @@ describe("planner craft rules and place", () => {
   });
 
   it("asks for the prompt order, no contradictions, simple timed camera moves, and a size that leaves room for the app's lines", () => {
-    const text = plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 1000 } });
+    const text = plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 1000 }, format: ONE_VIEW });
     expect(text).toContain("who or what (the subject), what it does, where, the mood and light, then the camera");
     expect(text).toContain("Never contradict yourself");
     expect(text).toContain("say how long it lasts");
     expect(text).toContain(`under ${planFieldRoom(shotPromptRoom(1000)).words} characters`);
-    expect(plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 4000 } })).toContain(`under ${planFieldRoom(shotPromptRoom(4000)).words} characters`);
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 4000 }, format: ONE_VIEW })).toContain(`under ${planFieldRoom(shotPromptRoom(4000)).words} characters`);
+    // Where the angles say what happens, the shot's own words leave them room, and both grow with the model.
+    const sized = (promptMax: number) => Number(/Keep every shot prompt under (\d+) characters/.exec(plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax } }))![1]);
+    expect(sized(4000)).toBeLessThan(planFieldRoom(shotPromptRoom(4000)).words!);
+    expect(sized(1000)).toBeLessThan(sized(2500)); expect(sized(2500)).toBeLessThan(sized(4000));
     // A model with room for pages is given no figure: a figure reads as a target.
     expect(plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: 52_000 } })).not.toMatch(/Keep every shot prompt under/);
     // A model that lists no limit gets the named fallback, the same one the send path uses.
-    expect(plannerSystem(["static"], { limits: { min: 4, max: 15 } })).toContain(`under ${planFieldRoom(shotPromptRoom(null)).words} characters`);
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 15 }, format: ONE_VIEW })).toContain(`under ${planFieldRoom(shotPromptRoom(null)).words} characters`);
     expect(shotPromptRoom(100)).toBe(SHOT_ROOM_FLOOR);
   });
 
   it("plays to the model the video will be made with", () => {
     expect(plannerSystem(["static"], { limits: { min: 3, max: 30, modelId: "kwaivgi/kling-v4.0" } })).toContain("cinematic motion and character acting");
-    expect(plannerSystem(["static"], { limits: { min: 4, max: 15, modelId: "bytedance/seedance-2.0" } })).toContain("product shots, environments");
-    expect(plannerSystem(["static"], { limits: { min: 4, max: 8, modelId: "google/veo-3.1" } })).toContain("lip-sync");
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 15, modelId: "bytedance/seedance-2.0" } })).toContain("takes one camera move to an angle");
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 15, modelId: "bytedance/seedance-2.0" }, format: ONE_VIEW })).toContain("product shots, environments");
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 8, modelId: "google/veo-3.1" } })).toContain("say who speaks and how");
+    expect(plannerSystem(["static"], { limits: { min: 4, max: 8, modelId: "google/veo-3.1" }, format: ONE_VIEW })).toContain("lip-sync");
     expect(plannerSystem(["static"], { limits: { min: 4, max: 8, modelId: "alibaba/wan-3.0/reference-to-video" } })).not.toContain("strongest at");
   });
 
@@ -189,8 +201,10 @@ describe("planner craft rules and place", () => {
   it("tells an idea plan the model's shortest shot and the shot rules, and leaves them out of a script plan", () => {
     const idea = plannerSystem(["static"], { limits: { min: 4, max: 15 } });
     expect(idea).toContain("never plan a shot shorter than 4 seconds");
-    expect(idea).toContain("Use hard by default");
-    expect(idea).toContain("Keep each person on their own side of the frame");
+    expect(idea).toContain("Everybody keeps their own side of the frame");
+    const views = plannerSystem(["static"], { limits: { min: 4, max: 15 }, format: ONE_VIEW });
+    expect(views).toContain("Use hard by default");
+    expect(views).toContain("Keep each person on their own side of the frame");
     expect(plannerSystem(["static"], { limits: null })).not.toContain("shorter than");
     expect(plannerSystem(["static"])).not.toContain("Plan as many shots as the story needs");
   });

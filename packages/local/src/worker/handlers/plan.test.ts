@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { IMPROVE_SHOT_OPENING, loadRoleModel, picksForTier, planFieldRoom, PLANNER_OPENING, resolveRole, REVIEW_OPENING, RiffError, shotPromptRoom, type ReferenceUse } from "@riff/core";
+import { craftFor, IMPROVE_SHOT_OPENING, loadRoleModel, picksForTier, planFieldRoom, PLANNER_OPENING, resolveRole, REVIEW_OPENING, RiffError, runFieldRoom, shotPromptRoom, type ReferenceUse } from "@riff/core";
 import { fakeStillBytes } from "@riff/core/testing";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../../hash.js";
@@ -179,7 +179,8 @@ describe("plan handler", () => {
     const room = shotPromptRoom(model.caps.promptMax, pick.id);
     const long = "Maya walks slowly along the wet harbour wall at dusk, coat collar up, watching the boats rock. ".repeat(60);
     const reply = JSON.stringify({ story: "", shots: [{ prompt: long, durationSec: 5, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], motion: long }] });
-    const { shots, prompts } = await runPlan("[plan] A walk by the harbour.", undefined, reply);
+    // An ad style that older projects still have is planned in single views, which have the whole room to themselves.
+    const { shots, prompts } = await runPlan("[plan] A walk by the harbour.", async () => ({ format: "talking-head" }) as never, reply);
     const fields = planFieldRoom(room);
     expect(prompts[0]).toContain(`Keep every shot prompt under ${fields.words} characters`);
     // The words and the motion line together fit the room the clip is sent with, and use far more of it than the old 600.
@@ -188,6 +189,13 @@ describe("plan handler", () => {
     expect(motion!.length).toBeLessThanOrEqual(fields.motion + 2);
     expect(shots[0]!.prompt.length).toBeLessThanOrEqual(room);
     expect(words!.length).toBeGreaterThan(600);
+    // A scene cut between angles shares the same room out over them.
+    const scene = await runPlan("[plan] A walk by the harbour.", undefined, reply), inAngles = runFieldRoom(fields, room, craftFor({ modelId: pick.id })!.angles);
+    expect(scene.prompts[0]).toContain(`Keep every shot prompt under ${inAngles.words} characters`);
+    expect(scene.shots[0]!.prompt.length).toBeLessThanOrEqual(room);
+    // One answered in a single view has that room to itself again: it loses none of its words to angles that are not there.
+    expect(inAngles.words!).toBeLessThan(fields.words!);
+    expect(scene.shots[0]!.prompt.split(" Motion: ").map((part) => part.length)).toEqual(shots[0]!.prompt.split(" Motion: ").map((part) => part.length));
   });
 
   describe("planning in steps", () => {
@@ -217,11 +225,11 @@ describe("plan handler", () => {
       const { prompts } = await runPlan(brief, clay);
       const of = (step: string) => prompts.find((p) => kind(p) === step)!;
       for (const step of ["treatment", "beats"]) {
-        expect(of(step), step).toMatch(/THIS FILM\n- Format: Short story\.[\s\S]*clay[\s\S]*17 seconds to 23 seconds/i);
+        expect(of(step), step).toMatch(/THIS FILM\n- Format: Short story\.[\s\S]*clay[\s\S]*runs 17 to 23 seconds in all/i);
         // The person's words stand alone between the lines, and Riff's own words about the film stand before them.
         expect(of(step), step).toContain(`\n---\n${brief}\n---`);
       }
-      expect(of("beats")).toMatch(/a film of this length has room for \d+ to \d+ of them/);
+      expect(of("beats")).toMatch(/has room for \d+ to \d+ beats/);
       // How a scene is covered is said once, in the storyboard's own words.
       expect(of("shots")).not.toContain("Cover each scene");
     });
@@ -480,7 +488,7 @@ describe("plan handler", () => {
     it("the planner is asked for a layout, and the review is told where everyone stands", async () => {
       const { prompts } = await fifth();
       expect(prompts[0]).toContain('"layout":[{"place":"","people":[{"name":"","side":"left","by":""}]');
-      expect(prompts[0]).toContain("Keep each person on their own side of the frame through a scene");
+      expect(prompts[0]).toContain("Everybody keeps their own side of the frame");
       const review = prompts.find((p) => p.startsWith(REVIEW_OPENING))!;
       expect(review).toContain("Where everyone stands: Marco stands frame-left and faces camera-right; Linda stands frame-right and faces camera-left; red taco truck frame-left; yellow taco truck frame-right");
       expect(review).toContain("Marco is frame-right here but stands frame-left in this place");
@@ -513,7 +521,7 @@ describe("plan handler", () => {
       { prompt: "Mia and Sam walk along the quay, talking", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], recipe: "walk-and-talk" },
       { prompt: "The paper boat on the water", durationSec: 4, cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [] },
     ] });
-    const { shots, prompts } = await runPlan("[plan] Two friends on a quay.", undefined, reply);
+    const { shots, prompts } = await runPlan("[plan] Two friends on a quay.", async () => ({ format: "talking-head" }) as never, reply);
     expect(prompts[0]).toMatch(/recipe, a staged move \(.*walk-and-talk \(/);
     expect(shots[0]!.spec?.recipe).toBe("walk-and-talk");
     expect(shots[1]!.spec?.recipe).toBeUndefined();
@@ -656,6 +664,20 @@ describe("plan handler", () => {
     expect(said).toBe("I tried every cold brew in the shop and none of them tasted like this one. It is smooth, it is not bitter, and it keeps me going through the whole morning. Honestly I buy two boxes every week now and my sister does too.");
   });
 
+  /** A music video's project, with a click every 0.6 s for a track. */
+  const clicking = (seconds: number) => async (s: ReturnType<typeof openLocal>) => {
+    const dir = mkdtempSync(join(tmpdir(), "riff-track-")); dirs.push(dir);
+    const path = join(dir, "track.wav");
+    const made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", `aevalsrc='if(lt(mod(t,0.6),0.02),0.9*sin(2*PI*1000*t),0)':s=22050:d=${seconds}`, path]);
+    expect(made.status).toBe(0);
+    const bytes = readFileSync(path); const key = "assets/local/ast_track/original.wav";
+    await s.getStorage().put(key, (async function* () { yield new Uint8Array(bytes); })(), { contentType: "audio/wav" });
+    await s.repository.saveAsset({ id: "ast_TRACK", ownerId: "local", kind: "audio", source: "upload", storageKey: key, contentType: "audio/wav", bytes: bytes.length, width: null, height: null, durationSec: seconds, posterKey: null, createdAt: NOW });
+    const p = await s.repository.saveProject({ id: "prj_track", ownerId: "local", title: "Song", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "music-video", shots: [], sound: { talking: "voice", music: { assetId: "ast_TRACK", volume: 1 }, narratorVoiceId: "" } }, createdAt: NOW, updatedAt: NOW } as never);
+    return { projectId: p.id, format: "music-video" } as never;
+  };
+  const offBeat = (ms: number) => Math.abs(ms - Math.round(ms / 600) * 600);
+
   it("a music video is cut on its track's beats: shots are made at model lengths and trimmed to a beat", async () => {
     const { shots, prompts } = await runPlan("[over] A dancer on a roof.", async (s) => {
       const dir = mkdtempSync(join(tmpdir(), "riff-track-")); dirs.push(dir);
@@ -704,7 +726,7 @@ describe("plan handler", () => {
       const { shots, prompts } = await runPlan('A "day in my life" vlog of a houseplant influencer who takes fame very seriously.', async () => ({ format: format.id }) as never, twenty);
       const held = filmLength(format.id, "no length here");
       if (!held) { expect(shots.length, format.id).toBe(20); continue; }
-      expect(prompts[0], format.id).toContain(format.craft ? `The film runs ${held.seconds[0]} to ${held.seconds[1]} seconds in all. That time is the limit` : `usually take ${held.shots[0]} to ${held.shots[1]} shots`);
+      expect(prompts[0], format.id).toContain(`The film runs ${held.seconds[0]} to ${held.seconds[1]} seconds in all. That time is the limit`);
       // The time is held, and as many of the shots as fit in it are kept: quick shots are a pace, not a fault.
       const total = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
       expect(total, format.id).toBeLessThanOrEqual(held.seconds[1]);
@@ -767,7 +789,7 @@ describe("plan handler", () => {
     const script = "Scene 1 (0:00–0:05)\nA kite lifts off a hill. [plan]\nCAMERA: slow tilt up.\nScene 2 (0:05–0:25)\nThe string snaps.\nEND: The kite drifts out of frame.";
     const { shots, project, prompts } = await runPlan(script);
     expect(prompts[0]).toContain("THE SCRIPT, 2 scenes, each in numbered parts");
-    expect(prompts[0]).toContain("Scene 1 (one shot, as the writer made it: one view that holds all of it, as close as that allows; 5 seconds in all)\n  [1] A kite lifts off a hill. [plan]");
+    expect(prompts[0]).toContain("Scene 1 (5 seconds in all, room for about 2 angles)\n  [1] A kite lifts off a hill. [plan]");
     expect(prompts[0]).not.toContain("Avatars:");
     expect(shots.map((shot) => shot.prompt)).toEqual(["A kite lifts off a hill. [plan]\nCAMERA: slow tilt up.", "The string snaps. Ends with: The kite drifts out of frame."]);
     expect(shots[0]).toMatchObject({ cut: "hard", mood: "quiet", cameraPresetId: "push-in" });
@@ -928,7 +950,7 @@ JUNO: Leave it alone.`;
       // The planner hears the film's title line, its style and its own timing, and is not told footage's limits.
       expect(prompts[0]).toContain("WHAT THE WRITER SAYS ABOUT THE FILM\nThe Loaf. A clay explainer about patience.");
       expect(prompts[0]).toContain("The film is clay stop motion on a tabletop set");
-      expect(prompts[0]).toContain("A viewer takes about 2 seconds to read one action.");
+      expect(prompts[0]).toContain("Each angle is a set-up of its own on the table top");
     });
 
     it("a line with no quotation marks is spoken by the character the plan made, word for word, in her own voice", async () => {
@@ -1139,9 +1161,9 @@ About 30 seconds, 6 shots.`;
     it("each scene opens on its first moment, plays its beats in order, lasts as long as they need, and the closing note is nobody's words", async () => {
       const { shots, prompts, result } = await runPlan(HEIST, asThriller, reply);
       expect(shots).toHaveLength(6);
-      // The planner was asked for beats and an opening.
-      expect(prompts[0]).toMatch(/- beats[^:]*: what happens, in the order it happens, one subject doing one thing in each\./);
-      expect(prompts[0]).toMatch(/- openState[^:]*: the first frame, before anything has happened/);
+      // The planner was asked for angles and an opening, and this one answered with single views, as a planner may: they are made as they came.
+      expect(prompts[0]).toMatch(/- angles: the scene, in order, about one for every 3\.2 seconds/);
+      expect(prompts[0]).toMatch(/- openState[^:]*: the first frame, caught in the middle of what the first angle begins with/);
       // It hears what the writer says about the whole film, above the scenes and below them.
       expect(prompts[0]).toContain("WHAT THE WRITER SAYS ABOUT THE FILM\nTidebreak. A high-intensity heist told as a cel-shaded 2D action animation, played straight.\nAbout 30 seconds, 6 shots.");
       for (const [i, shot] of shots.entries()) {
@@ -1296,7 +1318,7 @@ About 30 seconds, 6 shots.`;
         const p = await s.repository.saveProject({ id: "prj_tidebreak", ownerId: "local", title: "Tidebreak", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: "short-story", shots: [], defaults: { references: names.map(use), stylePresetId: "cel" }, memory: { revision: 1, cast, look: { photoreal: false, stylePackId: "cel", lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
         return { projectId: p.id, references: names.map(use), ...await asThriller() } as never;
       }, replyWithCast);
-      expect(prompts[0]).toContain("- openPeople: the names of who is in that first frame.");
+      expect(prompts[0]).toContain("- openPeople: the names of everyone in the shot.");
       expect(prompts[0]).toContain('"things":[{"name":"","look":""}]');
       const entering = shots.map((shot) => (shot.spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label).sort());
       const listed = shots.map((shot) => (shot.spec?.subjects ?? []).map((row) => row.label).sort());

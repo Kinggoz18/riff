@@ -21,6 +21,8 @@ export interface ScriptScene {
    * shot in as many shots as it takes.
    */
   single?: boolean;
+  /** It is headed as a shot ("Shot 3") and asks for no cuts: the view is the writer's as well as the words, so nothing cuts inside it. A fight written so is still a run of blows. */
+  view?: true;
   /** What the writer calls this part of an ad ("hook", "problem", "call to action"): told to the planner, and never sent to a model as words. */
   part?: string;
 }
@@ -234,13 +236,13 @@ export function readScript(input: string): ScriptRead {
         camera: draft.camera.join(" "),
         endState: draft.end.join(" "),
         cut: draft.hard || /\b(?:hard cut|cut to)\b/i.test(text) ? "hard" : null,
-        ...(draft.shot ? { single: true } : {}),
+        ...(draft.shot ? { single: true, view: true as const } : {}),
         ...(draft.part ? { part: draft.part } : {}),
       };
     })
     .filter((scene) => scene.text || scene.endState);
   const counted = statedLength(note)?.shots === read.length;
-  const scenes = read.map((scene) => ((scene.single || counted) && !ASKS_CUTS.test(scene.text) ? { ...scene, single: true } : (({ single: _single, ...open }) => open)(scene)));
+  const scenes = read.map((scene) => ((scene.single || counted) && !ASKS_CUTS.test(scene.text) ? { ...scene, single: true } : (({ single: _single, view: _view, ...open }) => open)(scene)));
   if (scenes.length < 2) return readBlocks(input);
   const timed = scenes.filter((scene) => scene.durationSec !== null);
   const lastEnd = scenes.reduce<number | null>((max, scene) => (scene.endSec !== null && (max === null || scene.endSec > max) ? scene.endSec : max), null);

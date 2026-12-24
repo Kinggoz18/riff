@@ -104,9 +104,10 @@ describe("a film that is a fight, by its own words", () => {
 });
 
 describe("a genre", () => {
-  it("is asked something of its own only for action and a commercial", () => {
-    expect(GENRES.filter((row) => row.craft).map((row) => row.id)).toEqual(["action", "commercial"]);
-    expect(genreCraft("drama")).toBeNull();
+  it("says of itself how it is shot, and a fight's way is a fight's alone", () => {
+    expect(GENRES.filter((row) => !row.craft)).toEqual([]);
+    expect(new Set(GENRES.map((row) => row.craft!.id)).size).toBe(GENRES.length);
+    expect(GENRES.filter((row) => row.craft!.fast).map((row) => row.id)).toEqual(["action"]);
     expect(genreCraft(null)).toBeNull();
   });
 });

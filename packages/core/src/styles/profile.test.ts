@@ -71,6 +71,9 @@ describe("the format rules follow the style", () => {
       const drawn = formatRulesFor(template, false);
       expect(drawn, template.id).not.toMatch(/\bfootage\b|\bhandheld\b|\bnatural light\b|a camera can show/i);
     }
+    // A film whose shots are whole scenes is not told how one single view is cut to the next, and every other film is.
+    for (const template of PLAN_TEMPLATES) for (const [from] of template.sceneWords ?? []) { expect(template.rules, `${template.id}: ${from}`).toContain(from); expect(formatRulesFor(template, true, { scenes: true })).not.toContain(from); }
+    expect(formatRulesFor(PLAN_TEMPLATES.find((row) => row.id === "short-story")!, true, { scenes: true })).not.toMatch(/continue|one speaker per shot|cut between angles/);
     const ugc = PLAN_TEMPLATES.find((row) => row.id === "ugc-ad")!;
     expect(formatRulesFor(ugc, false)).toMatch(/^Format: UGC ad\. Vertical frame, staged as if the presenter holds the camera at arm's length\. The first shot is the hook/);
   });
@@ -140,6 +143,26 @@ describe("each style moves the way that kind of animation moves", () => {
     for (const style of [null, "realistic", "realistic-3d"]) expect(heldAngles(style, angles, 10), String(style)).toBeNull();
     expect(heldAngles("cel", angles, 10, true)).toBeNull();
   });
+  it("says how a scene is cut and looked at in it, where it is not moved through as a place is", () => {
+    for (const style of drawn) {
+      expect(Boolean(style.inAngles), style.id).toBe(style.id !== "realistic-3d");
+      if (!style.inAngles) continue;
+      const { rule, like, leastSec, lengths } = style.inAngles;
+      expect(rule, style.id).toMatch(/^Each angle is/);
+      // Its own examples are ones its camera can make, and one of them stands still.
+      expect(like.some((camera) => /still|locked/.test(camera)), style.id).toBe(true);
+      expect(like.join(" "), style.id).not.toMatch(/orbit|crane|circl|hand-?held|whip|\bround\b/);
+      if (style.id === "pixel") expect(like.join(" ")).not.toMatch(/push|nearer/);
+      expect(lengths.length > 0, style.id).toBe(leastSec > 0);
+    }
+    const least = (id: string) => styleProfile(id).inAngles!.leastSec;
+    expect(least("watercolor")).toBeGreaterThan(least("painterly")); expect(least("painterly")).toBeGreaterThan(least("clay")); expect(least("clay")).toBeGreaterThan(least("cel"));
+  });
+  it("is asked to stir no further than it does: a painting that hardly moves is a good one", () => {
+    expect(styleProfile(null).stirs).toBe(1);
+    for (const style of drawn) { expect(style.stirs, style.id).toBeGreaterThan(0); expect(style.stirs, style.id).toBeLessThanOrEqual(1); }
+    for (const id of ["watercolor", "painterly", "pixel", "clay"]) expect(styleProfile(id).stirs, id).toBeLessThan(styleProfile("cel").stirs);
+  });
   it("tells the check that a held pose is the style and not a frozen take", () => {
     for (const style of drawn.filter((row) => row.flatCamera)) expect(style.checks, style.id).toMatch(/A pose that holds still .* not a frozen or broken take/);
     expect(styleProfile("clay").checks).toMatch(/hold completely still between moves are the style, not faults/);
@@ -182,6 +205,12 @@ describe("a style in a fight", () => {
     const ugc = planTemplate("ugc-ad")!.craft!, ad = genreCraft("commercial")!;
     expect(styleInAction(null, ugc).clipMotion).toBe(`${ugc.motion} No slow motion.`);
     expect(styleInAction(null, ad).clipMotion).toBe(ad.motion);
+    // Told of busy hands, a model draws somebody: a shot with nobody in it is told what moves in it instead.
+    const drama = genreCraft("drama")!;
+    expect(styleInAction(null, drama, "", true).clipMotion).toBe(drama.motionAlone);
+    expect(styleInAction("cel", drama, "", true).clipMotion).toBe(`${styleProfile("cel").clipMotion} ${drama.motionAlone}`);
+    expect(drama.motionAlone).not.toMatch(/\b(?:hands?|heads?|whoever|people|speaks?)\b/);
+    expect(styleInAction(null, ad, "", true).clipMotion).toBe(ad.motion);
     const render = styleInAction("realistic-3d", ad);
     expect(render.clipMotion).toBe(`${styleProfile("realistic-3d").clipMotion} ${ad.motion}`);
     expect(render.staging).toBe(styleProfile("realistic-3d").staging);

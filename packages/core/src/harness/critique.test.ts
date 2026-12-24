@@ -29,6 +29,11 @@ describe("critique", () => {
     const twice = applyFieldEdits(once, ["endState"], spec, { cap: 400 });
     expect(twice).toBe("Mara looks up. It ends with: she smiles.");
   });
+  it("asks a shot cut between angles for its cuts, and one that is a single view for none", () => {
+    const angle = { sec: 2, action: "The wind lifts his shirt" };
+    expect(applyFieldEdits("A boy.", ["camera", "shotType"], { angles: [angle, angle] }, { cap: 400 })).toBe("A boy. Cut between the angles in the order they are listed.");
+    expect(applyFieldEdits("A boy.", ["camera", "endState"], { angles: [angle] }, { cap: 400 })).toBe("A boy. Keep to the one view, with no cut in it.");
+  });
   it("never passes the cap and never cuts the words", () => {
     expect(applyFieldEdits("Mara looks up.", ["shotType"], spec, { cap: 20 })).toBe("Mara looks up.");
   });

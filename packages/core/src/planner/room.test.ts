@@ -67,7 +67,8 @@ describe("the room a planned shot may use follows the model", () => {
 describe("the planner hears the model-sized room", () => {
   it("states the room in its rule line", () => {
     for (const max of [1000, 2000, 4000]) {
-      const system = plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: max, modelId: LAYOUT_MODEL } });
+      // A shot of one view. How the room is shared out over angles is below.
+      const system = plannerSystem(["static"], { limits: { min: 4, max: 15, promptMax: max, modelId: LAYOUT_MODEL }, format: "talking-head" });
       const { words, blocking } = planFieldRoom(shotPromptRoom(max, LAYOUT_MODEL));
       expect(system).toContain(`Keep every shot prompt under ${words} characters`);
       // The first and the last frame are given a size while it could bind; with room for a paragraph, a figure would only read as a target.
