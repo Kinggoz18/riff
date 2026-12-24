@@ -1,7 +1,7 @@
 import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  assertEditPayload, briefTitle, buildEditInput, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId, outputsPerCall,
+  assertEditPayload, briefTitle, buildEditInput, clipSizeFor, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId, outputsPerCall,
   isLocalFix, isProviderKind, PART_OPS, readPaidCheckpoint, RiffError, runPaid,
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditOp, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
@@ -13,7 +13,7 @@ import type { Ledger } from "../../ledger/reservations.js";
 import type { AgentLog } from "../../ledger/agent-log.js";
 import { extractLastFrame, extractPoster, probeMedia } from "../../ffmpeg/poster.js";
 import { makeRegionMask } from "../../ffmpeg/edit-mask.js";
-import { cutEnd, cutSpan, frameAt, holdFrom, restoreOutside, retimeTo, spliceSpan } from "../../ffmpeg/splice.js";
+import { cutEnd, cutSpan, frameAt, holdFrom, resizeClip, restoreOutside, retimeTo, spliceSpan } from "../../ffmpeg/splice.js";
 import { placeVoice, trimAudio } from "../../ffmpeg/trim.js";
 import { speechSpans } from "../../ffmpeg/sound.js";
 import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
@@ -81,13 +81,15 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       let pinnedEnd = false;
       /** Lip sync, Sound effects, Upscale and Reframe on a chosen part of the clip: only that part was sent. */
       let partSpan: { startSec: number; endSec: number; info: Awaited<ReturnType<typeof probeMedia>> } | null = null;
+      /** The clip's own link: what the model is sent unless only a part of it goes. */
+      let wholeUrl: string | undefined;
       const derived = async (name: string, path: string, contentType = "image/png") => {
         const k = `tmp/edit/${job.id.toLowerCase()}/${name}`;
         const stored = await putObjectFile(deps.storage, k, path, contentType);
         return assetLink({ storage: deps.storage, storageKey: stored.key, assetId: `${job.id}-${name}` });
       };
       if (source) {
-        urls.video = await assetLink({ storage: deps.storage, storageKey: source.storageKey, assetId: source.id });
+        wholeUrl = urls.video = await assetLink({ storage: deps.storage, storageKey: source.storageKey, assetId: source.id });
         const sourcePath = join(tmp, "source.mp4");
         const partAsked = PART_OPS.includes(payload.op) && payload.op !== "fix" && payload.startMs !== null && payload.endMs !== null;
         if (["extend", "bridge", "fix"].includes(payload.op) || partAsked) await writeObjectFile(deps.storage, source.storageKey, sourcePath);
@@ -172,11 +174,27 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         const sample = await deps.repository.getAsset(payload.voiceSampleAssetId);
         if (sample && sample.ownerId === job.ownerId) (urls as { voiceSample?: string }).voiceSample = await assetLink({ storage: deps.storage, storageKey: sample.storageKey, assetId: sample.id });
       }
-      const input = local ? {} : buildEditInput(model.schema, payload, urls);
+      let input = local ? {} : buildEditInput(model.schema, payload, urls);
+      const sends = (url: string | undefined) => url !== undefined && Object.values(input as Record<string, unknown>).some((value) => value === url || (Array.isArray(value) && value.includes(url)));
+      // A clip of a size the model does not take goes resized, in its own shape, and the marked area with it. What comes back is
+      // fitted to the clip's own size again below.
+      const size = source && !local && sends(urls.video) ? clipSizeFor(model.caps.sourceClip, source, { shrink: payload.op !== "upscale" }) : null;
+      if (size && source && (size.width !== source.width || size.height !== source.height)) {
+        const whole = urls.video === wholeUrl;
+        const from = join(tmp, whole ? "source.mp4" : "span.mp4"), fitted = join(tmp, "fitted.mp4");
+        if (whole) await writeObjectFile(deps.storage, source.storageKey, from);
+        if (!(await resizeClip(from, fitted, size))) throw new RiffError("internal", "The clip could not be made the size its model takes.", "Try again.");
+        urls.video = await derived("fitted.mp4", fitted, "video/mp4");
+        if (urls.mask && payload.region) {
+          const mask = join(tmp, "mask-fitted.png");
+          await makeRegionMask({ ...size, region: payload.region, out: mask });
+          urls.mask = await derived("mask-fitted.png", mask);
+        }
+        input = buildEditInput(model.schema, payload, urls);
+      }
       // What the call is priced on beyond its own seconds: the clip it is sent, which a model that also bills the clips it
       // is given charges for (Kling 4.0), and the outputs it makes, each billed (a sound model's samples).
-      const clipUrl = urls.video;
-      const sent = clipUrl !== undefined && Object.values(input as Record<string, unknown>).some((value) => value === clipUrl || (Array.isArray(value) && value.includes(clipUrl)));
+      const sent = sends(urls.video);
       const part = span ?? partSpan;
       const billedBy = { inputDurationSec: sent ? (part ? part.endSec - part.startSec : source?.durationSec ?? 0) : 0, outputs: outputsPerCall(model.schema, input) };
       const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();

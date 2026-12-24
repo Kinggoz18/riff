@@ -886,6 +886,9 @@ function modelAboutText(schema: OpenApiSchema | null | undefined): string {
 export const REPLICATE_CLIP_LIMITS: Readonly<Record<string, Partial<SourceClipLimits>>> = {
   // https://replicate.com/kwaivgi/kling-v3-omni-video/readme fetched 2026-10-27.
   "kwaivgi/kling-v3-omni-video": { min: 3, max: 10, sizeMb: 200, pxRange: [720, 2160] },
+  // https://replicate.com/kwaivgi/kling-o1/readme fetched 2026-12-24: "720–2160px". The model's own refusal reads it as each
+  // side of the clip: "Reference video resolution must be at least 720px in both dimensions." Its schema says the rest.
+  "kwaivgi/kling-o1": { pxRange: [720, 2160] },
   // https://replicate.com/kwaivgi/kling-v4.0/readme fetched 2026-12-10: "all input videos together can't add up to more than
   // 30 seconds". Each clip's own limits (3 to 30 seconds, 700 to 4553 pixels, 300 MB) are in its schema.
   "kwaivgi/kling-v4.0": { totalMax: 30 },

@@ -49,6 +49,11 @@ export function spliceSpan(source: string, edited: string, out: string, span: { 
   return run(["-y", "-i", source, "-i", edited, "-filter_complex", graph, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
 }
 
+/** A clip at another size, for a model that does not take its own: every frame, its length and its sound stay as they are. */
+export function resizeClip(input: string, out: string, size: { width: number; height: number }): Promise<boolean> {
+  return run(["-y", "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=${size.width}:${size.height}:flags=lanczos,setsar=1`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "copy", out]);
+}
+
 /** One frame of a clip, at a moment, as a picture. */
 export function frameAt(input: string, out: string, atSec: number): Promise<boolean> {
   return run(["-y", "-ss", secs(Math.max(0, atSec)), "-i", input, "-frames:v", "1", "-q:v", "2", out]);

@@ -10,6 +10,7 @@ import { nodeSha256 } from "../../hash.js";
 import { openLocal } from "../../runtime.js";
 import { enqueueEditJob, readEditChoices } from "../../jobs/edit-api.js";
 import { resolveFfmpeg } from "../../ffmpeg/bin.js";
+import { probeMedia } from "../../ffmpeg/poster.js";
 import { resetWorkerForTests } from "../loop.js";
 import { clearHandlers } from "../registry.js";
 import { createEditHandler } from "./edit.js";
@@ -24,18 +25,27 @@ function likeness(a: string, b: string, atSec: number, crop: string): number {
   return m ? (m[1] === "inf" ? 100 : Number(m[1])) : -1;
 }
 
-async function setup(extra: { schemas?: Record<string, unknown>; inputs?: Record<string, unknown>[]; /** Every result comes back as this clip with sound, as some sound models send one. */ soundOnClip?: boolean } = {}) {
+/** The size and length of a file the handler kept in storage for the model to read. */
+async function probeStored(s: ReturnType<typeof openLocal>, key: string) {
+  const dir = mkdtempSync(join(tmpdir(), "riff-sent-")); dirs.push(dir);
+  const path = join(dir, "sent.mp4"), chunks: Buffer[] = [];
+  for await (const chunk of (await s.getStorage().get(key))!.body) chunks.push(Buffer.from(chunk));
+  writeFileSync(path, Buffer.concat(chunks));
+  return probeMedia(path);
+}
+
+async function setup(extra: { schemas?: Record<string, unknown>; inputs?: Record<string, unknown>[]; /** Every result comes back as this clip with sound, as some sound models send one. */ soundOnClip?: boolean; /** The seed clip's size, as `1280x720`. */ size?: string } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "riff-edit-")); dirs.push(dataDir);
   mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
   const s = openLocal({ dataDir, start: false });
   s.secrets.set("replicate", Buffer.from("fake-token")); s.secrets.set("fal", Buffer.from("fake-token"));
   s.settings.set("modelRoles", picksForTier("medium"));
   const video = join(dataDir, "seed.mp4");
-  expect(spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=128x72:rate=25", "-f", "lavfi", "-i", "sine=duration=2", "-shortest", "-pix_fmt", "yuv420p", video], { timeout: 20000 }).status).toBe(0);
+  expect(spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", `testsrc=duration=2:size=${extra.size ?? "128x72"}:rate=25`, "-f", "lavfi", "-i", "sine=duration=2", "-shortest", "-pix_fmt", "yuv420p", video], { timeout: 20000 }).status).toBe(0);
   const bytes = readFileSync(video);
   async function clip(id: string) {
     await s.getStorage().put(`assets/local/${id}/original.mp4`, (async function* () { yield bytes; })(), { contentType: "video/mp4" });
-    await s.repository.saveAsset({ id, ownerId: "local", kind: "video", source: "upload", storageKey: `assets/local/${id}/original.mp4`, contentType: "video/mp4", bytes: bytes.length, width: 128, height: 72, durationSec: 2, posterKey: null, createdAt: new Date().toISOString() });
+    await s.repository.saveAsset({ id, ownerId: "local", kind: "video", source: "upload", storageKey: `assets/local/${id}/original.mp4`, contentType: "video/mp4", bytes: bytes.length, width: Number((extra.size ?? "128x72").split("x")[0]), height: Number((extra.size ?? "128x72").split("x")[1]), durationSec: 2, posterKey: null, createdAt: new Date().toISOString() });
   }
   const audioBytes = Buffer.from(readFileSync(video));
   async function sound(id: string) {
@@ -289,6 +299,29 @@ describe("generative edits", () => {
     expect(out.asset.durationSec).toBeCloseTo(2, 1);
     expect(likeness(seed, out.path, 1, "70:72:56:0")).toBeGreaterThan(30);
     expect(likeness(seed, out.path, 1, "30:72:2:0")).toBeLessThan(likeness(seed, out.path, 1, "70:72:56:0"));
+  }, 60_000);
+
+  it("a clip a few pixels under what its model takes is sent at a size it takes, and comes back at its own", async () => {
+    const inputs: Record<string, unknown>[] = [];
+    const { s, clip, run, file } = await setup({ inputs, size: "1284x716" });
+    await clip("ast_kling");
+    const { job, result } = await run({ op: "fix", assetId: "ast_kling", prompt: "the bars are red", take: TAKE });
+    // Kling O1 takes 720 to 2160 pixels a side, and refused this clip as it was.
+    expect((job.payload as EditPayload).modelId).toBe("kwaivgi/kling-o1");
+    const sent = await probeStored(s, `tmp/edit/${job.id.toLowerCase()}/fitted.mp4`);
+    expect([sent.width, sent.height]).toEqual([1292, 720]);
+    expect(sent.durationSec).toBeCloseTo(2, 1);
+    expect(JSON.stringify(inputs.at(-1))).toContain("fitted.mp4");
+    const out = await file(result.assetId);
+    expect([out.asset.width, out.asset.height]).toEqual([1284, 716]);
+  }, 60_000);
+
+  it("a clip its model takes is sent as it is", async () => {
+    const inputs: Record<string, unknown>[] = [];
+    const { clip, run } = await setup({ inputs, size: "1280x720" });
+    await clip("ast_hd");
+    await run({ op: "fix", assetId: "ast_hd", prompt: "the bars are red", take: TAKE });
+    expect(JSON.stringify(inputs.at(-1))).not.toContain("fitted.mp4");
   }, 60_000);
 
   it("seconds that move wrong are made again on the take's own model between the clip's own frames, and put back", async () => {

@@ -1,7 +1,7 @@
 import { onPickProvider, reachablePick, rolesWithPick } from "../settings/pick-provider.js";
 import {
   EDIT_OPS, parseModelOverride,
-  assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
+  assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, clipSizeFor, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
   isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, rosterModels, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
@@ -37,7 +37,9 @@ async function readEditStep(opts: EditStepCheck): Promise<{ problem: string | nu
     // Fix and Reframe make the clip again: a clip longer than the model makes would come back short.
     const made = (opts.op === "fix" || opts.op === "reframe") && opts.clip?.durationSec ? editOutputLongest(model.schema) : null;
     const short = made !== null && opts.clip!.durationSec! > made + 0.05 ? `makes clips up to ${made} s; this part is ${Math.round(opts.clip!.durationSec! * 10) / 10} s` : null;
-    const problem = short ?? stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: opts.clip.width, height: opts.clip.height } : null, text: opts.text })
+    // A clip of a size the model does not take is resized when it is sent, so only a size that cannot be fitted is a problem.
+    const size = opts.clip ? clipSizeFor(model.caps.sourceClip, opts.clip, { shrink: opts.op !== "upscale" }) ?? opts.clip : null;
+    const problem = short ?? stepInputProblem(model, { clip: carry === "send" && opts.clip?.durationSec ? { durationSec: opts.clip.durationSec, bytes: opts.clip.bytes, width: size!.width, height: size!.height } : null, text: opts.text })
       ?? (opts.words ? editTextProblem({ op: opts.op, ...opts.words }, editTextLimit(opts.op, model.schema)) : null);
     return { problem: problem ? `${shortModelName(opts.pick.id)} ${problem}.` : null, plan };
   } catch {

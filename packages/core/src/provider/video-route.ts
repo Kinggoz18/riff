@@ -3,7 +3,7 @@ import { learnedEndFrameRoom } from "./learned-limits.js";
 import { loadRoleModel, type RolePick } from "../router/role.js";
 import { pickResolutions } from "../draft/pick.js";
 import { schemaTakesVisuals, type VisualNeed } from "./face.js";
-import { declaredMaxLength, inputProps, resolutionPixels } from "./schema.js";
+import { declaredMaxLength, inputProps, resolutionPixels, type SourceClipLimits } from "./schema.js";
 import { FALLBACK_MAX_SEC } from "./output-settings.js";
 import { faceSwapMessage, modelIdKey, realFacesOf, shortModelName } from "./real-faces.js";
 import { providerPresets } from "./presets.js";
@@ -151,6 +151,30 @@ export function stepInputProblem(model: CatalogModel, input: { clip?: VideoSourc
     if (room !== null && text.length > room) return `takes up to ${room} characters; this line has ${text.length}`;
   }
   return null;
+}
+
+/**
+ * The size a finished clip is sent to a model at: its own where the model takes it, else the nearest size of the same shape
+ * that it takes, in whole even pixels as video needs. A model's clips are rarely the round size they are named for (Kling
+ * 4.5's 720p is 1284×716), and the next model refused one for four missing pixels. Null when the size is not known, or when
+ * no size of that shape fits the model's limits; the clip then stands as it is, and `stepInputProblem` says why. `shrink`
+ * false never makes a clip smaller, for a step whose whole point is its size (Upscale).
+ */
+export function clipSizeFor(source: Pick<SourceClipLimits, "pxRange" | "pxArea">, clip: { width?: number | null; height?: number | null }, opts: { shrink?: boolean } = {}): { width: number; height: number } | null {
+  const { width, height } = clip;
+  if (!width || !height) return null;
+  let least = 0, most = Infinity;
+  if (source.pxRange) { least = Math.max(least, source.pxRange[0] / Math.min(width, height)); most = Math.min(most, source.pxRange[1] / Math.max(width, height)); }
+  if (source.pxArea) { least = Math.max(least, Math.sqrt(source.pxArea[0] / (width * height))); most = Math.min(most, Math.sqrt(source.pxArea[1] / (width * height))); }
+  if (least <= 1 && most >= 1) return { width, height };
+  if (least > most || (most < 1 && opts.shrink === false)) return null;
+  // Rounded away from the limit that was missed, so the rounding never lands outside it again.
+  const even = (side: number) => (least > 1 ? Math.ceil(side * least / 2 - 1e-6) : Math.floor(side * most / 2 + 1e-6)) * 2;
+  const sized = { width: even(width), height: even(height) };
+  const area = sized.width * sized.height;
+  const fits = (!source.pxRange || (Math.min(sized.width, sized.height) >= source.pxRange[0] && Math.max(sized.width, sized.height) <= source.pxRange[1]))
+    && (!source.pxArea || (area >= source.pxArea[0] && area <= source.pxArea[1]));
+  return fits ? sized : null;
 }
 
 export function assertVideoModel(model: CatalogModel, pick: RolePick, need: VideoNeed, inputHint = "Change the inputs or model in Settings."): void {
