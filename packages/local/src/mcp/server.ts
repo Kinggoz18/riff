@@ -1,5 +1,5 @@
 import {
-  assertEditPayload, EDIT_RESULT, EDIT_ROLE, editPartSec, editUnits, isAspectRatio, notFound, parseRolePick, PART_MIN_SEC, PART_OPS, plannerProjectOf, QUALITY_TIERS, RECAST_MODELS, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue,
+  assertEditPayload, EDIT_RESULT, EDIT_ROLE, editPartSec, editUnits, isAspectRatio, notFound, parseRolePick, PART_MIN_SEC, PART_OPS, PIECE_SHOTS_MAX, plannerProjectOf, QUALITY_TIERS, RECAST_MODELS, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue,
   type AspectRatio, type AssetKind, type EditOp, type Job, type MicroUsd, type ModelOverride, type ModelRole, type ReferenceUse,
 } from "@riff/core";
 import { enqueueCutoutJob } from "../jobs/cutout-api.js";
@@ -17,8 +17,8 @@ import { modelsLine, pickModel } from "../settings/model-choices.js";
 import { quoteJob, type JobQuoteQuery } from "../usage/quote-job.js";
 import { clipLimitsLine, filmReadTools, filmSpendTools } from "./films.js";
 import {
-  bad, CONFIRM_TTL_MS, guardWords, hasFilms, leastLimit, limitName, limitProps, maySpend, mediaOut, mediaWords, offMessage, oneJob, ownAsset, ownFilm, PAGE_MAX, pageLimit, placeOut, plain, priceOut, qualityOf, quoteEnv, quoteOut, said, secondsSaid, soon, startGuarded, str, toolError,
-  type Json, type McpBalance, type McpCallerCap, type McpDeps, type Quote, type Tool,
+  bad, CONFIRM_TTL_MS, guardWords, hasFilms, leastLimit, limitName, limitProps, maySpend, mediaOut, mediaWords, offMessage, oneJob, ownAsset, ownFilm, PAGE_MAX, pageLimit, placeOut, plain, priceOut, qualityOf, quoteEnv, quoteOut, said, secondsSaid, soon, startGuarded, str, toolError, upToTimes,
+  type Json, type McpBalance, type McpCallerCap, type McpDeps, type Priced, type Quote, type Tool,
 } from "./tool.js";
 
 export { CONFIRM_TTL_MS };
@@ -125,8 +125,8 @@ function readTools(deps: McpDeps): Tool[] {
       ].filter(Boolean).join(" "),
       inputSchema: { type: "object", properties: { kind: { type: "string", enum: [...ESTIMATE_KINDS, ...(films ? ["plan"] : [])] }, op: { type: "string", enum: [...MCP_EDIT_OPS] }, durationSec: { type: "number" }, count: { type: "number" }, jobId: { type: "string" }, ...pickProps() }, required: ["kind"] },
       async run(args, deps) {
-        const kind = str(args.kind), out = ({ quote, times }: Priced): Json => ({ ...(quoteOut(deps, quote) as { [key: string]: Json }), ...leastLimit(deps, quote, times) });
-        if (kind === "plan" && films) return out({ quote: await priced(deps, { kind: "plan", film: true, planReview: true, durationSec: 0 }), times: 1 });
+        const kind = str(args.kind), out = (price: Priced): Json => ({ ...(quoteOut(deps, price.quote) as { [key: string]: Json }), ...leastLimit(deps, price) });
+        if (kind === "plan" && films) return out({ quote: await priced(deps, { kind: "plan", film: true, planReview: true, durationSec: 0 }) });
         if (!ESTIMATE_KINDS.some((row) => row === kind)) throw bad(`kind must be ${ESTIMATE_KINDS.slice(0, -1).join(", ")} or ${ESTIMATE_KINDS.at(-1)}.`);
         const op = MCP_EDIT_OPS.find((row) => row === str(args.op));
         if (kind === "edit" && !op) throw bad(`op must be one of ${MCP_EDIT_OPS.join(", ")}.`);
@@ -137,8 +137,9 @@ function readTools(deps: McpDeps): Tool[] {
         if (!role && (args.quality !== undefined || args.model !== undefined)) throw bad(kind === "recast" ? "Recast runs on the Recast model chosen in Settings." : "A reshoot runs on the model of its take: give jobId.");
         const pick = role ? pickFor(deps, role, args) : null;
         if (kind === "video" || kind === "image") return out(await newTakeQuote(deps, kind, { ...(kind === "video" ? { durationSec } : {}), count, modelOverride: pick }));
-        const quote = await priced(deps, { kind: kind!, durationSec: kind === "edit" ? editUnits({ op: op!, seconds: durationSec, durationSec }) : durationSec, count: kind === "hd" ? count : 1, ...(op && kind === "edit" ? { op } : {}), ...(kind === "recast" ? RECAST_SENDS : {}), modelOverride: pick });
-        return out({ quote, times: kind === "edit" || kind === "hd" ? 1 : clipTakes(deps.settings.getQa()) });
+        if (kind === "recast") return out(await recastQuote(deps, { durationSec }));
+        const quote = await priced(deps, { kind: kind!, durationSec: kind === "edit" ? editUnits({ op: op!, seconds: durationSec, durationSec }) : durationSec, count: kind === "hd" ? count : 1, ...(op && kind === "edit" ? { op } : {}), modelOverride: pick });
+        return out(upToTimes(quote, kind === "reshoot" ? clipTakes(deps.settings.getQa()) : 1));
       },
     },
     {
@@ -173,6 +174,15 @@ const ESTIMATE_KINDS = ["video", "image", "hd", "reshoot", "edit", "recast"] as 
 
 /** What a recast is priced with: pictures of people, the clip itself, and its sound, whose voice is taken out to be kept. */
 const RECAST_SENDS = { hasReferences: true, hasGuide: true, hasAudio: true } as const;
+
+/**
+ * What a recast costs. Every shot of the clip is looked at for who is in it, and how many it has is known once it is read: one
+ * is in the price, and as many as are ever looked at in the most it may come to.
+ */
+async function recastQuote(deps: McpDeps, query: Partial<JobQuoteQuery>): Promise<Priced> {
+  const ask = (looks: number) => priced(deps, { ...query, kind: "recast", ...RECAST_SENDS, looks });
+  return { quote: await ask(1), most: [[{ times: clipTakes(deps.settings.getQa()), quote: await ask(PIECE_SHOTS_MAX) }]] };
+}
 
 /** The film a job belongs to and the number of the shot it is for, where it belongs to one of this person's. */
 async function filmOfJob(deps: McpDeps, job: Pick<Job, "payload">): Promise<{ film?: string; shot?: number }> {
@@ -224,20 +234,17 @@ async function ownTake(deps: McpDeps, raw: unknown): Promise<Job> {
   return job;
 }
 
-/** A price, and the most times over it the work may come to: Riff makes some takes again by itself. */
-type Priced = { quote: Quote; times: number };
-
 /** What a new picture or clip costs. A picture its check finds a fault in is made once more; a clip as often as Settings allow. */
 async function newTakeQuote(deps: McpDeps, kind: "video" | "image", query: Partial<JobQuoteQuery>): Promise<Priced> {
   const checks = deps.settings.getQa(), checked = checks.pictureCheck !== false;
-  return kind === "video" ? { quote: await priced(deps, { kind, ...query }), times: clipTakes(checks) } : { quote: await priced(deps, { kind, pictureCheck: true, ...query }), times: checked ? 2 : 1 };
+  return kind === "video" ? upToTimes(await priced(deps, { kind, ...query }), clipTakes(checks)) : upToTimes(await priced(deps, { kind, pictureCheck: true, ...query }), checked ? 2 : 1);
 }
 
 /** What making a take again costs: on the model it was made on, at its own length and size. A picture made again is not checked again. */
 async function reshootQuote(deps: McpDeps, job: Job): Promise<Priced> {
   const p = (job.payload ?? {}) as Record<string, unknown>;
-  return job.kind === "image" ? { quote: await priced(deps, { kind: "image", jobId: job.id, durationSec: 0 }), times: 1 }
-    : { quote: await priced(deps, { kind: "reshoot", jobId: job.id, durationSec: typeof p.durationSec === "number" ? p.durationSec : 4, hasAudio: p.generateAudio === true }), times: clipTakes(deps.settings.getQa()) };
+  return job.kind === "image" ? { quote: await priced(deps, { kind: "image", jobId: job.id, durationSec: 0 }) }
+    : upToTimes(await priced(deps, { kind: "reshoot", jobId: job.id, durationSec: typeof p.durationSec === "number" ? p.durationSec : 4, hasAudio: p.generateAudio === true }), clipTakes(deps.settings.getQa()));
 }
 
 /** Tools that can spend. They exist only while the caller may spend, and each call must name the most it may cost. */
@@ -263,12 +270,12 @@ function spendingTools(deps: McpDeps): Tool[] {
           const role = kind === "video" ? "videoPreview" : "image", pick = pickFor(deps, role, args);
           // A clip from an app is made on the model Settings name, not the one a router would choose for it: that is what is priced.
           const standing = kind === "video" ? parseRolePick(deps.settings.getModelRoles()[role] ?? "") : null;
-          const { quote, times } = await newTakeQuote(deps, kind, { ...(kind === "video" ? { durationSec } : {}), ...(aspectRatio ? { aspectRatio } : {}), modelOverride: pick ?? (standing ? { provider: standing.provider, id: standing.id } : null) });
+          const price = await newTakeQuote(deps, kind, { ...(kind === "video" ? { durationSec } : {}), ...(aspectRatio ? { aspectRatio } : {}), modelOverride: pick ?? (standing ? { provider: standing.provider, id: standing.id } : null) });
           const spend = deps.spend!;
           const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
           const body = { prompt, groupId: run, idempotencyKey: run, chainKey: run, ...(aspectRatio ? { aspectRatio } : {}), ...(kind === "video" ? { durationSec } : {}), ...(pick ? { modelOverride: pick } : {}) };
           return {
-            quote, times, large: kind === "video",
+            ...price, large: kind === "video",
             start: async () => oneJob(kind === "video"
               ? await enqueueVideoJob({ ...common, body, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })
               : await enqueueImageJob({ ...common, body })),
@@ -367,10 +374,10 @@ function spendingTools(deps: McpDeps): Tool[] {
           }
           const prompt = str(args.prompt) ?? "";
           const body: EnqueueRecastBody = { mode: model.modes?.[0] ?? "transfer", motionGuide: "fast", sourceAssetId: source.id, references, prompt, replaceRole: null, quality: "draft", durationSec: source.durationSec ?? undefined, groupId: run };
-          const quote = await priced(deps, { kind: "recast", sourceAssetId: source.id, durationSec: source.durationSec ?? 4, ...RECAST_SENDS });
+          const price = await recastQuote(deps, { sourceAssetId: source.id, durationSec: source.durationSec ?? 4 });
           const spend = deps.spend!;
           return {
-            quote, times: clipTakes(deps.settings.getQa()), large: true,
+            ...price, large: true,
             start: async () => oneJob(await withToolWork(deps.queue, deps.ownerId, "recast", () => enqueueRecastJob({ ownerId: deps.ownerId, body, queue: deps.queue, hash: spend.hash, gates: spend.gates, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, storage: spend.storage, dataDir: deps.dataDir }))),
           };
         } });
@@ -405,7 +412,7 @@ function spendingTools(deps: McpDeps): Tool[] {
       description: [
         `Improve a finished take (its jobId${films ? ", for a shot of a film as get_film lists it" : ""}, or a picture's assetId) with one change, as the app's Improve does; the result is a new take and the original stays in the library.`,
         "kind, for a clip: look changes how something looks and keeps the motion (change, optional region, optional startSec and endSec); motion makes the marked seconds again on the take's own model, where that can start from a frame (change, startSec and endSec); cut ends the clip at startSec and hold freezes the frame at startSec to the end, both free. A picture takes change, an optional region, and optional aspectRatio and resolution; with no aspectRatio it keeps the picture's own shape.",
-        films ? "An improved clip of a film goes into its shot by itself, in place of the one it was made from, which get_film then lists under others (edit_plan's take puts it back). An improved picture is listed with its shot, and edit_plan's picture puts it in." : "",
+        films ? "An improved clip or picture of a film goes into its shot by itself, in place of the one it was made from, which get_film then lists under others: edit_plan's take or picture puts it back." : "",
         ...guardWords(deps, "improve_take"),
       ].filter(Boolean).join(" "),
       inputSchema: {
@@ -458,7 +465,7 @@ function spendingTools(deps: McpDeps): Tool[] {
     {
       name: "reshoot",
       description: [
-        `Make a take again from the same words and pictures, on the same model (a jobId from create_job, a picture or a clip); the new take sits beside the first, which stays.${films ? " A film's shots are made again with make_film, again: true." : ""}`,
+        `Make a take again from the same words and pictures (a jobId from create_job, a picture or a clip), on the model picked for it, else the one in use now; the new take sits beside the first, which stays.${films ? " A film's shots are made again with make_film, again: true." : ""}`,
         ...guardWords(deps, "reshoot"),
       ].join(" "),
       inputSchema: { type: "object", properties: { jobId: { type: "string" }, ...limitProps(deps) }, required: ["jobId", limit, "idempotencyKey"] },
@@ -472,17 +479,17 @@ function spendingTools(deps: McpDeps): Tool[] {
           if (place.film && place.shot) throw toolError(`That is shot ${place.shot} of a film. Make it again there: make_film with filmId ${place.film}, step ${job.kind === "image" ? "pictures" : "clips"}, shots [${place.shot}] and again: true.`);
           const spend = deps.spend!;
           const common = { ownerId: deps.ownerId, queue: deps.queue, settings: deps.settings, secrets: spend.secrets, repository: deps.repository, hash: spend.hash };
-          const { quote, times } = await reshootQuote(deps, job);
+          const price = await reshootQuote(deps, job);
           if (job.kind === "image") {
             const body = { retry: true, reshoot: job.id, groupId: run, idempotencyKey: run, output: "still", mode: "text", prompt: p.prompt, resolution: p.resolution, n: p.n, viewAngleId: p.viewAngleId, useAs: p.useAs ?? "keyframe", aspectRatio: p.aspectRatio ?? "16:9", stylePresetId: p.stylePresetId ?? null, stylePackId: p.stylePackId ?? null, references: p.references ?? [] };
-            return { quote, times, large: false, start: async () => oneJob(await enqueueImageJob({ ...common, body: body as never })) };
+            return { ...price, large: false, start: async () => oneJob(await enqueueImageJob({ ...common, body: body as never })) };
           }
           const body = {
             retry: true, reshoot: job.id, groupId: run, chainKey: run, prompt: p.prompt, mode: p.mode === "image" || p.mode === "style" ? p.mode : "text", resolution: p.resolution, durationSec: typeof p.durationSec === "number" ? p.durationSec : 4, aspectRatio: p.aspectRatio ?? "16:9",
             startImageAssetId: p.startImageAssetId ?? null, lastImageAssetId: p.lastImageAssetId ?? null, cameraPresetId: p.cameraPresetId ?? null, stylePresetId: p.stylePresetId ?? null,
             generateAudio: p.generateAudio === true, motionGuide: p.motionGuide ?? null, references: p.references ?? [],
           };
-          return { quote, times, large: true, start: async () => oneJob(await enqueueVideoJob({ ...common, body: body as never, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })) };
+          return { ...price, large: true, start: async () => oneJob(await enqueueVideoJob({ ...common, body: body as never, storage: spend.storage, dataDir: deps.dataDir, gates: spend.gates, ledger: spend.ledger, log: spend.log })) };
         } });
       },
     },

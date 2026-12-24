@@ -223,7 +223,7 @@ function planTool(deps: McpDeps): Tool {
         },
         track: { type: "string", description: "A sound from the library: the song a music-video is cut to, or music to lay under any other film." },
         filmId: { type: "string", description: "A film to plan again from this script. Its other choices stay as they are unless given here." },
-        replace: { type: "boolean", description: "Needed when that film has shots: they give way to the new plan. Clips already made stay in the library." },
+        replace: { type: "boolean", description: "Needed when that film has shots: they go as soon as the new plan is asked for. Clips already made stay in the library." },
         ...limitProps(deps),
       },
       required: ["script", limit, "idempotencyKey"],
@@ -265,7 +265,7 @@ function planTool(deps: McpDeps): Tool {
         const looks = looksAt([...(cast?.uses ?? film?.world.defaults?.references ?? []), ...(template ? startPictures(template.media, cast?.starts ?? []) : [])], film);
         const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, looks, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
         return {
-          quote, large: true, run: { pictures: 0 },
+          quote, large: true, run: { pictures: [] },
           async start(): Promise<Started> {
             const project = film ?? await createEmptyPlannerProject({ ownerId, repository });
             // Should the plan not be queued after all, a new film goes again and one that was there is as it was.
@@ -581,7 +581,7 @@ function makeTool(deps: McpDeps): Tool {
     description: [
       `Make a planned film, one step at a time. ${FILM_STEPS.map((step) => STEP_SAYS[step]).join(". ")}.`,
       "Go in that order, and show the person what each step made before the next, above all the cut before hd: asking for hd says yes to that cut. A step makes what is missing for the whole film; pictures, clips and hd also take shots (their numbers) or one scene. again: true makes it once more: a new clip takes the old one's place, and a new picture waits beside the old one until edit_plan puts it in. A shot that carries on from the one before waits for it by itself. It answers at once: follow it with get_film, progress: true.",
-      `Give ${limit}, the most the step may cost, and an idempotencyKey. get_film gives each step's price with its checks, and upTo where part of it may have to be made once more: give upTo where there is one. Above ${limit}, or with no listed price, nothing starts and the answer says which ${limit} it needs. The same request sent again with the same key is the same work, never made or paid for twice.`,
+      `Give ${limit}, the most the step may cost, and an idempotencyKey. get_film gives each step's price with its checks, and upTo where parts of it may have to be made or checked again: give upTo where there is one. Above ${limit}, or with no listed price, nothing starts and the answer says which ${limit} it needs. The same request sent again with the same key is the same work, never made or paid for twice.`,
       ...confirmWords(deps, "make_film", "A step"),
     ].join(" "),
     inputSchema: {
@@ -601,11 +601,11 @@ function makeTool(deps: McpDeps): Tool {
         if (plan.waits) throw toolError(plan.waits);
         // Joining the same clips again gives back the cut there is: free, and right after a change to its captions or music.
         if (plan.done && step !== "cut") throw toolError(`${plan.note ?? "There is nothing left to make."}${step === "clips" || step === "pictures" ? " Send again: true to make new ones." : ""}`);
-        const env = makeEnv(deps), quote = await quoteFilmStep(env, plan), projectId = film.project.id;
+        const env = makeEnv(deps), { quote, parts, most } = await quoteFilmStep(env, plan, true), projectId = film.project.id;
         // HD and the cut are known by the cut and the clips they are made from, so asked for twice they are the same work already.
         const queue = step === "cut" || step === "hd" ? deps.queue : queueFor(deps.queue, run);
         return {
-          quote, large: true, times: plan.times, binds: plan.shots.map((shot) => shot.id), run: { pictures: step === "pictures" ? plan.quotes.reduce((sum, query) => sum + query.count, 0) : 0 },
+          quote, most, large: true, binds: plan.shots.map((shot) => shot.id), run: { pictures: step === "pictures" ? plan.quotes.map((query, i) => ({ count: query.count, quote: parts[i]! })) : [] },
           async start(): Promise<Started> {
             let started: readonly Job[] = [], note = plan.note;
             try { started = await withToolWork(deps.queue, deps.ownerId, "planner", () => startFilmStep({ ...env, queue }, film, plan, run), projectId); } catch (error) {

@@ -22,6 +22,9 @@ export function castSheetPrompt(item: Pick<CastItem, "name" | "description">): s
 /** The built-in sheet layout every person's cast picture is drawn on, as avatars are. */
 export const CAST_SHEET_LAYOUT_USE = { source: { type: "reference" as const, id: AVATAR_SHEET_LAYOUT.sourceId }, role: "scene" as const, strength: 1 };
 
+/** Whether someone's cast picture is drawn from words alone; a person's is drawn on the sheet layout, a picture that is sent. */
+export const sheetFromWords = isBeing;
+
 /** Cast items that still need a picture. */
 export function castWithoutPictures(cast: readonly CastItem[]): CastItem[] {
   return cast.filter((item) => PICTURED.has(item.kind) && !item.references.length && !item.missing);

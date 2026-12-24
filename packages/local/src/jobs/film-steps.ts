@@ -1,4 +1,4 @@
-import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, invalidInput, isBlockedShot, LOCAL_FIX, musicQuote, picturesQuote, planHd, planTemplate, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
+import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, hasSetPicture, invalidInput, isBlockedShot, layoutCastLooks, lipSyncsQuote, LOCAL_FIX, musicQuote, namedCast, picturesQuote, planHd, planTemplate, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload, type VideoResult } from "@riff/core";
 import type { AgentLog } from "../ledger/agent-log.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
@@ -6,7 +6,7 @@ import { useTake } from "../qa/keep.js";
 import type { SettingsStore } from "../settings/settings-store.js";
 import { quoteJob, type JobQuoteQuery, type QuoteEnv } from "../usage/quote-job.js";
 import type { VoiceStore } from "../voice/voice-store.js";
-import { castWithoutPictures } from "./cast-sheets.js";
+import { castWithoutPictures, sheetFromWords } from "./cast-sheets.js";
 import { keepApprovedVoices } from "./cast-voice.js";
 import { draftModelOf, type FilmEnv, type FilmRead } from "./film-read.js";
 import { enqueueRenderScope } from "./plan-api.js";
@@ -35,11 +35,14 @@ export type FilmStepPlan = FilmStepAsk & {
   /** What to know before starting it. */
   note: string | null;
   quotes: JobQuoteQuery[];
+  /** HD only: mouths synced again once its clips are made, how many of these shots at most. Null seconds: as long as its HD is made. */
+  lipSyncs: { count: number; shots: ReadonlyArray<{ id: string; seconds: number | null }> } | null;
   /**
-   * The most times over its price it may come to. A picture its check finds a fault in is made once more, and a draft that fails
-   * its check is made again as often as Settings allow: neither is known before it happens.
+   * What it may come to at most, where part of it may be made more than once: neither a picture made once more for a fault its
+   * check finds, nor a draft made again for a check it fails, is known before it happens. Each way it may go is a list of parts,
+   * with how often each may be made; the dearest is the most. Empty where everything is made once.
    */
-  times: number;
+  most: ReadonlyArray<ReadonlyArray<{ times: number; quotes: JobQuoteQuery[] }>>;
 };
 
 /** The most times a draft clip may be made: once, and again as often as Settings allow for one that fails its check. */
@@ -53,6 +56,7 @@ export function shotsSaid(shots: ReadonlyArray<{ index: number }>): string {
   return n.length === 1 ? `Shot ${n[0]}` : `Shots ${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
 }
 
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const isWorking = (job: { status: string }) => job.status === "queued" || job.status === "running";
 /**
  * How long after a picture, a clip or a sound ends its film still counts as being made. A step's next job is queued by the one
@@ -87,6 +91,24 @@ export function filmBusy(film: Pick<FilmRead, "jobs">, now = Date.now()): boolea
     const ago = now - Date.parse(job.finishedAt);
     return ago < HANDS_ON_MS || (ago < LEADS_ON_MS && leadsOn(job) && !since(job.finishedAt));
   });
+}
+
+/**
+ * How often each of these clips may be made, where one that fails its check is made again up to `takes` times in all. A new take
+ * of a shot is carried on through the shots that follow it, which have as many retakes left as it had. So the nth shot of a run
+ * is made once for every way to spread at most `takes - 1` retakes over the n shots up to it: 3, 6, 10 clips for three takes.
+ */
+function byTakes(make: readonly Shot[], shots: readonly Shot[], takes: number): Array<{ times: number; shots: Shot[] }> {
+  const ids = new Set(make.map((shot) => shot.id)), groups = new Map<number, Shot[]>();
+  let times = takes, nth = 1;
+  for (const shot of shots) {
+    if (!ids.has(shot.id)) continue;
+    const before = shots[shot.index - 1], goesOn = shot.index > 0 && shot.cut === "continue" && before && ids.has(before.id);
+    nth = goesOn ? nth + 1 : 1;
+    times = goesOn ? (times * (takes + nth - 1)) / nth : takes;
+    groups.set(times, [...(groups.get(times) ?? []), shot]);
+  }
+  return [...groups].map(([n, own]) => ({ times: n, shots: own }));
 }
 
 /** The clips speak and sound by themselves, or stay silent and get their sound afterwards. */
@@ -162,7 +184,7 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
   const only = ask.shotIds?.length ? new Set(ask.shotIds) : null;
   const scope = shots.filter((shot) => !only || only.has(shot.id));
   const plan = (row: Partial<FilmStepPlan>): FilmStepPlan => {
-    const out: FilmStepPlan = { ...ask, shots: [], done: false, waits: null, note: null, quotes: [], times: 1, ...row };
+    const out: FilmStepPlan = { ...ask, shots: [], done: false, waits: null, note: null, quotes: [], lipSyncs: null, most: [], ...row };
     const held = out.done || out.waits ? null
       : filmBusy(film) ? "Riff is still making something for this film. Wait until it is done, or stop it."
       : film.film.gate && !film.film.approved && (ask.step === "pictures" || ask.step === "clips") ? "The person asked to approve this film before anything is made. They watch it in Riff's Planner, in Watch, then choose Approve the film."
@@ -174,32 +196,48 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
   const needsClips = clipless.length ? `${shotsSaid(clipless)} ${clipless.length === 1 ? "has" : "have"} no clip yet. Make the clips first.` : null;
   switch (ask.step) {
     case "pictures": {
-      const memory = project.world.memory;
+      const memory = project.world.memory, cast = memory?.cast ?? [];
       const model = project.world.models?.pictures ?? null;
-      const hasReferences = Boolean(memory?.cast.some((item) => item.references.length) || memory?.sceneReferences.length);
-      // A picture is drawn afresh, or edited from one there is, on another model: a product from its own photo, the end of a shot
-      // from its start, and a blocked shot's empty place from its drawn picture, which makes that shot two.
-      const asks = (drawn: number, edited: number) => [
-        ...(drawn ? [{ ...ASK, ...picturesQuote({ count: drawn, hasReferences }, model) }] : []),
+      // A picture is drawn from its words, or with pictures of who and what is in it, which some models charge more for; or it is
+      // edited from one there is, on another model: a product from its own photo, the end of a shot from its start, and a blocked
+      // shot's empty place from its drawn picture, which makes that shot two.
+      const asks = (drawn: number, pictured: number, edited: number) => [
+        ...(drawn ? [{ ...ASK, ...picturesQuote({ count: drawn, hasReferences: false }, model) }] : []),
+        ...(pictured ? [{ ...ASK, ...picturesQuote({ count: pictured, hasReferences: true }, model) }] : []),
         ...(edited ? [{ ...ASK, ...picturesQuote({ count: edited, hasReferences: true }, film.pictureEditModel), imageTask: "edit" }] : []),
       ];
-      const priced = (own: readonly Shot[], people = 0) => {
-        const blocked = own.filter(isBlockedShot).length, products = own.filter((shot) => !isBlockedShot(shot) && isProductHero(shot, memory?.cast ?? [])).length;
-        return asks(own.length - products + people, products + blocked);
+      // Who is in a shot is shown by their own picture, or by the shot pictured before it. So one is made from words alone where
+      // nobody in it has a picture and the film has none yet, and the rest follow from that one.
+      const shows = (shot: Shot) => shot.references.length > 0 || (memory ? namedCast(shot.prompt, memory).length > 0 : false) || (shot.spec?.subjects ?? []).some((row) => cast.some((item) => item.id === row.castId));
+      const pictured = Boolean(memory?.sceneReferences.length) || shots.some((shot) => shot.startImageAssetId);
+      const priced = (own: readonly Shot[], sheets = { drawn: 0, pictured: 0 }): Pick<FilmStepPlan, "quotes" | "most"> => {
+        const product = (shot: Shot) => !isBlockedShot(shot) && isProductHero(shot, cast);
+        const edits = own.filter((shot) => isBlockedShot(shot) || product(shot)).length, all = own.filter((shot) => !product(shot));
+        const make = all.filter((shot) => !isBlockedShot(shot) || !shot.startImageAssetId || hasSetPicture(shot));
+        const first = !pictured && make.some((shot) => !shows(shot)) ? 1 : 0, most = sheets.drawn + sheets.pictured + all.length;
+        // Which of them are made again, and from what, is not known: all are counted, at the dearer price of the two.
+        return { quotes: asks(sheets.drawn + first, sheets.pictured + make.length - first, edits), most: [asks(most, 0, edits), asks(0, most, edits)].map((quotes) => [{ times: 2, quotes }]) };
       };
       if (ask.again) {
         const own = scope.filter((shot) => takesPicture(shot) && shot.prompt.trim());
-        return own.length ? plan({ shots: own, quotes: priced(own), times: 2, note: "A shot keeps the picture it has. The new one is listed with it, to choose instead." })
-          : plan({ waits: `${shotsSaid(scope)} ${scope.length === 1 ? "carries" : "carry"} on from the shot before, so ${scope.length === 1 ? "it has" : "they have"} no picture of ${scope.length === 1 ? "its" : "their"} own.` });
+        if (!own.length) return plan({ waits: `${shotsSaid(scope)} ${scope.length === 1 ? "carries" : "carry"} on from the shot before, so ${scope.length === 1 ? "it has" : "they have"} no picture of ${scope.length === 1 ? "its" : "their"} own.` });
+        // Once more is for what is there. Shots with no picture yet get theirs as they always do, the people in them first.
+        if (own.some((shot) => shot.startImageAssetId)) return plan({ shots: own, ...priced(own), note: "A shot keeps the picture it has. The new one is listed with it, to choose instead." });
       }
       const missing = scope.filter(needsShotPicture);
       if (missing.length) {
         // People with no picture get one first, so every shot shows the same face and clothes.
-        const people = castWithoutPictures(memory?.cast ?? []).filter((item) => missing.some((shot) => shot.spec?.subjects?.some((row) => row.castId === item.id)));
-        return plan({ shots: missing, quotes: priced(missing, people.length), times: 2, note: people.length ? `Pictures of ${people.map((item) => item.name).join(", ")} are made first, then the shots'.` : null });
+        // Someone only a shot's layout puts on screen joins the cast as the pictures are made.
+        const placed = missing.filter(isBlockedShot).flatMap((shot) => layoutCastLooks(shot)).filter((row, i, all) => all.findIndex((one) => sameName(one.name, row.name)) === i);
+        const people = [
+          ...castWithoutPictures(cast).filter((item) => placed.some((row) => sameName(row.name, item.name)) || missing.some((shot) => shot.spec?.subjects?.some((row) => row.castId === item.id))),
+          ...placed.filter((row) => !cast.some((item) => sameName(item.name, row.name))).map((row) => ({ name: row.name, description: row.look })),
+        ];
+        const drawn = people.filter(sheetFromWords).length;
+        return plan({ again: false, shots: missing, ...priced(missing, { drawn, pictured: people.length - drawn }), note: people.length ? `Pictures of ${people.map((item) => item.name).join(", ")} are made first, then the shots'.` : null });
       }
       const ends = scope.filter((shot) => film.sound.endPicturesDue.includes(shot.id));
-      return ends.length ? plan({ shots: ends, quotes: asks(0, ends.length), note: "Every start picture is made. These are the pictures the shots end on, which are optional." })
+      return ends.length ? plan({ shots: ends, quotes: asks(0, 0, ends.length), note: "Every start picture is made. These are the pictures the shots end on, which are optional." })
         : plan({ done: true, note: "Every shot has its picture." });
     }
     case "clips": {
@@ -208,9 +246,9 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       const empty = make.filter((shot) => !shot.prompt.trim());
       const stuck = film.routing.problems.find((row) => make.some((shot) => shot.id === row.shotId));
       const undrawn = make.filter((shot) => shot.spec?.blocking && !shot.spec.scene);
-      const bare = make.filter(needsShotPicture), broken = make.length < shots.length ? brokenRun(make, shots) : null;
+      const bare = make.filter(needsShotPicture), broken = make.length < shots.length ? brokenRun(make, shots) : null, takes = clipTakes(checks);
       return plan({
-        shots: make, times: clipTakes(checks),
+        shots: make, most: takes > 1 ? [byTakes(make, shots, takes).map((row) => ({ times: row.times, quotes: [{ ...ASK, ...clipsQuote(row.shots, shots, { hasAudio: speaks(film) }) }] }))] : [],
         quotes: [{ ...ASK, ...clipsQuote(make, shots, { hasAudio: speaks(film) }) }],
         waits: empty.length ? `${shotsSaid(empty)} ${empty.length === 1 ? "has" : "have"} no words yet.`
           : stuck ? `Shot ${stuck.shot} cannot be made: ${stuck.message} ${stuck.fix}`
@@ -248,11 +286,14 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       // any that were made HD before without it.
       const chose = film.jobs.some((job) => job.kind === "edit" && job.status === "succeeded" && (job.payload as { planner?: { use?: string } }).planner?.use === "lipsync");
       const talk = speaks(film) || !chose || hd.run.some((row) => row.left) ? [] : shots.filter((shot) => talkingAlone(shot) && (make.includes(shot) || film.sound.lipSyncMissing > 0));
-      const synced = Math.min(talk.length, make.filter(talkingAlone).length + film.sound.lipSyncMissing), seconds = talk.reduce((sum, shot) => sum + shot.durationSec, 0);
+      const count = Math.min(talk.length, make.filter(talkingAlone).length + film.sound.lipSyncMissing);
+      const clipSec = (shot: Shot) => { const made = film.jobs.map((job) => job.result as VideoResult | null).find((row) => row?.generationId === shot.latestGenerationId); return made?.durationSec || shot.durationSec; };
       return plan({
         shots: make,
-        quotes: [{ ...ASK, ...clipsQuote(make, shots, { kind: "hd", hasAudio: speaks(film) }) }, ...(synced ? [{ ...ASK, kind: "edit", op: "lipsync", count: synced, durationSec: Math.max(1, Math.ceil(seconds / talk.length)) }] : [])],
-        note: "Each shot of the joined cut is made again in HD, one after another, and joined when the last is done.",
+        quotes: [{ ...ASK, ...clipsQuote(make, shots, { kind: "hd", hasAudio: speaks(film) }) }],
+        lipSyncs: count ? { count, shots: talk.map((shot) => ({ id: shot.id, seconds: make.includes(shot) ? null : clipSec(shot) })) } : null,
+        note: hd.run.some((row) => row.left) ? `${shotsSaid(make)} ${make.length === 1 ? "is" : "are"} made again in HD. The HD cut is joined once every shot of it is in HD.`
+          : "Each shot of the joined cut is made again in HD, one after another, and joined when the last is done.",
       });
     }
   }
@@ -261,13 +302,30 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
 /** Work done on this computer or server with no model: it costs nothing. */
 export const FREE: Estimate = { oneTake: 0, upTo: 0, lines: [{ label: "Join", model: LOCAL_FIX.modelId, microUsd: 0 }] };
 
-/** What a step costs, line by line. Joining the cut is free. */
-export async function quoteFilmStep(env: QuoteEnv, plan: FilmStepPlan): Promise<Estimate> {
-  if (!plan.quotes.length) return FREE;
-  const quotes = await Promise.all(plan.quotes.map((query) => quoteJob(env, query)));
+/** The price of a step: once through, line by line; of each part of it on its own; and of each way it may come to more. */
+export type FilmStepPrice = { quote: Estimate; parts: Estimate[]; most: Array<Array<{ times: number; quote: Estimate }>> };
+
+const together = (quotes: Estimate[]): Estimate => {
   if (quotes.length === 1) return quotes[0]!;
   const problem = quotes.find((row) => row.reviewError)?.reviewError;
   return { ...combineEstimates(quotes), ...(problem ? { reviewError: problem } : {}) };
+};
+
+/**
+ * What a step costs. Joining the cut is free. A film is priced ahead as it is made in order, each clip from its picture; `now`
+ * prices the step as it would start this moment, a clip with no picture yet from its words alone, which can be on another model.
+ */
+export async function quoteFilmStep(env: QuoteEnv, plan: FilmStepPlan, now = false): Promise<FilmStepPrice> {
+  if (!plan.quotes.length) return { quote: FREE, parts: [FREE], most: [] };
+  const ask = async (queries: readonly JobQuoteQuery[]) => Promise.all(queries.map((query) => quoteJob(env, now ? { ...query, asItIs: true } : query)));
+  const parts = await ask(plan.quotes);
+  if (plan.lipSyncs) {
+    // A mouth is synced on the whole HD clip, so it is billed for as long as that is made. Which of them need it is known later.
+    const made = parts[0]!.shotSec ?? {}, { count, shots } = plan.lipSyncs;
+    const longest = shots.map((row) => row.seconds ?? made[row.id] ?? 0).sort((a, b) => b - a).slice(0, count);
+    parts.push(await quoteJob(env, { ...ASK, ...lipSyncsQuote(longest) }));
+  }
+  return { quote: together(parts), parts, most: await Promise.all(plan.most.map((way) => Promise.all(way.map(async (part) => ({ times: part.times, quote: together(await ask(part.quotes)) }))))) };
 }
 
 export type FilmMakeEnv = FilmEnv & { hash: HashFactory; gates: GateStore; log: AgentLog; voices: VoiceStore; ledger: Ledger };

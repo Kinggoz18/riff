@@ -114,6 +114,13 @@ export function priceOut(deps: McpDeps, micro: MicroUsd | null): Json {
 }
 
 export type Quote = Estimate;
+/**
+ * What a request costs once through, and each way it may come to more: Riff makes some things again by itself, and what that
+ * leads to is not known before it happens. A way is its parts, with how many times each of them may be made.
+ */
+export type Priced = { quote: Quote; most?: ReadonlyArray<ReadonlyArray<{ times: number; quote: Quote }>> };
+/** The price of one job that may be made up to `times` times over. */
+export const upToTimes = (quote: Quote, times: number): Priced => (times > 1 ? { quote, most: [[{ times, quote }]] } : { quote });
 
 /**
  * A quote as an answer. The free app keeps its shape, model ids included, since there people choose models by id. Where
@@ -152,17 +159,17 @@ function confirmationValid(deps: McpDeps, fields: string[], token: string): bool
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
-/** What one spending call would start: its quote, whether a large one waits for the person, and how to start it. */
-export type SpendPlan = {
-  quote: Quote;
+/** What one spending call would start: its price, whether a large one waits for the person, and how to start it. */
+export type SpendPlan = Priced & {
   /** Above a set price it waits for the person's confirmation: a clip does, and any step of a film. One sound or picture does not. */
   large: boolean;
   /** What a confirmation stands for beside the request itself and its price. */
   binds?: readonly string[];
-  /** The most times over its price it may come to, where what it makes may have to be made again. */
-  times?: number;
-  /** One request that leads to many calls: it is not started where the person's balance cannot cover it. */
-  run?: { pictures: number };
+  /**
+   * One request that leads to many calls: it is not started where the person's balance cannot cover it. Of these are the
+   * pictures it makes, those of each model with their own price, which free generations may pay for.
+   */
+  run?: { pictures: ReadonlyArray<{ count: number; quote: Quote }> };
   start: () => Promise<Started>;
 };
 
@@ -210,6 +217,24 @@ export function onceThrough(quote: Quote): MicroUsd | null {
   return own.reduce((sum, line) => sum + (line.microUsd ?? 0), 0);
 }
 
+/** The checks that are asked once more when their answer cannot be read. */
+const ASKED_AGAIN: ReadonlySet<string> = new Set(["QA", "Checking the pictures"]);
+
+/** The most a request may come to: the dearest of the ways it may go, with every check asked twice. Null as `onceThrough` is. */
+export function mostOf({ quote, most = [] }: Priced): MicroUsd | null {
+  let top = 0;
+  for (const way of [[{ times: 1, quote }], ...most]) {
+    let sum = 0;
+    for (const part of way) {
+      const once = onceThrough(part.quote);
+      if (once === null) return null;
+      sum += part.times * (once + part.quote.lines.reduce((n, line) => n + (!line.later && ASKED_AGAIN.has(labelOf(line.label)) ? line.microUsd ?? 0 : 0), 0));
+    }
+    top = Math.max(top, sum);
+  }
+  return top;
+}
+
 /** A check by what it is for, where a line's own label says it too shortly for someone who has never seen the app. */
 const CHECK_SAYS: Record<string, string> = { QA: "the check of each clip", "Checking the pictures": "the check of each picture", Tags: "the tags it gets in the library" };
 
@@ -220,25 +245,26 @@ export function notCounted(quote: Quote): { notCounted?: string } {
 }
 
 /**
- * The least limit that lets a job start, under the argument's own name, so an app gives back what it was told: the job once
- * through with its checks, as many times over as Riff may make it again by itself. Nothing where there is no listed price.
+ * The least limit that lets a job start, under the argument's own name, so an app gives back what it was told: the job with its
+ * checks, and all that Riff may make again by itself. Nothing where there is no listed price.
  */
-export function leastLimit(deps: McpDeps, quote: Quote, times = 1): { [key: string]: Json } {
-  const once = onceThrough(quote), amount = once === null ? null : (priceOut(deps, once * times) as { credits?: number; usd?: number });
-  return amount === null ? {} : { [limitName(deps)]: (amount.credits ?? amount.usd)!, ...notCounted(quote) };
+export function leastLimit(deps: McpDeps, priced: Priced): { [key: string]: Json } {
+  const most = mostOf(priced), amount = most === null ? null : (priceOut(deps, most) as { credits?: number; usd?: number });
+  return amount === null ? {} : { [limitName(deps)]: (amount.credits ?? amount.usd)!, ...notCounted(priced.quote) };
 }
 
 /**
  * What the person can spend, where that falls short of a run's price, less the pictures free generations pay for; null where it
- * covers it. A picture made again because of a fault is not counted: without credit for one, the first picture stays.
+ * covers it. With fewer free ones than pictures, they are taken to pay for the cheapest. A picture made again because of a fault
+ * is not counted: without credit for one, the first picture stays.
  */
 async function shortOfCredit(deps: McpDeps, plan: SpendPlan, price: MicroUsd): Promise<MicroUsd | null> {
   const balance = plan.run ? await deps.balance?.() : null;
   if (!balance) return null;
-  const still = plan.quote.lines.find((line) => labelOf(line.label) === "Still");
-  const output = plan.quote.review?.output;
-  const pick = output ? `${output.model.provider}:${plan.quote.review!.model}` : "";
-  const free = still && balance.free && plan.run!.pictures > 0 && plan.run!.pictures <= balance.free.left && balance.free.models.includes(pick) ? still.microUsd ?? 0 : 0;
+  const free = plan.run!.pictures.flatMap(({ count, quote }) => {
+    const { review } = quote, still = quote.lines.find((line) => labelOf(line.label) === "Still")?.microUsd;
+    return still && review?.output && balance.free?.models.includes(`${review.output.model.provider}:${review.model}`) ? Array.from({ length: count }, () => still / count) : [];
+  }).sort((a, b) => a - b).slice(0, balance.free?.left ?? 0).reduce((sum, one) => sum + one, 0);
   return price - free > Math.max(0, balance.availableMicroUsd) ? balance.availableMicroUsd : null;
 }
 
@@ -281,10 +307,10 @@ async function answerOnce(tool: string, args: Record<string, unknown>, deps: Mcp
   const plan = await call.prepare(run);
   const estimate = quoteOut(deps, plan.quote);
   if (plan.quote.reviewError) return { refused: plan.quote.reviewError, estimate };
-  const once = onceThrough(plan.quote);
-  if (once === null) return { refused: "No price listed for this job, so it was not started.", estimate };
-  const price = once * (plan.times ?? 1), most = leastLimit(deps, plan.quote, plan.times);
-  if (price > maxMicro) return { refused: price > once ? `It may cost more than ${limit} if parts of it have to be made again, so it was not started.` : `The listed price is above ${limit}, so it was not started.`, estimate, ...most };
+  const once = onceThrough(plan.quote), price = mostOf(plan);
+  if (once === null || price === null) return { refused: "No price listed for this job, so it was not started.", estimate };
+  const most = leastLimit(deps, plan);
+  if (price > maxMicro) return { refused: once <= maxMicro ? `It may cost more than ${limit} if parts of it have to be made or checked again, so it was not started.` : `The listed price is above ${limit}, so it was not started.`, estimate, ...most };
 
   const have = await shortOfCredit(deps, plan, once);
   if (have !== null) return { refused: "The person's credit does not cover this, so it was not started. They can add credit in Settings, Plan.", estimate, ...most, available: priceOut(deps, Math.max(0, have)) };

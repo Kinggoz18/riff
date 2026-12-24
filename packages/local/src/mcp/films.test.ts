@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
+import { clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject } from "../jobs/plan-api.js";
@@ -12,11 +12,12 @@ import { forgetRoutes } from "../jobs/shot-route.js";
 import { openLocal, openRuntime } from "../runtime.js";
 import { stampChoices } from "../settings/choice-scope.js";
 import { quoteJob } from "../usage/quote-job.js";
+import { writeRatesCache } from "../usage/rates-cache.js";
 import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
 import { briefOf, SCRIPT_EXAMPLE } from "./films.js";
 import { createMcpHandler, type McpDeps } from "./server.js";
-import { onceThrough } from "./tool.js";
+import { mostOf, onceThrough, upToTimes } from "./tool.js";
 
 // The fake provider has its answer at once, so nothing is gained by the seconds Riff leaves between asks of a real one.
 vi.mock("../../../core/src/provider/poll.js", () => ({ POLL_FIRST_MS: [20, 20, 20], POLL_THEN_MS: 20, nextPollDelay: () => 20 }));
@@ -438,14 +439,16 @@ describe("making a film from another app", () => {
   const FILM: Planned[] = [{ prompt: "Mara stops in the doorway." }, { prompt: "Sol hides the tray." }, { prompt: "The street outside, dawn." }];
 
   it("asks the price the Planner's screen shows, and never starts above the limit", async () => {
-    const at = studio(), { ask, jobs, shots, screenPrice } = at, { filmId } = await planned(at, FILM);
-    const film = await ask("get_film", { filmId }), rows = await shots(filmId);
-    const clips = await screenPrice({ ...clipsQuote(rows, rows, { hasAudio: true }) }), pictures = await screenPrice({ ...picturesQuote({ count: 3, hasReferences: false }) });
-    expect(clips).toBeGreaterThan(0); expect(stepOf(film, "clips").price.microUsd).toBe(clips); expect(stepOf(film, "pictures").price.microUsd).toBe(pictures);
+    const at = studio(), { ask, jobs, shots, screenPrice } = at, bare = await planned(at, FILM), start = await picture(at, "ast_start");
+    const pictures = await screenPrice({ ...picturesQuote({ count: 3, hasReferences: false }) }), first = stepOf(await ask("get_film", { filmId: bare.filmId }), "pictures");
+    expect(pictures).toBeGreaterThan(0); expect(first.price.microUsd).toBe(pictures);
     // A picture with a fault is made once more, so its step may come to twice its price, and that is what the limit must cover.
-    expect(stepOf(film, "pictures").upTo.microUsd).toBe(pictures * 2);
-    const low = await ask("make_film", { filmId, step: "pictures", maxUsd: pictures / 1e6, idempotencyKey: "low" });
+    expect(first.upTo.microUsd).toBe(pictures * 2);
+    const low = await ask("make_film", { filmId: bare.filmId, step: "pictures", maxUsd: pictures / 1e6, idempotencyKey: "low" });
     expect(low.refused).toMatch(/may cost more than maxUsd/); expect(low.maxUsd).toBeCloseTo(pictures * 2 / 1e6, 6);
+    const { filmId } = await planned(at, FILM.map((row) => ({ ...row, picture: start }))), film = await ask("get_film", { filmId }), rows = await shots(filmId);
+    const clips = await screenPrice({ ...clipsQuote(rows, rows, { hasAudio: true }) });
+    expect(clips).toBeGreaterThan(0); expect(stepOf(film, "clips").price.microUsd).toBe(clips);
     expect((await ask("make_film", { filmId, step: "clips", maxUsd: clips / 1e6 - 0.01, idempotencyKey: "low" })).refused).toMatch(/above maxUsd/);
     expect(await jobs()).toHaveLength(0);
     // The price it gave is enough, and one shot costs its part of it.
@@ -547,11 +550,24 @@ describe("making a film from another app", () => {
   it("says what started when a step stops partway, and gives the same work back when asked again", async () => {
     let n = 0;
     const full = (queue: JobQueue) => new Proxy(queue, { get: (target, prop) => (prop === "enqueue" ? async (input: never) => { if (++n === 2) throw conflict("The library is full.", "Delete something."); return target.enqueue(input); } : Reflect.get(target, prop, target)) });
-    const at = studio({ queue: full }), { ask, jobs } = at, { filmId } = await planned(at, FILM);
+    const at = studio({ queue: full }), { ask, jobs } = at, { filmId } = await planned(at, FILM.map((row) => ({ ...row, picture: "ast_start" }))); await picture(at, "ast_start");
     const call = { filmId, step: "pictures", again: true, maxUsd: 50, idempotencyKey: "a" }, made = await ask("make_film", call);
     expect(made.jobs).toHaveLength(1); expect(made.note).toBe("Some of this started and the rest did not: The library is full. Delete something.");
     expect((await ask("make_film", call)).jobs.map((job: any) => job.id)).toEqual(made.jobs.map((job: any) => job.id)); expect(await jobs("image")).toHaveLength(1);
   });
+
+  it("makes a run whose every check fails no more often than its limit pays for", async () => {
+    const at = studio({ start: true }), { s, ask, settled, jobs } = at, spent = () => s.usage.total("local", {});
+    s.settings.set("qa", { ...s.settings.getQa(), autoReshoot: true, maxReshoots: 1 }); await picture(at, "ast_start");
+    // The looks have a price here, so that all a clip leads to is counted.
+    const eyes = parseRolePick(picksForTier("medium").qaVision)!.id; writeRatesCache(at.dataDir, { [eyes]: { model: eyes, unit: "run", microUsd: 1_000 } });
+    const { filmId, ids } = await planned(at, [{ prompt: "One. [qa-fail]", picture: "ast_start" }, { prompt: "Two. [qa-fail]", cut: "continue" }]);
+    const step = stepOf(await ask("get_film", { filmId }), "clips");
+    expect((await ask("make_film", { filmId, step: "clips", maxUsd: step.upTo.usd, idempotencyKey: "c" })).jobs).toHaveLength(1); await settled(filmId);
+    const made = await jobs("video"), of = ids.map((id) => made.filter((job) => (job.payload as VideoPayload).shotId === id).length);
+    // Two takes of the first, and three of the one that carries on from it, where counting its retakes afresh came to four.
+    expect(of).toEqual([2, 3]); expect(await spent()).toBeGreaterThan(step.price.microUsd * 2); expect(await spent()).toBeLessThanOrEqual(step.upTo.microUsd);
+  }, 60_000);
 
   it("starts nothing where something it makes has no listed price, and leaves out only a check that has none", () => {
     const line = (label: string, microUsd: number | null, later?: true) => ({ label, model: "m", microUsd, ...(later ? { later } : {}) }), quote = (...lines: Array<ReturnType<typeof line>>) => ({ oneTake: null, upTo: null, lines });
@@ -559,6 +575,10 @@ describe("making a film from another app", () => {
     expect(onceThrough(quote(line("HD · 3 shots", 900), line("Edit", null)))).toBeNull();
     expect(onceThrough(quote(line("Draft · 3 shots", null), line("QA", 10)))).toBeNull();
     expect(onceThrough(quote(line("QA", 10)))).toBeNull();
+    // The most is the dearest way it may go, and a check whose answer cannot be read is asked once more.
+    const clip = quote(line("Draft", 300), line("QA", 10), line("Tags", 1), line("HD", 900, true)), other = quote(line("Draft", 900));
+    expect(mostOf({ quote: clip })).toBe(321); expect(mostOf(upToTimes(clip, 3))).toBe(963); expect(mostOf({ quote: clip, most: [[{ times: 2, quote: clip }], [{ times: 1, quote: other }]] })).toBe(900);
+    expect(mostOf({ quote: clip, most: [[{ times: 1, quote: quote(line("Draft", null)) }]] })).toBeNull();
   });
 
   it("leaves a film the person wants to approve until they have", async () => {
@@ -632,6 +652,20 @@ describe("films from another app, in the online service", () => {
     expect((await ask("make_film", { filmId, step: "pictures", maxCredits: 5000, idempotencyKey: "p" })).refused).toMatch(/credit does not cover/);
     left.free.left = 3;
     expect((await ask("make_film", { filmId, step: "pictures", maxCredits: 5000, idempotencyKey: "p" })).jobs.length).toBeGreaterThan(0);
+  });
+
+  it("lets free pictures pay for those of the models they are for, beside an edit of a product's own photo", async () => {
+    const left = { availableMicroUsd: 0, free: { left: 10, models: [] as string[] } }, at = await service({ balance: async () => left }), { ask, s } = at;
+    s.settings.set("modelRoles", { ...picksForTier("medium"), image: "replicate:bytedance/seedream-4.5", imageEdit: "fal:google/nano-banana-2.1/edit" });
+    const { filmId, ids } = await planned(at, [{ prompt: "Mara opens the oven." }, { prompt: "The mug alone on the counter." }]), project = (await s.repository.getProject(filmId))!; await picture(at, "ast_mug");
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: parseMemory({ cast: [{ id: "cast_mug", name: "The mug", kind: "product", description: "a red mug", references: [{ source: { type: "asset", id: "ast_mug" }, role: "object", strength: 1 }] }] }) } });
+    await s.repository.updateShot(ids[1]!, { specPart: { subjects: [{ castId: "cast_mug", label: "The mug" }] } as never });
+    const call = { filmId, step: "pictures", maxCredits: 500, idempotencyKey: "p" }, { lines } = (await ask("make_film", { ...call, maxCredits: 0 })).estimate;
+    left.availableMicroUsd = (lines.reduce((sum: number, line: any) => sum + line.price.credits, 0) - 1) * MICRO_USD_PER_CREDIT;
+    expect((await ask("make_film", call)).refused).toMatch(/credit does not cover/);
+    // The first picture is one a free generation pays for. The edit, and the looks at both, are paid from credit.
+    left.free.models = ["replicate:bytedance/seedream-4.5"];
+    expect((await ask("make_film", call)).jobs.length).toBeGreaterThan(0);
   });
 
   it("makes every picture of a film as its person chose, the ones Riff starts by itself included", async () => {

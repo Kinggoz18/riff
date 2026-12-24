@@ -1,9 +1,9 @@
 import { filmLength, filmLengthLine, isLocalFix, JOIN_JUMP_LIMIT, lengthProblem, modelLabel, parseRolePick, planTemplate, readScript, STYLE_PACKS, type EditPayload, type ImagePayload, type Job, type PlanJobResult, type PlanPayload, type ReferenceUse, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
 import type { FilmRead } from "../jobs/film-read.js";
-import { cutNow, FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep, type FilmStepPlan } from "../jobs/film-steps.js";
+import { cutNow, FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep } from "../jobs/film-steps.js";
 import { linesOf } from "../jobs/shot-lines.js";
 import { needsShotPicture, takesPicture } from "../jobs/shot-pictures.js";
-import { deploymentOf, mediaOut, notCounted, onceThrough, plain, priceOut, quoteEnv, said, type Json, type McpDeps, type Quote } from "./tool.js";
+import { deploymentOf, mediaOut, mostOf, notCounted, onceThrough, plain, priceOut, quoteEnv, said, type Json, type McpDeps } from "./tool.js";
 
 /**
  * A film as an AI app reads it: its scenes and shots with their words, lines, seconds and model, how far each picture and clip
@@ -104,12 +104,6 @@ function castOut(film: FilmRead): Json {
   }));
 }
 
-/** What a step costs, its checks included and its later steps left out, and the most it may come to where part of it has to be made again. */
-export function stepPrice(plan: FilmStepPlan, quote: Quote): { price: number | null; most: number | null } {
-  const price = onceThrough(quote);
-  return { price, most: price === null ? null : price * plan.times };
-}
-
 /**
  * Each step that is left, in order: the shots it is for, what it costs, and what it waits for. Sounds and music are known to be
  * needed, or not, only once the clips are there, so until then they are not listed.
@@ -120,11 +114,12 @@ export async function stepsOut(deps: McpDeps, film: FilmRead): Promise<Json> {
   return plain(await Promise.all(left.map(async (plan) => {
     // A step whose price cannot be worked out says why, as asking for it would: a length or a picture its model does not take.
     let stuck: string | null = null;
-    const quote = plan.quotes.length || plan.step === "cut" ? await quoteFilmStep(env, plan).catch((error) => { stuck = said(error); return null; }) : null;
-    const { price, most } = quote ? stepPrice(plan, quote) : { price: null, most: null }, waits = plan.waits ?? quote?.reviewError ?? stuck;
+    const priced = plan.quotes.length || plan.step === "cut" ? await quoteFilmStep(env, plan).catch((error) => { stuck = said(error); return null; }) : null;
+    // Its price is with its checks and without its later steps; the most is what it may come to where part of it is made again.
+    const price = priced && onceThrough(priced.quote), most = priced && mostOf(priced), waits = plan.waits ?? priced?.quote.reviewError ?? stuck;
     return {
       step: plan.step, shots: plan.shots.length && plan.step !== "cut" ? plan.shots.map((shot) => shot.index + 1) : undefined, ready: !waits, waitsFor: waits ?? undefined, note: plan.note ?? undefined,
-      ...(plan.step === "cut" ? { price: "free" } : price !== null ? { price: priceOut(deps, price), ...(most! > price ? { upTo: priceOut(deps, most) } : {}), ...notCounted(quote!) } : waits ? {} : { price: "No listed price." }),
+      ...(plan.step === "cut" ? { price: "free" } : priced && price !== null && most !== null ? { price: priceOut(deps, price), ...(most > price ? { upTo: priceOut(deps, most) } : {}), ...notCounted(priced.quote) } : waits ? {} : { price: "No listed price." }),
     };
   })));
 }
