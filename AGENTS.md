@@ -58,7 +58,9 @@ The same code also runs Riff's paid online service. The free app and the online 
 | In-app guide | `apps/web/src/help/guide.ts` |
 | Composition root | `apps/web/src/composition.ts` |
 | Design tokens | `apps/web/src/app/globals.css` |
-| Local MCP server | `packages/local/src/mcp/server.ts`, started by `scripts/mcp.mjs` |
+| MCP tools, and what every one that can spend goes through (`startGuarded`) | `packages/local/src/mcp/server.ts`, `films.ts` (the Planner), `tool.ts`; started by `scripts/mcp.mjs` |
+| A film as it is now, and its next steps, for the Planner's screen and for AI apps | `packages/local/src/jobs/film-read.ts` (`readFilm`), `film-steps.ts` |
+| What a job costs before it runs, for every screen and for AI apps | `packages/local/src/usage/quote-job.ts` (`quoteJob`) |
 | Hygiene gate | `scripts/hygiene/` |
 
 Recipes for common changes, each with the files, the test to copy and the final check: [docs/agents](docs/agents).

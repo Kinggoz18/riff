@@ -5,7 +5,7 @@
 //   node scripts/mcp.mjs                 serve MCP on stdin and stdout (what an AI app runs)
 //   node scripts/mcp.mjs --check         start once, list the tools and exit
 //   node scripts/mcp.mjs --print [app]   how each AI app adds Riff, with this install's paths filled in
-//                                        (claude-code, claude-desktop, cursor, codex, vscode)
+//                                        (claude-code, claude-desktop, cursor, codex, vscode, antigravity)
 //
 // Run it with node, not npm run, which prints a banner on stdout. It works from any folder.
 const [major, minor] = process.versions.node.split(".").map(Number);

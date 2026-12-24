@@ -7,7 +7,7 @@ Riff runs every film through one pipeline; kinds of film differ only by settings
 ## Start here
 
 - [SETUP.md](https://github.com/Kinggoz18/riff/blob/main/SETUP.md): step-by-step setup for an agent: the one-command installer (`curl -fsSL https://riffstudioai.com/install.sh | sh`, or `irm https://riffstudioai.com/install.ps1 | iex` on Windows) and its `riff` command, or by hand: check Node 22.13+, clone, `npm ci`, demo, `npm run setup`, `npm run doctor`, `npm start`, then connect MCP with `node scripts/mcp.mjs --check` and `--print <app>`
-- [README.md](https://github.com/Kinggoz18/riff/blob/main/README.md): what Riff does, tools, tools under development, MCP setup for Claude Code, Claude Desktop, Cursor, Codex and VS Code, checks
+- [README.md](https://github.com/Kinggoz18/riff/blob/main/README.md): what Riff does, tools, tools under development, MCP setup for Claude Code, Claude Desktop, Cursor, Codex, VS Code and Antigravity, checks
 - [AGENTS.md](https://github.com/Kinggoz18/riff/blob/main/AGENTS.md): guide for coding agents: commands, where things live, standing rules, security rules, commit style
 
 ## Working on the code
@@ -24,5 +24,5 @@ Riff runs every film through one pipeline; kinds of film differ only by settings
 
 ## Optional
 
-- [MCP server](https://github.com/Kinggoz18/riff/blob/main/packages/local/src/mcp/server.ts): tools list_assets, get_asset, estimate, job_status, create_job, edit_clip, recast_video and cancel_job; started with `node scripts/mcp.mjs` over stdio. `node scripts/mcp.mjs --print <app>` prints the entry for claude-code, claude-desktop, cursor, codex or vscode with this checkout's paths
+- [MCP server](https://github.com/Kinggoz18/riff/blob/main/packages/local/src/mcp/server.ts): an AI app writes a script and Riff films it. Tools to read: list_assets, get_asset, get_film, estimate, job_status; tools that start work, once the user turns them on: plan_film, edit_plan and make_film (a whole film in the Planner, from script to joined cut), create_job, edit_clip, recast_video, remove_background, improve_take, reshoot and cancel_job. Started with `node scripts/mcp.mjs` over stdio. `node scripts/mcp.mjs --print <app>` prints the entry for claude-code, claude-desktop, cursor, codex, vscode or antigravity with this checkout's paths
 - [Riff Online](https://riffstudioai.com/online): Riff's paid online service

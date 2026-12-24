@@ -102,7 +102,9 @@ Bug reports for these tools are welcome.
 
 ## Connect Riff to your AI app (MCP)
 
-Riff has a local MCP server. Your AI app starts it with `node scripts/mcp.mjs` and talks to it over stdin and stdout. No port opens. Reading your library and prices is always allowed. Starting paid jobs is off until you turn it on in Settings, Advanced; each paid job then needs a `maxUsd` limit and an idempotency key. Jobs started from another app render while Riff is running.
+Your AI app can write the script, and Riff films it. Tell it the film you want: it writes the scenes, hands them to the Planner, shows you the plan and what each step costs, and makes the pictures, the clips and the joined cut when you say so. The film is in your Planner the whole time, so you can change anything there too. It can also make single pictures and clips, and change the ones you have.
+
+Riff has a local MCP server. Your AI app starts it with `node scripts/mcp.mjs` and talks to it over stdin and stdout. No port opens. Reading your library, films and prices is always allowed. Starting paid jobs is off until you turn it on in Settings, Advanced; each paid job then needs a `maxUsd` limit and an idempotency key. Jobs started from another app render while Riff is running.
 
 The quickest way: open Settings, Extensions, Connect apps, pick your app and copy its entry. The paths are already yours. From a terminal, `riff mcp` prints the same entries for an install made by the installer, and in a checkout the launcher does:
 
@@ -111,7 +113,7 @@ node scripts/mcp.mjs --check
 node scripts/mcp.mjs --print claude-code
 ```
 
-`--check` starts the server once and lists its tools. `--print` takes `claude-code`, `claude-desktop`, `cursor`, `codex` or `vscode`, or nothing for all five.
+`--check` starts the server once and lists its tools. `--print` takes `claude-code`, `claude-desktop`, `cursor`, `codex`, `vscode` or `antigravity`, or nothing for all of them.
 
 Below, replace `/path/to/riff` with the full path of your checkout and `/path/to/node` with the full path of node (`node -p process.execPath` prints it). Apps opened from the Dock or the Start menu do not get your terminal's PATH, so a bare `node` may not be found.
 
@@ -214,7 +216,29 @@ In Antigravity, open Manage MCP Servers, then View raw config (`~/.gemini/config
 }
 ```
 
-The tools: `list_assets`, `get_asset`, `estimate`, `job_status`, and, when paid jobs are on, `create_job` (pictures and clips), `edit_clip` (the Editor's generative edits on a whole clip or a part of it, except Voiceover and Lip sync, which need the person's own consent), `recast_video` (on the one-step Recast model), `remove_background` (a picture or a clip), `improve_take` (the Improve fixes: how it looks, how it moves, a free cut or hold), `reshoot` and `cancel_job`.
+**What your AI app can use**
+
+Always on:
+
+| Tool | What it does |
+| --- | --- |
+| `list_assets`, `get_asset` | Your library, with the film and shot each file was made for and where it is on this computer; and the people, products, places and styles you saved. |
+| `get_film` | A film in the Planner: its scenes and shots with their words, lines, seconds and model, how far each picture and clip is and why one failed, the joined cut, and what each step that is left costs. |
+| `estimate`, `job_status` | What a job costs before it runs, and how one is doing. |
+
+Once paid jobs are on:
+
+| Tool | What it does |
+| --- | --- |
+| `plan_film` | Plans a film from a script or an idea, with the choices the Planner offers: kind of film, style, genre, shape, length, quality, model and a cast from your library. A script's lines stay word for word. |
+| `edit_plan` | Changes a plan for free: a shot's words, lines, seconds, model or cut, shots added or taken out, captions, an end card and music. |
+| `make_film` | Makes one step of a film: pictures, clips, sounds, music, the joined cut (free) or HD, for the whole film, chosen shots or one scene. |
+| `create_job`, `reshoot` | One picture or clip, at the quality or on the model you name; or a take made again on its own model. |
+| `edit_clip` | The Editor's generative edits on a whole clip or a part of it, except Voiceover and Lip sync, which need your own word that the voice or face may be used. |
+| `improve_take`, `remove_background`, `recast_video` | The Improve fixes (how it looks, how it moves, a free cut or hold); a background taken out of a picture or a clip; and Recast, on the one-step Recast model. |
+| `cancel_job` | Stops a job that waits its turn, or everything still waiting for a film. |
+
+Every tool that can spend says its price first and starts nothing above the `maxUsd` it is given. The same request sent twice is made, and paid for, once.
 
 ## Extensions and local models
 

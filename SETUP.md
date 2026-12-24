@@ -128,13 +128,14 @@ It prints `Riff's MCP server works.` and the tool names. Then ask the user which
 node scripts/mcp.mjs --print claude-code
 ```
 
-The app names are `claude-code`, `claude-desktop`, `cursor`, `codex` and `vscode`. Run `node scripts/mcp.mjs --print` with no name to see all of them. The first line (on stderr) says where the entry goes; the rest is the entry itself. Use it as printed: it names node by its full path, because apps opened from the Dock or the Start menu do not get the terminal's PATH.
+The app names are `claude-code`, `claude-desktop`, `cursor`, `codex`, `vscode` and `antigravity`. Run `node scripts/mcp.mjs --print` with no name to see all of them. The first line (on stderr) says where the entry goes; the rest is the entry itself. Use it as printed: it names node by its full path, because apps opened from the Dock or the Start menu do not get the terminal's PATH.
 
 - **Claude Code** and **Codex:** the entry is a command. Run it. Check with `claude mcp list` or `codex mcp list`: `riff` is listed. A Claude Code or Codex session that is already open sees the new tools after it restarts.
-- **Claude Desktop**, **Cursor** and **VS Code:** the entry is JSON for one file. Add the `riff` entry under `mcpServers` in that file and keep every other server in it; create the file if it does not exist.
+- **Claude Desktop**, **Cursor**, **VS Code** and **Antigravity:** the entry is JSON for one file. Add the `riff` entry under `mcpServers` in that file and keep every other server in it; create the file if it does not exist.
   - Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows. Ask the user to quit Claude Desktop and open it again.
   - Cursor: `~/.cursor/mcp.json`. The printed `Add to Cursor` link does the same in one click if the user opens it.
   - VS Code: `~/.copilot/mcp-config.json`, the Copilot user file.
+  - Antigravity: `~/.gemini/config/mcp_config.json`, opened from Manage MCP Servers, View raw config.
 
 The app's Settings, Extensions, Connect apps shows the same entries, with a Copy button for each app.
 
