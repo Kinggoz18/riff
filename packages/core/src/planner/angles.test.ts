@@ -61,6 +61,20 @@ describe("timing", () => {
     expect(told).toContain(`MARA: "${long}" The voice carries on over the next 2 angles. [`);
     expect(told).toContain('GIANT: "Try." [');
   });
+  it("gives an exchange of blows the time its moves take to be seen, and a look no more than it was planned", () => {
+    const fight: ShotAngle[] = [
+      { sec: 1, size: "medium", action: "She circles as his blades fan out" },
+      { sec: 0.9, size: "medium", action: "The giant sweeps the chain at her knee; she vaults it, lands on his forearm and drives the wrench down through his guard. The edge goes in at the shoulder and his whole arm drops" },
+      { sec: 1.1, size: "wide", action: "Dust closes over them" },
+    ];
+    const timed = timedAngles(fight, 4, { leastSec: 0.8 });
+    expect(sum(timed)).toBe(4);
+    expect(timed[1]!.sec).toBeGreaterThanOrEqual(1.9);
+    expect(timed[0]!.sec).toBeLessThanOrEqual(1);
+    // A breath that the plan holds is held, however little happens in it. The moves take nothing from what a scene may last.
+    expect(timedAngles([{ sec: 2, action: "His hand closes" }, fight[2]!], 3, { leastSec: 0.8 })[0]!.sec).toBeCloseTo(1.9, 1);
+    expect(anglesNeed(fight, { leastSec: 0.8 })).toBe(3);
+  });
   it("gives way alike where the clip has no room at all", () => {
     expect(sum(timedAngles(RUN, 1.4, { leastSec: 0.8 }))).toBe(1.4);
     expect(timedAngles([], 5, { leastSec: 0.8 })).toEqual([]);

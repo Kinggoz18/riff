@@ -71,13 +71,23 @@ function share(total: number, asked: readonly number[], least: readonly number[]
 }
 
 /**
- * The angles timed to fill the clip exactly, in the plan's own proportions. None is shorter than an angle may be, and every
+ * How fast an angle's words go by on screen when every move in them is seen: in a fight made well, a run of three blows told in
+ * twenty words takes a second and a half, and four in thirty take two.
+ */
+const SEEN_WORDS_A_SEC = 15;
+
+/** The time an angle asks for: the plan's own, or what the moves told in it take to be seen, whichever is longer. */
+const wanted = (angle: ShotAngle): number => Math.max(angle.sec, (angle.action.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length / SEEN_WORDS_A_SEC);
+
+/**
+ * The angles timed to fill the clip exactly, each by what the plan asked for it and what happens in it: a plan gives a look and
+ * an exchange of four blows about the same time, and the blows go by unseen. None is shorter than an angle may be, and every
  * line is over before the next one starts and before the clip ends, unless the clip has no room for that.
  */
 export function timedAngles(angles: readonly ShotAngle[], durationSec: number, timing: AngleTiming): ShotAngle[] {
   if (!angles.length) return [];
   const rows = stretches(angles, timing);
-  const asked = (at: readonly number[]) => at.map((i) => angles[i]!.sec);
+  const asked = (at: readonly number[]) => at.map((i) => wanted(angles[i]!));
   const times = share(durationSec, rows.map((row) => asked(row.at).reduce((a, b) => a + b, 0)), rows.map((row) => row.need));
   const secs = rows.flatMap((row, n) => share(times[n]!, asked(row.at), row.at.map(() => timing.leastSec)));
   // Whole tenths that still end where the clip does.
