@@ -45,6 +45,15 @@ describe("models of both providers in one list", () => {
     expect(there.getModelRoles().videoPreview).toBe(KLING.replicate);
     expect(there.activeChoices()?.provider).toBe("replicate");
   });
+
+  it("does the same with the providers the other way round", () => {
+    const { backend, settings } = service();
+    backend.set("activeProvider", "replicate");
+    expect(settings.getOfferedRoster()?.roles.videoPreview).toEqual([KLING.replicate, ONLY.replicate, ONLY.fal]);
+    expect(otherProviderFor(settings, "videoPreview", pick(ONLY.fal))).toBe("fal");
+    expect(otherProviderFor(settings, "videoPreview", pick(ONLY.replicate))).toBeNull();
+    expect(settings.onProvider("fal").getModelRoles().videoPreview).toBe(KLING.fal);
+  });
 });
 
 describe("a provider that stops answering", () => {

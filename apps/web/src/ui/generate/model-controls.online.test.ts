@@ -17,4 +17,11 @@ describe("model lists on the online service", () => {
     const other = modelChoices("image", { fal: true, replicate: true }, (value) => (value.startsWith("replicate:") ? 1 : 0));
     expect(other.find((row) => row.label === "Qwen Image 3")?.value.startsWith("replicate:")).toBe(true);
   });
+
+  it("keep a model whose copy on the main provider is not offered", () => {
+    const main = (value: string) => (value.startsWith("replicate:") ? 1 : 0);
+    const offered = (value: string) => value.startsWith("fal:");
+    const image = modelChoices("image", { fal: true, replicate: true }, main, null, offered);
+    expect(image.find((row) => row.label === "Qwen Image 3")?.value).toBe("fal:alibaba/qwen-image-3/text-to-image");
+  });
 });

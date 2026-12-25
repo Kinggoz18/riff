@@ -16,8 +16,7 @@ export function modelsFor(env: Env, role: ModelRole): ModelChoice[] {
   const saved = Object.fromEntries(PROVIDER_KINDS.map((kind) => [kind, Boolean(env.secrets.last4(kind))])) as Record<ProviderKind, boolean>;
   const home = parseRolePick(env.settings.getModelRoles()[role] ?? "")?.provider;
   const roster = env.settings.getOfferedRoster();
-  return listedModels(env.settings.deployment, role, saved, (value) => (parseRolePick(value)?.provider === home ? 1 : 0))
-    .filter((row) => rosterAllows(roster, role, row.value))
+  return listedModels(env.settings.deployment, role, saved, (value) => (parseRolePick(value)?.provider === home ? 1 : 0), null, (value) => rosterAllows(roster, role, value))
     .map((row) => ({ name: row.label, value: row.value, tiers: modelTiers(role, row.value) }));
 }
 

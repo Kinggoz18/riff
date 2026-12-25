@@ -22,6 +22,23 @@ describe("the models an app may ask for by name", () => {
     expect(() => pickModel(offered, "videoPreview", { model: "Seedance 2.0 Fast" })).toThrow(/Seedance 2\.0 Fast/);
   });
 
+  it("are every name either provider offers, whichever is the main one", () => {
+    // Riff also knows a Replicate copy of Wan 3.0 and Seedance 2.0 Fast, which this service does not offer: that copy must not hide Fal's.
+    const both = (main: "fal" | "replicate") => env({ deployment: ONLINE, settings: {
+      activeProvider: main,
+      bothProviders: true,
+      "modelRoster:fal": { roles: { videoPreview: ["fal:alibaba/wan-3.0/reference-to-video", "fal:bytedance/seedance-2.0/fast/reference-to-video", "fal:kling/v4.5-preview/image-to-video"] } },
+      "modelRoster:replicate": { roles: { videoPreview: ["replicate:kwaivgi/kling-v4-flash", "replicate:kwaivgi/kling-v4.5-preview"] } },
+      "modelRoles:fal": { ...picksForTier("medium", "fal"), videoPreview: "fal:alibaba/wan-3.0/reference-to-video" },
+      "modelRoles:replicate": { ...picksForTier("medium", "replicate"), videoPreview: "replicate:kwaivgi/kling-v4-flash" },
+    } });
+    const names = (main: "fal" | "replicate") => modelsFor(both(main), "videoPreview").map((row) => row.name).sort();
+    expect(names("fal")).toHaveLength(4);
+    expect(names("replicate")).toEqual(names("fal"));
+    // The one both have runs on the main provider.
+    for (const main of ["fal", "replicate"] as const) expect(pickModel(both(main), "videoPreview", { model: "Kling 4.5" })?.provider).toBe(main);
+  });
+
   it("are found however the name is written, on the provider that work runs on now", () => {
     for (const model of ["Kling 4.5", "kling-4.5", "KLING 4.5 · Fal", "fal:kling/v4.5-preview/image-to-video"]) expect(pickModel(env(), "videoPreview", { model }), model).toEqual({ provider: "fal", id: "kling/v4.5-preview/image-to-video" });
     const onReplicate = env({ settings: { modelRoles: { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v4.0" } } });

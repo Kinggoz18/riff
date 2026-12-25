@@ -32,16 +32,17 @@ export function shownTier(role: ModelRole, value: string, chosen: QualityTier | 
 /**
  * Listed models for one role, only for providers with a saved key. Where providers are not named, two providers' copies of a
  * model would read the same, so each name is listed once: the copy `rank` puts highest (one the person can use, one that uses
- * a free generation), else the first.
+ * a free generation), else the first. `offered` says which models the service offers at all: it is asked before copies are
+ * compared, so a copy nobody may pick never hides the one they may.
  */
-export function listedModels(deployment: Pick<Deployment, "providerNames">, role: ModelRole, saved: Partial<Record<ProviderKind, boolean>>, rank?: (value: string) => number, tier?: QualityTier | null): ListedModel[] {
+export function listedModels(deployment: Pick<Deployment, "providerNames">, role: ModelRole, saved: Partial<Record<ProviderKind, boolean>>, rank?: (value: string) => number, tier?: QualityTier | null, offered?: (value: string) => boolean): ListedModel[] {
   const seen = new Set<string>();
   const out: ListedModel[] = [];
   for (const row of providerPresets()) {
     if (row.role !== role || !saved[row.provider]) continue;
     const value = overrideRoleValue({ provider: row.provider, id: row.id });
     if (tier && !modelTiers(role, value).includes(tier)) continue;
-    if (seen.has(value)) continue;
+    if (seen.has(value) || (offered && !offered(value))) continue;
     seen.add(value);
     out.push({ value, label: modelLabel(deployment, row, presetDisplayName(row)) });
   }

@@ -53,8 +53,8 @@ function useSavedProviders(active = true): Saved | null {
 }
 
 /** Listed models for one role, only for providers with a saved key (`listedModels`). The value is the role value, `provider:id`. */
-export function modelChoices(role: OverrideRole, saved: Saved, rank?: (value: string) => number, tier?: QualityTier | null): SelectOption[] {
-  return listedModels(deployment, role, saved, rank, tier);
+export function modelChoices(role: OverrideRole, saved: Saved, rank?: (value: string) => number, tier?: QualityTier | null, offered?: (value: string) => boolean): SelectOption[] {
+  return listedModels(deployment, role, saved, rank, tier, offered);
 }
 
 export { modelTiers, shownTier };
@@ -85,7 +85,7 @@ export function useOpenModels(role: OverrideRole, settingsPick: string, value: M
   const listFor = useCallback((only: QualityTier | null) => {
     const home = parseRolePick(settingsPick)?.provider;
     const rank = (value: string) => (lock && !open(value) ? 0 : 1) * 4 + (role !== "videoPreview" && usesFreeGeneration(free, value) ? 2 : 0) + (parseRolePick(value)?.provider === home ? 1 : 0);
-    return saved && ready ? modelChoices(role, saved, rank, only).filter((row) => rosterAllows(roster, role, row.value)) : [];
+    return saved && ready ? modelChoices(role, saved, rank, only, (value) => rosterAllows(roster, role, value)) : [];
   }, [role, saved, lock, open, settingsPick, free, ready, roster]);
   const allModels = useMemo(() => listFor(null), [listFor]);
   const models = useMemo(() => (tier ? listFor(tier) : allModels), [listFor, tier, allModels]);
