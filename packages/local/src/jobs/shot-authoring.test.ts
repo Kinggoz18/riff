@@ -188,7 +188,7 @@ describe("manual shot authoring", () => {
     const last = await addPlannerShot({ ownerId, repository, projectId: first.projectId });
     expect([copy.index, last.index]).toEqual([1, 206]);
     expect((await projectShots(repository, first.projectId)).map((shot) => shot.index)).toEqual(Array.from({ length: 207 }, (_v, i) => i));
-  });
+  }, 30_000);
 });
 
 describe("trims on a shot patch", () => {

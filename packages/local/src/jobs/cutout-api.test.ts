@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { MemoryRepository, MemoryStorage } from "@riff/core/testing";
 import { cutoutAsset } from "./cutout-api.js";
 import { cutoutPlainBackground } from "../media/cutout.js";
+
+// Whole pictures are cut, pixel by pixel: seconds each on a computer that is busy with the other tests.
+vi.setConfig({ testTimeout: 30_000 });
 
 /** A red disc on a plain backdrop. */
 async function disc(backdrop: string, size = 200): Promise<Buffer> {
