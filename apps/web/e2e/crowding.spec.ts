@@ -215,8 +215,8 @@ for (const route of DENSITY_ROUTES.filter(route => !process.env.RIFF_CHECK_ROUTE
         return box.top < window.innerHeight && box.bottom > 0;
       }).length;
     });
-    // Editor's binding toolbar and header prescribe 13 actions. Play and + Track bring that to 15.
-    const maximum = route === "/editor" ? 15 : MAX_SCREEN_CONTROLS;
+    // Editor's binding toolbar and header prescribe 13 actions. Play, Use this frame and + Track bring that to 16.
+    const maximum = route === "/editor" ? 16 : MAX_SCREEN_CONTROLS;
     expect(count, `${route} shows ${count} controls (max ${maximum})`).toBeLessThanOrEqual(maximum);
   });
 }
