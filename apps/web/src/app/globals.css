@@ -1139,7 +1139,8 @@ a.history-row-cells:hover { background: var(--hover); }
 .kit-canvas-header [data-save-state] { white-space: nowrap; }
 .plan-brief { display: flex; flex-direction: column; gap: 16px; max-width: 720px; width: 100%; margin: auto; }
 .plan-brief textarea { min-height: 200px; padding: 24px; }
-.plan-script-canvas:has(.plan-brief) { display: flex; align-items: center; }
+/* The brief stands in the middle of the canvas, with what is said of it (why its plan failed, the report) under it. */
+.plan-script-canvas:has(.plan-brief) { display: grid; grid-template-columns: minmax(0, 720px); justify-content: center; align-content: safe center; gap: 16px; }
 .plan-script-stack { display: flex; flex-direction: column; gap: 16px; }
 .plan-script-revert { min-height: 44px; display: flex; align-items: center; }
 .plan-script-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 32px; }
