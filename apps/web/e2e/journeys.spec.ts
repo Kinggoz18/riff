@@ -139,9 +139,9 @@ test("Home script becomes pictures, draft playback and a joined cut", async ({ p
   await page.getByRole("tab", { name: "Watch", exact: true }).click();
   await expect(page.getByRole("button", { name: /Let it rip · Draft clips/ })).toBeEnabled();
   await rip(page);
-  await expect(page.getByRole("tab", { name: "Drafts", exact: true })).toBeEnabled({ timeout: 100_000 });
+  await expect(page.getByRole("tab", { name: "Clips", exact: true })).toBeEnabled({ timeout: 100_000 });
   await closeInspector(page);
-  await page.getByRole("tab", { name: "Drafts", exact: true }).click();
+  await page.getByRole("tab", { name: "Clips", exact: true }).click();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator("[data-watch-time]")).not.toContainText("0:00 /");
   await page.getByRole("button", { name: "Pause", exact: true }).click();
@@ -151,7 +151,7 @@ test("Home script becomes pictures, draft playback and a joined cut", async ({ p
   const cutReview = page.getByRole("complementary", { name: "Inspector", exact: true });
   await expect(cutReview.getByRole("tab", { name: "Review", exact: true })).toHaveAttribute("aria-selected", "true", { timeout: 45_000 });
   await cutReview.getByRole("button", { name: "Close inspector", exact: true }).click();
-  await page.getByRole("tab", { name: "Cut", exact: true }).click();
+  await page.getByRole("tab", { name: "Full film", exact: true }).click();
   await expect(page.locator("video[aria-label='Joined cut']")).toBeVisible();
   await (await openPlanTools(page)).getByRole("menuitem", { name: "Open in Editor", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/editor\\?project=${projectId}`));

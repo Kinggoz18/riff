@@ -23,7 +23,7 @@ it("plays a draft only up to its out point, so a cut still end makes the short s
   await act(async () => { view = create(<WatchPlayer shots={shots} draftFor={() => "clip"} jumps={new Set()} busy={false} onOpenShot={() => {}} onSnap={() => {}} />); });
   const time = () => text(view.root.find(node => node.props["data-watch-time"] === ""));
   expect(time()).toContain("/ 0:08");
-  await act(async () => { view.root.findAll(node => node.type === "button" && text(node) === "Drafts")[0]!.props.onClick(); });
+  await act(async () => { view.root.findAll(node => node.type === "button" && text(node) === "Clips")[0]!.props.onClick(); });
   expect(time()).toContain("/ 0:06");
 });
 

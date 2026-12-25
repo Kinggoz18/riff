@@ -21,6 +21,8 @@ function cardWords(shot: Shot): string {
 
 /** A time as the player shows it. A film cut on the beat ends a hair before the second: 41.99 is 0:42. */
 const clock = (seconds: number) => { const whole = Math.floor(seconds + 0.05); return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`; };
+/** What Watch can play: the still pictures in turn, each shot's own clip, or the film joined into one. */
+const WATCH = [["pictures", "Pictures"], ["drafts", "Clips"], ["cut", "Full film"]] as const;
 type AudioRow = { id: string; name: string };
 /** The least width a shot is drawn at, in pixels: enough to press and to read its number. A film with more shots than fit scrolls. */
 const SHOT_PX = 24;
@@ -56,6 +58,9 @@ export function WatchPlayer({ shots, draftFor, cutAsset, jumps, busy, picked, on
   const caption = captions && mode !== "cut" && shot ? (shot.spec?.sound?.dialogue ?? []).map(row => `${row.who}: ${row.line}`).join("  ") : "";
   const hasDrafts = shots.some(item => Boolean(draftFor(item)));
   const voice = shot ? voices[shot.id] : undefined;
+  // What cannot be watched yet, and the one thing the next of them waits for.
+  const waitsFor = { pictures: "", drafts: hasDrafts ? "" : "Make a clip to watch your clips here.", cut: cutAsset ? "" : "Join the cut to watch the full film here." };
+  const waiting = waitsFor.drafts || waitsFor.cut;
   useEffect(() => { if (trackAssetId && !audioId) void chooseSound(trackAssetId); }, [trackAssetId]);
 
   // One time axis: a shot, a cut, the playhead and the sound are each placed by their share of the film's length.
@@ -129,7 +134,8 @@ export function WatchPlayer({ shots, draftFor, cutAsset, jumps, busy, picked, on
   const waveSlots = Math.max(1, Math.ceil(total * WAVE_PER_SEC));
   const wavePath = wave.slice(0, waveSlots).map((peak, index) => `M${index + 0.5},${16 - peak * 15}v${Math.max(1, peak * 30)}`).join(" ");
   return <section className="plan-watch" aria-label="Watch" data-watch="">
-    <HeaderActions><div role="tablist" aria-label="Watch mode" className="kit-text-tabs">{([ ["pictures", "Pictures"], ["drafts", "Drafts"], ["cut", "Cut"] ] as const).map(([value, label]) => <button type="button" role="tab" key={value} aria-selected={mode === value} disabled={value === "cut" ? !cutAsset : value === "drafts" && !hasDrafts} onClick={() => { setPlaying(false); setMode(value); onMode?.(value); }}>{label}</button>)}</div>
+    <div className="plan-watch-modes"><p className="text-sm text-muted" id="watch-what">Watch</p><div role="tablist" aria-labelledby="watch-what" className="kit-view-switch">{WATCH.map(([value, label]) => <button type="button" role="tab" key={value} aria-selected={mode === value} disabled={Boolean(waitsFor[value])} title={waitsFor[value] || undefined} onClick={() => { setPlaying(false); setMode(value); onMode?.(value); }}>{label}</button>)}</div>{waiting ? <p className="text-sm text-muted" data-watch-waits="">{waiting}</p> : null}</div>
+    <HeaderActions>
       {audios.length ? <SummaryChip label="Watch sound" summary="Sound" align="end"><label className="label" htmlFor="watch-sound">Beats from a sound</label><Select id="watch-sound" value={audioId} options={[{ value: "", label: "None" }, ...audios.map(audio => ({ value: audio.id, label: audio.name }))]} onChange={id => void chooseSound(id)} /><label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={muted} onChange={event => setMuted(event.target.checked)} />Mute preview</label>{soundState === "working" ? <p role="status">Reading sound…</p> : soundState === "error" ? <p role="alert">That sound could not be read. Choose it again.</p> : null}</SummaryChip> : null}
     </HeaderActions>
     <div className="plan-watch-media">{mode === "cut" && cutAsset ? <video key={cutAsset} src={`/api/media/${cutAsset}`} poster={`/api/media/${cutAsset}?poster=1`} controls muted={muted} playsInline preload="metadata" aria-label="Joined cut" /> : draft ? <video key={draft} ref={videoRef} src={`/api/media/${draft}`} poster={`/api/media/${draft}?poster=1`} muted={muted} playsInline preload="auto" aria-label={`Shot ${(segment?.index ?? 0) + 1} draft`} /> : layout ? <div className="plan-watch-layout" data-watch-layout=""><SceneCanvas scene={layout} t={Math.min(layout.durationSec, Math.max(0, time - (segment?.startSec ?? 0)))} view="camera" label={`Shot ${(segment?.index ?? 0) + 1} layout`} /></div> : picture ? <img src={`/api/media/${picture}`} alt={`Shot ${(segment?.index ?? 0) + 1} picture`} /> : shot ? <div className="plan-watch-card" data-watch-card=""><p className="label text-xs text-muted">Shot {String((segment?.index ?? 0) + 1).padStart(2, "0")}</p><p>{cardWords(shot)}</p></div> : <p className="text-muted">Plan or add shots to watch them.</p>}{caption ? <p className="plan-watch-caption" data-watch-caption="">{caption}</p> : null}</div>

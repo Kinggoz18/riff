@@ -4,7 +4,7 @@ export type PlannerStep = (typeof PLANNER_STEPS)[number];
 
 export const SHOT_PANELS = ["list", "shot", "sets", "story"] as const;
 
-export type ShotEdit = "prompt" | "look" | "movement" | "cast" | "picture" | "blocking";
+export type ShotEdit = "prompt" | "look" | "movement" | "cast" | "picture" | "blocking" | "length";
 
 export function parseShotEdit(raw: string | null | undefined): ShotEdit {
   return raw === "look" || raw === "movement" || raw === "cast" || raw === "picture" || raw === "blocking" ? raw : "prompt";

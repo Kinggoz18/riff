@@ -467,10 +467,10 @@ it("a new take refused while the page was closed is said on its shot, and no lon
   const openShot = async (n: number) => { await click("Board"); await press(view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith(`Shot ${n}:`))!); await click("Review"); };
   const { clip, add, use } = finishedFilm(), said = "This model's safety check refused this request.";
   const refused = () => view.root.findAll(node => node.props["data-take-failed"] === "" && typeof node.type === "string").map(text).join(" ");
-  add({ ...clip("d2b", "shot-2", "draft"), createdAt: "2030-01-01T00:01:00.000Z", status: "failed", result: null, error: { code: "likeness_rejected", message: said, hint: "Try a different model, or edit the inputs." } });
+  add({ ...clip("d2b", "shot-2", "draft"), createdAt: "2030-01-01T00:01:00.000Z", status: "failed", result: null, payload: { shotId: "shot-2", quality: "draft", model: "kwaivgi/kling-v4.5-preview" }, error: { code: "likeness_rejected", message: said, hint: "Try a different model, or edit the inputs." } });
   await mount(); await click("Board");
   expect(text(view.root)).toContain("Needs you");
-  await openShot(2); expect(refused()).toContain(`The last new take was not made. ${said}`);
+  await openShot(2); expect(refused()).toContain("Kling 4.5 turned this shot down."); expect(refused()).toContain("Your earlier clip is still here.");
   // The clip it has is still the one it uses, and the shots beside it say nothing.
   expect(data.shots[1]!.latestGenerationId).toBe("gen-h2");
   await openShot(1); expect(refused()).toBe("");
@@ -479,6 +479,28 @@ it("a new take refused while the page was closed is said on its shot, and no lon
   add({ ...clip("d2c", "shot-2", "draft"), createdAt: "2030-01-01T00:05:00.000Z" }); use(2, "d2c");
   await mount(); await click("Board"); await openShot(2);
   expect(refused()).toBe(""); expect(text(view.root)).not.toContain("Needs you");
+});
+
+it("says what to do about a shot its model turned down: the words first, and another model once it has said no again", async () => {
+  const { clip, add } = finishedFilm(), says = () => view.root.findAll(node => node.props["data-take-refused"] !== undefined && typeof node.type === "string")[0]!;
+  const refuse = (id: string, minute: number, shot = "shot-2") => add({ ...clip(id, shot, "draft"), createdAt: `2030-01-01T00:0${minute}:00.000Z`, status: "failed", result: null, payload: { shotId: shot, quality: "draft", model: "kwaivgi/kling-v4.5-preview" }, error: { code: "likeness_rejected", message: "This model's safety check refused this request.", hint: "Try a different model, or edit the inputs." } });
+  const open = async () => { await mount(); await click("Board"); await press(view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith("Shot 2:"))!); await click("Review"); };
+  const offers = () => says().findAllByType("button").map(text);
+  refuse("no1", 1); await open();
+  expect(text(says())).toContain("Kling 4.5 turned this shot down."); expect(offers()).toEqual(["Change the words", "Try another model"]);
+  await click("Change the words"); expect(view.root.findByProps({ id: "shot-prompt" })).toBeTruthy();
+  await act(async () => view.unmount());
+
+  refuse("no2", 2); await open();
+  expect(text(says())).toContain("Kling 4.5 has turned this shot down 2 times."); expect(offers()).toEqual(["Try another model", "Change the words"]);
+  await click("Try another model"); expect(view.root.findAll(node => node.props["data-shot-model"] !== undefined).length).toBeGreaterThan(0);
+  await act(async () => view.unmount());
+
+  // Several with no clip at all are said once, over the board, with one way on for all of them.
+  refuse("no3", 3, "shot-3"); for (const n of [2, 3]) Object.assign(data.shots[n - 1]!, { latestGenerationId: null });
+  data.jobs = data.jobs.filter(job => (job as { kind: string }).kind === "video" && ((job as { payload: { shotId: string } }).payload.shotId === "shot-1" || (job as { status: string }).status === "failed")) as never;
+  await mount(); await click("Board");
+  expect(text(view.root)).toContain("Kling 4.5 turned down shots 2 and 3"); await click("Choose another model"); expect(text(view.root)).toContain("Quality and models");
 });
 
 it("does not take a cut for the film once a shot was added to it", async () => {
