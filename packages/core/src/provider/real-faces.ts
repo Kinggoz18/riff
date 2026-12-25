@@ -58,6 +58,7 @@ const EXPLICIT: ReadonlyArray<RealFacesRow> = [
   { provider: "replicate", id: "kwaivgi/kling-o1", value: "unknown", source: KLING_O1_SOURCE },
   { provider: "replicate", id: "google/gemini-omni-1.2-flash", value: "unknown", source: GEMINI_OMNI_SOURCE },
   { provider: "replicate", id: "google/nano-banana-2.1", value: "unknown", source: NANO_BANANA_SOURCE },
+  { provider: "replicate", id: "google/nano-banana-3", value: "unknown", source: NANO_BANANA_SOURCE },
   { provider: "replicate", id: "google/nano-banana-pro", value: "unknown", source: NANO_BANANA_SOURCE },
   { provider: "replicate", id: "google/gemini-3-pro", value: "unknown", source: GEMINI_PRO_SOURCE },
 ];

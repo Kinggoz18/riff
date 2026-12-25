@@ -24,6 +24,10 @@ const SCHEMAS: Record<string, OpenApiSchema> = {
   "fal fal-ai/nano-banana-pro/edit": bananaPro as OpenApiSchema,
   "replicate openai/gpt-image-2": gptImage2 as OpenApiSchema,
   "replicate google/nano-banana-2.1": REPLICATE_SCHEMA_SNAPSHOT["google/nano-banana-2.1"]!,
+  "replicate google/nano-banana-3": REPLICATE_SCHEMA_SNAPSHOT["google/nano-banana-3"]!,
+  "replicate openai/gpt-image-2.6-sunburst": REPLICATE_SCHEMA_SNAPSHOT["openai/gpt-image-2.6-sunburst"]!,
+  ...Object.fromEntries(["google/nano-banana-3", "google/nano-banana-3/edit", "openai/gpt-image-2.6/sunburst/text-to-image", "openai/gpt-image-2.6/sunburst/edit"]
+    .map((id) => [`fal ${id}`, (snap as unknown as Record<string, OpenApiSchema>)[id]!])),
   "replicate google/nano-banana-pro": REPLICATE_SCHEMA_SNAPSHOT["google/nano-banana-pro"]!,
 };
 
@@ -40,6 +44,12 @@ const STILL_CAP: Record<string, number> = {
   "replicate openai/gpt-image-2": 14,
   "replicate google/nano-banana-2.1": 14,
   "replicate google/nano-banana-pro": 14,
+  "replicate google/nano-banana-3": 14,
+  "replicate openai/gpt-image-2.6-sunburst": 14,
+  "fal google/nano-banana-3": 0,
+  "fal google/nano-banana-3/edit": 14,
+  "fal openai/gpt-image-2.6/sunburst/text-to-image": 0,
+  "fal openai/gpt-image-2.6/sunburst/edit": 16,
 };
 
 function stillCap(schema: OpenApiSchema): number {
@@ -50,7 +60,7 @@ function stillCap(schema: OpenApiSchema): number {
 describe("live image pin still caps", () => {
   it("covers every Image and Image edit pin we load", () => {
     const pins = providerPresets().filter((pin) => pin.role === "image" || pin.role === "imageEdit");
-    expect(pins).toHaveLength(20);
+    expect(pins).toHaveLength(28);
     const ids = [...new Set(pins.map((pin) => `${pin.provider} ${pin.id}`))].sort();
     expect(ids).toEqual(Object.keys(STILL_CAP).sort());
     for (const pin of pins) {

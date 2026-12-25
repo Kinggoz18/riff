@@ -33,6 +33,18 @@ const EXPECTED: Record<string, Record<keyof typeof SHAPES, Record<string, unknow
   "replicate google/nano-banana-2.1": {
     portrait: { aspect_ratio: "9:16", resolution: "2K" }, square: { aspect_ratio: "1:1", resolution: "2K" }, odd: { aspect_ratio: "match_input_image", resolution: "2K" },
   },
+  "replicate google/nano-banana-3": {
+    portrait: { aspect_ratio: "9:16", resolution: "2K" }, square: { aspect_ratio: "1:1", resolution: "2K" }, odd: { aspect_ratio: "match_input_image", resolution: "2K" },
+  },
+  "replicate openai/gpt-image-2.6-sunburst": {
+    portrait: { aspect_ratio: "1152x2048" }, square: { aspect_ratio: "2048x2048" }, odd: { aspect_ratio: "auto" },
+  },
+  "fal google/nano-banana-3/edit": {
+    portrait: { aspect_ratio: "9:16", resolution: "2K" }, square: { aspect_ratio: "1:1", resolution: "2K" }, odd: { aspect_ratio: "auto", resolution: "2K" },
+  },
+  "fal openai/gpt-image-2.6/sunburst/edit": {
+    portrait: { image_size: { width: 1088, height: 1920 } }, square: { image_size: { width: 1920, height: 1920 } }, odd: { image_size: { width: 1920, height: 1200 } },
+  },
   "replicate bytedance/seedream-5-pro": {
     portrait: { aspect_ratio: "9:16", size: "2K" }, square: { aspect_ratio: "1:1", size: "2K" }, odd: { aspect_ratio: "match_input_image", size: "2K" },
   },

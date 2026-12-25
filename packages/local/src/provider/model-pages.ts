@@ -7,13 +7,13 @@ export const MODEL_IDS = [
   "black-forest-labs/flux-video-upscale", "bria/remove-background", "bria/video-increase-resolution", "bria/video-remove-background",
   "bytedance/seedance-2.0", "bytedance/seedance-2.0-fast", "bytedance/seedance-2.0-mini", "bytedance/seedream-4.5", "bytedance/seedream-5-pro",
   "bytedance/video-upscaler", "cjwbw/demucs", "cjwbw/depth-anything", "elevenlabs/flash-v2.5", "elevenlabs/music", "elevenlabs/turbo-v2.5", "elevenlabs/v3",
-  "google/gemini-3-pro", "google/gemini-omni-1.2-flash", "google/lyria-2", "google/lyria-3.5", "google/nano-banana-2-lite", "google/nano-banana-2.1",
+  "google/gemini-3-pro", "google/gemini-omni-1.2-flash", "google/lyria-2", "google/lyria-3.5", "google/nano-banana-2-lite", "google/nano-banana-2.1", "google/nano-banana-3",
   "google/nano-banana-pro", "google/veo-3.1", "google/veo-3.1-fast", "heygen/lipsync-precision", "heygen/lipsync-speed", "kwaivgi/kling-lip-sync",
   "kwaivgi/kling-o1", "kwaivgi/kling-v3-motion-control", "kwaivgi/kling-v3-omni-video", "kwaivgi/kling-v3-video", "kwaivgi/kling-v4-flash",
   "kwaivgi/kling-v4.0", "kwaivgi/kling-v4.5-preview", "lucataco/ace-step", "lucataco/depth-anything-video", "lucataco/moondream2", "lucataco/qwen2-vl-7b-instruct",
   "lucataco/qwen3-vl-8b-instruct", "lucataco/real-esrgan-video", "lucataco/remove-bg", "lucataco/sam3-video", "meta/musicgen", "meta/sam-2-video",
   "minimax/music-01", "minimax/music-1.5", "minimax/music-2.5", "minimax/speech-02-turbo", "minimax/speech-2.8-turbo", "minimax/video-01",
-  "mirelo/video-to-sfx-v1", "mirelo/video-to-sfx-v1.5", "openai/gpt-4o-mini", "openai/gpt-5-mini", "openai/gpt-5-nano", "openai/gpt-5.4", "openai/gpt-5.6-sol", "openai/gpt-image-2",
+  "mirelo/video-to-sfx-v1", "mirelo/video-to-sfx-v1.5", "openai/gpt-4o-mini", "openai/gpt-5-mini", "openai/gpt-5-nano", "openai/gpt-5.4", "openai/gpt-5.6-sol", "openai/gpt-image-2", "openai/gpt-image-2.6-sunburst",
   "openai/gpt-oss-120b", "prunaai/p-video-upscale", "qwen/qwen-image-2", "recraft-ai/recraft-remove-background", "ryan5453/demucs",
   "stability-ai/stable-audio-2.5", "sync/lipsync-2", "sync/lipsync-2-pro", "tencent/hunyuan-image-3", "topazlabs/video-upscale",
   "wan-video/wan-2.2-animate-replace", "wan-video/wan-2.2-i2v-fast", "wan-video/wan-2.2-t2v-fast", "wan-video/wan-2.7-videoedit",
@@ -26,10 +26,10 @@ export const MODEL_IDS = [
  */
 export const RECOMMENDED_IDS = [
   "alibaba/qwen-image-3", "bria/remove-background", "bria/video-remove-background", "bytedance/seedance-2.0-fast", "bytedance/video-upscaler",
-  "cjwbw/demucs", "elevenlabs/music", "elevenlabs/turbo-v2.5", "google/gemini-3-pro", "google/nano-banana-2.1", "google/nano-banana-pro",
+  "cjwbw/demucs", "elevenlabs/music", "elevenlabs/turbo-v2.5", "google/gemini-3-pro", "google/nano-banana-2.1", "google/nano-banana-3", "google/nano-banana-pro",
   "google/gemini-omni-1.2-flash", "kwaivgi/kling-o1", "kwaivgi/kling-v3-motion-control", "kwaivgi/kling-v3-omni-video", "kwaivgi/kling-v4-flash",
   "kwaivgi/kling-v4.0", "kwaivgi/kling-v4.5-preview", "lucataco/depth-anything-video",
-  "lucataco/qwen3-vl-8b-instruct", "lucataco/sam3-video", "mirelo/video-to-sfx-v1.5", "openai/gpt-5.6-sol", "openai/gpt-oss-120b", "stability-ai/stable-audio-2.5",
+  "lucataco/qwen3-vl-8b-instruct", "lucataco/sam3-video", "mirelo/video-to-sfx-v1.5", "openai/gpt-5.6-sol", "openai/gpt-image-2", "openai/gpt-image-2.6-sunburst", "openai/gpt-oss-120b", "stability-ai/stable-audio-2.5",
   "sync/lipsync-2", "topazlabs/video-upscale",
 ] as const;
 

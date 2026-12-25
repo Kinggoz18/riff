@@ -11,6 +11,9 @@ import type { PageTierRow } from "./replicate/page.js";
  */
 export const REPLICATE_LISTED_RATES: Record<string, Record<string, string>> = {
   "alibaba/qwen-image-3": { usd_per_image: "0.03" },
+  // https://replicate.com/openai/gpt-image-2.6-sunburst fetched 2026-12-25: by quality, $0.05 low, $0.09 medium, $0.128 high,
+  // $0.25 extra high or left to the model, $0.50 max. Riff asks for high (`buildImageInput`), so its price is the one held.
+  "openai/gpt-image-2.6-sunburst": { usd_per_image: "0.128" },
   "bytedance/seedream-4.5": { usd_per_image: "0.04" },
   "bytedance/seedance-2.0-fast": { usd_per_second_480p: "0.08", usd_per_second_720p: "0.17" },
   "bytedance/seedance-2.0": { usd_per_second_480p: "0.10", usd_per_second_720p: "0.22", usd_per_second_1080p: "0.55", usd_per_second_4k: "1.25" },
@@ -117,6 +120,19 @@ export const FAL_LISTED_RATES: Record<string, Record<string, string>> = {
   // 1024 x 768). Each further picture sent adds about $0.008 (the edit row less the text row at 1024 x 1024), up to the 16 the
   // schema takes: each size above plus $0.006 + 15 x $0.008, rounded up.
   "openai/gpt-image-2/edit": { usd_per_image: "0.63", usd_per_image_720p: "0.37", usd_per_image_1080p: "0.45", usd_per_image_1440p: "0.56", usd_per_image_2160p: "0.63" },
+  // https://fal.ai/models/google/nano-banana-3 and .../edit fetched 2026-12-25: billed by the token at Nano Banana 2.1's rates
+  // ($1.764 per 1M in, $8.823 out for text and thinking, $35.294 out for the picture). A picture is 1,120 tokens at 1K, and by
+  // the steps of its price elsewhere 1,680 at 2K, 3,780 at 4K and 11,340 at 8K: $0.040, $0.059, $0.133 and $0.400. Each size is
+  // held at that plus 1,500 thinking tokens (about $0.013), and an edit at fourteen pictures sent more (about $0.002 each),
+  // rounded up. The bare key is the top, for a call that names no size.
+  "google/nano-banana-3": { usd_per_image: "0.42", usd_per_image_1k: "0.06", usd_per_image_2k: "0.08", usd_per_image_4k: "0.15", usd_per_image_8k: "0.42" },
+  "google/nano-banana-3/edit": { usd_per_image: "0.45", usd_per_image_1k: "0.09", usd_per_image_2k: "0.11", usd_per_image_4k: "0.18", usd_per_image_8k: "0.45" },
+  // https://fal.ai/models/openai/gpt-image-2.6/sunburst/edit fetched 2026-12-25: billed by the token; the page's table at the
+  // default (high) quality: 1024 x 1024 $0.053, 1536 x 1536 $0.075, 2048 x 2048 $0.107, 2880 x 2880 $0.178, the wide rows less.
+  // Each size is held at its square frame (1280, 1920, 2560 and 2880 on a side), plus $0.03 for the planning it reports as
+  // text (3,000 tokens) and the prompt, rounded up; an edit adds the 16 pictures the schema takes at about $0.008 each.
+  "openai/gpt-image-2.6/sunburst/text-to-image": { usd_per_image: "0.22", usd_per_image_720p: "0.11", usd_per_image_1080p: "0.14", usd_per_image_1440p: "0.19", usd_per_image_2160p: "0.22" },
+  "openai/gpt-image-2.6/sunburst/edit": { usd_per_image: "0.35", usd_per_image_720p: "0.24", usd_per_image_1080p: "0.27", usd_per_image_1440p: "0.32", usd_per_image_2160p: "0.35" },
   // https://fal.ai/models/bytedance/seedance-2.0/reference-to-video fetched 2026-12-10: $0.014 per 1,000 video tokens, tokens being
   // height x width x (seconds sent + seconds made) x 24 / 1024 (the fast page's formula), $0.008 per 1,000 at 4K. A second made:
   // 480p (854 x 480) $0.1345, 720p $0.3024, 1080p $0.6804, 4K $1.5552. A second of clip sent is billed with the output at the

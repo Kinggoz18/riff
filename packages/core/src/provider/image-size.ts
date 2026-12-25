@@ -188,6 +188,15 @@ export function imageSizeField(schema: OpenApiSchema | null | undefined): { key:
 }
 
 /**
+ * Whether a size field is left out of a request: the model is sized by the tiers another field lists, with an aspect field for
+ * the shape, and this field, of an exact width and height, would override both.
+ */
+export function overridesSizeTier(schema: OpenApiSchema | null | undefined, key: string): boolean {
+  const field = imageSizeField(schema);
+  return Boolean(field && !field.custom && field.key !== key && inputProps(schema).aspect_ratio && customSizeField(schema)?.key === key);
+}
+
+/**
  * For an aspect field that lists exact frames beside its shapes ("16:9", "2048x1152", "3840x2160"): the frame of the shape
  * picked that the model is sent, the smallest at full HD or above, else the largest of that shape. Null when the field lists
  * no frame of that shape, and the shape itself is sent.
@@ -368,7 +377,7 @@ export function keptShapeInput(schema: OpenApiSchema | null | undefined, shape: 
     close = true;
   }
   const presets = shapePresets(schema);
-  if (presets.length && !(field?.custom && field.key === "image_size")) {
+  if (presets.length && !(field?.custom && field.key === "image_size") && !overridesSizeTier(schema, "image_size")) {
     const preset = presetForAspect(presets, `${shape.width}:${shape.height}`)!;
     const auto = matchInputValue(collectEnum(props.image_size));
     const near = fits(presetRatio(preset)!, want);

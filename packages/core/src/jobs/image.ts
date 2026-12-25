@@ -6,8 +6,8 @@ import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
 import type { PredictionUrls } from "../provider/models.js";
 import { bindReferencePrompt, assignIdentityImages, schemaTakesVisuals, type ImageSlot } from "../provider/face.js";
-import { assignSchemaScalar, imageCountField, inputProps, negativeKey, schemaScalar, type OpenApiSchema } from "../provider/schema.js";
-import { aspectFrame, customDimensions, defaultImageSize, defaultSizeTier, imageSizeField, keptShapeInput, presetForAspect, shapePresets, sizeTierEdge } from "../provider/image-size.js";
+import { assignSchemaScalar, collectEnum, imageCountField, inputProps, negativeKey, schemaScalar, type OpenApiSchema } from "../provider/schema.js";
+import { aspectFrame, customDimensions, defaultImageSize, defaultSizeTier, imageSizeField, keptShapeInput, overridesSizeTier, presetForAspect, shapePresets, sizeTierEdge } from "../provider/image-size.js";
 import { isStylePackId } from "../styles/packs.js";
 import { isAspectRatio, type AspectRatio, type ReferenceUse } from "../types.js";
 import { assertReferenceCombination, parseReferenceUses } from "../validate.js";
@@ -267,7 +267,7 @@ export function buildImageInput(
   const kept = payload.keepShape?.width && payload.keepShape.height ? keptShapeInput(schema, { width: payload.keepShape.width, height: payload.keepShape.height }, payload.resolution) : null;
   if (kept) {
     Object.assign(input, kept);
-    for (const key of ["resolution", "size", "image_size"] as const) if (key in props && !(key in kept)) assignSchemaScalar(input, props, key, payload.resolution);
+    for (const key of ["resolution", "size", "image_size"] as const) if (key in props && !(key in kept) && !overridesSizeTier(schema, key)) assignSchemaScalar(input, props, key, payload.resolution);
   } else {
   assignSchemaScalar(input, props, "aspect_ratio", payload.aspectRatio);
   // An aspect field that also lists exact frames ("1152x2048") is sent the frame of the shape picked at full HD or above.
@@ -278,7 +278,7 @@ export function buildImageInput(
   // only ("landscape_16_9") gets the preset of the shape picked. A shape preset never overrides the aspect picked.
   const field = imageSizeField(schema);
   for (const key of ["resolution", "size", "image_size"] as const) {
-    if (!(key in props)) continue;
+    if (!(key in props) || overridesSizeTier(schema, key)) continue;
     if (field?.custom && field.key === key) {
       input[key] = customDimensions(field.custom, payload.aspectRatio, field.tiers.includes(payload.resolution) ? payload.resolution : defaultSizeTier(field.tiers) ?? "1080p");
       continue;
@@ -291,6 +291,9 @@ export function buildImageInput(
     else assignSchemaScalar(input, props, "image_size", payload.aspectRatio);
   }
   }
+  // A model left to pick its own quality can be billed at a dearer one than it makes. It is asked for "high" by name, so the
+  // price held is the price of the picture made.
+  if (props.quality?.default === "auto" && collectEnum(props.quality).includes("high")) input.quality = "high";
   const slots: ImageSlot[] =
     urls.slots ?? (urls.references ?? []).map((url) => ({ url, role: "identity" as const, strength: 1 }));
   assignIdentityImages(input, props, slots, urls.splitStyle ?? payload.referenceSnapshot?.splitStyle);

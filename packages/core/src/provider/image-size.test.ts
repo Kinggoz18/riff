@@ -24,11 +24,17 @@ const EXPECTED: Record<string, { size: string | null; microUsd: number }> = {
   "replicate google/nano-banana-2.1": { size: "2K", microUsd: 50_400 },
   "replicate bytedance/seedream-5-pro": { size: "2K", microUsd: 90_000 },
   "replicate openai/gpt-image-2": { size: null, microUsd: 128_000 },
+  "replicate google/nano-banana-3": { size: "2K", microUsd: 50_400 },
+  "replicate openai/gpt-image-2.6-sunburst": { size: null, microUsd: 128_000 },
   "replicate google/nano-banana-pro": { size: "2K", microUsd: 150_000 },
   "fal alibaba/qwen-image-3/text-to-image": { size: "1080p", microUsd: 75_000 },
   "fal alibaba/qwen-image-3/edit": { size: "1080p", microUsd: 75_000 },
   "fal google/nano-banana-2.1/edit": { size: "2K", microUsd: 110_000 },
   "fal fal-ai/nano-banana-pro/edit": { size: "2K", microUsd: 150_000 },
+  "fal google/nano-banana-3": { size: "2K", microUsd: 80_000 },
+  "fal google/nano-banana-3/edit": { size: "2K", microUsd: 110_000 },
+  "fal openai/gpt-image-2.6/sunburst/text-to-image": { size: "1080p", microUsd: 140_000 },
+  "fal openai/gpt-image-2.6/sunburst/edit": { size: "1080p", microUsd: 270_000 },
   "fal openai/gpt-image-2": { size: "1080p", microUsd: 320_000 },
   "fal openai/gpt-image-2/edit": { size: "1080p", microUsd: 450_000 },
 };
@@ -95,6 +101,20 @@ describe("picture sizes", () => {
       // Create's own default, sent as the person's choice, lands on the same size and price.
       expect(held(provider, id, caps.defaultResolution).microUsd, key).toBe(want.microUsd);
     }
+  });
+
+  it("asks for high quality by name where the model would pick its own and bill it dearer", () => {
+    const quality = (provider: string, id: string) => (buildImageInput(schemaOf(provider, id), { ...emptyImagePayload(), prompt: "x" }, {}) as Record<string, unknown>).quality;
+    expect(quality("replicate", "openai/gpt-image-2.6-sunburst")).toBe("high");
+    expect(quality("fal", "openai/gpt-image-2.6/sunburst/edit")).toBeUndefined();
+    expect(quality("replicate", "google/nano-banana-3")).toBeUndefined();
+  });
+
+  it("leaves out a width and height that would override the size and shape picked", () => {
+    const schema = schemaOf("fal", "google/nano-banana-3/edit");
+    const input = buildImageInput(schema, { ...emptyImagePayload(), prompt: "x", resolution: "4K", aspectRatio: "9:16" }, {}) as Record<string, unknown>;
+    expect(input).toMatchObject({ resolution: "4K", aspect_ratio: "9:16" });
+    expect(input).not.toHaveProperty("image_size");
   });
 
   it("keeps the person's own choice: 4K is asked for and priced at 4K on both providers", () => {

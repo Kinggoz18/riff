@@ -26,6 +26,8 @@ describe("a picture model split into an endpoint for words and one for pictures"
     expect(pictureEndpoint("fal", "openai/gpt-image-2")).toBe("openai/gpt-image-2/edit");
     expect(pictureEndpoint("fal", "openai/gpt-image-2:openai/gpt-image-2")).toBe("openai/gpt-image-2/edit");
     expect(pictureEndpoint("fal", "alibaba/qwen-image-3/text-to-image")).toBe("alibaba/qwen-image-3/edit");
+    expect(pictureEndpoint("fal", "openai/gpt-image-2.6/sunburst/text-to-image")).toBe("openai/gpt-image-2.6/sunburst/edit");
+    expect(pictureEndpoint("fal", "google/nano-banana-3")).toBe("google/nano-banana-3/edit");
     expect(pictureEndpoint("fal", "openai/gpt-image-2/edit")).toBeNull();
     expect(pictureEndpoint("fal", "google/nano-banana-2.1/edit")).toBeNull();
     expect(pictureEndpoint("replicate", "openai/gpt-image-2")).toBeNull();
@@ -54,10 +56,14 @@ describe("a picture model split into an endpoint for words and one for pictures"
 
   it("prices a picture with pictures attached on the endpoint it runs on", async () => {
     const { s, dataDir } = app("high");
+    s.settings.set("modelRoles", { ...picksForTier("high"), image: "fal:openai/gpt-image-2" } as never);
     const price = (hasReferences: boolean) => estimateFromQuery({ dataDir, settings: s.settings, query: { kind: "image", count: 1, durationSec: 0, shots: 1, packs: 1, hasReferences } as never });
     const model = async (hasReferences: boolean) => (await price(hasReferences)).lines[0]!.model;
     expect(await model(false)).toBe("openai/gpt-image-2");
     expect(await model(true)).toBe("openai/gpt-image-2/edit");
+    s.settings.set("modelRoles", { ...picksForTier("high"), image: "fal:google/nano-banana-3" } as never);
+    expect(await model(false)).toBe("google/nano-banana-3");
+    expect(await model(true)).toBe("google/nano-banana-3/edit");
     s.db.close();
   });
 });
