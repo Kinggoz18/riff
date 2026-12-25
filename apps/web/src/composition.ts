@@ -486,7 +486,7 @@ export async function readUsageTotal() {
     ownerId: user.id,
     usage: s.usage,
     queue: s.jobQueue,
-    rates,
+    rates: rt.ratesForPicks(rates, Object.values(s.settings.getModelRoles())),
     settings: rt.estimateSettingsFrom(s.settings),
     roles: s.settings.getModelRoles(),
     // A take a free generation pays for adds nothing while it runs (where there are free generations).
@@ -2460,8 +2460,8 @@ const WORTH_VIDEO_SEC = 5;
 async function creditWorth(): Promise<CreditWorth> {
   const rt = await runtime();
   const s = await getServices();
-  const rates = await rt.loadRates(s.dataDir);
   const roles = s.settings.getModelRoles();
+  const rates = rt.ratesForPicks(await rt.loadRates(s.dataDir), Object.values(roles));
   const priceOf = (role: "image" | "videoPreview", units: number) => {
     const id = parseRolePick(roles[role] ?? "")?.id;
     const rate = id ? rates[id] : undefined;

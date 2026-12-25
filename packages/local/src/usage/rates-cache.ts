@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { REPLICATE_LISTED_RATES, REPLICATE_PAGE_RATES, replicateListedRates, createProviderClient, liveProviderAllowed, listedRateFromRaw, providerPresets, PROVIDER_KINDS, type ListedRate, type ProviderClient, type ProviderKind, type RateTable, RECAST_MODELS, falCallRates, hasListedPrice } from "@riff/core";
+import { parseRolePick, REPLICATE_LISTED_RATES, REPLICATE_PAGE_RATES, replicateListedRates, createProviderClient, liveProviderAllowed, listedRateFromRaw, providerPresets, PROVIDER_KINDS, type ListedRate, type ProviderClient, type ProviderKind, type RateTable, RECAST_MODELS, falCallRates, hasListedPrice } from "@riff/core";
 
 
 const DAY_MS = 86_400_000;
@@ -149,6 +149,22 @@ export async function refreshRatesCache(dataDir: string, clients: ProviderClient
   await writeFile(temporary, `${JSON.stringify(stored)}\n`); await rename(temporary, cachePath(dataDir));
   memo.set(dataDir, stored);
   return rates;
+}
+
+/**
+ * The price table for these picks. It is kept by a model's id, and two providers sell some models under one id at two prices: such
+ * a model is given the price of the provider it is picked on. The last pick wins where two name one id.
+ */
+export function ratesForPicks(rates: RateTable, picks: ReadonlyArray<string | null | undefined>, live = liveProviderAllowed()): RateTable {
+  if (!live) return rates;
+  const own: RateTable = { ...rates };
+  for (const raw of picks) {
+    const pick = raw ? parseRolePick(raw) : null;
+    if (!pick || (pick.provider !== "fal" && pick.provider !== "replicate") || !own[pick.id]) continue;
+    const here = { fal: falCallRates(pick.id), replicate: replicateListedRates(pick.id) };
+    if (hasListedPrice(here.fal) && hasListedPrice(here.replicate)) addRates(own, pick.id, here[pick.provider]);
+  }
+  return own;
 }
 
 export async function loadRates(dataDir: string, clients: ProviderClient[] = []): Promise<RateTable> {

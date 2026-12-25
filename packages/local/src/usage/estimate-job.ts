@@ -28,7 +28,7 @@ import {
   sizeTierEdge,
 } from "@riff/core";
 import type { SettingsStore } from "../settings/settings-store.js";
-import { loadRates } from "./rates-cache.js";
+import { loadRates, ratesForPicks } from "./rates-cache.js";
 import { loadRoutingPolicy } from "../settings/routing-policy.js";
 
 export type EstimateQuery = {
@@ -284,5 +284,7 @@ export async function estimateFromQuery(opts: {
   if (job.kind === "recast" && !opts.query.hasAudio) job.stemModel = null;
   // The pictures a plan is given are looked at before it is written.
   if (job.kind === "plan" && opts.query.looks) job.prepare = [...job.prepare ?? [], { label: "Looking at the pictures", model: roleId(roles, "describe"), calls: opts.query.looks }];
-  return estimate(job, rates, estimateSettingsFrom(opts.settings));
+  // The picture's own role last: it is the one this estimate is about.
+  const picks = [...Object.values(roles), ...(job.kind === "image" || job.kind === "style-previews" ? [roles[imageRoleFor(opts.query.kind)]] : [])];
+  return estimate(job, opts.query.missing ? rates : ratesForPicks(rates, picks), estimateSettingsFrom(opts.settings));
 }

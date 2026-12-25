@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearProviderCache, FAL_PRICES, falListedRates, providerPresets } from "@riff/core";
-import { loadRates, readRatesCache, setRatesKeySource, writeRatesCache } from "./rates-cache.js";
+import { loadRates, ratesForPicks, readRatesCache, setRatesKeySource, writeRatesCache } from "./rates-cache.js";
 
 const dirs: string[] = [];
 beforeEach(() => {
@@ -86,4 +86,18 @@ it("a real run never charges by the prices a demo saved in the same folder", asy
   const fresh = await import("./rates-cache.js");
   expect(fresh.readRatesCache(dir)).toBeNull();
   expect((await fresh.loadRates(dir))["openai/gpt-5.6-sol"]?.microUsd).toBe(44_000);
+});
+
+it("a model two providers sell under one name is priced on the one it is picked on", async () => {
+  const dir = tmp();
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network expected"); }));
+  const rates = await loadRates(dir), id = "openai/gpt-image-2";
+  const at = (...picks: string[]) => ratesForPicks(rates, picks)[id]!.microUsd;
+  expect(at(`replicate:${id}`)).toBe(128_000);
+  expect(at(`fal:${id}`)).toBe(500_000);
+  expect(at(`fal:${id}`, `replicate:${id}`)).toBe(128_000);
+  // Nothing else in the table moves, and the table itself is left as it was.
+  const { [id]: _own, ...rest } = ratesForPicks(rates, [`replicate:${id}`]), { [id]: before, ...others } = rates;
+  expect(rest).toEqual(others);
+  expect(rates[id]).toBe(before);
 });

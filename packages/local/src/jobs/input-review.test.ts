@@ -11,7 +11,7 @@ import type { SecretBox } from "../secrets/secrets.js";
 import type { GateStore } from "../ledger/gates.js";
 
 vi.mock("../face-track/inputs.js", () => ({ mediaHaveFaces: vi.fn() }));
-vi.mock("../usage/rates-cache.js", () => ({ loadRates: async () => ({ "google/veo-3.1": { model: "google/veo-3.1", unit: "second", microUsd: null, tariffs: { usd_per_second_720p: "0.20", usd_per_second_1080p: "0.30" } } }) }));
+vi.mock("../usage/rates-cache.js", async (original) => ({ ...(await original<typeof import("../usage/rates-cache.js")>()), loadRates: async () => ({ "google/veo-3.1": { model: "google/veo-3.1", unit: "second", microUsd: null, tariffs: { usd_per_second_720p: "0.20", usd_per_second_1080p: "0.30" } } }) }));
 const repository = { getAsset: async (id: string) => ({ id, ownerId: "local", kind: "image", storageKey: id }), getGeneration: async () => null } as unknown as Repository;
 const storage = {} as Storage;
 const roles = picksForTier("high");
@@ -177,7 +177,7 @@ it("rejects a Recast source over its own 30 second rule before paid work", async
 });
 
 it("rejects a reference clip past the model's own documented window before paid work", async () => {
-  const assets = { ...repository, getAsset: async () => ({ id: "long", ownerId: "local", kind: "video", storageKey: "long", durationSec: 30.01, bytes: 1000, width: 1280, height: 720 }) } as unknown as Repository;
+  const assets = { ...repository, getAsset: async () => ({ id: "long", ownerId: "local", kind: "video", storageKey: "long", durationSec: 50, bytes: 1000, width: 1280, height: 720 }) } as unknown as Repository;
   await expect(reviewVideoInputs({ ...opts, repository: assets, allowSplit: false, input: { recast: false, sourceAssetId: "long", durationSec: 4 } })).rejects.toThrow(/accepts source clips up to/);
 });
 

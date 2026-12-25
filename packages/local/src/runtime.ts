@@ -581,7 +581,7 @@ export { nodeSha256 } from "./hash.js";
 export { listUsage, publicUsageRow, usageForJobs, usageHeaderTotal } from "./usage/usage-api.js";
 export type { PublicUsageRow } from "./usage/usage-api.js";
 export { subscribeSpent, notifySpent } from "./usage/events.js";
-export { loadRates, refreshRatesCache, setRatesKeySource } from "./usage/rates-cache.js";
+export { loadRates, ratesForPicks, refreshRatesCache, setRatesKeySource } from "./usage/rates-cache.js";
 export { estimateFromQuery, estimateSettingsFrom } from "./usage/estimate-job.js";
 export type { EstimateQuery } from "./usage/estimate-job.js";
 export { quoteJob, type JobQuoteQuery, type QuoteEnv } from "./usage/quote-job.js";

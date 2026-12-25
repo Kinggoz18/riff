@@ -52,7 +52,7 @@ describe("a picture's price line is its hold", () => {
         const listed = new Set(["1K", "2K", "4K", ...((schema?.components?.schemas?.Input?.properties?.resolution as { enum?: string[] } | undefined)?.enum ?? [])]);
         for (const size of listed) expect(await shown("image", size), `${key} ${size}`).toBe(hold(size));
       }
-      expect(seen.size).toBe(12);
+      expect(seen.size).toBe(18);
     } finally {
       s.db.close();
     }
