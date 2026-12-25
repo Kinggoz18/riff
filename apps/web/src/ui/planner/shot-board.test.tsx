@@ -15,6 +15,10 @@ describe("Shot board", () => {
     expect(boardScenes(scriptRows(pieces, ids, { a: 0, b: 0, c: 1 }))).toEqual([{ key: "scene-0", label: "Scene 1", words: "The harbour at dawn.", shots: [0, 1] }, { key: "scene-1", label: "Scene 2", words: "A storm.", shots: [2] }]);
     expect(boardScenes(scriptRows(pieces, ["a", "c"], { a: 0, c: 1 }))).toBeNull();
   });
+  it("says a scene's words in full on its heading, and keeps the heading's room over shots in no scene", () => {
+    const html = draw({ scenes: [{ key: "shots-0", label: null, words: "", shots: [0] }, { key: "scene-0", label: "Scene 1", words: "The harbour at dawn.", shots: [1, 2] }] });
+    expect(html).toContain('<span title="The harbour at dawn.">'); expect(html.match(/<h3/g)).toHaveLength(2); expect(html.match(/data-blank/g)).toHaveLength(1);
+  });
   it("says how each shot follows the one before, across scenes too", () => {
     const html = draw({ scenes: boardScenes(scriptRows(scriptPieces(SCRIPT), ["a", "b", "c"], { a: 0, b: 0, c: 1 })) });
     expect(html.match(/plan-picture-join/g)).toHaveLength(2);

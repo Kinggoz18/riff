@@ -81,10 +81,13 @@ export function ShotBoard({ shots, scenes = null, frames = "start", selectedId, 
   const add = onAdd ? <li className="plan-add-picture"><button type="button" aria-label="Add shot" disabled={disabled} onClick={onAdd}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg><span aria-hidden="true">Add shot</span></button></li> : null;
   const look = { "data-frames": frames, "data-wide": wide || undefined };
   if (!scenes) return <ol className="plan-picture-grid" aria-label="Shot board" {...look}>{shots.map(card)}{add}</ol>;
-  return <div className="plan-scenes" role="group" aria-label="Shot board">{scenes.map((scene, n) => <section key={scene.key} className="plan-scene" aria-label={scene.label ?? "More shots"}>
-    {scene.label ? <h3><b>{scene.label}</b>{scene.words ? <span>{scene.words}</span> : null}</h3> : null}
-    <ol className="plan-picture-grid" {...look}>{scene.shots.map(at => shots[at] ? card(shots[at]!, at) : null)}{n === scenes.length - 1 ? add : null}</ol>
-  </section>)}</div>;
+  return <div className="plan-scenes" role="group" aria-label="Shot board">{scenes.map(scene => <section key={scene.key} className="plan-scene" aria-label={scene.label ?? "More shots"}>
+    {/* Shots outside any scene keep the heading's room, so their pictures line up with the scenes beside them. */}
+    {scene.label ? <h3><b>{scene.label}</b>{scene.words ? <span title={scene.words}>{scene.words}</span> : null}</h3> : <h3 data-blank="" aria-hidden="true"><b>&nbsp;</b></h3>}
+    <ol className="plan-picture-grid" {...look}>{scene.shots.map(at => shots[at] ? card(shots[at]!, at) : null)}</ol>
+  </section>)}
+    {/* On its own, so it never pushes the last scene to a new row. */}
+    {add ? <div className="plan-scene plan-scene-add"><h3 data-blank="" aria-hidden="true"><b>&nbsp;</b></h3><ol className="plan-picture-grid" {...look}>{add}</ol></div> : null}</div>;
 }
 
 export function boardLength(shots: Array<{ durationSec: number }>): string { return mmss(shots.reduce((sum, shot) => sum + shot.durationSec, 0)); }

@@ -1,6 +1,6 @@
 import { expect, test } from "./test";
 import { addShots, editBrief, plannerSetup, plannerState, seedPlannerPictures } from "./planner-fixture";
-import { closeInspector, openInspector, openPlanTools, openShotSection, pickSelect, pickSelectValue, rip, shotDir, snap } from "./shot";
+import { closeInspector, generationOptions, openInspector, openPlanTools, openShotSection, pickSelect, pickSelectValue, rip, shotDir, snap } from "./shot";
 const dir = shotDir("planner-board");
 test.setTimeout(120_000);
 
@@ -180,6 +180,32 @@ test("the board shows how shots join, turns them to their end pictures, and noth
     expect(covered, mode).toEqual([]);
   }
   expect(await page.evaluate(() => document.querySelector(".kit-canvas")!.scrollWidth - document.querySelector(".kit-canvas")!.clientWidth)).toBeLessThanOrEqual(0);
+});
+test("a scene that takes a second shot leaves the other scenes side by side", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner");
+  await page.getByLabel("Brief or script", { exact: true }).fill("SCENE 1. A paper boat leaves the harbour at dawn, past the long grey wall and the lighthouse. [plan]\nSCENE 2. The boat meets a storm on open water.\nSCENE 3. The boat rests on a quiet beach.");
+  await rip(page); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(3);
+  await page.goto("/planner?view=board"); await closeInspector(page);
+  const places = () => page.locator(".plan-picture-grid > li:not(.plan-add-picture) .kit-card-picture").evaluateAll(cards => cards.map(card => { const box = card.getBoundingClientRect(); return { x: Math.round(box.left), y: Math.round(box.top) }; }));
+  const before = await places(); await expect(page.locator(".plan-scene")).toHaveCount(0);
+  await addShots(page, 1); await closeInspector(page);
+  await expect(page.locator(".plan-scene")).toHaveCount(4); await expect(page.getByRole("region", { name: "Scene 3", exact: true }).locator(".plan-picture-join, .kit-card-picture")).not.toHaveCount(0);
+  const after = await places(), phone = page.viewportSize()!.width < 900;
+  if (phone) expect(after.every((place, n) => !n || place.y > after[n - 1]!.y), "a phone stacks the shots").toBe(true);
+  else {
+    // Every shot stays in the column the plain grid gave it, and the new one fits on the same row.
+    expect(after.slice(0, 3).map(place => place.x)).toEqual(before.map(place => place.x));
+    expect(new Set(after.map(place => place.y)).size).toBe(1);
+    // A long heading is cut short, not wider than the scene's own pictures.
+    const [head, picture] = await page.locator(".plan-scene").first().evaluate(scene => [scene.querySelector("h3")!, scene.querySelector(".kit-card-picture")!].map(el => el.getBoundingClientRect().width));
+    expect(head!).toBeLessThanOrEqual(picture! + 1);
+  }
+  expect(await page.evaluate(() => document.querySelector(".kit-canvas")!.scrollWidth - document.querySelector(".kit-canvas")!.clientWidth)).toBeLessThanOrEqual(0);
+  await snap(page, dir, info, "scenes");
+  // The new shot has no words: the bar names it, and opens it ready to write.
+  await generationOptions(page, /^draft clips$/i);
+  const needs = page.getByRole("button", { name: "Shot 4 needs a prompt", exact: true }); await expect(needs).toBeVisible(); await expect(page.locator(".plan-dock-primary")).toBeDisabled(); await snap(page, dir, info, "needs-prompt");
+  await needs.click(); await expect(page.locator(".kit-inspector > header")).toContainText("Shot 04"); await expect(page.locator(".kit-inspector").getByRole("textbox").first()).toBeVisible();
 });
 test("a price that arrives late moves nothing on the board", async ({ page }) => {
   await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2);

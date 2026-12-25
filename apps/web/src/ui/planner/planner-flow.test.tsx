@@ -21,6 +21,7 @@ const undo = vi.hoisted(() => ({ offers: [] as Array<{ label: string; run: () =>
 vi.mock("../undo", async (original) => ({ ...(await original<object>()), offerUndo: (label: string, run: () => unknown) => { undo.offers.push({ label, run }); } }));
 import { AppFrame } from "../kit";
 import { PlannerStudio } from "./planner-studio";
+import { needsWords } from "./shot-words";
 
 let view: ReactTestRenderer;
 let data: ReturnType<typeof fixture>;
@@ -390,6 +391,16 @@ function finishedFilm() {
 const film = () => view.root.findAll(node => node.type === "a" && node.props["data-film-made"] !== undefined);
 /** What the dock says its button waits for. */
 const waits = () => { const line = view.root.findAll(node => node.type === "span" && node.props["data-waits-for"] !== undefined)[0]; return line ? text(line) : null; };
+
+it("names the shots with no words, and opens the first one at its prompt", async () => {
+  expect(needsWords([{ id: "a", index: 0, prompt: "A boat" }, { id: "b", index: 1, prompt: " " }, { id: "c", index: 4, prompt: "" }, { id: "d", index: 8, prompt: "" }])).toEqual({ line: "Shots 2, 5 and 9 need prompts", shotId: "b" });
+  expect(needsWords([{ id: "a", index: 0, prompt: "A boat" }])).toBeNull();
+  Object.assign(data.shots[1]!, { prompt: "" }); await mount(); await click("Board"); await generationOption("Draft clips");
+  expect(waits()).toBe("Shot 2 needs a prompt");
+  expect(view.root.findAllByType("button").find(button => String(button.props.className).includes("plan-dock-primary"))!.props.disabled).toBe(true);
+  await click("Shot 2 needs a prompt");
+  expect(text(view.root)).toContain("Shot 02"); expect(posts).toEqual([]);
+});
 
 it("hands over a finished film, with nothing more to pay", async () => {
   finishedFilm(); await mount(); await click("Board");

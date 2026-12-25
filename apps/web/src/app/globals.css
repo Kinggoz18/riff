@@ -1201,9 +1201,11 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-picture-join:hover:not(:disabled) > span { box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 22%, transparent); }
 .plan-picture-join:focus-visible { outline: 0; }
 .plan-picture-join:focus-visible > span { outline: 2px solid var(--hot); outline-offset: 2px; }
-.plan-scenes { display: grid; gap: 28px; }
-.plan-scene { min-width: 0; }
-.plan-scene > h3 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; font-size: var(--fs-body); }
+/* Scenes stand side by side, each as wide as its shots, and go to the next row whole. */
+.plan-scenes { --join-w: 36px; display: flex; flex-wrap: wrap; gap: 28px 0; }
+.plan-scene { min-width: 0; max-width: 100%; }
+/* As wide as the scene's pictures: long words are cut short, never widening the scene. */
+.plan-scene > h3 { width: 0; min-width: calc(100% - var(--join-w)); display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; font-size: var(--fs-body); }
 .plan-scene > h3 b { font-weight: 600; white-space: nowrap; }
 .plan-scene > h3 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
 .plan-board-head { display: grid; gap: 12px; margin-bottom: 24px; }
@@ -1281,6 +1283,10 @@ a.history-row-cells:hover { background: var(--hover); }
   .plan-script-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto !important; gap: 48px; }
   .plan-script-document, .plan-linked-shots { display: block; grid-row: auto; grid-column: 1; }
   .plan-script-document ol, .plan-linked-shots ol { display: block; }
+  .plan-scene { width: 100%; }
+  .plan-scene > h3 { width: auto; min-width: 0; }
+  .plan-scene > h3[data-blank] { display: none; }
+  .plan-scene-add { margin-top: -28px; }
   .plan-picture-grid { gap: 0; }
   .plan-picture-grid > li { width: 100%; max-width: none; margin: 0 0 8px; }
   /* One card to a row: the join stands in the page between the two cards, never over anything. */
@@ -1304,6 +1310,9 @@ a.history-row-cells:hover { background: var(--hover); }
 }
 .plan-dock-summary { flex: 1; }
 .plan-dock-waits { display: block; color: var(--steel-text); font-size: var(--fs-small); }
+/* One line of text, with a full-height target that takes no room of its own. */
+.plan-dock-waits button { margin-block: -12px; padding-block: 12px; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
+.plan-dock-waits button:hover { color: var(--text); }
 @media (max-width: 599px) { .plan-dock-task { display: none; } .plan-dock-primary { white-space: nowrap; } }
 
 /* Region typography is independent of legacy utility sizes. */
