@@ -97,13 +97,14 @@ export async function describeVision(
   const client = resolved.client;
   let pick = resolved.pick;
   let model = await loadRoleModel(client, pick);
+  // Each link lasts as long as the provider that reads it needs, which can be another than the job was stamped with.
   const frameUrls: string[] = [];
   for (const [index, frame] of opts.framePaths.entries()) {
     // Different source/output directories use identical frame names. Keep their bytes distinct.
     const scope = opts.checkpointKey ? `${encodeURIComponent(opts.checkpointKey)}/` : "";
     const key = `tmp/${opts.jobId.toLowerCase()}/vision/${scope}${index}-${basename(frame)}`;
     await putObjectFile(opts.storage, key, frame, "image/png");
-    frameUrls.push(await assetLink({ storage: opts.storage, storageKey: key, assetId: `${opts.checkpointKey ?? "vision"}-${index}-${basename(frame, ".png")}` }));
+    frameUrls.push(await assetLink({ storage: opts.storage, provider: pick.provider, storageKey: key, assetId: `${opts.checkpointKey ?? "vision"}-${index}-${basename(frame, ".png")}` }));
   }
   const refs: ImageSlot[] =
     opts.referenceSlots ??
@@ -124,7 +125,7 @@ export async function describeVision(
   for (const [index, clip] of (opts.videoPaths ?? []).entries()) {
     const key = `tmp/${opts.jobId.toLowerCase()}/vision/clip-${index}-${basename(clip)}`;
     await putObjectFile(opts.storage, key, clip, "video/mp4");
-    videos.push(await assetLink({ storage: opts.storage, storageKey: key, assetId: `${opts.checkpointKey ?? "vision"}-clip-${index}` }));
+    videos.push(await assetLink({ storage: opts.storage, provider: pick.provider, storageKey: key, assetId: `${opts.checkpointKey ?? "vision"}-clip-${index}` }));
   }
   const labelled = withVisionLabels(
     opts.prompt,

@@ -127,15 +127,18 @@ const DEFAULT_PICTURE_CHECK = new SettingsStore(new MemoryBackend()).getQa().pic
 
 describe("one active provider in a service", () => {
   const providerOf = (pick: string) => pick.split(":")[0];
+  /** The roles that follow the active provider: all but the two that look at pictures and clips, which run on one model (`deployment.checks`). */
+  const LOOKS = "replicate:google/gemini-3-pro";
+  const following = (roles: Record<string, string>) => Object.entries(roles).filter(([role, pick]) => pick && role !== "qaVision" && role !== "describe").map(([, pick]) => pick);
 
-  it("gives every role of a level the active provider's pin, never a mix by role", () => {
+  it("gives every role of a level the active provider's pin, never a mix by role, but for the model that looks", () => {
     for (const provider of ["fal", "replicate"] as const) {
       for (const tier of ["low", "medium", "high"] as const) {
         const backend = new MemoryBackend();
         backend.set("activeProvider", provider);
         const roles = new SettingsStore(backend, ONLINE).withChoices({ tier, qa: "fast" }).getModelRoles();
-        expect(new Set(Object.values(roles).filter(Boolean).map(providerOf)), `${provider} ${tier}`).toEqual(new Set([provider]));
-        expect(roles).toEqual(picksForTier(tier, provider));
+        expect(new Set(following(roles).map(providerOf)), `${provider} ${tier}`).toEqual(new Set([provider]));
+        expect(roles).toEqual({ ...picksForTier(tier, provider), qaVision: LOOKS, describe: LOOKS });
       }
     }
   });
@@ -187,7 +190,7 @@ describe("one active provider in a service", () => {
         return { active: s.settings.getActiveProvider(), roles: s.settings.getModelRoles(), child: jobChoicesOf(child.payload)?.provider, link: inputLinkTtlSec() };
       });
       expect(inside.active).toBe("fal");
-      expect(new Set(Object.values(inside.roles).filter(Boolean).map(providerOf))).toEqual(new Set(["fal"]));
+      expect(new Set(following(inside.roles).map(providerOf))).toEqual(new Set(["fal"]));
       expect(inside.child).toBe("fal");
       expect(inside.link).toBe(600);
       expect(s.settings.getActiveProvider()).toBe("replicate");

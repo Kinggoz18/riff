@@ -234,8 +234,12 @@ export class SettingsStore {
     return parseModelRoster(this.get<unknown>("modelRoster"));
   }
 
+  /** Each role's model: the saved pick, or the one model this deployment looks at pictures and clips with (`deployment.checks`). */
   getModelRoles(): ModelRoles {
-    return parseRoles(this.get<Partial<ModelRoles>>("modelRoles"));
+    const roles = parseRoles(this.get<Partial<ModelRoles>>("modelRoles")), checks = this.deployment.checks;
+    if (checks === "by-level") return roles;
+    const pick = encodeRolePick(checks.provider, checks.id);
+    return { ...roles, qaVision: pick, describe: pick };
   }
 
   /**

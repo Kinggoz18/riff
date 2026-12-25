@@ -739,15 +739,16 @@ describe("films from another app, in the online service", () => {
   }, 90_000);
 
   it("counts a plan's looks at the pictures it is given, and says which small checks have no listed price", async () => {
-    const at = await service(), { ask, s } = at, plan = { script: "A mug that never spills.", idempotencyKey: "p", maxCredits: 0 };
+    const at = await service(), { ask } = at, plan = { script: "A mug that never spills.", idempotencyKey: "p", maxCredits: 0 };
     for (const id of ["ast_mug", "ast_shop", "ast_hall", "ast_mara"]) await picture(at, id);
     const looks = async (more: Record<string, unknown>) => { const quote = await ask("plan_film", { ...plan, ...more }), line = quote.estimate.lines.find((row: any) => row.label === "Looking at the pictures"); return { maxCredits: quote.maxCredits, looks: line?.price.credits ?? 0 }; };
     const none = await looks({}), one = await looks({ cast: [{ id: "ast_mug", as: "product" }] }), all = await looks({ cast: [{ id: "ast_mug", as: "product" }, { id: "ast_shop", as: "place" }, { id: "ast_hall", as: "place" }, { id: "ast_mara" }] });
     expect(none.looks).toBe(0); expect(one.looks).toBeGreaterThan(0); expect(all.looks).toBeCloseTo(one.looks * 4, 1); expect(all.maxCredits).toBeCloseTo(none.maxCredits + all.looks, 1);
-    // On a provider that lists no price for the model that looks, the app is told that this part is not in the price.
-    s.settings.set("autoTagNewItems", true); s.settings.set("modelRoles", { ...s.settings.getModelRoles(), describe: "fal:acme/eyes", qaVision: "fal:acme/eyes" });
-    const { filmId } = await planned(at, FILM), says = /No price is listed for the check of each picture or the tags it gets in the library, so it is not in this price/;
-    expect(stepOf(await ask("get_film", { filmId }), "pictures").notCounted).toMatch(says); expect((await ask("make_film", { filmId, step: "pictures", maxCredits: 0, idempotencyKey: "x" })).notCounted).toMatch(says);
+    // Where the model that looks lists no price, the app is told that this part is not in the price.
+    const unpriced = await service({ deployment: { ...ONLINE, checks: { provider: "fal", id: "acme/eyes" } } }), later = unpriced.ask;
+    unpriced.s.settings.set("autoTagNewItems", true);
+    const { filmId } = await planned(unpriced, FILM), says = /No price is listed for the check of each picture or the tags it gets in the library, so it is not in this price/;
+    expect(stepOf(await later("get_film", { filmId }), "pictures").notCounted).toMatch(says); expect((await later("make_film", { filmId, step: "pictures", maxCredits: 0, idempotencyKey: "x" })).notCounted).toMatch(says);
   });
 
   it("says each tool in few enough words that no app cuts them", async () => {

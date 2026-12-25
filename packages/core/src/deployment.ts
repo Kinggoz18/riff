@@ -203,9 +203,17 @@ export type Deployment = {
    * Improve in Create keeps the level's own.
    */
   filmPlanner: FilmPlanner;
+  /**
+   * Which model looks at pictures and clips: the checks on a finished picture or take, and describing one (the roles qaVision
+   * and describe). `by-level`: the Models level's own (the free app, where it follows the person's keys). A model: that one, at
+   * every level and whichever provider the service runs on, so a fault is judged the same way everywhere.
+   */
+  checks: FixedModel;
 };
 
-export type FilmPlanner = "by-level" | { provider: ProviderKind; id: string };
+/** The Models level's own model, or one model whatever the level and the provider. */
+export type FixedModel = "by-level" | { provider: ProviderKind; id: string };
+export type FilmPlanner = FixedModel;
 
 export type ProviderChoice = "keys" | "service";
 
@@ -306,6 +314,7 @@ export const LOCAL: Deployment = {
   workMedia: "bundled",
   providerChoice: "keys",
   filmPlanner: "by-level",
+  checks: "by-level",
 };
 
 export const ONLINE: Deployment = {
@@ -342,6 +351,7 @@ export const ONLINE: Deployment = {
   workMedia: "host",
   providerChoice: "service",
   filmPlanner: { provider: "replicate", id: "openai/gpt-5.6-sol" },
+  checks: { provider: "replicate", id: "google/gemini-3-pro" },
 };
 
 const DEPLOYMENTS: Record<DeploymentName, Deployment> = { local: LOCAL, online: ONLINE };

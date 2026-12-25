@@ -3,6 +3,7 @@ import { servicePagesRoute, SERVICE_PAGES_ROUTE, keyRouteHidden, ACCOUNT_ROUTES,
 import type { Deployment } from "./deployment.js";
 import { isRiffError } from "./errors.js";
 import { RECAST_MODELS } from "./jobs/recast-models.js";
+import { providerPresets } from "./provider/presets.js";
 import { assertPlanPayload } from "./jobs/plan.js";
 
 describe("deploymentFor", () => {
@@ -28,6 +29,15 @@ describe("the planner films are made with", () => {
   it("follows the level in the free app, and is one model at every level online", () => {
     expect(LOCAL.filmPlanner).toBe("by-level");
     expect(ONLINE.filmPlanner).toEqual({ provider: "replicate", id: "openai/gpt-5.6-sol" });
+  });
+});
+
+describe("the model that looks at pictures and clips", () => {
+  it("follows the level in the free app, and is one listed model at every level online", () => {
+    expect(LOCAL.checks).toBe("by-level");
+    expect(ONLINE.checks).toEqual({ provider: "replicate", id: "google/gemini-3-pro" });
+    // One Riff has a price and a pin for in both roles, or its call could not be held.
+    for (const role of ["qaVision", "describe"]) expect(providerPresets().some((row) => row.role === role && row.provider === "replicate" && row.id === "google/gemini-3-pro"), role).toBe(true);
   });
 });
 
