@@ -686,6 +686,8 @@ export { safeDelivery, singlesOutWord, DELIVERY_RULE } from "./harness/delivery.
 
 export { inputProblems, type InputProblem } from "./provider/input-check.js";
 export { FAL_SCHEMA_SNAPSHOT } from "./provider/fal/snapshot.js";
+export { MODEL_LISTS, groupedModels, newOnList, type NewListedModel } from "./provider/new-models-list.js";
+export { priceInWords, readModelList, readNewModel, takesOf, type NewModelFacts } from "./provider/new-models.js";
 export { FAL_PAGE_BASE, falPageRates, falRatesFromNote, parseFalModelPage, readFalModelPage, type FalPageModel } from "./provider/fal/page.js";
 export { FAL_PAGE_RATES, FAL_PAGE_READ_ON } from "./provider/fal/page-rates.js";
 export { REPLICATE_SCHEMA_SNAPSHOT } from "./provider/replicate/snapshot.js";

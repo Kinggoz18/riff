@@ -45,7 +45,7 @@ describe("a Fal model page's price line", () => {
 describe("a Fal model page", () => {
   it("reads the model's own record and billing, and prices it from the price line first", () => {
     const got = parseFalModelPage(page("acme/pic/edit", { note: "Your request will cost **$0.15** per image.", unit: "images", price: 0.2 }), "acme/pic/edit");
-    expect(got).toEqual({ id: "acme/pic/edit", title: "A model", billingUnit: "images", billingUsd: 0.2, note: "Your request will cost $0.15 per image.", licence: "commercial", deprecated: false, rates: { usd_per_image: "0.15" } });
+    expect(got).toEqual({ id: "acme/pic/edit", title: "A model", billingUnit: "images", billingUsd: 0.2, note: "Your request will cost $0.15 per image.", licence: "commercial", deprecated: false, category: null, published: null, rates: { usd_per_image: "0.15" } });
   });
 
   it("falls back on the billing record only where the page has no price line, and never on a partner's units or a zero price", () => {

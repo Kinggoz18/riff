@@ -23,6 +23,10 @@ export type FalPageModel = {
   note: string | null;
   licence: string | null;
   deprecated: boolean;
+  /** What Fal lists it as: "image-to-video", "text-to-audio". Null when the page does not say. */
+  category: string | null;
+  /** The day Fal published it, "2026-12-14". Null when the page does not say. */
+  published: string | null;
   /** The price line, else the billing record, as Riff's tariff keys; empty when neither gives a price Riff can read. */
   rates: Record<string, string>;
 };
@@ -178,6 +182,8 @@ export function parseFalModelPage(html: string, endpoint: string): FalPageModel 
     note,
     licence: field(record, "licenseType"),
     deprecated: /"deprecated":true/.test(record),
+    category: field(record, "category"),
+    published: /^\d{4}-\d{2}-\d{2}/.exec(field(record, "publishedAt") ?? "")?.[0] ?? null,
     rates: falPageRates(endpoint, note, billingUnit, billingUsd),
   };
 }

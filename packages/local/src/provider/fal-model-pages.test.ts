@@ -3,7 +3,7 @@ import { capabilitiesFromSchema, estimateVideo, FAL_LISTED_RATES, FAL_SCHEMA_SNA
 import { falModelIds, falPageOnlyFetch, falPageToolWrites, falTableMarkdown, mergeFalRates, type FalPageRead, type FalRatesEntries } from "./fal-model-pages.js";
 
 const page = (id: string, rates: Record<string, string>, extra: Partial<FalPageModel> = {}): FalPageModel => ({
-  id, title: id, billingUnit: "images", billingUsd: 0.01, note: null, licence: "commercial", deprecated: false, rates, ...extra,
+  id, title: id, billingUnit: "images", billingUsd: 0.01, note: null, licence: "commercial", deprecated: false, category: null, published: null, rates, ...extra,
 });
 
 describe("the Fal page tool's fetch", () => {

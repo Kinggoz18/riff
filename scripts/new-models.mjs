@@ -3,6 +3,7 @@
 // plain GET of each provider's public list.
 //   node scripts/new-models.mjs          (what is new since the last look, then remembers it)
 //   node scripts/new-models.mjs --keep   (the same, and remembers nothing, so the next look says it again)
+// It loads a TypeScript file as it is, which Node does from 22.18.
 // Remembers what it saw in `.internal/new-models.json`. A list that cannot be read, or that comes back far shorter than last time,
 // is left as it was and said, so a bad page never makes every model new. Exits 1 when a list could not be read.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
