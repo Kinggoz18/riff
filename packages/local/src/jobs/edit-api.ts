@@ -2,7 +2,7 @@ import { onPickProvider, reachablePick, rolesWithPick } from "../settings/pick-p
 import {
   EDIT_OPS, parseModelOverride,
   assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, clipSizeFor, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
-  isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, rosterModels, type ProviderKind,
+  createProviderClient, endpointForInputs, isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, remakeProblem, rosterModels, type OpenApiSchema, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
 import { capablePick } from "../provider/for-role.js";
@@ -64,6 +64,19 @@ export async function assertEditSteps(opts: { op: EditOp; items: ReadonlyArray<{
   }
 }
 
+/**
+ * The model that makes part of a take again: the one that made it, on its endpoint that starts from a picture where its provider
+ * keeps one for that, and what it says it takes. The schema is null when it cannot be read just now; the run then says what is wrong.
+ */
+export async function remakeModel(opts: { madeOn: { provider: ProviderKind; id: string }; secrets: SecretBox }): Promise<{ pick: RolePick; schema: OpenApiSchema | null }> {
+  const { provider } = opts.madeOn, id = endpointForInputs(opts.madeOn.id, { startUrl: "https://input.invalid/start" }) ?? opts.madeOn.id, key = opts.secrets.getText(provider);
+  const model = key ? await createProviderClient({ key, kind: provider }).getModel(id).catch(() => null) : null;
+  return { pick: { provider, id, version: null } as RolePick, schema: model?.schema ?? null };
+}
+
+/** Why part of a take cannot be made again when nothing says which model made it. */
+export const UNKNOWN_TAKE = { message: "The model this clip was made on is not known, so part of it cannot be made again.", hint: "Use Reshoot to make the whole clip again." };
+
 /** The hint that goes with a step its model cannot take. */
 export const EDIT_STEP_FIX = "Shorten or change it, or choose another model for this step in Settings.";
 
@@ -87,15 +100,16 @@ export async function enqueueEditJob(opts: {
   const { roles } = rolesWithPick(opts.settings, role, own);
   // A cut or a hold needs no model and no key. Re-made seconds use the take's own model. Everything else uses its role.
   const local = isLocalFix(draft);
-  let pick: RolePick;
+  let pick: RolePick, remade: Awaited<ReturnType<typeof remakeModel>> | null = null;
   if (local) pick = { provider: LOCAL_FIX.provider, id: LOCAL_FIX.modelId, version: null } as unknown as RolePick;
   else {
     const set = (draft.fixKind === "motion" && opts.onModel ? ({ provider: opts.onModel.provider, id: opts.onModel.id, version: null } as RolePick) : null) ?? parseRolePick(roles[role] ?? "") ?? parseRolePick(picksForTier("medium")[role] ?? "");
     if (!set) throw invalidInput("No model is set for this edit.", "Choose one in Settings.");
-    if (draft.fixKind === "motion" && !opts.onModel) throw invalidInput("The model this take was made on is not known, so part of it cannot be re-made.", "Use Reshoot to make the clip again.");
+    if (draft.fixKind === "motion" && !opts.onModel) throw invalidInput(UNKNOWN_TAKE.message, UNKNOWN_TAKE.hint);
     if (!opts.secrets.getText(set.provider)) { const copy = missingProviderMessage(set.provider); throw invalidInput(copy.message, copy.hint); }
+    if (draft.fixKind === "motion") remade = await remakeModel({ madeOn: { provider: set.provider, id: set.id }, secrets: opts.secrets });
     // A model its provider has retired is replaced by one that does the same job, found by what its schema takes and returns.
-    pick = draft.fixKind === "motion" ? (set as RolePick) : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind), offered: rosterModels(opts.settings.getModelRoster(), role) })).pick;
+    pick = remade ? remade.pick : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind), offered: rosterModels(opts.settings.getModelRoster(), role) })).pick;
   }
   const mine = async (id: string | null) => {
     if (!id) return null;
@@ -111,6 +125,8 @@ export async function enqueueEditJob(opts: {
   const part = partSec !== clipSec;
   if (part && draft.op !== "fix" && partSec < PART_MIN_SEC) throw invalidInput(`Choose at least ${PART_MIN_SEC} second to edit.`, "Move the end later.");
   if (part && clipSec > 0 && (draft.startMs! / 1000 >= clipSec)) throw invalidInput("Choose a part inside the clip.", "Move the start earlier.");
+  const stuck = remade?.schema ? remakeProblem(remade.schema, draft.endMs !== null && draft.endMs / 1000 < clipSec - 0.05) : null;
+  if (stuck) throw invalidInput(stuck.message, stuck.hint);
   // Checked against this step's own model before it is queued: a clip or a line it does not take is refused here.
   const step = local || draft.fixKind === "motion" ? { problem: null, plan: editRequestPlan(draft.op, null) } : await readEditStep({ op: draft.op, pick, clip: source?.kind === "video" ? (part ? { ...source, durationSec: partSec, bytes: undefined } : source) : null, text: draft.op === "speech" ? draft.text : null, words: { prompt: draft.prompt, text: draft.text }, settings: opts.settings, secrets: opts.secrets });
   if (step.problem) throw invalidInput(step.problem, EDIT_STEP_FIX);

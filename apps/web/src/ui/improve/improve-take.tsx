@@ -91,7 +91,10 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
   const sized = resolution && resolution !== "model default" ? { resolution } : {};
   // Free pictures are made at the model's default size or smaller; a larger one is paid from credit.
   const freeSize = useFreeAtSize(clip ? null : sizes?.pick, sizes?.values ?? [], resolution);
-  const estimate = useEstimate(clip ? { kind: "edit", op: "fix", durationSec: Math.max(1, Math.round(spanSec)) } : { kind: "image-edit", count: 1, ...sized });
+  const estimate = useEstimate(!clip ? { kind: "image-edit", count: 1, ...sized }
+    : { kind: "edit", op: "fix", ...(motion ? { jobId: target.jobId, remake: to < length - 0.05 ? "inside" : "to-end", durationSec: sec(spanSec) } : { durationSec: Math.max(1, Math.round(spanSec)) }) });
+  // The model that made this clip may have no way to start on a frame, or to arrive on one: said here, before anything starts.
+  const cannotRemake = motion ? estimate?.reviewError ?? null : null;
   // The picture's own shape once it loads (a take may differ from the project's), so a marked area lands where it was drawn.
   const [aspect, setAspect] = useState(aspectValue(target.aspectRatio ?? "16:9") ?? 16 / 9);
   const shape = (w: number, h: number) => { if (w > 0 && h > 0) setAspect(w / h); };
@@ -105,7 +108,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
     : options.clipMaxSec !== null && sentSec > options.clipMaxSec + 0.05 ? `This model takes up to ${sec(options.clipMaxSec)} s of clip.${marking ? " Choose a shorter span." : " Mark a span of that length."}`
     : options.clipMinSec !== null && sentSec < options.clipMinSec - 0.05 ? `This model needs at least ${sec(options.clipMinSec)} s of clip.${marking ? " Choose a longer span." : ""}`
     : null;
-  const ready = free ? !freeProblem && !sending : !freeSize.needsCredit && change.trim().length > 0 && change.length <= changeMax && (!marking || box !== null) && spanOk && !lengthProblem && !motionProblem && !sending;
+  const ready = free ? !freeProblem && !sending : !freeSize.needsCredit && change.trim().length > 0 && change.length <= changeMax && (!marking || box !== null) && spanOk && !lengthProblem && !motionProblem && !cannotRemake && !sending;
 
   useEffect(() => { setTo(length); }, [length]);
 
@@ -172,7 +175,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
                 <button type="button" className="btn-quiet min-h-11" onClick={() => setTo(sec(video.current?.currentTime ?? length))}>End at this frame</button></div>}
             </div>
             <p className="text-sm" role="status" data-improve-span-says="">{free ? (freeProblem ?? (kind === "cut" ? `The clip ends at ${sec(from)} s. It becomes ${sec(from)} s long.` : `The picture holds still from ${sec(from)} s to the end. The clip keeps its length and its sound.`))
-              : motion ? (motionProblem ?? (spanOk ? `Makes ${sec(from)}–${sec(to)} s again, starting on the clip's own frame at ${sec(from)} s${to < length - 0.05 ? ` and arriving on its frame at ${sec(to)} s` : ""}. The rest of the clip stays as it is. A line spoken in those seconds keeps its sound, but the mouth may not match.` : "Choose at least half a second."))
+              : motion ? (motionProblem ?? cannotRemake ?? (spanOk ? `Makes ${sec(from)}–${sec(to)} s again, starting on the clip's own frame at ${sec(from)} s${to < length - 0.05 ? ` and arriving on its frame at ${sec(to)} s` : ""}. The rest of the clip stays as it is. A line spoken in those seconds keeps its sound, but the mouth may not match.` : "Choose at least half a second."))
               : spanOk ? (from <= 0.05 && to >= length - 0.05 ? "Changes the whole clip." : `Changes ${sec(from)}–${sec(to)} s. The rest of the clip stays as it is.`) : "Choose at least half a second."}</p>
           </div> : null}
         </> : null}
@@ -184,7 +187,7 @@ export function ImproveTake({ target, groupId, onClose, onStarted }: {
         <p className="text-sm text-muted">{free ? "Made on this computer. No model, no charge. It comes back as a new take of this shot." : motion ? "Made on the model this take was made on, so it looks the same. It comes back as a new take of this shot." : `Only this take is sent. The people, product and place it shows are kept by name. ${clip ? "It comes back as a new take of this shot, at the clip's own size and length." : "It comes back as a new picture take, in the same shape."}`}</p>
         {!clip && sizes && resolution ? <SizeSelect id="improve-size" label="Size" sizes={sizes.values} value={resolution} onChange={setSize} disabled={sending} free={freeSize.upTo ? { upTo: freeSize.upTo, locked: freeSize.locked } : null} labels={sizes.labels} /> : null}
         {lengthProblem ? <p className="text-sm" role="alert">{lengthProblem}</p> : null}
-        {free ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Free</p> : motion ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Priced as {Math.max(1, Math.ceil(to - from))} s or more of this take's own model. The price is on the take when it is done.</p> : freeSize.needsCredit ? <p className="price-line font-mono text-xs text-muted" data-price-line="" data-needs-credit="">Larger sizes need credit · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></p> : <PriceLine estimate={estimate} freeLeft={freeSize.freeLeft} />}
+        {free ? <p className="price-line font-mono text-xs text-muted" data-price-line="">Free</p> : cannotRemake ? null : freeSize.needsCredit ? <p className="price-line font-mono text-xs text-muted" data-price-line="" data-needs-credit="">Larger sizes need credit · <a className="underline underline-offset-2 hover:text-[color:var(--text)]" href="/settings/plan">Add credit</a></p> : <PriceLine estimate={estimate} freeLeft={freeSize.freeLeft} />}
         {error ? <p className="text-sm" role="alert">{error}</p> : null}
       </div>
     </Sheet>

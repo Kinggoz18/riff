@@ -1,8 +1,10 @@
 import {
-  combineEstimates, EDIT_OPS, EDIT_ROLE, encodeRolePick, invalidInput, isBlockedShot, parseModelOverride, parseRolePick, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, recastPick, withModelOverride,
+  askedSeconds, combineEstimates, editUnits, remakeProblem, EDIT_OPS, EDIT_ROLE, encodeRolePick, invalidInput, isBlockedShot, parseModelOverride, parseRolePick, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, recastPick, withModelOverride,
   type Estimate, type EstimateJob, type ImagePayload, type Job, type JobQueue, type RecastPayload, type Repository, type Shot, type Storage, type VideoPayload, type VideoResult,
 } from "@riff/core";
+import { remakeModel, UNKNOWN_TAKE } from "../jobs/edit-api.js";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
+import { takeMadeOn } from "../jobs/improve-api.js";
 import { reviewVideoInputs, type VideoInputReview } from "../jobs/input-review.js";
 import { refusedFaceModels, routedRuns } from "../jobs/plan-api.js";
 import { castBehindPicture, projectReviewInputs } from "../jobs/project-inputs.js";
@@ -59,6 +61,8 @@ export type JobQuoteQuery = VideoInputReview & {
   pictureCheck?: boolean;
   likeness?: boolean;
   op?: string;
+  /** Seconds of a take (`jobId`) made again: whether they stop before its end or run to it. Priced on the model that made it. */
+  remake?: "inside" | "to-end";
   /** A blocked shot: priced on the model the layout route picks, per shot at that model's minimum plus its request fee. */
   layout?: { durationSec: number; cuts: number[] };
   /** A voiceover's words in characters, for a voice billed by the character. */
@@ -97,6 +101,15 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
   if (again?.ownerId === env.ownerId && again.kind === "image") {
     const p = again.payload as ImagePayload;
     query = { ...query, modelOverride: query.modelOverride ?? p.modelOverride, resolution: query.resolution ?? p.resolution, count: p.n ?? query.count, imageTask: query.imageTask ?? (p.useAs === "edit" ? "edit" : undefined), hasReferences: query.hasReferences || Boolean(p.references?.length) };
+  }
+  // Part of a take is made again by the model that made it, at the shortest length it makes that holds those seconds.
+  if (query.kind === "edit" && query.remake) {
+    const take = query.jobId ? await env.queue.get(query.jobId) : null, madeOn = take?.ownerId === env.ownerId ? await takeMadeOn(env.queue, take) : null;
+    const remade = madeOn && await remakeModel({ madeOn, secrets: env.secrets });
+    const stuck = !remade ? UNKNOWN_TAKE : remade.schema && remakeProblem(remade.schema, query.remake === "inside");
+    if (!remade || stuck) return { oneTake: null, upTo: null, lines: [], reviewError: [stuck!.message, stuck!.hint].join(" ") };
+    const { pick, schema } = remade;
+    query = { ...query, jobId: null, modelOverride: { provider: pick.provider, id: pick.id }, durationSec: editUnits({ op: "fix", seconds: null, durationSec: askedSeconds(schema, query.durationSec) ?? query.durationSec }) };
   }
   const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
   const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";

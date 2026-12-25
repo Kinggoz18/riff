@@ -5,12 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../dialog", () => ({
   Sheet: ({ children, title, footer }: { children: ReactNode; title: string; footer?: ReactNode }) => <div role="dialog" aria-label={title}>{children}{footer}</div>,
 }));
-vi.mock("@/ui/use-estimate", () => ({ useEstimate: () => null }));
+const quote = vi.hoisted(() => ({ now: null as object | null, asked: [] as Array<Record<string, unknown>> }));
+vi.mock("@/ui/use-estimate", () => ({ useEstimate: (query: Record<string, unknown>) => { quote.asked.push(query); return quote.now; } }));
 
 import { ImproveTake } from "./improve-take";
 
 let view: ReactTestRenderer;
-beforeEach(() => { vi.stubGlobal("fetch", vi.fn(async () => Response.json({ mask: false, promptMax: null, clipMinSec: null, clipMaxSec: null }))); });
+beforeEach(() => { quote.now = null; quote.asked = []; vi.stubGlobal("fetch", vi.fn(async () => Response.json({ mask: false, promptMax: null, clipMinSec: null, clipMaxSec: null }))); });
 afterEach(() => { act(() => view?.unmount()); vi.unstubAllGlobals(); });
 
 const notes = () => view.root.findAll((node) => node.props["data-improve-clip-made"] === "");
@@ -59,4 +60,21 @@ it("a clip offers the free fixes first, then how it looks and how it moves, and 
   await act(async () => { view.root.findByType("textarea").props.onChange({ target: { value: "her jacket is red" } }); });
   await act(async () => { await go().props.onClick(); });
   expect(posted.at(-1)).not.toHaveProperty("kind");
+});
+
+it("seconds made again show their price on the clip's own model, or say before anything starts that it cannot", async () => {
+  await act(async () => { view = create(<ImproveTake target={{ media: "video", jobId: "job_take", assetId: "ast_clip", name: "Shot 4", durationSec: 4 }} groupId="g" onClose={() => undefined} onStarted={() => undefined} />); });
+  const text = () => JSON.stringify(view.toJSON()), button = (label: string) => view.root.findAllByType("button").find((node) => node.children.join("") === label)!;
+  const type = async (id: string, value: string) => { await act(async () => { view.root.find((node) => node.props.id === id).props.onChange({ target: { value } }); }); };
+  await act(async () => { button("How it moves or ends").props.onClick(); });
+  await type("improve-from", "1.5"); await type("improve-change", "she slows and stops");
+  expect(quote.asked.at(-1)).toEqual({ kind: "edit", op: "fix", jobId: "job_take", remake: "to-end", durationSec: 2.5 });
+  quote.now = { oneTake: 336_000, upTo: 336_000, lines: [{ label: "Edit", model: "m", microUsd: 336_000 }] };
+  await type("improve-to", "3"); expect(quote.asked.at(-1)).toMatchObject({ remake: "inside", durationSec: 1.5 });
+  expect(text()).toContain("0.34"); expect(button("Let it rip").props.disabled).toBe(false);
+  // This clip's model cannot do it: the reason stands where the seconds are chosen, with no price, and nothing can be started.
+  quote.now = { oneTake: null, upTo: null, lines: [], reviewError: "The model this clip was made on cannot arrive on a frame you choose. Mark the seconds up to the end of the clip, or use Reshoot." };
+  await type("improve-to", "3.2");
+  expect(text()).toContain("cannot arrive on a frame you choose"); expect(button("Let it rip").props.disabled).toBe(true);
+  expect(view.root.findAll((node) => node.props["data-price-line"] !== undefined)).toHaveLength(0);
 });

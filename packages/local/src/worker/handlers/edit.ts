@@ -1,7 +1,7 @@
 import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  assertEditPayload, briefTitle, buildEditInput, clipSizeFor, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId, outputsPerCall,
+  askedSeconds, assertEditPayload, briefTitle, buildEditInput, clipSizeFor, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId, outputsPerCall,
   isLocalFix, isProviderKind, PART_OPS, readPaidCheckpoint, RiffError, runPaid,
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditOp, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
@@ -196,6 +196,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       // is given charges for (Kling 4.0), and the outputs it makes, each billed (a sound model's samples).
       const sent = sends(urls.video);
       const part = span ?? partSpan;
+      // Seconds made again are paid for at the length the model was asked for, which is often longer than what they replace.
+      const made = payload.fixKind === "motion" && span ? askedSeconds(model.schema, span.endSec - span.startSec) : null;
+      const units = editUnits(made === null ? payload : { ...payload, durationSec: made });
       const billedBy = { inputDurationSec: sent ? (part ? part.endSec - part.startSec : source?.durationSec ?? 0) : 0, outputs: outputsPerCall(model.schema, input) };
       const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();
       const saved: Artifact[] = [];
@@ -227,7 +230,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
             const paid: PaidArtifact[] = arts.map((a) => ({ key: a.storageKey, bytes: a.bytes, contentType: a.contentType }));
             return paid;
           },
-          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider, upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units: editUnits(payload), ...billedBy }) })).id }),
+          reserve: async () => ({ id: (await deps.ledger.reserve({ jobId: job.id, projectId: null, caps: deps.settings.getBudget(), provider, upToMicroUsd: listedCallCost({ pick, modelRates: model.rates, units, ...billedBy }) })).id }),
           settle: async (callId, cost, predictionId) => { await deps.ledger.settle(callId, cost, predictionId); },
           release: async (callId) => { await deps.ledger.release(callId); },
           checkpoint: async () => readPaidCheckpoint(((await deps.queue.get(job.id))?.checkpoint ?? {}) as PaidCheckpoint),
@@ -236,7 +239,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         },
         signal,
       );
-      if (result) await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role, pick, result, modelRates: model.rates, units: editUnits(payload), ...billedBy }));
+      if (result) await recordCharge(deps.usage, paidWithEstimate({ userId: job.ownerId, jobId: job.id, role, pick, result, modelRates: model.rates, units, ...billedBy }));
       const art = saved[0];
       if (!art && !local) throw new RiffError("provider_rejected", "The model returned nothing.", "Try again, or change the words.");
       const outputIds = await savedAs(job, deps.queue, beat, () => ({ assetId: newId("asset", deps.clock), lastAssetId: newId("asset", deps.clock), generationId: newId("generation", deps.clock) }));

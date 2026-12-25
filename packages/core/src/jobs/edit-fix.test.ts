@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpenApiSchema } from "../provider/schema.js";
-import { assertEditPayload, buildEditInput, editPrompt, editVideoPlan, isLocalFix, outputAsks } from "./edit.js";
+import { askedSeconds, assertEditPayload, buildEditInput, editPrompt, editVideoPlan, isLocalFix, outputAsks, remakeProblem } from "./edit.js";
 
 const schema = (properties: Record<string, unknown>): OpenApiSchema => ({ openapi: "3.0.0", components: { schemas: { Input: { type: "object", properties } } } }) as unknown as OpenApiSchema;
 const uri = (description: string) => ({ type: "string", format: "uri", description });
@@ -50,8 +50,28 @@ describe("seconds that move wrong are made again between the clip's own frames",
     expect(buildEditInput(VEO, motion, { first: "https://x/first.png", last: "https://x/last.png", like: { ...like, seconds: 1.5 } })).toMatchObject({ image: "https://x/first.png", last_frame: "https://x/last.png", duration: 4 });
   });
 
+  // The same models on the provider that names its fields another way: the fields as its public pages list them.
+  const O3 = schema({ prompt: { type: "string" }, start_image_url: uri(""), end_image_url: uri(""), image_urls: { type: "array" }, duration: { type: "string", enum: ["3", "4", "5", "10"] }, aspect_ratio: { type: "string", enum: ["16:9", "9:16"] }, generate_audio: { type: "boolean" } });
+  const SEEDANCE = schema({ prompt: { type: "string" }, image_url: uri(""), end_image_url: uri(""), return_last_frame: { type: "boolean" }, duration: { type: "string", enum: ["auto", "4", "5", "6"] } });
+  const NULLABLE = schema({ prompt: { type: "string" }, start_image_url: uri(""), end_image_url: uri(""), duration: { default: 10, anyOf: [{ type: "integer", minimum: 3, maximum: 45 }, { type: "null" }] } });
+  const FROM_PICTURES = schema({ prompt: { type: "string" }, image_urls: { type: "array" }, video_urls: { type: "array" }, duration: { type: "string", enum: ["auto", "4", "5"] } });
+  it("finds the frame fields by every provider's names for them", () => {
+    const frames = { first: "https://x/first.png", last: "https://x/last.png", like: { ...like, seconds: 1.5 } };
+    expect(buildEditInput(O3, motion, frames)).toMatchObject({ start_image_url: frames.first, end_image_url: frames.last, duration: "3", generate_audio: false });
+    expect(buildEditInput(SEEDANCE, motion, frames)).toMatchObject({ image_url: frames.first, end_image_url: frames.last, duration: "4" });
+    expect(buildEditInput(NULLABLE, motion, frames)).toMatchObject({ start_image_url: frames.first, end_image_url: frames.last, duration: 3 });
+    expect([askedSeconds(O3, 1.5), askedSeconds(O3, 4.02), askedSeconds(O3, 30), askedSeconds(SEEDANCE, 1), askedSeconds(OMNI, 1.5), askedSeconds(OMNI, 20), askedSeconds(MODIFY, 3)]).toEqual([3, 4, 10, 4, 3, 15, null]);
+  });
+
+  it("says what a model cannot do before it is asked, and the request is refused in the same words", () => {
+    expect(remakeProblem(O3, true)).toBeNull(); expect(remakeProblem(SEEDANCE, true)).toBeNull(); expect(remakeProblem(MODIFY, false)).toBeNull();
+    expect(remakeProblem(FROM_PICTURES, false)).toEqual({ message: "The model this clip was made on cannot start from a frame, so part of it cannot be made again.", hint: "Use Reshoot to make the whole clip again." });
+    expect(remakeProblem(MODIFY, true)!.hint).toBe("Mark the seconds up to the end of the clip, or use Reshoot.");
+    expect(() => buildEditInput(FROM_PICTURES, motion, { first: "a" })).toThrow(remakeProblem(FROM_PICTURES, false)!.message);
+  });
+
   it("refuses a model that cannot be pinned, and a span that starts on the first frame", () => {
-    expect(() => buildEditInput(MODIFY, motion, { first: "a", last: "b" })).toThrow(/cannot start and end on given frames/);
+    expect(() => buildEditInput(MODIFY, motion, { first: "a", last: "b" })).toThrow(/cannot arrive on a frame/);
     expect(() => fix({ fixKind: "motion", startMs: 0, endMs: 2000 })).toThrow(/Mark the seconds/);
   });
 });

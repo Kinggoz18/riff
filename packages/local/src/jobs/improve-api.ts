@@ -1,7 +1,7 @@
 import {
   plannedFormat,
   shotCraftOn,
-  FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseRolePick, picksForTier, regionWords, shotFacts, shotPromptRoom, shownRules, takeContext, withContext,
+  FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseModelOverride, parseRolePick, picksForTier, providerPresets, regionWords, shotFacts, shotPromptRoom, shownRules, takeContext, withContext,
   type EditRegion, type FixKind, type ProviderKind, type HashFactory, type Job, type JobQueue, type ModelRole, type Repository,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -200,7 +200,9 @@ export async function enqueueImproveTake(opts: Deps & {
 export function takeModel(job: { payload: unknown; checkpoint?: unknown; result?: unknown } | null): { provider: ProviderKind; id: string } | null {
   const ran = (job?.checkpoint as { videoModel?: { provider?: string; id?: string } } | null)?.videoModel;
   if (ran?.id && typeof ran.provider === "string" && isProviderKind(ran.provider)) return { provider: ran.provider, id: ran.id };
-  const asked = parseRolePick(String((job?.payload as { model?: string } | null)?.model ?? ""));
+  const payload = job?.payload as { model?: string; modelOverride?: unknown } | null;
+  // A model picked for the take says whose it is. One that is only named is looked up by that name first.
+  const asked = parseModelOverride(payload?.modelOverride) ?? providerPresets().find((row) => row.id === payload?.model) ?? parseRolePick(String(payload?.model ?? ""));
   return asked ? { provider: asked.provider, id: asked.id } : null;
 }
 

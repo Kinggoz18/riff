@@ -373,7 +373,8 @@ function enumNumbers(schema: JsonSchema | undefined): number[] {
   return nums;
 }
 
-function durationBounds(prop: JsonSchema | undefined): { min: number | null; max: number | null } {
+/** The shortest and longest length a duration field takes, wherever its schema says so: on the field, inside a nullable part of it, or in its words. */
+export function durationBounds(prop: JsonSchema | undefined): { min: number | null; max: number | null } {
   const min = numericBound(prop, "minimum");
   const max = numericBound(prop, "maximum");
   // A minimum of -1 is a "model decides" marker, not a length. The real floor is then in the text ("between 4 and 15 seconds, or -1 ...").

@@ -1,7 +1,8 @@
 import { invalidInput } from "../errors.js";
 import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
-import { collectEnum, inputProps, requiredInputFields, schemaNumberInput, statedFieldMax, type OpenApiSchema } from "../provider/schema.js";
+import { collectEnum, durationBounds, inputProps, requiredInputFields, schemaNumberInput, statedFieldMax, type OpenApiSchema } from "../provider/schema.js";
+import { END_FRAME_KEYS, START_FRAME_KEYS } from "../provider/face.js";
 import { FALLBACK_MAX_SEC } from "../provider/output-settings.js";
 import type { ModelRole } from "../provider/roles.js";
 import { deliveryInput, speechControls, withPauseMarks } from "./speech.js";
@@ -202,7 +203,7 @@ export function editIdempotencyKey(payload: EditPayload, hash: IncrementalHash, 
   return `edit:${hashJson(sent as unknown as Json, hash).slice(0, 32)}${attempt ? `:${attempt}` : ""}`;
 }
 
-const field = (schema: OpenApiSchema | null | undefined, names: string[], pattern?: RegExp): string | null => {
+const field = (schema: OpenApiSchema | null | undefined, names: readonly string[], pattern?: RegExp): string | null => {
   const props = inputProps(schema);
   for (const n of names) if (props[n] && props[n]!.type !== "boolean") return n;
   return pattern ? Object.keys(props).find((n) => pattern.test(n) && props[n]!.type !== "boolean") ?? null : null;
@@ -351,6 +352,29 @@ export function editOutputLongest(schema: OpenApiSchema | null | undefined): num
   return typeof length.maximum === "number" ? length.maximum : null;
 }
 
+/** The seconds a model is asked to make to cover `seconds`: the first length it lists that does, or as near as its length field goes. Null when it has none. */
+export function askedSeconds(schema: OpenApiSchema | null | undefined, seconds: number): number | null {
+  const props = inputProps(schema), length = props.duration ?? props.seconds;
+  if (!length) return null;
+  const listed = listedSeconds(length);
+  if (listed.length) return listed.find((n) => n >= seconds - 0.05) ?? listed.at(-1)!;
+  const { min, max } = durationBounds(length);
+  return Math.min(max ?? Infinity, Math.max(min ?? 0, Math.ceil(seconds - 0.05)));
+}
+
+/** The field a model takes the picture its clip opens on in, and the one it arrives on, by the names providers use. */
+const opensOn = (schema: OpenApiSchema | null | undefined) => field(schema, START_FRAME_KEYS);
+const arrivesOn = (schema: OpenApiSchema | null | undefined) => field(schema, [...END_FRAME_KEYS, "last_image"]);
+
+/**
+ * Why seconds of a take cannot be made again on the model that made it. They start on the clip's own frame there and, where they
+ * stop before its end (`inside`), arrive on its frame. Null when they can. Said before anything starts, and the same everywhere.
+ */
+export function remakeProblem(schema: OpenApiSchema | null | undefined, inside: boolean): { message: string; hint: string } | null {
+  if (!opensOn(schema)) return { message: "The model this clip was made on cannot start from a frame, so part of it cannot be made again.", hint: "Use Reshoot to make the whole clip again." };
+  return inside && !arrivesOn(schema) ? { message: "The model this clip was made on cannot arrive on a frame you choose.", hint: "Mark the seconds up to the end of the clip, or use Reshoot." } : null;
+}
+
 export function outputAsks(schema: OpenApiSchema | null | undefined, want: { width: number; height: number; seconds: number }): Record<string, Json> {
   const props = inputProps(schema);
   const out: Record<string, Json> = {};
@@ -360,15 +384,8 @@ export function outputAsks(schema: OpenApiSchema | null | undefined, want: { wid
   const short = Math.min(want.width, want.height);
   const sizes = collectEnum(props.resolution).flatMap((value) => { const m = typeof value === "string" ? /^(\d{3,4})p$/i.exec(value) : null; return m ? [{ value: value as string, px: Number(m[1]) }] : []; });
   if (short > 0 && sizes.length) out.resolution = sizes.sort((a, b) => Math.abs(a.px - short) - Math.abs(b.px - short) || a.px - b.px)[0]!.value;
-  const length = props.duration ?? props.seconds;
-  if (length && want.seconds > 0) {
-    const name = props.duration ? "duration" : "seconds";
-    const listed = listedSeconds(length);
-    const min = typeof length.minimum === "number" ? length.minimum : null, max = typeof length.maximum === "number" ? length.maximum : null;
-    const whole = length.type === "integer" || listed.every(Number.isInteger) ? Math.ceil(want.seconds - 0.05) : Math.round(want.seconds * 10) / 10;
-    const asked = listed.length ? listed.find((n) => n >= want.seconds - 0.05) ?? listed.at(-1)! : Math.min(max ?? Infinity, Math.max(min ?? 0, whole));
-    out[name] = schemaNumberInput(length, asked);
-  }
+  const length = props.duration ?? props.seconds, asked = want.seconds > 0 ? askedSeconds(schema, want.seconds) : null;
+  if (length && asked !== null) out[props.duration ? "duration" : "seconds"] = schemaNumberInput(length, asked);
   if (props.keep_original_sound?.type === "boolean") out.keep_original_sound = true;
   if (props.generate_audio?.type === "boolean") out.generate_audio = false;
   return out;
@@ -472,11 +489,10 @@ export function buildEditInput(
   if (editPlan) Object.assign(input, editPlan.set);
   // A clip made again is asked for at the length it replaces; Reframe's chosen shape is set below and wins.
   if ((payload.op === "fix" || payload.op === "reframe") && urls.like) Object.assign(input, outputAsks(schema, urls.like));
-  if (payload.fixKind === "motion" && (!field(schema, ["first_frame", "start_image", "first_frame_image", "image"]) || (urls.last && !field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"])))) {
-    throw invalidInput(urls.last ? "This take's model cannot start and end on given frames, so part of the clip cannot be re-made on it." : "This take's model cannot start from a frame.", "Mark the seconds up to the end of the clip, or use Reshoot.");
-  }
-  const first = startField;
-  const last = field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"]);
+  const remade = payload.fixKind === "motion", stuck = remade ? remakeProblem(schema, Boolean(urls.last)) : null;
+  if (stuck) throw invalidInput(stuck.message, stuck.hint);
+  const first = remade ? opensOn(schema) : startField;
+  const last = remade ? arrivesOn(schema) : field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"]);
   if (urls.first && first) input[first] = put(first, urls.first);
   if (urls.last && last) input[last] = put(last, urls.last);
   if (urls.mask) { const mask = field(schema, ["mask", "mask_url", "mask_image"]); if (mask) input[mask] = put(mask, urls.mask); }

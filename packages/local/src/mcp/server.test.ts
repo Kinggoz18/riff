@@ -382,6 +382,25 @@ describe("MCP server, level with Riff's own screens", () => {
     const motion = await ask("improve_take", { jobId: other, kind: "motion", change: "he waves", startSec: 1, endSec: 4, maxUsd: 5, idempotencyKey: "f" });
     expect(motion.estimate.lines[0]).toMatchObject({ label: "Edit", model: "fal-ai/kling-video/o3/standard/reference-to-video", microUsd: 252_000 });
     expect((await jobs()).at(-1)!.payload).toMatchObject({ modelId: "fal-ai/kling-video/o3/standard/reference-to-video", fixKind: "motion" });
+    // One second of it is paid for as the three that model makes at the least.
+    expect((await ask("improve_take", { jobId: other, kind: "motion", change: "he waves", startSec: 1, endSec: 2, maxUsd: 5, idempotencyKey: "g" })).estimate.lines[0].microUsd).toBe(252_000);
+    s.db.close();
+  });
+
+  it("says that part of a take cannot be made again before anything starts, and what to do instead", async () => {
+    const { s, ask, jobs, asset, done } = studio();
+    await asset("clip", "video", 5);
+    await ask("create_job", { kind: "video", prompt: "a boat", durationSec: 5, model: "Wan 3.0", maxUsd: 1, idempotencyKey: "a" }); const take = await done({ assetId: "clip" });
+    const before = (await jobs()).length, call = { jobId: take, kind: "motion", change: "it turns", startSec: 1, endSec: 4, maxUsd: 5 };
+    const told = await ask("improve_take", { ...call, idempotencyKey: "b" });
+    expect(told.refused).toBe("The model this clip was made on cannot start from a frame, so part of it cannot be made again. Use Reshoot to make the whole clip again.");
+    expect(await jobs()).toHaveLength(before);
+    // A take made from words alone is made again on the same model's endpoint that starts from a picture.
+    await ask("create_job", { kind: "video", prompt: "a boat", durationSec: 5, model: "Kling 4.5", maxUsd: 1, idempotencyKey: "c" });
+    const words = (await s.jobQueue.claim())!; await s.jobQueue.heartbeat(words.id, words.claimToken, { checkpoint: { videoModel: { provider: "fal", id: "kling/v4.5-preview/text-to-video" } } });
+    await s.jobQueue.complete(words.id, words.claimToken, { assetId: "clip" } as never);
+    expect((await ask("improve_take", { ...call, jobId: words.id, idempotencyKey: "d" })).estimate.lines[0]).toMatchObject({ model: "kling/v4.5-preview/image-to-video" });
+    expect((await jobs()).at(-1)!.payload).toMatchObject({ provider: "fal", modelId: "kling/v4.5-preview/image-to-video", fixKind: "motion" });
     s.db.close();
   });
 

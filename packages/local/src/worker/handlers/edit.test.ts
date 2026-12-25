@@ -335,11 +335,25 @@ describe("generative edits", () => {
     expect(inputs[0]).toMatchObject({ duration: 3, aspect_ratio: "16:9", generate_audio: false });
     expect(String(inputs[0]!.prompt)).toMatch(/^Continue from this exact frame: she slows and stops\./);
     expect((await s.jobQueue.get(jobId))!.payload).toMatchObject({ modelId: "kwaivgi/kling-v3-omni-video", fixKind: "motion" });
+    // Paid for as the three seconds the model was asked for, at $0.168 each, not as the 0.7 they replace.
+    expect((await s.usage.list("local", { jobId })).items[0]!.estimateMicroUsd).toBe(504_000);
     const out = await file(result.assetId);
     expect([out.asset.width, out.asset.height]).toEqual([128, 72]);
     expect(out.asset.durationSec).toBeCloseTo(2, 1);
     // Before and after the marked seconds every frame is the original's.
     expect(likeness(seed, out.path, 0.4, "128:72:0:0")).toBeGreaterThan(30);
     expect(likeness(seed, out.path, 1.8, "128:72:0:0")).toBeGreaterThan(30);
+  }, 60_000);
+
+  it("seconds of a take its model cannot make again are refused before a job is there, with what to do instead", async () => {
+    const { s, clip } = await setup();
+    await clip("ast_still");
+    const ask = (onModel: Parameters<typeof enqueueEditJob>[0]["onModel"]) => enqueueEditJob({
+      ownerId: "local", body: { op: "fix", fixKind: "motion", assetId: "ast_still", prompt: "she slows and stops", startMs: 800, endMs: 1500, take: TAKE }, groupId: "edits", onModel,
+      queue: s.jobQueue, repository: s.repository, settings: s.settings, secrets: s.secrets, hash: nodeSha256,
+    });
+    await expect(ask({ provider: "fal", id: "alibaba/wan-3.0/reference-to-video" })).rejects.toMatchObject({ message: expect.stringContaining("cannot start from a frame"), hint: "Use Reshoot to make the whole clip again." });
+    await expect(ask(null)).rejects.toThrow("The model this clip was made on is not known");
+    expect((await s.jobQueue.list({ ownerId: "local", kind: ["edit"] })).items).toHaveLength(0);
   }, 60_000);
 });

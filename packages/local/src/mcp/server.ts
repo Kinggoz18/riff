@@ -5,7 +5,7 @@ import {
 import { enqueueCutoutJob } from "../jobs/cutout-api.js";
 import { enqueueEditJob, readEditChoices, type EditSheetChoices } from "../jobs/edit-api.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
-import { enqueueImproveTake, takeMadeOn } from "../jobs/improve-api.js";
+import { enqueueImproveTake } from "../jobs/improve-api.js";
 import { enqueueRecastJob, type EnqueueRecastBody } from "../jobs/recast-api.js";
 import { clipTakes } from "../jobs/film-steps.js";
 import { recastSourceLimits } from "../jobs/recast-length.js";
@@ -445,11 +445,13 @@ function spendingTools(deps: McpDeps): Tool[] {
           const end = typeof args.endSec === "number" ? args.endSec : null;
           const spanSec = clip ? (start !== null && end !== null ? Math.max(0, end - start) : row.durationSec ?? 4) : 0;
           const free = clip && (kind === "cut" || kind === "hold");
-          // Seconds made again run on the model the take itself was made on, so that is the one priced.
-          const madeOn = clip && kind === "motion" ? await takeMadeOn(deps.queue, job) : null;
           // A cut or a hold is made on this computer or server with no model: it is free.
           const quote: Quote = free ? { oneTake: 0 as MicroUsd, upTo: 0 as MicroUsd, lines: [{ label: "Edit", model: "riff-local", microUsd: 0 as MicroUsd }] }
-            : await priced(deps, clip ? { kind: "edit", op: "fix", durationSec: editUnits({ op: "fix", seconds: null, durationSec: spanSec }), modelOverride: madeOn } : { kind: "image-edit", durationSec: 0, ...(str(args.resolution) ? { resolution: str(args.resolution) } : {}) });
+            : await priced(deps, clip ? {
+              kind: "edit", op: "fix",
+              // Seconds made again run on the model the take itself was made on, so that is the one priced, or the one that says it cannot.
+              ...(kind === "motion" ? { jobId: job!.id, remake: end !== null && end < (row.durationSec ?? 0) - 0.05 ? "inside" as const : "to-end" as const, durationSec: spanSec } : { durationSec: editUnits({ op: "fix", seconds: null, durationSec: spanSec }) }),
+            } : { kind: "image-edit", durationSec: 0, ...(str(args.resolution) ? { resolution: str(args.resolution) } : {}) });
           const spend = deps.spend!;
           return {
             quote, large: clip && !free,

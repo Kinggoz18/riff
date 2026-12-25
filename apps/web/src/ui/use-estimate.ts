@@ -62,6 +62,8 @@ export type EstimateQuery = {
   hdMode?: "rerender" | "upscale-draft";
   /** Generative edit: which one. */
   op?: string;
+  /** Seconds of a take (`jobId`) made again: whether they stop before its end or run to it. Priced on the model that made it. */
+  remake?: "inside" | "to-end";
   /** A blocked shot: the layout clip's length and cuts. The quote follows the model the layout route picks. */
   layout?: { durationSec: number; cuts: number[] };
   /** Planner drafts: the lengths of the shots that get extra takes when Settings asks for more than one. */
@@ -113,6 +115,7 @@ export function estimateParams(query: EstimateQuery): string {
   if (query.looks) params.set("looks", String(query.looks));
   if (query.pictureCheck) params.set("pictureCheck", "1");
   if (query.op) params.set("op", query.op);
+  if (query.remake) params.set("remake", query.remake);
   if (query.layout) params.set("layout", JSON.stringify(query.layout));
   if (query.takeShotsSec?.length) params.set("takeShotsSec", query.takeShotsSec.join(","));
   return params.toString();
