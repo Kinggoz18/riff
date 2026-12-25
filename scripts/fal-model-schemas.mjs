@@ -16,6 +16,14 @@ const ids = given.length ? given : [...new Set(rows.filter((r) => r.provider ===
 let snapshot = {};
 try { snapshot = JSON.parse(readFileSync(out, "utf8")); } catch { /* first run */ }
 
+/** What a model says of the cost it reports back is no part of a request, and Riff never reads it: the notes are left out. */
+function withoutUsageNotes(body) {
+  for (const [name, schema] of Object.entries(body.components?.schemas ?? {})) {
+    if (/Usage$/.test(name)) for (const field of Object.values(schema.properties ?? {})) delete field.description;
+  }
+  return body;
+}
+
 let read = 0;
 for (const id of ids) {
   let res = null;
@@ -25,7 +33,7 @@ for (const id of ids) {
   }
   if (res?.ok) {
     const body = await res.json().catch(() => null);
-    if (body && typeof body === "object") { snapshot[id] = body; read += 1; console.log(`ok ${id}`); continue; }
+    if (body && typeof body === "object") { snapshot[id] = withoutUsageNotes(body); read += 1; console.log(`ok ${id}`); continue; }
   }
   if (res?.status === 404) { delete snapshot[id]; console.log(`gone ${id}`); continue; }
   console.log(`-- ${id} (${res ? res.status : "no answer"}; kept the earlier copy)`);
