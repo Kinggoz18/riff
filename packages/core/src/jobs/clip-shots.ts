@@ -1,6 +1,6 @@
 import { covered, quotedIn } from "../harness/dialogue.js";
 import { playbookFor } from "../harness/profiles/index.js";
-import { clipShots, onWholeSeconds, shotsAsTold, type ClipShot } from "../harness/shot-list.js";
+import { clipShots, grown, onWholeSeconds, shotsAsTold, type ClipShot } from "../harness/shot-list.js";
 import type { Json } from "../json.js";
 import { clockedTo } from "../planner/angles.js";
 import { fitAngles } from "../planner/fit.js";
@@ -21,7 +21,7 @@ export function withShotsAsTold(given: Json, opts: { schema: OpenApiSchema | nul
   const ends = ["end_image_url", "end_image", "tail_image_url", "last_frame_image"].some((key) => Boolean(input[key]));
   if (field && !ends) {
     const seconds = Number(input.duration) || listed.shots.reduce((sum, shot) => sum + shot.sec, 0);
-    const shots = shotRows(listed, seconds, { most: book.clipShotsMax, words: book.shotWordsMax });
+    const shots = shotRows(listed, seconds, { most: book.clipShotsMax, words: book.shotWordsMax, nameGrows: book.nameGrows });
     // One provider asks for the seconds in words and the list itself, the other for all of it as text beside a prompt.
     const row = (shot: ClipShot) => ({ prompt: shot.text, duration: shot.sec });
     const { prompt: _whole, ...rest } = input;
@@ -62,12 +62,14 @@ function cutShort(text: string, size: number): string {
  * The shots for a field: no more of them than it takes, each a whole second or longer, adding up to the clip. A shot there is
  * told by its own words alone, so it is also told what holds for all of them, as far as its room goes.
  */
-function shotRows({ shots, after }: { shots: ClipShot[]; after: string }, seconds: number, limits: { most: number | null; words: number | null }): ClipShot[] {
+function shotRows({ shots, after }: { shots: ClipShot[]; after: string }, seconds: number, limits: { most: number | null; words: number | null; nameGrows: number }): ClipShot[] {
   const total = Math.max(1, Math.round(seconds)), rows = shots.map((shot) => ({ sec: shot.sec, told: [shot.text] }));
+  // A shot's own room, with what its names will grow by kept free.
+  const room = (told: readonly string[]) => (limits.words ? limits.words - grown(told.join(" "), limits.nameGrows) : null);
   // Too many for the model or for the time: two that follow each other are told as one. Two that both speak at length have no room
   // for each other, so it is the two shortest of those that fit.
   while (rows.length > Math.min(limits.most ?? Number.POSITIVE_INFINITY, total)) {
-    const pairs = rows.slice(1).map((row, i) => ({ at: i, sec: row.sec + rows[i]!.sec, told: [...rows[i]!.told, ...row.told] })).map((pair) => ({ ...pair, over: over(pair.told, limits.words) }));
+    const pairs = rows.slice(1).map((row, i) => ({ at: i, sec: row.sec + rows[i]!.sec, told: [...rows[i]!.told, ...row.told] })).map((pair) => ({ ...pair, over: over(pair.told, room(pair.told)) }));
     const { at, sec, told } = pairs.reduce((best, pair) => (pair.over < best.over || (pair.over === best.over && pair.sec < best.sec) ? pair : best));
     rows.splice(at, 2, { sec, told });
   }
@@ -77,10 +79,10 @@ function shotRows({ shots, after }: { shots: ClipShot[]; after: string }, second
   const shared = after.split(/\n+/).flatMap(sentences).filter(Boolean).map((line, i) => ({ line, i })).sort((a, b) => rank(a.line) - rank(b.line) || a.i - b.i);
   return rows.map((row, i) => {
     const sec = ends[i]! - from; from = ends[i]!;
-    const words = limits.words, told = words ? fitAngles(row.told, words - THEN.length * (row.told.length - 1)).join(THEN) : row.told.join(THEN);
+    const words = room(row.told), told = words ? fitAngles(row.told, words - THEN.length * (row.told.length - 1)).join(THEN) : row.told.join(THEN);
     let text = words ? cutShort(told, words) : told;
     // What somebody says is said once: a line that stands after the list is nobody's in particular, and goes with the last of them.
-    for (const { line } of shared) if ((!quotedIn(line).length || i === rows.length - 1) && (!limits.words || text.length + 1 + line.length <= limits.words)) text = `${text} ${line}`;
+    for (const { line } of shared) if ((!quotedIn(line).length || i === rows.length - 1) && (!limits.words || text.length + 1 + line.length + grown(`${text} ${line}`, limits.nameGrows) <= limits.words)) text = `${text} ${line}`;
     return { sec, text };
   });
 }

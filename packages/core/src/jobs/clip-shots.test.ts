@@ -20,6 +20,16 @@ describe("a clip's shots in a field of their own", () => {
     expect(shots[1]!.prompt).toBe("Close-up: her thumb clicks it on. Scene: a cluttered bedroom. @Element1: short black beard, navy shirt. Scene lighting: one lamp. Filmed by hand. People in frame are limited to @Element1. @Element1: identity of this character, keep face and features.");
     for (const shot of shots) expect(shot.prompt.length).toBeLessThanOrEqual(512);
   });
+  it("leave room for what the names in them grow by before the maker counts", () => {
+    const asCounted = (text: string) => text.replace(/@(Element|Image|Video)(\d+)/g, (_all, kind: string, n: string) => `<<<${kind.toLowerCase()}_${n}>>>`).length;
+    const after = "\nSetting: a ruined red wasteland under a dark sky, broken rock floating in the haze. Mood: tense and loud. Lighting: low sun through dust, long shadows. Look: hand-drawn anime with bold line work and flat colour.\n@Element1: a grown man with short blond hair and a white cloak with red flames. @Element2: a wiry young man in a red vest and a straw hat.";
+    for (const id of [O3, "fal-ai/kling-video/o3/pro/reference-to-video"]) for (let extra = 0; extra < 60; extra += 1) for (const long of [1, 6]) {
+      const first = `Wide shot, tracking left: ${"@Element1 swings at @Element2 and @Element2 ducks. ".repeat(long * 2)}${"a".repeat(extra)}`;
+      const shots = sent(id, { prompt: `${HEAD}[0-3s] ${first} [3-6s] Close-up: @Element2 grins at @Element1.${after}` }).multi_prompt as Array<{ prompt: string }>;
+      for (const shot of shots) expect(asCounted(shot.prompt), `${id} ${extra} ${long}`).toBeLessThanOrEqual(512);
+      expect(shots[0]!.prompt).toContain("@Element1 swings at @Element2");
+    }
+  });
   it("go as text beside the prompt where the schema asks for both", () => {
     const input = sent(OMNI, { duration: 6 });
     expect(input.prompt).toBe(LIST);

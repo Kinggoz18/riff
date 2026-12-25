@@ -1,3 +1,4 @@
+import { grown, KLING_NAME_GROWS } from "../harness/shot-list.js";
 import { resolveVideoModel } from "./video-route.js";
 import { invalidInput } from "../errors.js";
 import type { Json } from "../json.js";
@@ -627,13 +628,15 @@ function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[
 /**
  * The prompt with its legend, within the model's limit. Every step before this one sized its additions by an estimate of
  * what follows; only here is the whole prompt known. So when it is too long, the lines Riff added (`droppable`, most
- * important first) go from the end until it fits. Only words that are too long on their own are refused.
+ * important first) go from the end until it fits. Only words that are too long on their own are refused. `nameGrows` is what
+ * each name gains on its way to the model: Riff's lines make room for that too, and nothing is refused for it.
  */
-export function withReferenceLegend(prompt: string, legend: string, cap: number, droppable: readonly string[] = []): string {
+export function withReferenceLegend(prompt: string, legend: string, cap: number, droppable: readonly string[] = [], nameGrows = 0): string {
   const join = (words: string) => (!legend || words.endsWith(legend) ? words : `${words}\n\n${legend}`);
   let words = prompt;
   const lines = droppable.map((line) => line.trim()).filter(Boolean);
-  while (join(words).length > cap && lines.length) {
+  const counted = (text: string) => text.length + grown(text, nameGrows);
+  while (counted(join(words)) > cap && lines.length) {
     const line = lines.pop()!;
     if (words.includes(line)) words = words.replace(line, "").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n").trim();
   }
@@ -647,5 +650,5 @@ export function bindReferencePrompt(input: Record<string, Json>, schema: OpenApi
   if (!("prompt" in input)) throw invalidInput("This model cannot describe reference roles.", "Pick a model with a prompt in Settings.");
   const max = declaredMaxLength(inputProps(schema).prompt as JsonSchema | undefined) ?? undefined;
   // The model's own limit when it lists one; Riff's only when it does not.
-  input.prompt = withReferenceLegend(String(input.prompt), legend ?? referenceLegend(schema, orderReferenceSlots(slots)), max ?? cap, droppable);
+  input.prompt = withReferenceLegend(String(input.prompt), legend ?? referenceLegend(schema, orderReferenceSlots(slots)), max ?? cap, droppable, "multi_prompt" in inputProps(schema) ? KLING_NAME_GROWS : 0);
 }

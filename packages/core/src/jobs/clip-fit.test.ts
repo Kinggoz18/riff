@@ -100,3 +100,10 @@ describe("a clip is never refused for lines Riff added", () => {
     expect(input.prompt).toContain(directionLine(sent, "Motion")!);
   });
 });
+
+it("Riff's own lines make room for what the names grow by on the way to the model, and nothing is refused for it", () => {
+  const words = "@Element1 runs at @Element2.", line = "Filmed by hand.", whole = `${words} ${line}`;
+  expect(withReferenceLegend(whole, "", whole.length, [line])).toBe(whole);
+  expect(withReferenceLegend(whole, "", whole.length, [line], 6)).toBe(words);
+  expect(withReferenceLegend(words, "", words.length, [], 6)).toBe(words);
+});

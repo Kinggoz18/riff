@@ -13,6 +13,11 @@ export const SHOT_CLOCK = /\[(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)s\]/g;
 /** One shot of a clip: how many seconds it is given, and its words. */
 export type ClipShot = { sec: number; text: string };
 
+/** How many characters `@Element1` or `@Image1` gains where Fal hands a request on to Kling 3.0, which reads `<<<element_1>>>`. */
+export const KLING_NAME_GROWS = 6;
+/** How many more characters a text is counted as than Riff wrote, where each name in it grows by so many. */
+export const grown = (text: string, by: number): number => (by ? (text.match(/@(?:Element|Image|Video)\d+/g)?.length ?? 0) * by : 0);
+
 const tenth = (n: number) => Math.round(n * 10) / 10;
 
 /** Where each shot ends, moved to whole seconds, with a second at least for each. Left alone where the clip has no room for that. */

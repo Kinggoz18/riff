@@ -1,3 +1,4 @@
+import { KLING_NAME_GROWS } from "../shot-list.js";
 import type { StandIn } from "../../blocking/pose.js";
 /**
  * One profile per model family: data about how that family wants to be spoken to.
@@ -57,6 +58,11 @@ export interface ModelPlaybook {
   shotWholeSec: boolean;
   /** How many characters each shot may have where the shots go in a field, for a schema that does not say. */
   shotWordsMax: number | null;
+  /**
+   * How many characters longer each `@Element1`, `@Image1` or `@Video1` is where its limit is counted. Fal turns them into the
+   * maker's own form, `<<<element_1>>>`, before the maker counts, so a shot filled to its limit was refused for its names.
+   */
+  nameGrows: number;
   /** Its maker asks for a chase or a fight as short clips cut together, whatever else one clip can hold. */
   fastApart: boolean;
   /** What keeps a clip to one view, for a model that is known to cut one by itself. Null for every other. */
@@ -102,6 +108,7 @@ export function playbookOf(profile: ModelProfile): ModelPlaybook {
     shotLeastSec: null,
     shotWholeSec: false,
     shotWordsMax: null,
+    nameGrows: 0,
     fastApart: false,
     oneTake: null,
     bigMoves: false,
@@ -207,7 +214,7 @@ const kling3: ModelProfile = {
   ...kling, id: "kling-3", version: 1,
   rules: [...kling.rules, "Several shots go in a field of their own (multi_prompt), each with its words and its whole seconds."],
   sources: ["https://kling.ai/document-api/api/video/3-0-omni/video-omni", "https://fal.ai/models/fal-ai/kling-video/o3/standard/reference-to-video"],
-  playbook: { ...kling.playbook, clipShotsMax: 6, clipSecondsMax: 15, shotList: "field", shotLeastSec: 1, shotWholeSec: true, shotWordsMax: 512 },
+  playbook: { ...kling.playbook, clipShotsMax: 6, clipSecondsMax: 15, shotList: "field", shotLeastSec: 1, shotWholeSec: true, shotWordsMax: 512, nameGrows: KLING_NAME_GROWS },
 };
 /**
  * Kling 4.0 reads the shots of a clip from its prompt, each with its time, and has no field for them. Its maker's guide says that
