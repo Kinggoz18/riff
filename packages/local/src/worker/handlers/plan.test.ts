@@ -1111,6 +1111,17 @@ JUNO: Leave it alone.`;
         // The first call cost $0.001 and the second $0.002.
         expect(result.costMicroUsd).toBe(3000);
       });
+      it("the people a plan made up are held to like the person's own: none joins, and none is dropped", async () => {
+        const invented = async (s: ReturnType<typeof openLocal>) => {
+          const id = await film(s), p = (await s.repository.getProject(id))!;
+          await s.repository.saveProject({ ...p, world: { ...p.world, memory: { ...p.world.memory!, cast: p.world.memory!.cast.map((item) => ({ ...item, by: "plan" as const })) } } });
+          return id;
+        };
+        const answers = [`${better} Ivo watches.`, better.replace("turns to Rosa frame-right", "turns away")];
+        const { result, prompts } = await improve(`${WORDS}${KEPT}`, { planner: true, shot }, invented, (n) => JSON.stringify({ prompt: answers[n - 1] }));
+        expect(prompts[1]).toContain("- Ivo is not in this shot.");
+        expect(result.improve).toEqual({ prompt: `${WORDS}${KEPT}`, changed: false, line: "Improve didn't finish. Your prompt is unchanged." });
+      });
       it("a second answer that is no better leaves the shot as it is, and says so", async () => {
         const { result, prompts } = await improve(`${WORDS}${KEPT}`, { planner: true, shot }, film, () => JSON.stringify({ prompt: `${better} Ivo watches.` }));
         expect(prompts).toHaveLength(2);

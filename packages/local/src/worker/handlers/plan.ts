@@ -468,8 +468,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     };
     // A plan from a different brief is a different plan: it does not inherit the place the last plan settled on or the people
     // it invented. What the person set or attached (a chosen scene, their cast, their avatars) stays, as does everything in
-    // a re-plan of the same brief, a variant or a continuation.
-    const asPlanned = (film: Project): Project => withSeen(withoutLastPlan(payload.newIdea ? withNewIdea(film, payload.newIdea) : film, payload));
+    // a re-plan of the same brief, a variant or a continuation. A shot's words to improve or to lay out are no brief at all.
+    const asPlanned = (film: Project): Project => (payload.mode ? film : withSeen(withoutLastPlan(payload.newIdea ? withNewIdea(film, payload.newIdea) : film, payload)));
     const project = asPlanned(loaded);
     /**
      * Keeps with someone what a look at their picture found. The look is paid for, so it is saved at once, on the film as it is
