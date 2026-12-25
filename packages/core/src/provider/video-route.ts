@@ -198,7 +198,8 @@ export function assertVideoModel(model: CatalogModel, pick: RolePick, need: Vide
 export async function resolveVideoModel(opts: { client: ProviderClient; pick: RolePick; model: CatalogModel; need: VideoNeed; rejectedIds?: readonly string[]; fitLength?: boolean; offered?: readonly RolePick[] | null }) {
   const need: VideoNeed = opts.fitLength ? { ...opts.need, durationSec: undefined } : opts.need;
   const lengthOn = (model: CatalogModel) => (opts.fitLength && opts.need.durationSec !== undefined ? fitDurationToModel(opts.need.durationSec, model.caps.output) : opts.need.durationSec);
-  const faces = need.visual.hasPhotorealFace || (!need.visual.drawnCast && need.visual.identity.some(slot => slot.role === "identity")) || Boolean(opts.rejectedIds?.length);
+  // A refusal is taken for a real face only where there can be one: in a drawn film it left nothing but the models that take them.
+  const faces = need.visual.hasPhotorealFace || (!need.visual.drawnCast && (need.visual.identity.some(slot => slot.role === "identity") || Boolean(opts.rejectedIds?.length)));
   const rejected = new Set((opts.rejectedIds ?? []).map(modelIdKey));
   // One model split over endpoints by task is one choice: the endpoint that takes these inputs is used, and nothing has moved.
   const twin = need.visual.identity.length || need.visual.guideUrl || need.visual.sourceUrl ? null : endpointForInputs(opts.pick.id, need.visual);
@@ -210,8 +211,7 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   const currentFaces = realFacesOf(opts.pick.provider, opts.pick.id).value;
   const currentProblem = videoModelProblem(opts.model, need);
   const kept = { pick: opts.pick, model: opts.model, note: null as string | null, reason: null as string | null, durationSec: lengthOn(opts.model) };
-  if (!rejected.has(opts.pick.id) && currentFaces !== "no" && !currentProblem) return kept;
-  if (!faces && !currentProblem) return kept;
+  if (!rejected.has(opts.pick.id) && (currentFaces !== "no" || !faces) && !currentProblem) return kept;
   const candidates: Array<{ pick: RolePick; model: CatalogModel; rank: number[] }> = [];
   const problems: string[] = [];
   const pins: RolePick[] = [opts.pick, ...(opts.offered ?? providerPresets().filter(pin => pin.role === "videoPreview" || pin.role === "videoFinal")).filter(pin => pin.provider === opts.pick.provider)];
@@ -251,7 +251,7 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   if (hit.pick.id === opts.pick.id) return { ...kept, pick: hit.pick, model: hit.model };
   // Why the selected model was left, in the words of what it cannot do, so the move is never just "cannot take these inputs".
   const from = shortModelName(opts.pick.id);
-  const reason = faces && currentFaces === "no" ? `${from} can't take real faces` : currentProblem ? `${from} ${currentProblem}` : rejected.has(opts.pick.id) ? `${from} refused these faces` : `${from} cannot take these inputs`;
+  const reason = faces && currentFaces === "no" ? `${from} can't take real faces` : currentProblem ? `${from} ${currentProblem}` : rejected.has(opts.pick.id) ? `${from} refused ${faces ? "these faces" : "this shot"}` : `${from} cannot take these inputs`;
   const note = faces && currentFaces === "no" ? faceSwapMessage(opts.pick.id, hit.pick.id) : `${reason}; using ${shortModelName(hit.pick.id)}`;
   return { pick: hit.pick, model: hit.model, note, reason, durationSec: lengthOn(hit.model) };
 }

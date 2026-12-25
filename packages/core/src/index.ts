@@ -84,6 +84,7 @@ export {
   sanitizeProviderText,
   isLikenessReject,
   isSafetyRefusal,
+  SAFETY_REFUSED,
   likenessRejectedError,
   namesProvider,
   outputGoneError,

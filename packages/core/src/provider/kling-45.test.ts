@@ -144,6 +144,17 @@ describe("a cast on a model that takes no pictures of people", () => {
     expect(out.pick.id).not.toBe(REPLICATE);
     expect(out.reason).toBe("Kling 4.5 takes no reference pictures");
   });
+  it("a refusal says nothing of real faces in a drawn film, and leaves out the model that refused and no other", async () => {
+    const client = createFakeProvider({ kind: "replicate" }), seedance = "bytedance/seedance-2.0", start = { startUrl: "https://x/start.png" };
+    const route = async (id: string, visual: Partial<VideoNeed["visual"]>, rejectedIds: string[]) => resolveVideoModel({ client, pick: { provider: "replicate", id, version: null }, model: await client.getModel(id), need: need({ ...start, ...visual }), rejectedIds });
+    // Seedance takes no real faces. Another model's refusal of a drawn shot is no reason to leave it.
+    expect(await route(seedance, { drawnCast: true }, [REPLICATE])).toMatchObject({ pick: { id: seedance }, reason: null });
+    expect((await route(seedance, {}, [REPLICATE])).pick.id).not.toBe(seedance);
+    const moved = await route(REPLICATE, { drawnCast: true }, [REPLICATE]);
+    expect(moved.pick.id).not.toBe(REPLICATE);
+    expect(moved.reason).toBe("Kling 4.5 refused this shot");
+    expect((await route(REPLICATE, {}, [REPLICATE])).reason).toBe("Kling 4.5 refused these faces");
+  });
   it("a model that takes pictures of people keeps getting them beside the start frame", async () => {
     const client = createFakeProvider({ kind: "replicate" });
     const omni = await client.getModel("kwaivgi/kling-v3-omni-video");

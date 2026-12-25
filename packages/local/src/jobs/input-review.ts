@@ -55,7 +55,7 @@ export async function reviewVideoInputs(opts: {
   const pick = resolveRole(opts.roles, role);
   // A drawn film's cast pictures and start pictures are drawn in its style, so they are not looked at for real faces.
   const drawnCast = !styleProfile(input.stylePresetId).realFaces;
-  let faces = input.hasPhotorealFace === true || hasPhotorealFace(input.references ?? [], input.stylePresetId) || Boolean(input.rejectedFaceModels?.length);
+  let faces = input.hasPhotorealFace === true || hasPhotorealFace(input.references ?? [], input.stylePresetId) || (!drawnCast && Boolean(input.rejectedFaceModels?.length));
   if (!faces && !drawnCast && opts.inspectMedia !== false) {
     const tmp = await mkdtemp(join(tmpdir(), "riff-input-review-"));
     try {

@@ -6,7 +6,7 @@ import { CARRY_FIX, carryingPick, carryProblem, modelFromFrame, UNKNOWN_TAKE } f
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { takeMadeOn } from "../jobs/improve-api.js";
 import { reviewVideoInputs, type VideoInputReview } from "../jobs/input-review.js";
-import { refusedFaceModels, routedRuns } from "../jobs/plan-api.js";
+import { leftOutFor, routedRuns, shotRefusals } from "../jobs/plan-api.js";
 import { castBehindPicture, projectReviewInputs } from "../jobs/project-inputs.js";
 import { recastResolution, recastSourceLimits } from "../jobs/recast-length.js";
 import { planAutoRoute } from "../jobs/route-auto.js";
@@ -171,7 +171,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     const drafts = query.kind === "video", together = query.madeWith ?? query.shotIds;
     const firstShot = drafts ? await env.repository.getShot(query.shotIds[0]!) : null;
     const runs = firstShot ? await routedRuns(env.repository, firstShot.projectId, env.dataDir) : [];
-    const refusals = drafts ? await refusedFaceModels(env.queue, env.ownerId) : null;
+    const refusals = drafts ? await shotRefusals(env.queue, env.ownerId) : null;
     const routing = firstShot ? await refreshShotRoutes({ sending: true, settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId, projectId: firstShot.projectId, only: together, runs }) : null;
     const elsewhere = routing && !ownPick ? await routesTogether({ settings: env.settings, secrets: env.secrets, repository: env.repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId: env.ownerId }, { routing, only: together, asItIs: query.asItIs, refused: refusals }) : null;
     const refused = (routing ? routeRefusal(routing, query.shotIds) : null) ?? query.shotIds.map((id) => elsewhere?.get(id)?.problem).find(Boolean) ?? null;
@@ -194,6 +194,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
       const routed = route?.model ? parseRolePick(route.model) : hdModel ? parseRolePick(hdModel) : null;
       const durationSec = route?.madeSec || shot.durationSec;
       // A layout clip is billed for its cuts too, the whole of a run's where several shots are one clip.
+      const leftOut = refusals ? leftOutFor(refusals, shot, project.world) : [];
       const layout = !drafts || !isBlockedShot(shot) ? undefined : runs.find((run) => run.shotIds[0] === id) ?? shot.spec!.scene!;
       const quote = await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
@@ -202,7 +203,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
         // The route has already settled what this shot is made on. Asked again without its frames, a model that takes no pictures
         // of people was passed over for its cast, and the shot was priced on another model than the one it was made on.
         ...(routed && !isBlockedShot(shot) ? { framesShowCast: true } : {}), ...(route?.final?.model ? { finalModel: route.final.model } : {}),
-        ...(layout ? { layout: { durationSec: layout.durationSec, cuts: [...(layout.cuts ?? [])] } } : {}), ...(refusals?.has(id) ? { rejectedFaceModels: refusals.get(id) } : {}) });
+        ...(layout ? { layout: { durationSec: layout.durationSec, cuts: [...(layout.cuts ?? [])] } } : {}), ...(leftOut.length ? { rejectedFaceModels: leftOut } : {}) });
       quotes.push(quote);
       shotSec[id] = quote.review?.durationSec ?? durationSec;
     }

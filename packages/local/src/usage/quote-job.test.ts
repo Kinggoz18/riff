@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clipsQuote, emptyRecastPayload, ONLINE, picksForTier, type Shot } from "@riff/core";
+import { clipsQuote, emptyRecastPayload, ONLINE, picksForTier, SAFETY_REFUSED, type Shot } from "@riff/core";
 import { FAKE_LAYOUT_SCENE_JSON } from "../../../core/src/provider/fake/scenarios.js";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject, enqueueReshootShot } from "../jobs/plan-api.js";
@@ -134,6 +134,25 @@ describe("a price before a job runs", () => {
     expect(models(await quote(clips))).toEqual([id(OMNI)]);
     s.db.close();
   });
+
+  it("stays on the model the person chose after it refused the shot, as the reshoot does, however it refused", async () => {
+    const K45 = "replicate:kwaivgi/kling-v4.5-preview", own = { provider: "replicate" as const, id: "kwaivgi/kling-v4.5-preview" };
+    for (const chosen of ["film", "shot"] as const) for (const message of [SAFETY_REFUSED, "This model rejected a real-looking face."]) for (const routing of ["manual", "auto"] as const) {
+      const { s, quote } = setup(); await picture(s); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: O3 }); s.settings.set("routingMode", routing);
+      const { clips, shots } = await film(s, [{ ...start, ...(chosen === "shot" ? { spec: pick(K45) } : {}) }]), project = (await s.repository.getProject(shots[0]!.projectId))!;
+      if (chosen === "film") await s.repository.saveProject({ ...project, world: { ...project.world, models: { clips: own } } });
+      const again = () => enqueueReshootShot({ ownerId: "local", groupId: "again", shotId: shots[0]!.id, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, gates: s.gates, hash: nodeSha256 });
+      // It refuses twice, and is asked a third time.
+      for (let turn = 0; turn < 3; turn += 1) {
+        const made = await again(), what = `${chosen} ${routing} ${turn} ${message}`;
+        expect(made.payload.faceModel?.id ?? made.payload.model, what).toContain(own.id); expect(made.payload.rejectedFaceModels ?? [], what).toEqual([]);
+        expect(models(await quote(clips)), what).toEqual([id(K45)]);
+        const job = (await s.jobQueue.claim({ kinds: ["video"] }))!;
+        await s.jobQueue.fail(job.id, job.claimToken, { code: "likeness_rejected", message, hint: "" }, { retry: false });
+      }
+      s.db.close();
+    }
+  }, 60_000);
 
   it("is asked of a shot made from a layout with what its model charges for one", async () => {
     const { s, quote } = setup(), scene = (durationSec: number, cuts: number[]) => ({ blocking: "model", setting: "pier", scene: { ...JSON.parse(FAKE_LAYOUT_SCENE_JSON), durationSec, cuts } }) as never;

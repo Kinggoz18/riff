@@ -25,7 +25,7 @@ import type { SettingsStore } from "../settings/settings-store.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { AgentLog } from "../ledger/agent-log.js";
 import { enqueueVideoJob } from "./video-api.js";
-import { listPlannerProjects, refusedFaceModels, sentSpec, sequenceForShot, shotWithContext } from "./plan-api.js";
+import { leftOutFor, listPlannerProjects, shotRefusals, sentSpec, sequenceForShot, shotWithContext } from "./plan-api.js";
 
 async function allShots(repository: Repository, projectId: string): Promise<Shot[]> {
   const items: Shot[] = [];
@@ -133,7 +133,7 @@ export async function enqueueChainedShot(opts: {
   const live = matches.find((job) => job.status === "queued" || job.status === "running" || job.status === "succeeded");
   if (live) return live;
   const chainKey = chainIdempotencyKey(shot.id, opts.previousGenerationId, matches.length);
-  const refused = quality === "draft" ? (await refusedFaceModels(opts.queue, opts.ownerId)).get(shot.id) : undefined;
+  const refused = quality === "draft" ? leftOutFor(await shotRefusals(opts.queue, opts.ownerId), shot, project.world) : [];
   opts.log?.append({
     jobId: null,
     projectId: project.id,
@@ -174,7 +174,7 @@ export async function enqueueChainedShot(opts: {
         chainKey,
         // One look along a continue run: the draft keeps the model the run started on.
         ...(quality === "draft" && start?.startFrom === "previous" && source?.modelOverride ? { modelOverride: source.modelOverride } : {}),
-        ...(refused ? { rejectedFaceModels: refused } : {}),
+        ...(refused.length ? { rejectedFaceModels: refused } : {}),
         // Retakes are counted along the run: a shot carried on from a second take is on its own second one, so a run in which
         // every check fails ends, where each shot counting afresh made several times more clips with every shot it carries on.
         ...(quality === "draft" && source?.qaTake ? { qaTake: source.qaTake } : {}),

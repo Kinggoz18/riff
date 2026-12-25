@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
+import { SAFETY_REFUSED, modelIdKey, taskTwin, anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -483,7 +483,7 @@ async function enqueueShotAt(opts: ShotRunOpts, index: number, inherited?: impor
   const inputs = framedInputs(uses, start, sequence.stylePresetId);
   // A grouped run says each shot in order, with where it sits in the clip; the layout carries the cuts.
   const members = group ? group.shotIds.map((id) => shots.find((row) => row.id === id)!) : [];
-  const refused = (await refusedFaceModels(opts.queue, opts.ownerId)).get(shot.id);
+  const refused = leftOutFor(await shotRefusals(opts.queue, opts.ownerId), shot, project.world);
   const words = group
     ? members.map((m, i) => `Shot ${i + 1} (${(group.trims[i]!.inMs / 1000).toFixed(1)} to ${(group.trims[i]!.outMs / 1000).toFixed(1)} s): ${shotWithContext(m, sequence, project.world.format)}`).join(" ")
     : shotWithContext(arrivingOf(shot.spec?.subjects) === "all" ? { ...shot, prompt: withEmptyOpening(shot.prompt) } : shot, sequence, project.world.format);
@@ -514,7 +514,7 @@ async function enqueueShotAt(opts: ShotRunOpts, index: number, inherited?: impor
       projectId: project.id,
       shotId: shot.id,
       thenShotId: group ? null : next?.id ?? null,
-      ...(refused ? { rejectedFaceModels: refused } : {}),
+      ...(refused.length ? { rejectedFaceModels: refused } : {}),
     },
     sequence,
     queue: opts.queue,
@@ -838,18 +838,33 @@ export async function resetPlannerShots(opts: {
 }
 
 /**
- * The models that refused each shot of this person's (a known character, a real-looking face), by the shot's id. None of them is
- * asked for that shot again: it is made, and priced, on another model.
+ * The models that refused each shot of this person's, by the shot's id: `all` of them, and those that refused over `faces` (a
+ * known character, a real-looking face) and not over the request itself, which the same model may well take the next time.
  */
-export async function refusedFaceModels(queue: JobQueue, ownerId: string): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
+export type ShotRefusals = Map<string, { all: string[]; faces: string[] }>;
+export async function shotRefusals(queue: JobQueue, ownerId: string): Promise<ShotRefusals> {
+  const out: ShotRefusals = new Map();
   for (const job of (await queue.list({ ownerId, kind: ["video"], status: ["failed"] }, { limit: 50 })).items) {
     const payload = job.payload as { shotId?: string; model?: string; rejectedFaceModels?: string[] };
     if (!payload.shotId || job.error?.code !== "likeness_rejected") continue;
     const used = (job.checkpoint as { faceModel?: string } | null)?.faceModel ?? payload.model;
-    out.set(payload.shotId, [...new Set([...(out.get(payload.shotId) ?? []), ...(payload.rejectedFaceModels ?? []), ...(used ? [used] : [])])]);
+    const before = out.get(payload.shotId) ?? { all: [], faces: [] }, now = [...(payload.rejectedFaceModels ?? []), ...(used ? [used] : [])];
+    out.set(payload.shotId, { all: [...new Set([...before.all, ...now])], faces: job.error.message === SAFETY_REFUSED ? before.faces : [...new Set([...before.faces, ...(used ? [used] : [])])] });
   }
   return out;
+}
+
+/**
+ * The models left out when a shot is made or priced. With no model chosen for it, those that refused it before: it goes to
+ * another one. A model the person chose, for the shot or the film, is asked every time: leaving it out for an earlier refusal
+ * made every reshoot on another model, with nothing on the screen to say so.
+ */
+export function leftOutFor(refusals: ShotRefusals, shot: Pick<Shot, "id" | "spec">, world: Parameters<typeof shotClipModel>[1]): string[] {
+  const refused = refusals.get(shot.id), chosen = shotClipModel(shot, world);
+  if (!refused) return [];
+  if (!chosen) return refused.all;
+  const own = modelIdKey(chosen.id);
+  return refused.faces.filter((id) => modelIdKey(id) !== own && modelIdKey(id) !== taskTwin(own));
 }
 
 export async function enqueueReshootShot(opts: {
@@ -932,7 +947,7 @@ export async function enqueueReshootShot(opts: {
   // A blocked shot sends only its set picture, on a reshoot too.
   if (isBlockedShot(shot) && startImageAssetId && startImageAssetId !== sentStartPicture(shot)) startImageAssetId = null;
   const inputs = framedInputs(references, startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId);
-  const rejectedFaceModels = (await refusedFaceModels(opts.queue, opts.ownerId)).get(shot.id) ?? [];
+  const rejectedFaceModels = leftOutFor(await shotRefusals(opts.queue, opts.ownerId), shot, project.world);
   const note = typeof opts.note === "string" ? opts.note.trim() : "";
   const base = shotWithContext(arrivingOf(shot.spec?.subjects) === "all" ? { ...shot, prompt: withEmptyOpening(shot.prompt) } : shot, sequence, project.world.format);
   const prompt = [`${continuity}${note ? `${base}. ${note}` : base}`, ...(await framedLines(opts.repository, references, startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" ");

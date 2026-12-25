@@ -130,9 +130,12 @@ export function isLikenessReject(opts: { status?: number; body?: string; error?:
   return false;
 }
 
+/** What a refusal of the request itself says, whoever is in it. A refusal of a face or a known character says so instead. */
+export const SAFETY_REFUSED = "This model's safety check refused this request.";
+
 export function likenessRejectedError(detail?: string | null): RiffError {
   const likeness = detail && /likeness|real people|real person|real-looking face|copyright/i.test(detail) ? sanitizeProviderText(detail) : "";
-  const fallback = !likeness && isSafetyRefusal(detail) ? "This model's safety check refused this request." : "This model rejected a real-looking face.";
+  const fallback = !likeness && isSafetyRefusal(detail) ? SAFETY_REFUSED : "This model rejected a real-looking face.";
   return new RiffError("likeness_rejected", likeness || fallback, "Try a different model, or edit the inputs.");
 }
 
