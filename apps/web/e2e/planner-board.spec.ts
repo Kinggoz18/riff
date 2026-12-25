@@ -30,12 +30,12 @@ test("Planner can skip an empty brief and confirms before clearing authored shot
   expect(saved.ok()).toBe(true);
   await page.request.post("/api/planner", { data: { action: "set-plan-options", projectId: project.id, format: null, genre: null } });
   await page.goto("/planner");
-  // Edit brief opens the brief to change; nothing is removed.
-  await page.getByRole("button", { name: "Edit brief", exact: true }).click();
-  const editor = page.getByRole("dialog", { name: "Edit brief", exact: true });
+  // The brief opens beside the plan; opening and closing it removes nothing.
+  await page.locator(".plan-brief-bar").click();
+  const editor = page.getByRole("dialog", { name: "Brief", exact: true });
   await expect(editor.getByLabel("Brief or script", { exact: true })).toBeVisible();
   await snap(page, dir, info, "edit-brief");
-  await editor.getByRole("button", { name: "Done", exact: true }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   expect((await plannerState(page)).shots).toHaveLength(1);
   // A different brief on a planned project asks first; a new project carries the cast, look and sound.
   const short = "[plan] A kite drifts over the harbour.";
@@ -146,4 +146,63 @@ test("with Approve the film on, Watch plays the short free and nothing is made u
   await page.getByRole("button", { name: "Approve the film", exact: true }).click();
   await expect(page.locator("[data-film-approval]")).toContainText("Film approved");
   await expect(page.locator(".plan-dock-primary")).not.toHaveAttribute("title", "Watch the film and approve it first.");
+});
+
+test("the board shows how shots join, turns them to their end pictures, and nothing stands over the dock", async ({ page }, info) => {
+  await seedPlannerPictures(page, "joins"); type Row = { id: string; cut: string; startImageAssetId: string | null };
+  const shots = async () => (await plannerState(page)).shots as Row[];
+  const [first] = await shots();
+  expect((await page.request.post("/api/planner", { data: { action: "patch-shot", shotId: first!.id, patch: { endImageAssetId: first!.startImageAssetId } } })).ok()).toBe(true);
+  await page.goto("/planner?view=board"); await closeInspector(page);
+  const joins = page.locator(".plan-picture-join"); await expect(joins).toHaveCount((await shots()).length - 1);
+  const was = (await shots())[1]!;
+  await joins.first().click();
+  const ask = page.getByRole("dialog"); if (was.startImageAssetId) { await expect(ask).toContainText("stays in Assets"); await ask.getByRole("button", { name: /^(Carry on|Use a cut)$/ }).click(); }
+  await expect.poll(async () => (await shots())[1]!.cut).toBe(was.cut === "hard" ? "continue" : "hard");
+  await expect(joins.first()).toHaveAccessibleName(was.cut === "hard" ? /carries on from shot 1/ : /starts on a cut/);
+  // One shot turns over by itself; the switch turns the whole board and shows both.
+  const turn = page.getByRole("group", { name: "Shot 1's picture", exact: true }); await turn.getByRole("button", { name: "End", exact: true }).click(); await expect(turn.getByRole("button", { name: "End", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await snap(page, dir, info, "joins");
+  const frames = page.getByRole("group", { name: "Pictures on the board", exact: true }); await frames.getByRole("button", { name: "Start and end", exact: true }).click();
+  await expect(page.locator(".plan-picture-pair")).toHaveCount((await shots()).length); await expect(turn).toHaveCount(0); await snap(page, dir, info, "start-and-end");
+  // Wherever the board is scrolled to, nothing of it stands over the bar with Let it rip.
+  for (const mode of ["Start", "Start and end"]) {
+    await frames.getByRole("button", { name: mode, exact: true }).scrollIntoViewIfNeeded(); await frames.getByRole("button", { name: mode, exact: true }).click();
+    const covered = await page.evaluate(async () => {
+      const canvas = document.querySelector(".kit-canvas")!, dock = document.querySelector(".kit-dock-render")!, out: number[] = [];
+      for (let top = 0; top <= canvas.scrollHeight - canvas.clientHeight + 11; top += 11) {
+        canvas.scrollTop = top; await new Promise(requestAnimationFrame);
+        const box = dock.getBoundingClientRect();
+        for (let n = 1; n < 24; n++) for (const y of [2, box.height / 2, box.height - 2]) { const hit = document.elementFromPoint(box.left + box.width * n / 24, box.top + y); if (!hit || canvas.contains(hit)) out.push(top); }
+      }
+      canvas.scrollTop = 0; return out;
+    });
+    expect(covered, mode).toEqual([]);
+  }
+  expect(await page.evaluate(() => document.querySelector(".kit-canvas")!.scrollWidth - document.querySelector(".kit-canvas")!.clientWidth)).toBeLessThanOrEqual(0);
+});
+test("a price that arrives late moves nothing on the board", async ({ page }) => {
+  await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2);
+  let go = () => {}; const held = new Promise<void>(resolve => { go = resolve; });
+  await page.route("**/api/usage/estimate**", async route => { await held; await route.continue(); });
+  await page.reload(); const drafts = page.locator(".film-stat", { hasText: "Drafts" }); await expect(drafts).toBeVisible(); await expect(drafts).not.toContainText("$");
+  const top = async () => (await page.getByRole("button", { name: /^Shot 1:/ }).evaluate(card => card.getBoundingClientRect().top + document.querySelector(".kit-canvas")!.scrollTop));
+  const before = await top(); go(); await expect(drafts).toContainText("$", { timeout: 30_000 }); await expect(page.locator(".film-stat", { hasText: "Then HD" })).toContainText("$", { timeout: 30_000 });
+  expect(await top()).toBe(before);
+});
+test("the brief updates only the scene that changed, or starts again and leaves this plan as it is", async ({ page }, info) => {
+  await plannerSetup(page); await page.goto("/planner"); const script = "SCENE 1. A paper boat leaves the harbour at dawn. [plan]\nSCENE 2. The boat meets a storm on open water.";
+  await page.getByLabel("Brief or script", { exact: true }).fill(script); await rip(page); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(2);
+  const before = await plannerState(page); await page.goto("/planner?view=board");
+  const open = async () => { await page.locator(".plan-brief-bar").click(); return page.getByRole("dialog", { name: "Brief", exact: true }); };
+  let brief = await open(); const update = brief.getByRole("radio", { name: /^Update only what changed/ });
+  await expect(update).toBeDisabled(); await expect(update).toContainText("Change a scene above");
+  await brief.getByLabel("Brief or script", { exact: true }).fill(script.replace("a storm", "a calm")); await expect(update).toHaveAttribute("aria-checked", "true"); await expect(update).toContainText("Scene 2 is planned again. The other shot stays as it is.");
+  await snap(page, dir, info, "brief"); await brief.getByRole("button", { name: "Update scene 2", exact: true }).click(); await expect(brief).toHaveCount(0);
+  await expect.poll(async () => (await plannerState(page)).shots[1]?.prompt, { timeout: 60_000 }).toContain("a calm");
+  const updated = await plannerState(page); expect(updated.project.id).toBe(before.project.id); expect(updated.shots[0]).toMatchObject({ id: before.shots[0].id, prompt: before.shots[0].prompt });
+  await expect(page.locator(".plan-brief-bar")).toContainText("Edit or start again"); await expect(page.locator(".plan-dock-primary")).toBeEnabled({ timeout: 30_000 });
+  brief = await open(); await brief.getByRole("button", { name: "Start again", exact: true }).click(); await expect(brief).toHaveCount(0);
+  await expect.poll(async () => (await plannerState(page)).project.id, { timeout: 60_000 }).not.toBe(before.project.id);
+  const kept = await (await page.request.get(`/api/planner?project=${before.project.id}`)).json(); expect(kept.shots.map((shot: { id: string }) => shot.id)).toEqual(updated.shots.map((shot: { id: string }) => shot.id));
 });

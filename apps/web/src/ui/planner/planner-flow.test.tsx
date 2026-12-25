@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../dialog", () => ({
   Dialog: ({ children, label }: { children: ReactNode; label: string }) => <div role="dialog" aria-label={label}>{children}</div>,
-  Sheet: ({ children, title, label, footer }: { children: ReactNode; title: string; label?: string; footer?: ReactNode }) => <div role="dialog" aria-label={label ?? title}><h2>{title}</h2>{children}{footer}</div>,
+  Sheet: ({ children, title, label, footer, onClose }: { children: ReactNode; title: string; label?: string; footer?: ReactNode; onClose: () => void }) => <div role="dialog" aria-label={label ?? title}><h2>{title}</h2><button aria-label="Close" onClick={onClose} />{children}{footer}</div>,
   ConfirmDialog: ({ children, title, action, onConfirm, onCancel }: { children: ReactNode; title: string; action: string; onConfirm: () => void; onCancel: () => void }) => <div role="dialog" aria-label={title}>{children}<button onClick={onCancel}>Cancel</button><button onClick={onConfirm}>{action}</button></div>,
 }));
 type MockItem = { label: string; onSelect?: () => void; disabled?: string | false | null } | false | null | undefined;
@@ -112,13 +112,13 @@ it("freezes the exact planning choice and project through replacement confirmati
 });
 
 it("after a re-plan is confirmed and starts, the dock stops saying a re-plan is needed, with no reload", async () => {
-  conflict = true; await mount(); await named("Plan tools"); await click("Plan again");
+  conflict = true; await mount(); await planOptions(); await select("planning-output", "story"); await click("Done");
   expect(text(view.root)).toContain("Re-plan needed");
   await rip(); expect(posts).toHaveLength(1);
   // The plan was refused until the person agrees to replace it; the second button is the one that starts it.
   expect(text(view.root)).toContain("Re-plan needed");
   const dialog = view.root.findByProps({ role: "dialog" }); await click("Let it rip", dialog);
-  expect(posts[1]!.body).toMatchObject({ action: "plan", replace: true });
+  expect(posts[1]!.body).toMatchObject({ action: "story-help", replace: true });
   expect(text(view.root)).not.toContain("Re-plan needed");
 });
 
@@ -138,8 +138,8 @@ it("another idea shows its plan being written, and a plan that fails gives the f
     data.jobs = [newPlan("running"), ...data.jobs] as never;
     return Response.json(newPlan("queued"));
   });
-  await mount(); await click("Edit brief"); await act(async () => { view.root.findByProps({ id: "edit-script" }).props.onChange({ target: { value: NEW } }); }); await click("Done");
-  await click("Plan again"); await rip();
+  await mount(); await press(view.root.findByProps({ className: "plan-brief-bar" })); await act(async () => { view.root.findByProps({ id: "edit-script" }).props.onChange({ target: { value: NEW } }); }); await named("Close");
+  await planOptions(); await select("plan-genre", "drama"); await click("Done"); await rip();
   expect(text(view.root)).toContain("Replacing removes all 2 shots once the new plan is ready.");
   await click("Replace this plan");
   expect(posts[1]!.body).toMatchObject({ action: "plan", short: NEW, briefChoice: "replace", replace: true });

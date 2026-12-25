@@ -1,7 +1,7 @@
 import { withContinuity } from "../../blocking/continuity.js";
 import { withNewIdea, withoutLastPlan } from "../../jobs/last-plan.js";
 import { arenaLine, inOneView, inViews, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, partedAngles, sharedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
-import { DEFAULT_SOUND, PLACE_LOOKS_MAX, effectiveTalking, joinSpoken, modelSpeech, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
+import { DEFAULT_SOUND, PLACE_LOOKS_MAX, effectiveTalking, joinSpoken, modelSpeech, oneShotEach, scriptPieces, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
 import {
   type PlannedShot,
@@ -509,8 +509,15 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const lookAsked = asksForLook(payload.short);
     const sceneAttached = payload.baseShots?.length ? [] : await ownedAttachments(deps.repository, job.ownerId, payload.references.filter(isScenePicture));
     const read = payload.baseShots?.length ? { kind: "brief" as const } : readScript(payload.short);
-    // Shots planned again by their place in the list each stay one shot, so no other shot moves.
-    const scenes = read.kind === "script" ? read.scenes.map((scene) => (payload.replanIndices?.length ? { ...scene, single: true } : scene)) : null;
+    // A film of one shot to a scene has them planned again by their place in the list, each still one shot, so no other shot
+    // moves. Where a scene took several shots, the scene is planned again as a whole and may take more or fewer. Which shots those
+    // are is settled here: one added, moved or taken out while planning never has another's words written over it.
+    const again = payload.replanIndices?.length ? new Set(payload.replanIndices) : null;
+    const inFilm = again ? (await allShots(deps.repository, payload.projectId)).map((shot) => shot.id) : [];
+    const cutFrom = project.world.script?.madeFrom;
+    const byScene = read.kind === "script" && inFilm.length > 0 && cutFrom !== undefined && !oneShotEach(scriptPieces(payload.short), inFilm, cutFrom);
+    const sceneAt = new Map(inFilm.flatMap((id, at) => { const scene = byScene ? cutFrom[id] : at; return scene === undefined ? [] : [[id, scene] as const]; }));
+    const scenes = read.kind === "script" ? read.scenes.map((scene) => (again && !byScene ? { ...scene, single: true } : scene)) : null;
     // A drawn, rendered or clay film is staged, timed and checked in its own terms (its style record says how).
     const stylePackId = project.world.memory?.look.stylePackId ?? null;
     const { beatSec } = styleProfile(stylePackId);
@@ -1095,7 +1102,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // keep the scene it came from, and its note stays on the first. A re-plan of chosen shots keeps their number.
     const written = fromScript ?? fromText;
     const shared = written ? parsed.shots.flatMap((shot, at) => {
-      const rows = payload.replanIndices?.length ? [shot] : splitLongLines([shot], longestShot(limits), pace ?? CLIP_VOICE_PACE, inAngles);
+      const rows = again && !byScene ? [shot] : splitLongLines([shot], longestShot(limits), pace ?? CLIP_VOICE_PACE, inAngles);
       return rows.map((part, n) => ({ at, first: n === 0, shot: rows.length > 1 ? { ...part, durationSec: spokenLength({ ...part, durationSec: limits?.min ?? 2 }, limits, { written: true, timed: true, ...lineTiming }) } : part }));
     }) : [];
     const plannedShots: PlannedShot[] = alternative ? alternative.map((row) => row.shot) : written ? shared.map((row) => row.shot) : splitLongLines(parsed.shots, longestShot(limits), pace, inAngles);
@@ -1203,6 +1210,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         if (asset) startAssets.push(asset.id);
       }
     }
+    // The shots each scene planned again has, which its new ones take the place of in order.
+    const standing = new Map([...(again ?? [])].map((scene) => [scene, existing.filter((shot) => sceneAt.get(shot.id) === scene)]));
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
       // Each shot is set in one scene picture, or none, and may show a place in it or leave the landmark out.
@@ -1213,9 +1222,13 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const uses = at.index === null ? castUses : mergeReferences(castUses, [sceneSet[at.index]!.use]);
       // A shot trimmed to a beat ends earlier than its last frame, so a continue from it would start from a frame the cut never shows.
       const cut = (i === 0 && planned.cut !== "hard") || (planned.cut === "continue" && typeof cuts?.[i - 1]?.trimOutMs === "number") ? "hard" : planned.cut;
-      if (payload.replanIndices?.length && !payload.replanIndices.includes(i)) continue;
-      const prior = payload.replanIndices?.length ? existing[i] : undefined;
+      const from = shared[i];
+      const source = written && from ? written.sceneOf[from.at] : undefined;
+      const scene = byScene ? source : i;
+      if (again && (scene === undefined || !again.has(scene))) continue;
+      const prior = again ? standing.get(scene!)?.shift() : undefined;
       const shotId = prior?.id ?? newId("shot", deps.clock);
+      if (again) sceneAt.set(shotId, scene!);
       const index = prior?.index ?? kept + i;
       // Shot 1 and every hard cut take a picture (`takesPicture`); the first of them take the brought pictures, in order.
       const startAsset = index === 0 || cut === "hard" ? startAssets.shift() ?? null : null;
@@ -1243,8 +1256,6 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // Each action line speaks of its subject with the pronouns that person's own look gives.
       if (planned.beats?.length) { const looks = peopleHere.map((row) => ({ name: row.label, look: memory.cast.find((item) => item.id === row.castId)?.description ?? "" })); planned.beats = planned.beats.map((beat) => agreeBeatPronouns(beat, looks, planned.prompt)); if (planned.angles) planned.angles = planned.angles.map((angle, k) => ({ ...angle, action: planned.beats![k] ?? angle.action })); }
       // A scene whose length the script itself gives keeps it; one it leaves open is sized like any other shot.
-      const from = shared[i];
-      const source = written && from ? written.sceneOf[from.at] : undefined;
       const asked = fromScript && source !== undefined ? scenes?.[source]?.durationSec ?? null : null;
       // A shot an alternative takes over as it is has its angles in its words, timed already. Only a new length is held to what they need.
       const cutBefore = alternative?.[i]?.base?.spec?.angles;
@@ -1264,7 +1275,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         id: shotId,
         projectId: payload.projectId,
         index,
-        title: `Shot ${kept + i + 1}`,
+        title: `Shot ${index + 1}`,
         // The cast sentence takes its own line so a shot's "Ends with:" line, which the next shot continues from, stays clean.
         prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, { craft, pace: inAngles.pace }), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run)].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
         // A shot with lines lasts at least as long as they take to say, at a length the model makes.
@@ -1288,6 +1299,22 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       });
     }
 
+    // A scene that takes fewer shots than it had loses the ones left over. Their pictures and clips stay in Assets.
+    const going = [...leaving, ...[...standing.values()].flat()];
+    // The order the film plays in. What stays keeps its place, a shot more than its scene had goes right after the scene's last
+    // one, or after the scene before where it has none left, and the shots of a whole new plan go to the end.
+    const order = existing.map((shot) => shot.id);
+    for (const shot of ready) {
+      if (order.includes(shot.id)) continue;
+      const scene = sceneAt.get(shot.id);
+      const lastOf = (is: (at: number) => boolean) => order.findLastIndex((id) => { const at = sceneAt.get(id); return at !== undefined && is(at); });
+      const own = scene === undefined ? -1 : lastOf((at) => at === scene);
+      order.splice(scene === undefined ? order.length : (own >= 0 ? own : lastOf((at) => at < scene)) + 1, 0, shot.id);
+    }
+    const plays = order.filter((id) => !going.some((shot) => shot.id === id));
+    // What the film knew of the shots this plan does not write stays where only some scenes are planned again.
+    const staying = <T>(rows: Record<string, T> | undefined): Record<string, T> => (again ? Object.fromEntries(Object.entries(rows ?? {}).filter(([id]) => plays.includes(id) && !ready.some((shot) => shot.id === id))) : {});
+
     // With no scene picture and no scene chosen yet, the place the planner settled on is kept and sent with every shot.
     const settled = !latest.world.scene && !sceneSet.length && planPlaces.length < 2 && "scene" in parsed && parsed.scene ? parsed.scene : null;
     const keepNotes = Object.keys(sceneNotes).length > 0;
@@ -1297,21 +1324,28 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       ? { ...memory, scene: settled ?? latest.world.memory?.scene ?? memory.scene ?? (keepNotes && "scene" in parsed ? parsed.scene ?? null : null), ...(settled ? { sceneBy: "plan" as const } : {}), ...(keepNotes ? { sceneNotes } : {}) }
       : null;
     // Everything the plan needs is in hand, so the film changes in one go. Until here nothing of it was touched, so a plan that
-    // failed leaves the film as it was. The new shots are written behind the ones there are, and only then do those that leave go:
-    // a shot that cannot be written takes the new ones back with it, and none is lost.
+    // failed leaves the film as it was. The new shots are written beside the ones there are, and only then do those that leave go:
+    // a shot that cannot be written takes the new ones back with it and gives the changed ones their words again, so none is lost.
     await beat();
     const added: string[] = [];
+    const rewritten: Shot[] = [];
+    const named = (shot: Shot): Shot => ({ ...shot, index: order.indexOf(shot.id), title: `Shot ${plays.indexOf(shot.id) + 1}` });
     try {
-      for (const [n, shot] of ready.entries()) {
-        if (existing.some((row) => row.id === shot.id)) { await deps.repository.updateShot(shot.id, shot); continue; }
-        await deps.repository.insertShot({ ...shot, index: existing.length + n });
-        added.push(shot.id);
+      const fresh = ready.filter((shot) => !existing.some((row) => row.id === shot.id)).map(named).sort((a, b) => a.index - b.index);
+      for (const shot of fresh) { await deps.repository.insertShot(shot); added.push(shot.id); }
+      for (const was of existing) {
+        const shot = ready.find((row) => row.id === was.id);
+        if (!shot) continue;
+        rewritten.push(was);
+        // The end picture was made for the words the shot had before.
+        await deps.repository.updateShot(was.id, { ...named(shot), endImageAssetId: null });
       }
     } catch (error) {
       for (const id of added) await deps.repository.deleteShot(id).catch(() => undefined);
+      for (const was of rewritten) await deps.repository.updateShot(was.id, was).catch(() => undefined);
       throw error;
     }
-    for (const shot of leaving) await deps.repository.deleteShot(shot.id);
+    for (const shot of going) await deps.repository.deleteShot(shot.id);
     await deps.repository.saveProject({
       ...latest,
       world: {
@@ -1325,7 +1359,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         ...(settled ? { scene: settled } : {}),
         ...(keepNotes ? { sceneNotes } : {}),
         ...(savedMemory ? { memory: savedMemory } : {}),
-        ...(scenes && read.kind === "script" ? { script: { text: payload.short, scriptSec: read.scriptSec, notes, madeFrom: { ...(payload.replanIndices?.length ? latest.world.script?.madeFrom : {}), ...madeFrom } } } : blocks ? { script: { text: payload.short, scriptSec: null, notes, madeFrom } } : { script: undefined }),
+        ...(scenes && read.kind === "script" ? { script: { text: payload.short, scriptSec: read.scriptSec, notes: { ...staying(latest.world.script?.notes), ...notes }, madeFrom: { ...staying(Object.fromEntries(sceneAt)), ...madeFrom } } }
+          : blocks ? { script: { text: payload.short, scriptSec: null, notes: { ...staying(latest.world.script?.notes), ...notes }, madeFrom: { ...staying(Object.fromEntries(sceneAt)), ...madeFrom } } } : { script: undefined }),
         shots: plannedShots,
       },
       updatedAt: now,

@@ -1063,7 +1063,8 @@ async function runPlannerStep(body: {
   if (action === "plan" || action === "story-help") {
     const current = await rt.findPlannerProject(s.repository, user.id, projectId);
     // A different brief never silently forks or overwrites: with shots on the project, the person picks once.
-    const differs = !body.replanIndices?.length && Boolean(current && (current.world.logline ?? "") !== (body.short?.trim() ?? ""));
+    // Starting again in a new project is the person's own answer, so the same brief counts too.
+    const differs = !body.replanIndices?.length && Boolean(current && (body.briefChoice === "new" || (current.world.logline ?? "") !== (body.short?.trim() ?? "")));
     const hasPlan = differs && current ? (await s.repository.listShots(current.id, { limit: 1 })).items.length > 0 : false;
     if (hasPlan && body.briefChoice !== "replace" && body.briefChoice !== "new") throw new RiffError("conflict", "This project already has a plan.", "Replace it, or start a new project with the same cast and look.");
     const job = await rt.enqueuePlanJob({

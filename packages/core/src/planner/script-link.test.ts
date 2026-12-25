@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedPieces, oneShotEach, scriptPieces, scriptRows } from "./script-link.js";
+import { changedPieces, oneShotEach, piecesToReplan, scriptPieces, scriptRows } from "./script-link.js";
 
 const SCRIPT = "SCENE 1. A boat leaves the harbour at dawn.\nSCENE 2. The boat meets a storm.\nSCENE 3. The boat reaches the far shore.";
 const ids = ["s1", "s2", "s3"];
@@ -30,6 +30,16 @@ describe("script links", () => {
     expect(changedPieces(SCRIPT, SCRIPT)).toEqual([]);
     expect(changedPieces(SCRIPT, SCRIPT.replace("a storm", "a calm"))).toEqual([1]);
     expect(changedPieces(SCRIPT, SCRIPT + "\nSCENE 4. They sing.")).toEqual([3]);
+  });
+  it("says which scenes can be planned again alone, and when the whole film has to be", () => {
+    const calm = SCRIPT.replace("a storm", "a calm");
+    const many = { a: 0, b: 1, c: 1, d: 2 };
+    expect(piecesToReplan(SCRIPT, calm, ids)).toEqual([1]);
+    expect(piecesToReplan(SCRIPT, calm, ["a", "b", "c", "d"], many)).toEqual([1]);
+    expect(piecesToReplan(SCRIPT, SCRIPT, ["a", "b", "c", "d"], many)).toBeNull();
+    expect(piecesToReplan(SCRIPT, SCRIPT + "\nSCENE 4. They sing.", ["a", "b", "c", "d"], many)).toBeNull();
+    expect(piecesToReplan(SCRIPT, calm, ["a", "d"], many)).toBeNull();
+    expect(piecesToReplan(SCRIPT, calm, ["a", "b", "c", "d"])).toBeNull();
   });
   it("a brief has no pieces", () => expect(scriptPieces("A boat crosses a city")).toEqual([]));
 });

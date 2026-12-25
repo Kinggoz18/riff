@@ -201,6 +201,12 @@ export function carriedWorld(world: import("@riff/core").Project["world"]): impo
   return { ...emptyWorld(), scene: copy.scene, format: copy.format, ...(copy.genre ? { genre: copy.genre } : {}), ...(copy.defaults ? { defaults: copy.defaults } : {}), ...(copy.sceneNotes ? { sceneNotes: copy.sceneNotes } : {}), ...(memory ? { memory } : {}), ...(copy.sound ? { sound: copy.sound } : {}), ...(copy.models ? { models: copy.models } : {}) };
 }
 
+/** A film planned again in a new project is told apart from the one it leaves: "Night Train" is followed by "Night Train 2". */
+function nextTitle(title: string, before: string): string {
+  const count = before === title ? 1 : before.startsWith(`${title} `) ? Number(before.slice(title.length + 1)) : NaN;
+  return Number.isInteger(count) && count > 0 ? `${title} ${count + 1}` : title;
+}
+
 export async function enqueuePlanJob(opts: {
   ownerId: string;
   projectId?: string;
@@ -250,7 +256,7 @@ export async function enqueuePlanJob(opts: {
   }
   if (opts.body.variant || (opts.body.newProject && (project.world.logline || (await allShots(opts.repository, project.id)).length > 0))) {
     const now = iso(clock.now());
-    project = await opts.repository.saveProject({ ...project, id: newId("project", clock), title: opts.body.variant ? `${project.title} · ${opts.body.variant.setting}` : briefTitle(short),
+    project = await opts.repository.saveProject({ ...project, id: newId("project", clock), title: opts.body.variant ? `${project.title} · ${opts.body.variant.setting}` : nextTitle(briefTitle(short), project.title),
       world: opts.body.variant ? { ...project.world, shots: [], variantOf: project.world.variantOf ?? project.id, variant: opts.body.variant } : carriedWorld(project.world), createdAt: now, updatedAt: now });
   }
   // The film as this plan will find it.

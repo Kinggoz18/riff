@@ -42,6 +42,18 @@ export function oneShotEach(pieces: readonly ScriptPiece[], shotIds: readonly st
 }
 
 /**
+ * The changed pieces that can be planned again while every other shot stays as it is. Null when nothing changed, or when the
+ * whole film has to be planned again: a piece was added or taken out, or a changed one has no shot of its own.
+ */
+export function piecesToReplan(planned: string, current: string, shotIds: readonly string[], madeFrom?: Readonly<Record<string, number>>): number[] | null {
+  const changed = changedPieces(planned, current);
+  const pieces = scriptPieces(current);
+  if (!changed.length || scriptPieces(planned).length !== pieces.length) return null;
+  if (oneShotEach(pieces, shotIds, madeFrom)) return changed;
+  return readScript(current).kind === "script" && changed.every((at) => shotIds.some((id) => madeFrom?.[id] === at)) ? changed : null;
+}
+
+/**
  * Pieces whose words differ between the script the shots were planned from and the script as it is now.
  * Added or removed pieces count as changed from the first one that no longer lines up.
  */

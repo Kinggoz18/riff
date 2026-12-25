@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "./test";
-import { closeInspector, generationOptions, openPlanTools } from "./shot";
+import { closeInspector, generationOptions } from "./shot";
 export const PLANNER_ROLES = { planner: "replicate:openai/gpt-5.4", image: "replicate:bytedance/seedream-4.5", imageEdit: "replicate:bytedance/seedream-4.5", videoPreview: "fal:alibaba/wan-3.0/reference-to-video", videoFinal: "replicate:kwaivgi/kling-v3-omni-video", qaVision: "replicate:google/gemini-3-pro", describe: "replicate:google/gemini-3-pro", depth: "fal:fal-ai/depth-anything-video", segment: "fal:fal-ai/sam-3/video", stemSplit: "fal:fal-ai/demucs", upscale: "replicate:topazlabs/video-upscale" };
 export async function plannerSetup(page: Page) { await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, replicateKey: "fake-token", falKey: "fake-token", modelRoles: PLANNER_ROLES, autoTagNewItems: false, budget: { perJobCalls: 8, perProjectCalls: 80, perJobRetries: 3, perProjectRetries: 24 } } }); await page.request.post("/api/planner", { data: { action: "reset" } }); }
 export const plannerState = async (page: Page) => (await (await page.request.get("/api/planner")).json());
@@ -10,7 +10,7 @@ export async function addShots(page: Page, count: number) { for (let i = 0; i < 
   await expect(page.getByRole("button", { name: new RegExp(`^Shot ${before + 1}:`) })).toBeVisible(); } }
 export async function seedPlan(page: Page, short = "[plan] A boat crosses a rainy city.") { const response = await page.request.post("/api/planner", { data: { action: "plan", short, groupId: `plan-${Date.now()}` } }); expect(response.ok(), await response.text()).toBe(true); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(short.startsWith("[over]") ? 24 : 2); return plannerState(page); }
 export async function draftOption(page: Page) { await closeInspector(page); await generationOptions(page, /^draft clips$/i); }
-export async function editBrief(page: Page, text: string) { const menu = await openPlanTools(page); await menu.getByRole("menuitem", { name: "Edit brief", exact: true }).click(); await page.getByLabel("Brief or script", { exact: true }).fill(text); await page.getByRole("dialog", { name: "Edit brief", exact: true }).getByRole("button", { name: "Done", exact: true }).click(); }
+export async function editBrief(page: Page, text: string) { await page.locator(".plan-brief-bar").click(); const sheet = page.getByRole("dialog", { name: "Brief", exact: true }); await sheet.getByLabel("Brief or script", { exact: true }).fill(text); await sheet.getByRole("button", { name: "Close", exact: true }).click(); }
 
 /** Three authored shots with pictures through the public API. Rendering is checked in the workflow specs. */
 export async function seedPlannerPictures(page: Page, name = "seed") {

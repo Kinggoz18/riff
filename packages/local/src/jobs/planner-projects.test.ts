@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { emptyMemory, emptyVideoPayload, RiffError, picksForTier, resolveRole, type JobKind, type ReferenceUse, type VideoPayload } from "@riff/core";
+import { emptyMemory, emptyVideoPayload, RiffError, picksForTier, resolveRole, type JobKind, type ReferenceUse, type Repository, type Shot, type VideoPayload } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -22,21 +22,22 @@ import { probeMedia } from "../ffmpeg/poster.js";
 
 const dirs: string[] = [];
 afterEach(() => { resetWorkerForTests(); clearHandlers(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-function setup() {
+function setup(store: (repository: Repository) => Repository = (repository) => repository) {
   const dataDir = mkdtempSync(join(tmpdir(), "riff-planner-contract-")); dirs.push(dataDir);
   mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
   const s = openLocal({ dataDir, start: false });
   s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
   s.settings.set("modelRoles", { ...picksForTier("medium"), videoFinal: "fal:alibaba/wan-3.0/reference-to-video" }); s.settings.set("autoTagNewItems", false);
   const captured: Array<{ role: string; input: Record<string, unknown> }> = [];
+  const repository = store(s.repository), during: { run: (() => Promise<unknown>) | null } = { run: null };
   const clients = { fal: createFakeProvider({ kind: "fal" }), replicate: createFakeProvider({ kind: "replicate" }) };
-  const deps = () => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, gates: s.gates, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, sleep: async () => undefined,
+  const deps = () => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository, usage: s.usage, gates: s.gates, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, sleep: async () => undefined,
     clientFor: ({ role, roles }: { role: Parameters<typeof resolveRole>[1]; roles: ReturnType<typeof s.settings.getModelRoles> }) => {
       const pick = resolveRole(roles, role); const base = (clients as Record<string, ProviderClient>)[pick.provider]!;
-      return { pick, client: { ...base, submit: async (body: Parameters<typeof base.submit>[0]) => { captured.push({ role, input: body.input }); return base.submit(body); } } };
+      return { pick, client: { ...base, submit: async (body: Parameters<typeof base.submit>[0]) => { captured.push({ role, input: body.input }); const now = during.run; during.run = null; await now?.(); return base.submit(body); } } };
     },
   });
-  return { s, dataDir, captured, plan: createPlanHandler(deps), video: createVideoHandler(deps) };
+  return { s, dataDir, captured, during, plan: createPlanHandler(deps), video: createVideoHandler(deps) };
 }
 async function run(s: ReturnType<typeof openLocal>, kind: JobKind, handler: JobHandler, commit = true) {
   const claimed = (await s.jobQueue.claim({ kinds: [kind] }))!;
@@ -98,6 +99,111 @@ describe("Planner alternatives and projects", () => {
     const after = (await s.repository.listShots(projectId)).items;
     expect(after[0]).toMatchObject({ id: before[0]!.id, prompt: before[0]!.prompt, latestGenerationId: "gen_kept" });
     expect(after[1]).toMatchObject({ id: before[1]!.id, prompt: "Maya smiles.", latestGenerationId: null });
+  });
+  it("replans one scene of several shots as a whole: the other scenes keep their shots, their takes and their order", async () => {
+    const state = setup(); const { s } = state;
+    const scene = (n: number, words: string) => `SCENE ${n}. ${words}`;
+    const script = (second: string) => [scene(1, "Maya walks to the pier. [plan]"), scene(2, second), scene(3, "Maya sits on the steps.")].join("\n");
+    const projectId = await planIdea(state, script("Maya waits by the water."));
+    const [one, two, three] = (await s.repository.listShots(projectId)).items;
+    // The film as it stands after its middle scene took three shots.
+    const extra: Array<{ id: string }> = [];
+    for (const n of [1, 2]) extra.push(await s.repository.insertShot({ ...two!, id: `middle-${n}`, index: 1 + n, latestGenerationId: `gen_middle_${n}` }));
+    const project = (await s.repository.getProject(projectId))!;
+    await s.repository.saveProject({ ...project, world: { ...project.world, script: { ...project.world.script!, madeFrom: { ...project.world.script!.madeFrom, "middle-1": 1, "middle-2": 1 } } } });
+    for (const shot of [one!, three!]) await s.repository.updateShot(shot.id, { latestGenerationId: `gen_${shot.id}` });
+    await s.repository.updateShot(two!.id, { endImageAssetId: "ast_old_end" });
+    await enqueuePlanJob({ ...options(s), projectId, body: { short: script("Maya smiles at the water."), replanIndices: [1], groupId: "scene-many" } });
+    await run(s, "plan", state.plan);
+    const after = (await s.repository.listShots(projectId)).items;
+    expect(after.map((shot) => shot.index)).toEqual(after.map((_shot, i) => i));
+    expect(after[0]).toMatchObject({ id: one!.id, prompt: one!.prompt, latestGenerationId: `gen_${one!.id}` });
+    expect(after.at(-1)).toMatchObject({ id: three!.id, prompt: three!.prompt, latestGenerationId: `gen_${three!.id}` });
+    const middle = after.slice(1, -1);
+    expect(middle[0]).toMatchObject({ id: two!.id, latestGenerationId: null, endImageAssetId: null });
+    expect(middle.map((shot) => shot.prompt).join(" ")).toContain("Maya smiles");
+    expect(after.some((shot) => extra.some((row) => row.id === shot.id && shot.latestGenerationId))).toBe(false);
+    const madeFrom = (await s.repository.getProject(projectId))!.world.script!.madeFrom!;
+    expect(after.map((shot) => madeFrom[shot.id])).toEqual([0, ...middle.map(() => 1), 2]);
+    expect(Object.keys(madeFrom).sort()).toEqual(after.map((shot) => shot.id).sort());
+  });
+  describe("a scene planned again by itself", () => {
+    const script = (second: string, first = "Maya walks to the pier.") => [`SCENE 1. ${first} [plan]`, `SCENE 2. ${second}`, "SCENE 3. Maya sits on the steps."].join("\n");
+    /** More than one clip can say, so its scene takes several shots. */
+    const SAID = Array.from({ length: 12 }, (_v, i) => `This is thing number ${i + 1} I have to tell you before the last boat leaves.`);
+    const LONG = SAID.map((line) => `Maya says: "${line}"`).join(" ");
+    const film = async (s: ReturnType<typeof openLocal>, id: string) => ({ shots: (await s.repository.listShots(id)).items, project: (await s.repository.getProject(id))! });
+    /** Three scenes, every shot with a clip, the first scene standing as two shots. */
+    async function threeScenes(state: ReturnType<typeof setup>) {
+      const { s } = state, id = await planIdea(state, script("Maya waits by the water.")), [one] = (await film(s, id)).shots;
+      await s.repository.insertShot({ ...one!, id: "one-more", index: 1, title: "Shot 2" });
+      for (const shot of (await film(s, id)).shots) await s.repository.updateShot(shot.id, { latestGenerationId: `gen_${shot.id}` });
+      const { project } = await film(s, id);
+      await s.repository.saveProject({ ...project, world: { ...project.world, script: { ...project.world.script!, notes: { [one!.id]: "Kept." }, madeFrom: { ...project.world.script!.madeFrom, "one-more": 0 } } } });
+      return id;
+    }
+
+    it("puts the shots it needs more of right after its last one, and the rest of the film moves along whole", async () => {
+      const state = setup(), { s } = state, id = await threeScenes(state), before = (await film(s, id)).shots;
+      await enqueuePlanJob({ ...options(s), projectId: id, body: { short: script(LONG), replanIndices: [1], groupId: "grows" } });
+      await run(s, "plan", state.plan);
+      const { shots, project } = await film(s, id), made = shots.slice(2, -1);
+      expect(made.length).toBeGreaterThan(1);
+      expect(shots.map((shot) => shot.index)).toEqual(shots.map((_shot, i) => i));
+      const same = (shot: Shot) => ({ ...shot, index: 0 });
+      expect([...shots.slice(0, 2), shots.at(-1)!].map(same)).toEqual([before[0]!, before[1]!, before[3]!].map(same));
+      expect(made[0]!.id).toBe(before[2]!.id); expect(made.map((shot) => shot.title)).toEqual(made.map((_shot, n) => `Shot ${n + 3}`));
+      // Said in order, and nothing of it lost.
+      expect(made.flatMap((shot) => (shot.spec?.sound?.dialogue ?? []).map((row) => row.line)).join(" ")).toBe(SAID.join(" "));
+      expect(shots.map((shot) => project.world.script!.madeFrom![shot.id])).toEqual([0, 0, ...made.map(() => 1), 2]);
+      expect(project.world.script!.notes).toMatchObject({ [before[0]!.id]: "Kept." });
+    });
+
+    it("leaves the film as it was when one of its shots cannot be written", async () => {
+      // Two scenes at once: by the time the second one fails, the first has its new words and the second its extra shots.
+      let left = Infinity;
+      const state = setup((repository) => new Proxy(repository, { get: (target, prop) => {
+        const value = Reflect.get(target, prop, target) as unknown;
+        if (prop === "updateShot") return async (shotId: string, patch: Parameters<Repository["updateShot"]>[1]) => { if (left-- === 0) throw new Error("The disk is full."); return target.updateShot(shotId, patch); };
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      } })), { s } = state, id = await threeScenes(state);
+      await enqueuePlanJob({ ...options(s), projectId: id, body: { short: script(LONG, "Maya runs to the pier."), replanIndices: [0, 1], groupId: "fails" } });
+      const before = JSON.stringify(await film(s, id)); left = 1;
+      await expect(run(s, "plan", state.plan)).rejects.toThrow("The disk is full.");
+      expect(left).toBeLessThan(0); expect(JSON.stringify(await film(s, id))).toBe(before);
+    });
+
+    it("takes the place of the shots it was asked about, whatever was added, moved or taken out meanwhile", async () => {
+      const state = setup(), { s } = state, id = await planIdea(state, script("Maya waits by the water.")), [one, two, three] = (await film(s, id)).shots;
+      const job = async (words: string, meanwhile: () => Promise<unknown>) => {
+        await enqueuePlanJob({ ...options(s), projectId: id, body: { short: script(words), replanIndices: [1], groupId: words } });
+        state.during.run = meanwhile; await run(s, "plan", state.plan); return (await film(s, id)).shots;
+      };
+      const words = (shots: Shot[]) => shots.map((shot) => [shot.id, shot.prompt]);
+      const added = { ...one!, id: "by-hand", prompt: "Gulls over the roofs.", index: 0 };
+      expect(words(await job("Maya smiles at the water.", () => s.repository.insertShot(added)))).toEqual([["by-hand", added.prompt], [one!.id, one!.prompt], [two!.id, "Maya smiles at the water."], [three!.id, three!.prompt]]);
+      await s.repository.deleteShot("by-hand");
+      expect(words(await job("Maya laughs at the water.", () => s.repository.moveShot(three!.id, 0)))).toEqual([[three!.id, three!.prompt], [one!.id, one!.prompt], [two!.id, "Maya laughs at the water."]]);
+      await s.repository.moveShot(three!.id, 2);
+      // Its own shot gone, it stands where that one stood.
+      const [a, b, c, ...more] = await job("Maya turns from the water.", () => s.repository.deleteShot(two!.id));
+      expect([a!.id, b!.prompt, c!.id, more]).toEqual([one!.id, "Maya turns from the water.", three!.id, []]);
+      expect((await film(s, id)).project.world.script!.madeFrom).toEqual({ [one!.id]: 0, [b!.id]: 1, [three!.id]: 2 });
+    });
+  });
+  it("starting again plans a new project and leaves the first with its shots, takes and brief", async () => {
+    const state = setup(); const { s } = state;
+    const first = await planIdea(state);
+    const shot = (await s.repository.listShots(first)).items[0]!;
+    await s.repository.updateShot(shot.id, { latestGenerationId: "gen_kept" });
+    const before = (await s.repository.listShots(first)).items;
+    const title = (await s.repository.getProject(first))!.title;
+    const again = await enqueuePlanJob({ ...options(s), projectId: first, body: { short: "[plan] boat", newProject: true, groupId: "again" } });
+    await run(s, "plan", state.plan);
+    expect(again.payload.projectId).not.toBe(first);
+    expect((await s.repository.listShots(first)).items).toEqual(before);
+    expect((await s.repository.listShots(again.payload.projectId)).items.length).toBeGreaterThan(0);
+    expect((await s.repository.getProject(again.payload.projectId))!.title).toBe(`${title} 2`);
   });
   it("an alternative keeps what each shot of the plan says and does; only what it changes is new", async () => {
     const state = setup(); const { s } = state;
