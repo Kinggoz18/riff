@@ -463,6 +463,24 @@ it("says why a clip could not be made that began and failed between two looks at
   expect(dock()).toContain("Make it HD"); await primary(); expect(text(view.root)).toContain("Generate 1 HD video");
 });
 
+it("a new take refused while the page was closed is said on its shot, and no longer once a later one is made", async () => {
+  const openShot = async (n: number) => { await click("Board"); await press(view.root.findAllByType("button").find(button => String(button.props["aria-label"]).startsWith(`Shot ${n}:`))!); await click("Review"); };
+  const { clip, add, use } = finishedFilm(), said = "This model's safety check refused this request.";
+  const refused = () => view.root.findAll(node => node.props["data-take-failed"] === "" && typeof node.type === "string").map(text).join(" ");
+  add({ ...clip("d2b", "shot-2", "draft"), createdAt: "2030-01-01T00:01:00.000Z", status: "failed", result: null, error: { code: "likeness_rejected", message: said, hint: "Try a different model, or edit the inputs." } });
+  await mount(); await click("Board");
+  expect(text(view.root)).toContain("Needs you");
+  await openShot(2); expect(refused()).toContain(`The last new take was not made. ${said}`);
+  // The clip it has is still the one it uses, and the shots beside it say nothing.
+  expect(data.shots[1]!.latestGenerationId).toBe("gen-h2");
+  await openShot(1); expect(refused()).toBe("");
+  await act(async () => view.unmount());
+
+  add({ ...clip("d2c", "shot-2", "draft"), createdAt: "2030-01-01T00:05:00.000Z" }); use(2, "d2c");
+  await mount(); await click("Board"); await openShot(2);
+  expect(refused()).toBe(""); expect(text(view.root)).not.toContain("Needs you");
+});
+
 it("does not take a cut for the film once a shot was added to it", async () => {
   const { add, clip } = finishedFilm();
   data.shots = [...data.shots, { ...data.shots[0]!, id: "shot-4", index: 3, title: "Shot 4", prompt: "A gull", startImageAssetId: "start-4", latestGenerationId: null }] as never;
