@@ -1390,7 +1390,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     } catch { /* the voices step names what is missing */ }
 
     // Each shot's route is saved with the plan, so the model it goes to is on the shot before pictures or clips are made.
-    try { await refreshShotRoutes({ settings: deps.settings, secrets: deps.secrets, repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, ownerId: job.ownerId, projectId: payload.projectId, clock: deps.clock }); } catch { /* the plan stands; the route is made again when the plan is read */ }
+    try { await refreshShotRoutes({ settings: deps.settings, secrets: deps.secrets, repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, ownerId: job.ownerId, projectId: payload.projectId, clock: deps.clock, settleJoins: true }); } catch { /* the plan stands; the route is made again when the plan is read */ }
 
     // One speech route for the whole film, decided from the model its talking shots go to.
     try {

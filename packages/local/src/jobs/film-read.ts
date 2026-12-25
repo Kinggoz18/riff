@@ -42,7 +42,8 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
   try {
     // Length follows the voice: a talking shot with its voice and no clip yet shows the length it will be made at.
     shots = await fitShotsToVoices({ ownerId, project, shots, queue, repository });
-    const routed = await refreshShotRoutes({ settings, secrets, repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId, projectId: project.id, runs: await routedRuns(repository, project.id, env.dataDir) });
+    const making = all.some((job) => (job.kind === "plan" || job.kind === "video") && (job.status === "queued" || job.status === "running") && plannerProjectOf(job.payload) === project.id);
+    const routed = await refreshShotRoutes({ settleJoins: !making, settings, secrets, repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId, projectId: project.id, runs: await routedRuns(repository, project.id, env.dataDir) });
     if (routed.shots.length === shots.length) shots = routed.shots;
     routing = { routes: routed.routes, problems: routed.problems, lines: routeLines(routed) };
   } catch { /* the plan still opens; the send routes each shot again */ }

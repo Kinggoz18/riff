@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
+import { type ShotPatch, SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -1005,11 +1005,13 @@ export async function patchPlannerShot(opts: {
   const project = await opts.repository.getProject(shot.projectId);
   if (!project || project.ownerId !== opts.ownerId) throw invalidInput("That shot was not found.", "Reload the page.");
   // A continue shot starts from the end of the one before it, so it never keeps a start picture of its own.
-  const patch: Partial<Shot> = { ...opts.patch };
+  const patch: ShotPatch = { ...opts.patch };
   await assertOwnMedia({ repository: opts.repository, ownerId: opts.ownerId, uses: patch.references, assetIds: [patch.startImageAssetId, patch.endImageAssetId], had: { uses: shot.references, assetIds: [shot.startImageAssetId, shot.endImageAssetId] } });
   const continues = shot.index > 0 && (patch.cut ?? shot.cut) === "continue";
   if (continues && typeof patch.startImageAssetId === "string") throw conflict("Use as a hard cut? This shot will start from this picture instead of continuing.", "Confirm to switch it to a hard cut.");
   if (continues && patch.cut === "continue" && shot.startImageAssetId) Object.assign(patch, { startImageAssetId: null, startFrom: "previous" });
+  // A join the person sets is theirs: a shot told to carry on is never made a cut again.
+  if (patch.cut !== undefined) patch.specPart = { ...patch.specPart, join: patch.cut === "continue" ? { kept: true } : null };
   // The shot's own list of lines follows the ones changed in its words.
   const said = shot.spec?.sound?.dialogue ?? [];
   if (said.length && patch.prompt !== undefined && patch.prompt !== shot.prompt && patch.spec === undefined) {

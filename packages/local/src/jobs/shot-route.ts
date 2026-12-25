@@ -1,4 +1,4 @@
-import { comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { missingAtStart, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -237,6 +237,25 @@ async function endPicturesComing(env: RouteEnv, project: Project, shots: readonl
   return shots.filter((shot, i) => pictured[i]!.endImageAssetId === PLANNED && comesInPartway(shot) && framesOnly(shot) && !shot.latestGenerationId);
 }
 
+const andNames = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
+
+/**
+ * Shots that carry on and show someone who is not in the frame they start from, on a model that is sent that frame and no
+ * pictures of people: who is missing, by shot. A model that takes pictures of people beside a first frame is sent theirs already.
+ */
+async function unseenAtStart(env: RouteEnv, project: Project, shots: readonly Shot[]): Promise<Map<string, string[]>> {
+  const cast = project.world.memory?.cast ?? [], isPerson = (castId: string | undefined) => cast.find((item) => item.id === castId)?.kind !== "product";
+  const out = new Map(shots.flatMap((shot, i) => {
+    const before = shots[i - 1];
+    const missing = isBlockedShot(shot) || !before || isBlockedShot(before) ? [] : missingAtStart(shot, before, isPerson);
+    return missing.length ? [[shot.id, missing] as const] : [];
+  }));
+  if (!out.size) return out;
+  const about = shots.filter((shot) => out.has(shot.id)), framesOnly = await framesOnlyShots(env, shots, project.world, about);
+  for (const shot of about) if (!framesOnly(shot)) out.delete(shot.id);
+  return out;
+}
+
 /** The words shown on a shot about its route. Empty when it goes to the model asked for at its own length. */
 export function routeNote(route: ShotRoute, shot: Pick<Shot, "durationSec">, was?: string | null): string {
   if (route.problem) return `${route.problem.message} ${route.problem.fix}`.trim();
@@ -262,7 +281,7 @@ export type RouteSummary = {
  * always on the shot before anything is sent: after planning, and again whenever the plan is read, which covers a change of
  * Settings model, keys, blocking, length or picture. A shot that moved says so ("Now goes to ...").
  */
-export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clock?: Clock; only?: readonly string[]; /** The clips are about to be made or priced, so only pictures that exist count. */ sending?: boolean; /** Runs of blocked shots that are sent as one clip, in shot order (see `groupedRuns`). */ runs?: ReadonlyArray<{ shotIds: readonly string[]; durationSec: number; cuts: readonly number[] }> }): Promise<RouteSummary & { shots: Shot[] }> {
+export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clock?: Clock; only?: readonly string[]; /** The clips are about to be made or priced, so only pictures that exist count. */ sending?: boolean; /** Nothing of the film is being made, so a shot may be made to start on a cut (`unseenAtStart`). */ settleJoins?: boolean; /** Runs of blocked shots that are sent as one clip, in shot order (see `groupedRuns`). */ runs?: ReadonlyArray<{ shotIds: readonly string[]; durationSec: number; cuts: readonly number[] }> }): Promise<RouteSummary & { shots: Shot[] }> {
   const project = await env.repository.getProject(env.projectId);
   const shots: Shot[] = [];
   if (!project || project.ownerId !== env.ownerId) return { routes: [], problems: [], shots };
@@ -282,6 +301,15 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
   // Several blocked shots sent as one clip are one request: the run is routed once, at its joined length, and its later
   // shots are marked as made inside it. A run no route takes falls back to its shots one by one, as the send does.
   const inRun = new Map<string, { head: string; route: ShotRoute }>();
+  const unseen = await unseenAtStart(env, project, shots);
+  // Before any clip of it is made, such a shot starts on a cut, from a picture of its own drawn with its cast. While clips are
+  // being made nothing changes: a run already carries on from one to the next.
+  if (env.settleJoins && !env.sending) for (const [id, people] of [...unseen]) {
+    const i = shots.findIndex((row) => row.id === id), shot = shots[i]!;
+    if (shot.latestGenerationId || shot.spec?.join?.kept) continue;
+    shots[i] = await env.repository.updateShot(id, { cut: "hard", startFrom: "blank", specPart: { join: { missing: people } }, updatedAt: now() });
+    unseen.delete(id);
+  }
   const coming = new Set(env.sending ? [] : (await endPicturesComing(env, project, shots)).map((shot) => shot.id));
   for (const run of env.runs ?? []) {
     const head = shots.find((row) => row.id === run.shotIds[0]);
@@ -307,9 +335,12 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
     const before = shot.spec?.route;
     const joined = Boolean(run && run.head !== shot.id);
     const head = run ? shots.find((row) => row.id === run.head)! : null;
+    const lost = unseen.get(shot.id), gone = shot.cut === "hard" ? shot.spec?.join?.missing : undefined;
     const note = joined ? `Made in one clip with shot ${head!.index + 1}, on ${route.name}.`
       : run ? `Made as one ${route.durationSec} s clip with the shots that follow, on ${route.name}.`
-      : routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "");
+      : [gone && !shot.latestGenerationId ? `Starts on a cut: ${andNames(gone)} ${gone.length === 1 ? "is" : "are"} not in the last frame of shot ${shot.index}, so this shot's own picture shows them.` : "",
+        lost && !route.problem ? `${andNames(lost)} ${lost.length === 1 ? "is" : "are"} not in the last frame of shot ${shot.index}, where this one starts, and ${route.name} is sent no pictures of people. Change it to a cut so its picture can show them.` : "",
+        routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "")].filter(Boolean).join(" ");
     const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
     if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { route: next });
     if (route.problem) { summary.problems.push({ shotId: shot.id, shot: shot.index + 1, ...route.problem }); continue; }

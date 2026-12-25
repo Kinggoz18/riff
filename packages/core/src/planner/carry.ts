@@ -1,0 +1,49 @@
+import { SHOT_CLOCK } from "../harness/shot-list.js";
+import type { Shot } from "../types.js";
+import { namesPerson } from "./open.js";
+
+/**
+ * Who a shot that carries on from the one before can see in the frame it starts from.
+ *
+ * It opens on the last frame of the clip before it, whatever its own words say it opens with. A clip cut between angles ends on
+ * its last angle, often a close view of one person: the next shot said "Mara charges from the left", started on a face that was
+ * not hers, and a video model that is sent frames and no pictures of people drew somebody else for her.
+ */
+
+/** A line somebody says, with who says it: "MARA (low, amused): \"...\"". Speaking is not being in the picture. */
+const SAID = /(?:[\p{L}][\p{L}\p{N}'’.-]*[ \t]+){0,3}[\p{L}][\p{L}\p{N}'’.-]*[ \t]*(?:\([^()\n]{0,160}\))?[ \t]*:[ \t]*["“][^"”\n]*["”]|["“][^"”\n]*["”]/gu;
+const unsaid = (text: string) => text.replace(SAID, " ");
+
+/** The people a shot lists, by the names its words use: a product or a prop is no person. */
+const peopleOf = (shot: Pick<Shot, "spec">, isPerson: (castId: string | undefined) => boolean) => (shot.spec?.subjects ?? []).filter((row) => isPerson(row.castId));
+
+/** What the last angle of a clip shows, from the words the clip is made from: the person may have changed them since the plan. */
+function lastAngle(shot: Pick<Shot, "prompt" | "spec">): string | null {
+  const mark = [...shot.prompt.matchAll(SHOT_CLOCK)].at(-1);
+  if (mark) return shot.prompt.slice(mark.index + mark[0].length).split("\n")[0]!;
+  const angle = shot.spec?.angles?.at(-1);
+  return angle ? `${angle.camera ?? ""} ${angle.action}` : null;
+}
+
+/**
+ * The people in a clip's last frame: those its last angle names, where it is cut between angles; else everyone the shot lists.
+ * An angle that names nobody ("his head comes up") leaves it open, and then everyone is taken to be there, as before.
+ */
+export function peopleAtEnd(shot: Pick<Shot, "prompt" | "spec">, isPerson: (castId: string | undefined) => boolean): string[] {
+  const all = peopleOf(shot, isPerson).map((row) => row.label), last = lastAngle(shot);
+  if (last === null) return all;
+  const seen = all.filter((name) => namesPerson(unsaid(last), name, all));
+  return seen.length ? seen : all;
+}
+
+/**
+ * The people a shot shows who are not in the frame it starts from. Only where it carries on, and only those its own words put in
+ * the picture: a voice heard over it is nobody missing, and neither is someone the plan already has coming in partway.
+ */
+export function missingAtStart(shot: Pick<Shot, "prompt" | "spec" | "cut" | "index" | "startImageAssetId">, before: Pick<Shot, "prompt" | "spec"> | undefined, isPerson: (castId: string | undefined) => boolean): string[] {
+  if (!before || shot.index === 0 || shot.cut !== "continue" || shot.startImageAssetId) return [];
+  const here = peopleOf(shot, isPerson), names = here.map((row) => row.label);
+  const there = new Set(peopleAtEnd(before, isPerson).map((name) => name.trim().toLowerCase()));
+  const words = unsaid(shot.prompt.split(/\n(?=People in frame are limited to )/)[0]!);
+  return here.filter((row) => !row.enters && !there.has(row.label.trim().toLowerCase()) && namesPerson(words, row.label, names)).map((row) => row.label);
+}

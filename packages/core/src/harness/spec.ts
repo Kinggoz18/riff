@@ -51,6 +51,11 @@ export interface ShotSpec {
   route?: { model: string; name: string; madeSec: number; note?: string; problem?: boolean; /** The routed model lists a field for its own sound, read from its live schema. */ speaks?: boolean; /** The model its HD will be made on. */ final?: { model: string; name: string }; /** Made inside the clip of an earlier shot (several blocked shots as one clip). */ joined?: boolean };
   /** Whether the shot's start picture holds a real face, looked at once per picture: a model that takes no real faces is not its route. */
   pictureFaces?: { assetId: string; faces: boolean };
+  /**
+   * How the shot joins the one before. `kept`: the person chose to carry on, so Riff leaves it. `missing`: Riff made it a cut, because
+   * these people are not in the frame it would have started from and its video model takes no pictures of people.
+   */
+  join?: { kept?: true; missing?: string[] };
   /** The shot's picture still has faults after its one remake: which picture, and what to look at, in plain words. */
   pictureNote?: { assetId: string; note: string };
   userText: string;
@@ -81,6 +86,12 @@ export function parseAngles(raw: unknown): ShotAngle[] {
     const view = [type ? "" : line(rec.size), camera].filter(Boolean).join(", ");
     return [{ sec: Number.isFinite(sec) && sec > 0 ? sec : 1, ...(type ? { size: type } : {}), ...(view ? { camera: view } : {}), action, ...(says.length ? { says } : {}) }];
   });
+}
+
+function joinOf(raw: unknown): ShotSpec["join"] | undefined {
+  const rec = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const missing = strList(rec.missing).map((name) => name.slice(0, 80)).slice(0, 12);
+  return rec.kept === true ? { kept: true } : missing.length ? { missing } : undefined;
 }
 
 /** Reads any stored spec. Missing or malformed fields fall back to safe values so old payloads parse unchanged. */
@@ -138,6 +149,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
     ...(rec.route && typeof rec.route === "object" && typeof (rec.route as { model?: unknown }).model === "string" ? { route: { model: ((rec.route as { model: string }).model).slice(0, 200), name: String((rec.route as { name?: unknown }).name ?? "").slice(0, 80), madeSec: Number((rec.route as { madeSec?: unknown }).madeSec) || 0, ...(typeof (rec.route as { note?: unknown }).note === "string" ? { note: ((rec.route as { note: string }).note).slice(0, 400) } : {}), ...((rec.route as { problem?: unknown }).problem === true ? { problem: true } : {}), ...(typeof (rec.route as { speaks?: unknown }).speaks === "boolean" ? { speaks: (rec.route as { speaks: boolean }).speaks } : {}), ...((rec.route as { joined?: unknown }).joined === true ? { joined: true } : {}), ...(typeof (rec.route as { final?: { model?: unknown } }).final?.model === "string" ? { final: { model: String((rec.route as { final: { model: string } }).final.model).slice(0, 200), name: String((rec.route as { final: { name?: unknown } }).final.name ?? "").slice(0, 80) } } : {}) } } : {}),
     ...(rec.pictureFaces && typeof rec.pictureFaces === "object" && typeof (rec.pictureFaces as { assetId?: unknown }).assetId === "string" ? { pictureFaces: { assetId: (rec.pictureFaces as { assetId: string }).assetId.slice(0, 80), faces: (rec.pictureFaces as { faces?: unknown }).faces === true } } : {}),
     ...(rec.pictureNote && typeof rec.pictureNote === "object" && typeof (rec.pictureNote as { assetId?: unknown }).assetId === "string" && typeof (rec.pictureNote as { note?: unknown }).note === "string" ? { pictureNote: { assetId: (rec.pictureNote as { assetId: string }).assetId.slice(0, 80), note: (rec.pictureNote as { note: string }).note.slice(0, 400) } } : {}),
+    ...(joinOf(rec.join) ? { join: joinOf(rec.join)! } : {}),
     ...(typeof rec.purpose === "string" && rec.purpose.trim() ? { purpose: rec.purpose.trim().slice(0, 120) } : {}),
     userText: typeof rec.userText === "string" ? rec.userText : "",
   };

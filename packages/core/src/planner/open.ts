@@ -13,6 +13,9 @@ import { samePerson } from "./people.js";
 const escaped = (name: string) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (text: string, name: string, cast: readonly string[]) => Boolean(name.trim()) && new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "iu").test(readForName(text, name, cast));
 
+/** Whether these words name this person of the cast. */
+export const namesPerson = names;
+
 /** Words that put several people in frame without naming them: then the names in the opening are not the whole list. */
 const TOGETHER = /\b(?:both|all (?:of them|two|three|four|five|six)|the (?:two|three|four|five|six|pair|trio|team|group|crew|gang|others|rest)|everyone|everybody|together)\b/i;
 
