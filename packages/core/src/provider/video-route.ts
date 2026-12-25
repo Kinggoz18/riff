@@ -8,7 +8,7 @@ import { FALLBACK_MAX_SEC } from "./output-settings.js";
 import { faceSwapMessage, modelIdKey, realFacesOf, shortModelName } from "./real-faces.js";
 import { providerPresets } from "./presets.js";
 import { fitDurationToModel } from "../planner/fit.js";
-import { taskTwin, type CatalogModel } from "./models.js";
+import { taskEndpoint, taskTwin, type CatalogModel } from "./models.js";
 import type { ProviderClient } from "./types.js";
 
 export type VideoSource = { durationSec: number; bytes?: number; width?: number | null; height?: number | null; fps?: number | null };
@@ -52,9 +52,12 @@ const animatesPictureOnly = (id: string) => /\/image-to-video$/.test(modelIdKey(
 
 /**
  * The same model's endpoint for these inputs, where a provider splits one model by task (`taskTwin`): words alone go to
- * `text-to-video`, a start picture to `image-to-video`. Null when the picked endpoint already takes them.
+ * `text-to-video`, a start picture to `image-to-video`, and pictures of a cast or a clip to follow, with no start picture, to
+ * `reference-to-video` where the model has one. Null when the picked endpoint already takes them.
  */
-export function endpointForInputs(id: string, visual: Pick<VisualNeed, "startUrl" | "lastUrl">): string | null {
+export function endpointForInputs(id: string, visual: Partial<Pick<VisualNeed, "startUrl" | "lastUrl" | "identity" | "guideUrl" | "sourceUrl">>): string | null {
+  const split = taskEndpoint(id, visual.startUrl || visual.lastUrl ? "image-to-video" : visual.identity?.length || visual.guideUrl || visual.sourceUrl ? "reference-to-video" : "text-to-video");
+  if (split) return split === modelIdKey(id) ? null : split;
   return Boolean(visual.startUrl || visual.lastUrl) === animatesPictureOnly(id) ? null : taskTwin(id);
 }
 
@@ -80,7 +83,7 @@ export function videoModelProblem(model: CatalogModel, need: VideoNeed): string 
   if (need.visual.startUrl && !["start_image", "start_image_url", "first_frame", "first_frame_image", "start_frame", "image", "image_url"].some(key => key in props)) return "does not accept a start frame";
   const imageCap = videoReferenceRoom(model, Boolean(need.visual.guideUrl || need.visual.sourceUrl));
   const framesAlone = sendsFramesAlone(model, need.visual);
-  if (!framesAlone && Number.isFinite(imageCap) && need.visual.identity.length > imageCap) return imageCap === 0 ? "takes no reference pictures" : `accepts ${imageCap} reference images; this request has ${need.visual.identity.length}`;
+  if (!framesAlone && Number.isFinite(imageCap) && need.visual.identity.length > imageCap) return imageCap === 0 ? taskEndpoint(model.id, "reference-to-video") ? "takes a start picture or reference pictures, not both" : "takes no reference pictures" : `accepts ${imageCap} reference images; this request has ${need.visual.identity.length}`;
   const clips = need.sources ?? [];
   const source = model.caps.sourceClip;
   if (need.visual.sourceUrl && source.count === 0) return "does not accept a source clip";
@@ -202,7 +205,8 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   const faces = need.visual.hasPhotorealFace || (!need.visual.drawnCast && (need.visual.identity.some(slot => slot.role === "identity") || Boolean(opts.rejectedIds?.length)));
   const rejected = new Set((opts.rejectedIds ?? []).map(modelIdKey));
   // One model split over endpoints by task is one choice: the endpoint that takes these inputs is used, and nothing has moved.
-  const twin = need.visual.identity.length || need.visual.guideUrl || need.visual.sourceUrl ? null : endpointForInputs(opts.pick.id, need.visual);
+  const sendsReferences = Boolean(need.visual.identity.length || need.visual.guideUrl || need.visual.sourceUrl);
+  const twin = sendsReferences && !taskEndpoint(opts.pick.id, "reference-to-video") ? null : endpointForInputs(opts.pick.id, need.visual);
   if (twin && !rejected.has(twin) && !rejected.has(opts.pick.id)) {
     const pick: RolePick = { provider: opts.pick.provider, id: twin, version: null };
     const model = await loadRoleModel(opts.client, pick).catch(() => null);

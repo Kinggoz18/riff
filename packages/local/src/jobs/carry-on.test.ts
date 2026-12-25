@@ -24,7 +24,7 @@ async function studio(provider: "fal" | "replicate", tier: QualityTier, deployme
   const s = openLocal({ dataDir, start: false, deployment }); open.push(() => s.db.close());
   s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
   // Every role on the one provider, at one level, as a service that runs on it has them.
-  s.settings.set("modelRoles", Object.fromEntries(providerPresets().filter((row) => row.provider === provider && row.tier === tier).map((row) => [row.role, `${row.provider}:${row.id}`])));
+  s.settings.set("modelRoles", Object.fromEntries(providerPresets().filter((row) => row.provider === provider && row.tier === tier && !/happy-wan|pixverse|seedance-2\.6|kling\/v4\//.test(row.id)).map((row) => [row.role, `${row.provider}:${row.id}`])));
   const now = new Date().toISOString();
   for (const id of ["ast_a", "ast_b"]) await s.repository.saveAsset({ id, ownerId: "local", kind: "video", source: "generated", storageKey: `assets/local/${id}/original.mp4`, contentType: "video/mp4", bytes: 10, width: 1280, height: 720, durationSec: 5, posterKey: null, createdAt: now });
   const env = { ownerId: "local", repository: s.repository, queue: s.jobQueue, settings: s.settings, secrets: s.secrets };

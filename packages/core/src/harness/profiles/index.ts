@@ -200,7 +200,7 @@ const kling: ModelProfile = {
  */
 const kling45: ModelProfile = {
   ...kling, id: "kling-4.5", version: 2, label: "Kling 4.5", negativeField: false,
-  rules: ["Takes a first and a last frame, and no reference pictures.", "Makes speech, effects and music with every clip; there is no switch for them.", "Several shots go in one prompt with their times: [0-8s] wide shot of ..., [8-17s] close-up as ..."],
+  rules: ["Takes a first and a last frame, or reference pictures where its provider offers them, and never both.", "Makes speech, effects and music with every clip; there is no switch for them.", "Several shots go in one prompt with their times: [0-8s] wide shot of ..., [8-17s] close-up as ..."],
   planningHint: "The video model is strongest at cinematic motion and character acting, and follows long, detailed prompts: write each shot as a scene, with what happens in order and what is heard, and give people clear, physical actions.",
   sources: ["https://replicate.com/kwaivgi/kling-v4.5-preview/readme"],
   playbook: { ...kling.playbook, clipShotsMax: 10, clipSecondsMax: 45, bigMoves: true },
@@ -268,6 +268,8 @@ const seedance25: ModelProfile = {
   sources: ["https://docs.byteplus.com/docs/en/modelark/seedance-2-5-prompt-guide.md", "https://arxiv.org/abs/2612.27842"],
   playbook: { clipShotsMax: 9, clipSecondsMax: 30, shotList: "both", shotLeastSec: 1, shotWholeSec: true, oneTake: "One continuous take, with no cuts." },
 };
+/** Seedance 2.6 has no guide of its own yet: its maker's guide to 2.5, and the four to thirty seconds they share, stand for it. */
+const seedance26: ModelProfile = { ...seedance25, id: "seedance-2.6" };
 const veo: ModelProfile = {
   id: "veo", version: 1, label: "Veo", nativeAudio: true, negativeField: true,
   rules: ["Only 4, 6 or 8 seconds.", "Resolution is 720p or 1080p."],
@@ -301,6 +303,28 @@ const wan3: ModelProfile = {
   planningHint: "The video model follows plain, concrete motion best: one clear action at a time, named with its speed.",
   sources: ["https://help.aliyun.com/en/model-studio/wan3-video-generation-prompt-guide", "https://fal.ai/learn/tools/how-to-use-wan-3"],
   playbook: { clipShotsMax: 8, clipSecondsMax: 30, shotList: "both", shotLeastSec: 1.4, bigMoves: true, oneTake: "One continuous shot." },
+};
+/**
+ * HappyWan, which follows Wan 3.0. Its guide gives each shot of a clip a line with its seconds ("0-7s: ..."), up to the full
+ * length, and shows six in forty-five seconds; the rules, such as hard cuts only, go at the end. It takes no seed.
+ */
+const happyWan: ModelProfile = {
+  ...wan, id: "happy-wan", version: 1, negativeField: false, layout: { reference: "numbered", acceptsSeed: false },
+  rules: ["Several shots go in the prompt with their times, a line to each: 0-7s: ..., 7-13s: ..."],
+  planningHint: "The video model follows plain, concrete motion best: one clear action at a time, named with its speed.",
+  sources: ["https://fal.ai/learn/devs/happywan", "https://fal.ai/learn/tools/how-to-use-happy-wan"],
+  playbook: { clipShotsMax: 6, clipSecondsMax: 45, bigMoves: true, oneTake: "One continuous shot with no cuts." },
+};
+/**
+ * PixVerse V7. Its maker's guide gives each shot its seconds, walks through eight in a minute, and asks that a fast move is told
+ * with its preparation, its force and its landing. Pictures are called by the names they are sent with.
+ */
+const pixverse7: ModelProfile = {
+  id: "pixverse-7", version: 1, label: "PixVerse", nativeAudio: true, negativeField: false,
+  rules: ["Several shots go in the prompt with their times: 0-4s: ..., 4-8s: ...", "Makes sound only when it is asked to."],
+  planningHint: "The video model follows timed directions closely: say what happens and when, and give every fast move its preparation and its landing.",
+  sources: ["https://pixverse.ai/en/blog/pixverse-v7-prompt-guide", "https://runware.ai/docs/models/pixverse-v7/guides/long-takes-and-multi-shot"],
+  playbook: { clipShotsMax: 8, clipSecondsMax: 60, bigMoves: true, oneTake: "One continuous take, with no cuts." },
 };
 const minimax: ModelProfile = {
   id: "minimax", version: 1, label: "MiniMax", nativeAudio: false, negativeField: false,
@@ -348,11 +372,14 @@ const FAMILIES: Array<{ match: RegExp; profile: ModelProfile }> = [
   { match: /kling[/-]v4/i, profile: kling4 },
   { match: /kling\S*(?:[/-]o3\b|[/-]v3\b)/i, profile: kling3 },
   { match: /kling/i, profile: kling },
+  { match: /seedance-2\.6/i, profile: seedance26 },
   { match: /seedance-2\.5/i, profile: seedance25 },
   { match: /seedance-2/i, profile: seedance2 },
   { match: /seedance/i, profile: seedance },
   { match: /veo-?3\.1/i, profile: veo31 },
   { match: /veo/i, profile: veo },
+  { match: /happy-?wan/i, profile: happyWan },
+  { match: /pixverse\S*v7/i, profile: pixverse7 },
   { match: /wan-?3\b/i, profile: wan3 },
   { match: /wan/i, profile: wan },
   { match: /3d-to-video/i, profile: minimax3d },

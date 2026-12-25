@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { SAFETY_REFUSED, modelIdKey, taskTwin, anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
+import { SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -864,7 +864,7 @@ export function leftOutFor(refusals: ShotRefusals, shot: Pick<Shot, "id" | "spec
   if (!refused) return [];
   if (!chosen) return refused.all;
   const own = modelIdKey(chosen.id);
-  return refused.faces.filter((id) => modelIdKey(id) !== own && modelIdKey(id) !== taskTwin(own));
+  return refused.faces.filter((id) => modelIdKey(id) !== own && !taskSiblings(own).includes(modelIdKey(id)));
 }
 
 export async function enqueueReshootShot(opts: {

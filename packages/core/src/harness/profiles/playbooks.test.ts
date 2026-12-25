@@ -32,7 +32,8 @@ describe("how each model takes the shots of a clip", () => {
   it("is a field only where the schema has one, and holds together: its shots fit in its longest clip", () => {
     for (const id of OFFERED) {
       const book = playbookFor(id);
-      if (SCHEMAS[id]) expect("multi_prompt" in inputProps(SCHEMAS[id]), id).toBe(book.shotList === "field");
+      // Kling 4.0 reads its shots from the prompt whoever sells it, where a shot is not held to the field's 512 characters.
+      if (SCHEMAS[id] && !id.startsWith("kling/v4/")) expect("multi_prompt" in inputProps(SCHEMAS[id]), id).toBe(book.shotList === "field");
       if (book.shotList === "field") expect(book, id).toMatchObject({ shotWholeSec: true, shotLeastSec: 1, shotWordsMax: 512 });
       if (book.clipShotsMax && book.clipSecondsMax && book.shotLeastSec) expect(book.clipShotsMax * book.shotLeastSec, id).toBeLessThanOrEqual(book.clipSecondsMax);
     }

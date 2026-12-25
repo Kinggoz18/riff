@@ -1,5 +1,6 @@
 import { invalidInput } from "../errors.js";
 import { MODEL_ROLES, type ModelRole } from "./roles.js";
+import { taskEndpoint } from "./task-endpoints.js";
 
 export type JsonSchema = {
   $ref?: string;
@@ -154,6 +155,7 @@ const IMAGE_MANY = new Set([
   "style_reference_images",
   "image_urls",
   "reference_image_urls",
+  "image_references",
 ]);
 /** The single picture fields that hold a clip's first or last frame. They are not places for pictures of a cast. */
 const FRAME_ONLY = new Set(["start_image", "start_image_url", "first_frame", "first_frame_image", "start_frame", "last_frame", "last_frame_image", "end_image", "end_image_url"]);
@@ -161,7 +163,7 @@ const VIDEO_ONE = new Set(["video", "media", "input_video", "reference_video", "
 const VIDEO_MANY = new Set(["videos", "reference_videos", "video_urls", "reference_video_urls"]);
 const AUDIO_ONE = new Set(["audio", "input_audio", "audio_url", "audio_file"]);
 const IMAGE_COUNT_KEYS = ["num_images", "n", "num_outputs", "number_of_images"] as const;
-const NATIVE_AUDIO = ["generate_audio", "with_audio", "enable_audio"] as const;
+const NATIVE_AUDIO = ["generate_audio", "generate_audio_switch", "with_audio", "enable_audio"] as const;
 
 function isBooleanProp(schema: JsonSchema | undefined): boolean {
   if (!schema) return false;
@@ -290,6 +292,9 @@ const ALWAYS_SOUND: ReadonlySet<string> = new Set([
   // https://fal.ai/models/kling/v4.5-preview/image-to-video: the same model as Replicate's 4.5 preview; fal's page does not mention sound.
   "kling/v4.5-preview/image-to-video",
   "kling/v4.5-preview/text-to-video",
+  "kling/v4.5-preview/reference-to-video",
+  // https://fal.ai/learn/devs/happy-wan-vs-kling-4: no switch for sound, "though every Kling 4.0 clip in my tests came back with sound".
+  "kling/v4/reference-to-video",
 ]);
 
 /** Live Input key for a negative prompt, or null when the model lists none. Negatives are never put in the positive prompt. */
@@ -769,6 +774,8 @@ export function capabilitiesFromSchema(openapi: OpenApiSchema | null | undefined
   // A clip model whose only picture fields are its first and last frame takes no reference pictures at all.
   const pictureFields = [...names].filter((n) => IMAGE_ONE.has(n) || IMAGE_MANY.has(n) || FRAME_ONLY.has(n));
   if (cap.referenceImageMax === null && pictureFields.length && pictureFields.every((n) => FRAME_ONLY.has(n)) && !names.has("elements")) cap.referenceImageMax = 0;
+  // An endpoint made to animate a picture starts from its one picture, whatever the field is called: it has no room for a cast.
+  if (cap.referenceImageMax === null && taskEndpoint(modelId, "image-to-video") === modelId && !cap.imagesIn && !names.has("elements")) cap.referenceImageMax = 0;
   cap.imageCountMax = imageCountField(props).max;
   cap.promptMax = promptMaxOf(props);
   cap.acceptsReferenceVideo =
@@ -894,6 +901,12 @@ function modelAboutText(schema: OpenApiSchema | null | undefined): string {
  * Flash's "3-20 seconds ... max 300MB"), so it is not repeated here.
  */
 export const REPLICATE_CLIP_LIMITS: Readonly<Record<string, Partial<SourceClipLimits>>> = {
+  // Fal's own words and form for these: "Min FPS: 23.9", "Min width: 700px, ... Max width: 4553px"; "300 to 6,000 pixels per side ...
+  // and frame rate 24 to 60 FPS"; "24-60 fps".
+  "kling/v4/reference-to-video": { sizeMb: 300, pxRange: [700, 4553], minFps: 23.9 },
+  "bytedance/seedance-2.6/reference-to-video": { pxRange: [300, 6000], minFps: 24 },
+  "bytedance/seedance-2.6/flash/reference-to-video": { pxRange: [300, 6000], minFps: 24 },
+  "alibaba/happy-wan/reference-to-video": { minFps: 24 },
   // https://replicate.com/kwaivgi/kling-v3-omni-video/readme fetched 2026-10-27.
   "kwaivgi/kling-v3-omni-video": { min: 3, max: 10, sizeMb: 200, pxRange: [720, 2160] },
   // https://replicate.com/kwaivgi/kling-o1/readme fetched 2026-12-24: "720–2160px". The model's own refusal reads it as each
@@ -938,7 +951,8 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
     const describedCount = descriptionTree(prop).match(/up to (\d+) (?:reference )?videos?/i)?.[1] ?? descriptionTree(prop).match(/\(up to (\d+)\b(?![\d.]*\s*(?:mb|gb|kb|s|sec|seconds?|px|%))/i)?.[1];
     const count = VIDEO_MANY.has(key) ? nestedMaxItems(prop) ?? (describedCount ? Number(describedCount) : null) : 1;
     sourceClip.count = sourceClip.count === null || count === null ? null : Math.max(sourceClip.count, count);
-    const described = descriptionTree(prop).replace(/[–—]/g, "-");
+    // What it says of a clip sent to be made longer ("An extension ... accepts up to 120 seconds") is no limit on one to refer to.
+    const described = descriptionTree(prop).replace(/[–—]/g, "-").replace(/\ban extension\b.*?\.(?=\s|$)/gi, "");
     // A limit on one shot inside the clip is read first and taken out, so "each shot up to 15 seconds" is not read as the clip's own limit.
     const shot = shotLimitIn(described);
     if (shot) sourceClip.shotMax = typeof sourceClip.shotMax === "number" ? Math.min(sourceClip.shotMax, shot[1]) : shot[1];
@@ -995,6 +1009,7 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
     sourceClip.totalMax ??= stated.totalMax ?? null;
     sourceClip.sizeMb ??= stated.sizeMb ?? null;
     sourceClip.pxRange ??= stated.pxRange ?? null;
+    sourceClip.minFps ??= stated.minFps ?? null;
     if (typeof stated.shotMax === "number") sourceClip.shotMax ??= stated.shotMax;
   }
   // https://replicate.com/google/veo-3.1/api/schema fetched 2026-10-27.
@@ -1012,7 +1027,7 @@ export function videoLimitsFromSchema(schema: OpenApiSchema | null | undefined, 
   // "Ignored when start_image or end_image is set, since the aspect ratio then comes from the input": the picture decides the
   // shape. So it does on a model that starts from a frame and lists no shape at all.
   const shape = props.aspect_ratio ?? props.ratio;
-  if (Object.keys(props).some((key) => FRAME_ONLY.has(key)) && (!shape || /\bignored when\b[^.]*\b(?:start|first)[_ ](?:image|frame)\b/i.test(descriptionTree(shape)))) output.aspectFromPicture = true;
+  if ((taskEndpoint(modelId, "image-to-video") === modelId || Object.keys(props).some((key) => FRAME_ONLY.has(key))) && (!shape || /\bignored when\b[^.]*\b(?:start|first)[_ ](?:image|frame)\b/i.test(descriptionTree(shape)))) output.aspectFromPicture = true;
   // A picture limit stated for requests with a clip ("4 with video") applies when a guide or source clip goes too.
   const withClip = Object.entries(props).filter(([key]) => IMAGE_MANY.has(key)).map(([, prop]) => imageCountWithClip(descriptionTree(prop))).filter((n): n is number => n !== null);
   if (withClip.length && output.referenceSettings?.maxReferenceImages === undefined) output.referenceSettings = { ...output.referenceSettings, maxReferenceImages: Math.min(...withClip) };

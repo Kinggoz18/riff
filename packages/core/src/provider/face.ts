@@ -88,8 +88,12 @@ const IDENTITY_MANY = [
   "input_images",
   "images",
   "image_urls",
+  "image_references",
 ] as const;
 const IDENTITY_ONE = ["subject_reference", "input_image", "init_image", "image", "image_url", "media"] as const;
+/** The field that takes each picture with a name of its own, which the prompt then calls it by ("@image1"). */
+const NAMED_IMAGES = "image_references";
+const namedImage = (n: number) => `image${n}`;
 const WEIGHT_ONE = ["reference_strength", "ip_adapter_scale", "identity_scale"] as const;
 const WEIGHT_MANY = ["image_weights", "reference_weights"] as const;
 const STYLE_ROLES: ReadonlySet<ReferenceRole> = new Set(["style", "colour"]);
@@ -203,7 +207,7 @@ function assignUrlSlots(
   if (slots.length > 1 || firstFree(props, used, many)) {
     const key = firstFree(props, used, many);
     if (key) {
-      input[key] = urls;
+      input[key] = key === NAMED_IMAGES ? urls.map((image_url, i) => ({ image_url, ref_name: namedImage(i + 1) })) : urls;
       return key;
     }
   }
@@ -509,6 +513,7 @@ export function legacyLegend(legend: string): string {
 export function imageReferenceLabel(schema: OpenApiSchema | null | undefined, n: number, description = "", modelId?: string): string {
   if (modelId === "kwaivgi/kling-v3-omni-video") return `<<<image_${n}>>>`;
   if (modelId === "kwaivgi/kling-v4.0") return `@image_${n}`;
+  if (NAMED_IMAGES in inputProps(schema)) return `@${namedImage(n)}`;
   const text = `${JSON.stringify(schema ?? {})} ${description}`;
   if (/@image_(?:\d|\{)/i.test(text)) return `@image_${n}`;
   return /<<<image_(?:1|\d|\{)/i.test(text) ? `<<<image_${n}>>>` : /@image(?:1|\d|\{)/i.test(text) ? `@image${n}` : /<image_(?:1|\d|\{)/i.test(text) ? `<image_${n}>` : /\bimage_1\b/i.test(text) ? `image_${n}` : `Image ${n}`;

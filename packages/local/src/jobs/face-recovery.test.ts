@@ -13,7 +13,7 @@ describe("face recovery eligibility", () => {
     expect(recovery?.label).toBe("Wan 3.0");
   });
   it("returns no action once all different eligible pins have been rejected", async () => {
-    const job = { ...base, payload: { ...base.payload as object, rejectedFaceModels: ["fal-ai/kling-video/o3/standard/reference-to-video", "alibaba/wan-3.0/reference-to-video", "alibaba/wan-3.0/reference-to-video"] } };
+    const job = { ...base, payload: { ...base.payload as object, rejectedFaceModels: ["fal-ai/kling-video/o3/standard/reference-to-video", "alibaba/wan-3.0/reference-to-video", "kling/v4.5-preview/image-to-video", "kling/v4/reference-to-video", "alibaba/happy-wan/image-to-video", "pixverse/v7/image-to-video"] } };
     expect(await faceRecoveryForJob({ ...opts, job })).toBeNull();
   });
   it("offers no video model for a refused picture", async () => {
@@ -32,7 +32,7 @@ it.each([false, true])("Recast recovery freezes the failed inputs and stops when
   const job = {
     ...base,
     id: "job_failed", ownerId: "local",
-    payload: { ...emptyRecastPayload(), mode: "swap", replaceRole: "outfit", sourceAssetId: "original-source", prompt: "original prompt", rejectedFaceModels: exhausted ? ["alibaba/wan-3.0/reference-to-video", "alibaba/wan-3.0/reference-to-video"] : [] },
+    payload: { ...emptyRecastPayload(), mode: "swap", replaceRole: "outfit", sourceAssetId: "original-source", prompt: "original prompt", rejectedFaceModels: exhausted ? ["alibaba/wan-3.0/reference-to-video", "kling/v4.5-preview/image-to-video", "kling/v4/reference-to-video", "alibaba/happy-wan/image-to-video", "pixverse/v7/image-to-video"] : [] },
   } as Job;
   const enqueue = vi.fn(async (request: object) => request);
   const queue = { get: async () => job, enqueue } as unknown as import("@riff/core").JobQueue;

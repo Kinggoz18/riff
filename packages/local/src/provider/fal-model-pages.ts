@@ -1,19 +1,22 @@
 // The parts of the Fal model-page tool (scripts/fal-model-pages.mjs) that do not touch the network or the disk.
-import { CUTOUT_MODELS, FAL_LISTED_RATES, FAL_PAGE_BASE, MATTE_MODELS, RECAST_MODELS, providerPresets, type FalPageModel } from "@riff/core";
+import { CUTOUT_MODELS, FAL_LISTED_RATES, FAL_PAGE_BASE, MATTE_MODELS, RECAST_MODELS, providerPresets, taskEndpoint, taskSiblings, type FalPageModel } from "@riff/core";
 
 /**
  * The Fal endpoints Riff pins, offers or names, beyond what `falModelIds` adds from the code (every Fal pin, Recast model,
- * background-removal model and hand-kept price): the models a service deployment's roster offers that no pin names, and a
- * pinned model's endpoint for the other task (`taskTwin`), which a clip made from words alone runs on.
+ * background-removal model and hand-kept price, and the other endpoints of a pinned model split by task): the models a service
+ * deployment's roster offers that no pin names.
  */
 export const FAL_OFFERED_IDS = [
-  "bria/rmbg-3", "bria/video/background-removal/v3", "fal-ai/bria/background/remove", "kling/v4.5-preview/text-to-video",
+  "bria/rmbg-3", "bria/video/background-removal/v3", "fal-ai/bria/background/remove",
 ] as const;
 
 /** Every Fal endpoint whose page the tool reads, sorted. Add a model to `FAL_OFFERED_IDS` (or pin it), then run the tool. */
 export function falModelIds(): string[] {
   const ids = new Set<string>(FAL_OFFERED_IDS);
-  for (const preset of providerPresets()) if (preset.provider === "fal") ids.add(preset.id);
+  for (const preset of providerPresets()) if (preset.provider === "fal") {
+    ids.add(preset.id);
+    if (taskEndpoint(preset.id, "text-to-video")) for (const other of taskSiblings(preset.id)) ids.add(other);
+  }
   for (const row of RECAST_MODELS) if (row.provider === "fal") { ids.add(row.draft); ids.add(row.final); }
   if (CUTOUT_MODELS.fal) ids.add(CUTOUT_MODELS.fal.id);
   if (MATTE_MODELS.fal) ids.add(MATTE_MODELS.fal.id);

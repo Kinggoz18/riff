@@ -50,11 +50,13 @@ describe("realFaces table", () => {
       "fal alibaba/wan-3.0/reference-to-video yes",
       "fal fal-ai/kling-video/o3/standard/reference-to-video yes",
       "fal bytedance/seedance-2.0/fast/reference-to-video no",
+      "fal bytedance/seedance-2.6/flash/image-to-video no",
       "replicate bytedance/seedance-2.0-fast no",
       "replicate bytedance/seedance-2.0 no",
       "replicate kwaivgi/kling-v4-flash yes",
       "replicate kwaivgi/kling-v3-omni-video yes",
       "fal bytedance/seedance-2.0/reference-to-video no",
+      "fal bytedance/seedance-2.6/image-to-video no",
     ]);
     expect(rows.filter((row) => row.endsWith(" unknown")).length).toBe(rows.length - noOrYes.length);
   });
@@ -94,7 +96,7 @@ describe("video face routes", () => {
     expect(realFacesOf("fal", again.pick.id).value).toBe("yes");
   });
   it("stops when every face-capable model is excluded", async () => {
-    await expect(routed("fal", "bytedance/seedance-2.0/reference-to-video", true, ["alibaba/wan-3.0/reference-to-video", "fal-ai/kling-video/o3/standard/reference-to-video", "fal-ai/kling-video/o3/pro/reference-to-video", "kling/v4.5-preview/image-to-video"])).rejects.toThrow(/verified real-face support|can't take real faces/);
+    await expect(routed("fal", "bytedance/seedance-2.0/reference-to-video", true, ["alibaba/wan-3.0/reference-to-video", "fal-ai/kling-video/o3/standard/reference-to-video", "fal-ai/kling-video/o3/pro/reference-to-video", "kling/v4.5-preview/image-to-video", "kling/v4/reference-to-video", "alibaba/happy-wan/image-to-video", "pixverse/v7/image-to-video"])).rejects.toThrow(/verified real-face support|can't take real faces/);
   });
   it("keeps identity detection and model names", () => {
     expect(hasPhotorealFace([{ role: "style" }])).toBe(false);

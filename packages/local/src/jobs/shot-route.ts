@@ -71,7 +71,7 @@ export type RouteEnv = { settings: SettingsStore; secrets: SecretBox; repository
 export const PLANNED_PICTURE = "planned";
 const PLANNED = PLANNED_PICTURE;
 /** How a model with no place for a person's picture is turned down (`videoModelProblem`). */
-const NO_CAST_PICTURES = /takes no reference pictures$/;
+const NO_CAST_PICTURES = /takes (?:no reference pictures|a start picture or reference pictures, not both)$/;
 
 function filledRoles(settings: SettingsStore): ModelRoles {
   const roles = settings.getModelRoles();

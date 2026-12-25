@@ -44,7 +44,7 @@ async function make(tier: QualityTier, opts: { roster: boolean; attach: "cast" |
   const s = openLocal({ dataDir, start: false });
   try {
     s.secrets.set("fal", Buffer.from("fake-token"));
-    s.settings.set("modelRoles", Object.fromEntries(providerPresets().filter((row) => row.provider === "fal" && row.tier === tier).map((row) => [row.role, `fal:${row.id}`])) as never);
+    s.settings.set("modelRoles", Object.fromEntries(providerPresets().filter((row) => row.provider === "fal" && row.tier === tier && !/nano-banana-3|sunburst/.test(row.id)).map((row) => [row.role, `fal:${row.id}`])) as never);
     if (opts.roster) s.settings.set("modelRoster", ROSTER as never);
     for (const id of ["ast_juno", "ast_juno_sheet", "ast_crumb", "ast_crumb_sheet", "ast_kitchen"]) {
       await s.getStorage().put(`assets/local/${id}/original.png`, (async function* () { yield fakeStillBytes(); })(), { contentType: "image/png" });

@@ -3,6 +3,9 @@
 
 /** Each model's tariff keys, as the estimator reads them. */
 export const FAL_PAGE_RATES: Record<string, Record<string, string>> = {
+  "alibaba/happy-wan/image-to-video": {"usd_per_second_1080p":"0.2","usd_per_second_480p":"0.05","usd_per_second_720p":"0.1"},
+  "alibaba/happy-wan/reference-to-video": {"usd_per_second_1080p":"0.2","usd_per_second_480p":"0.05","usd_per_second_720p":"0.1"},
+  "alibaba/happy-wan/text-to-video": {"usd_per_second_1080p":"0.2","usd_per_second_480p":"0.05","usd_per_second_720p":"0.1"},
   "alibaba/qwen-image-3/edit": {"usd_per_image":"0.075","usd_per_image_1k":"0.04","usd_per_image_2k":"0.075"},
   "alibaba/qwen-image-3/text-to-image": {"usd_per_image":"0.075","usd_per_image_1k":"0.04","usd_per_image_2k":"0.075"},
   "alibaba/wan-3.0/reference-to-video": {"usd_per_second_1080p":"0.2","usd_per_second_480p":"0.05","usd_per_second_720p":"0.1"},
@@ -25,15 +28,22 @@ export const FAL_PAGE_RATES: Record<string, Record<string, string>> = {
   "fal-ai/sam-audio/separate": {"usd_per_second":"0.001666666667"},
   "fal-ai/sync-lipsync/v2": {"usd_per_second":"0.05"},
   "kling/v4.5-preview/image-to-video": {"usd_per_second_1080p":"0.246","usd_per_second_480p":"0.066"},
+  "kling/v4.5-preview/reference-to-video": {"usd_per_second_1080p":"0.246","usd_per_second_480p":"0.066"},
   "kling/v4.5-preview/text-to-video": {"usd_per_second_1080p":"0.246","usd_per_second_480p":"0.066"},
+  "kling/v4/reference-to-video": {"usd_per_second_1080p":"0.235","usd_per_second_4k":"0.549","usd_per_second_720p":"0.157"},
   "minimax/h3-max/3d-to-video": {"usd_per_second_1080p":"0.16","usd_per_second_480p":"0.05","usd_per_second_768p":"0.08"},
   "minimax/h3-max/recast": {"usd_per_second_1080p":"0.17","usd_per_second_768p":"0.085"},
   "mirelo-ai/sfx2.0/video-to-audio": {"usd_per_second":"0.015"},
+  "pixverse/v7/image-to-video": {"usd_per_second_1080p":"0.14208","usd_per_second_2k":"0.2664","usd_per_second_480p":"0.03552","usd_per_second_720p":"0.07104"},
+  "pixverse/v7/text-to-video": {"usd_per_second_1080p":"0.14208","usd_per_second_2k":"0.2664","usd_per_second_480p":"0.03552","usd_per_second_720p":"0.07104"},
   "topaz/upscale/video/precision": {"usd_per_second_1080p":"0.02","usd_per_second_4k":"0.06","usd_per_second_720p":"0.01"},
 };
 
 /** The day each model's prices were read from its page. */
 export const FAL_PAGE_READ_ON: Record<string, string> = {
+  "alibaba/happy-wan/image-to-video": "2026-12-25",
+  "alibaba/happy-wan/reference-to-video": "2026-12-25",
+  "alibaba/happy-wan/text-to-video": "2026-12-25",
   "alibaba/qwen-image-3/edit": "2026-12-10",
   "alibaba/qwen-image-3/text-to-image": "2026-12-10",
   "alibaba/wan-3.0/reference-to-video": "2026-12-10",
@@ -56,9 +66,13 @@ export const FAL_PAGE_READ_ON: Record<string, string> = {
   "fal-ai/sam-audio/separate": "2026-12-10",
   "fal-ai/sync-lipsync/v2": "2026-12-10",
   "kling/v4.5-preview/image-to-video": "2026-12-22",
+  "kling/v4.5-preview/reference-to-video": "2026-12-25",
   "kling/v4.5-preview/text-to-video": "2026-12-22",
+  "kling/v4/reference-to-video": "2026-12-25",
   "minimax/h3-max/3d-to-video": "2026-12-10",
   "minimax/h3-max/recast": "2026-12-10",
   "mirelo-ai/sfx2.0/video-to-audio": "2026-12-10",
+  "pixverse/v7/image-to-video": "2026-12-25",
+  "pixverse/v7/text-to-video": "2026-12-25",
   "topaz/upscale/video/precision": "2026-12-10",
 };

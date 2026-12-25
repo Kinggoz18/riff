@@ -1,4 +1,4 @@
-import { encodeRolePick, capabilitiesFromSchema, outputCapabilities, resolveRole, type OutputCapabilities, type RolePick, type StudioOutputCapabilities, imageReferenceCap, loadRoleModel, referenceCap, VIDEO_REFERENCE_FALLBACK_CAP, type ModelRole, type ProviderKind, PROVIDER_KINDS } from "@riff/core";
+import { encodeRolePick, capabilitiesFromSchema, outputCapabilities, resolveRole, type OutputCapabilities, type RolePick, type StudioOutputCapabilities, imageReferenceCap, loadRoleModel, referenceCap, VIDEO_REFERENCE_FALLBACK_CAP, taskEndpoint, type ModelRole, type ProviderKind, PROVIDER_KINDS } from "@riff/core";
 import { schemaForRole } from "@riff/core/testing";
 import { clientForRole } from "../provider/for-role.js";
 import { offeredPictureEndpoint } from "../provider/picture-endpoint.js";
@@ -51,7 +51,12 @@ export async function readGenerateCaps(opts: { settings: SettingsStore; secrets:
   const hit = capCache.get(key);
   if (hit && Date.now() - hit.at < CAP_MS) return hit.value;
   const [videoModel, imageModel, editModel] = await Promise.all([capsFor("videoPreview", roles, getKey), capsFor("image", roles, getKey), capsFor("imageEdit", roles, getKey)]);
-  const video = videoModel.caps, edit = editModel.caps;
+  // A clip model split by task takes its reference pictures, and its shape, on the endpoint for them (`endpointForInputs`).
+  const videoPick = safePick(roles, "videoPreview"), forReferences = taskEndpoint(videoPick.id, "reference-to-video");
+  const whole = forReferences && forReferences !== videoPick.id ? await capsFor("videoPreview", { ...roles, videoPreview: encodeRolePick(videoPick.provider, forReferences) }, getKey) : null;
+  const video = whole?.caps ?? videoModel.caps, edit = editModel.caps;
+  const videoOutput: OutputCapabilities = whole?.output.status === "ready" && videoModel.output.status === "ready"
+    ? { ...whole.output, model: videoModel.output.model, ...(videoModel.output.aspect.kind === "model" || videoModel.output.aspectFromPicture ? { aspectFromPicture: true } : {}) } : videoModel.output;
   // What a picture may carry is what the model's own endpoint for pictures takes, where the picked one is for words only.
   const other = imageModel.caps.imageIn || imageModel.caps.imagesIn ? null : offeredPictureEndpoint(safePick(roles, "image"), opts.settings.getModelRoster());
   const image = other ? (await capsFor("image", { ...roles, image: encodeRolePick(other.provider, other.id) }, getKey)).caps : imageModel.caps;
@@ -65,7 +70,7 @@ export async function readGenerateCaps(opts: { settings: SettingsStore; secrets:
     imageEditReferenceMax: imageReferenceCap(edit.referenceImageMax, edit.imageIn, edit.imagesIn),
     imageEditTakesPromptOnly: !editIn,
     nativeAudio: video.nativeAudio,
-    outputs: { video: videoModel.output, image: imageModel.output, imageEdit: editModel.output },
+    outputs: { video: videoOutput, image: imageModel.output, imageEdit: editModel.output },
   };
   capCache.set(key, { at: Date.now(), value });
   return value;

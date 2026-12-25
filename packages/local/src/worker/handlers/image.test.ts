@@ -755,7 +755,7 @@ describe("an improved picture keeps its own shape on every pinned picture edit m
         // An upload whose size was never recorded.
         await s.repository.saveAsset({ id: `ast_${name}`, ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: null, height: null, durationSec: null, posterKey: null, createdAt: new Date().toISOString() });
       }
-      expect(PINS).toHaveLength(10);
+      expect(PINS).toHaveLength(14);
       for (const row of PINS) {
         const [provider, id] = row.split(" ") as ["fal" | "replicate", string];
         const schema = (provider === "fal" ? FAL_SCHEMA_SNAPSHOT : REPLICATE_SCHEMA_SNAPSHOT)[id]!;

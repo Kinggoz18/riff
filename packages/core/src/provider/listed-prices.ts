@@ -144,6 +144,32 @@ export const FAL_LISTED_RATES: Record<string, Record<string, string>> = {
   // https://fal.ai/models/bytedance/seedance-2.0/fast/reference-to-video fetched 2026-12-10: $0.0112 per 1,000 tokens by the same
   // formula ($0.2419 a second at 720p, as the page says), so $0.1076 at 480p; with clips sent the price is multiplied by 0.6.
   "bytedance/seedance-2.0/fast/reference-to-video": { usd_per_second_480p: "0.1076", usd_per_second_720p: "0.2419", usd_per_input_second_480p: "0.0646", usd_per_input_second_720p: "0.14515" },
+  // https://fal.ai/models/bytedance/seedance-2.6/reference-to-video and .../flash/reference-to-video fetched 2026-12-25: by the
+  // token, as 2.0 is (height x width x seconds x 24 / 1024). Seedance 2.6 per 1,000: $0.0234 at 720p, $0.0256 at 1080p, $0.0104
+  // at 4K, and with a clip sent $0.0140, $0.0154, $0.0064. Flash: $0.0094 and $0.0084, with a clip $0.0056 and $0.0050.
+  "bytedance/seedance-2.6/reference-to-video": { usd_per_second_720p: "0.5054", usd_per_second_1080p: "1.2442", usd_per_second_4k: "2.0218", usd_per_input_second_720p: "0.3024", usd_per_input_second_1080p: "0.7484", usd_per_input_second_4k: "1.2442" },
+  "bytedance/seedance-2.6/image-to-video": { usd_per_second_720p: "0.5054", usd_per_second_1080p: "1.2442", usd_per_second_4k: "2.0218", usd_per_input_second_720p: "0.3024", usd_per_input_second_1080p: "0.7484", usd_per_input_second_4k: "1.2442" },
+  "bytedance/seedance-2.6/text-to-video": { usd_per_second_720p: "0.5054", usd_per_second_1080p: "1.2442", usd_per_second_4k: "2.0218", usd_per_input_second_720p: "0.3024", usd_per_input_second_1080p: "0.7484", usd_per_input_second_4k: "1.2442" },
+  "bytedance/seedance-2.6/flash/reference-to-video": { usd_per_second_720p: "0.2030", usd_per_second_1080p: "0.4082", usd_per_input_second_720p: "0.1210", usd_per_input_second_1080p: "0.2430" },
+  "bytedance/seedance-2.6/flash/image-to-video": { usd_per_second_720p: "0.2030", usd_per_second_1080p: "0.4082", usd_per_input_second_720p: "0.1210", usd_per_input_second_1080p: "0.2430" },
+  "bytedance/seedance-2.6/flash/text-to-video": { usd_per_second_720p: "0.2030", usd_per_second_1080p: "0.4082", usd_per_input_second_720p: "0.1210", usd_per_input_second_1080p: "0.2430" },
+  // https://fal.ai/models/kling/v4/reference-to-video fetched 2026-12-25: $0.157 (720p), $0.235 (1080p) or $0.549 (4K) for each
+  // second made with no clip sent. With one it is $0.094, $0.141 or $0.329 a billed second, counted as on Replicate above.
+  "kling/v4/reference-to-video": {
+    usd_per_second_720p: "0.157", usd_per_second_1080p: "0.235", usd_per_second_4k: "0.549",
+    usd_per_input_second_720p: "0.094", usd_per_input_second_1080p: "0.141", usd_per_input_second_4k: "0.329",
+  },
+  // https://fal.ai/models/pixverse/v7/reference-to-video fetched 2026-12-25: each second made, and each second of a clip sent.
+  "pixverse/v7/reference-to-video": {
+    usd_per_second_480p: "0.03552", usd_per_second_720p: "0.07104", usd_per_second_1080p: "0.14208", usd_per_second_2k: "0.2664",
+    usd_per_input_second_480p: "0.03552", usd_per_input_second_720p: "0.07104", usd_per_input_second_1080p: "0.14208", usd_per_input_second_2k: "0.2664",
+  },
+  // https://fal.ai/models/alibaba/happy-wan/reference-to-video fetched 2026-12-25: each second made, and each second of a clip
+  // sent, at the size made. A lower price for a time is not used, so an estimate never under-reports.
+  "alibaba/happy-wan/reference-to-video": {
+    usd_per_second_480p: "0.05", usd_per_second_720p: "0.10", usd_per_second_1080p: "0.20",
+    usd_per_input_second_480p: "0.05", usd_per_input_second_720p: "0.10", usd_per_input_second_1080p: "0.20",
+  },
   // https://fal.ai/models/luma/agent/ray/v3.2/video-to-video fetched 2026-12-10: $1.44 for 10 s at 540p, $2.16 at 720p, $4.32 at
   // 1080p (5 s is half). HDR, which Riff does not ask for, costs more.
   "luma/agent/ray/v3.2/video-to-video": { usd_per_second_540p: "0.144", usd_per_second_720p: "0.216", usd_per_second_1080p: "0.432" },

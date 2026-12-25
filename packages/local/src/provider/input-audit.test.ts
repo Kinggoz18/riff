@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assertEditPayload, buildCutoutInput, buildDepthInput, buildEditInput, buildImageInput, buildMatteInput, buildPlanInput, buildSegmentInput, buildStemInput,
-  buildUpscaleInput, buildVideoInput, buildVisionInput, emptyVideoPayload, FAL_SCHEMA_SNAPSHOT, inputProblems, providerPresets, REPLICATE_SCHEMA_SNAPSHOT, type ImagePayload, type OpenApiSchema,
+  buildUpscaleInput, buildVideoInput, buildVisionInput, emptyVideoPayload, taskEndpoint, taskSiblings, FAL_SCHEMA_SNAPSHOT, inputProblems, providerPresets, REPLICATE_SCHEMA_SNAPSHOT, type ImagePayload, type OpenApiSchema,
 } from "@riff/core";
 
 const URL1 = "https://files.example/a.mp4", IMG = "https://files.example/a.png", SND = "https://files.example/a.mp3";
@@ -22,10 +22,16 @@ function runsFor(role: string, schema: OpenApiSchema, id: string): Run[] {
       { feature: "image+reference", build: () => buildImageInput(schema, image, { references: [IMG, IMG] }) },
     ];
     case "imageEdit": return [{ feature: "image-edit", build: () => buildImageInput(schema, image, { references: [IMG, IMG] }) }];
-    case "videoPreview": case "videoFinal": return [
+    case "videoPreview": case "videoFinal": {
+      // A model split by task is sent each kind of clip on the endpoint for it (`endpointForInputs`), and only that kind.
+      const task = ["text-to-video", "image-to-video", "reference-to-video"].findIndex((name) => taskEndpoint(id, name as "text-to-video") === id);
+      const clip = { ...emptyVideoPayload(), prompt: "walk", model: id, durationSec: 4 };
+      if (task >= 0) return [{ feature: "video", build: () => buildVideoInput(schema, clip, [{}, { start: IMG }, { references: [IMG, IMG] }][task]!) }];
+      return [
       { feature: "video", build: () => buildVideoInput(schema, { ...emptyVideoPayload(), prompt: "walk", model: id, durationSec: 4 }, {}) },
       { feature: "video+frame", build: () => buildVideoInput(schema, { ...emptyVideoPayload(), prompt: "walk", model: id, durationSec: 4 }, { start: IMG, references: [IMG, IMG] }) },
-    ];
+      ];
+    }
     case "videoEdit": return [
       edit("fix", { region: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 } }, { video: URL1, mask: IMG }),
       edit("fix", { region: { x: 0, y: 0, w: 1, h: 1 } }, { video: URL1 }, "fix-whole"),
@@ -52,7 +58,8 @@ describe("every request the app builds fits the model's own schema", () => {
   const seen = new Set<string>();
   const found: string[] = [];
   const stats = { rows: 0, noSchema: [] as string[], built: 0, refused: [] as string[] };
-  for (const row of providerPresets()) {
+  const rows = providerPresets().flatMap((row) => [row, ...taskSiblings(row.id).map((id) => ({ ...row, id }))]);
+  for (const row of rows) {
     const schema = row.provider === "fal" ? fal[row.id] : replicate[row.id];
     if (!schema) { if (!stats.noSchema.includes(`${row.provider}:${row.id}`)) stats.noSchema.push(`${row.provider}:${row.id}`); continue; }
     const key = `${row.role}|${row.provider}|${row.id}`;

@@ -1,5 +1,5 @@
 import { invalidInput } from "../errors.js";
-import { encodeRolePick, parseRolePick, taskTwin, type ProviderKind } from "./models.js";
+import { encodeRolePick, parseRolePick, taskSiblings, type ProviderKind } from "./models.js";
 import type { RolePick } from "../router/role.js";
 import { MODEL_ROLES, ROLE_LABELS, type ModelRole } from "./roles.js";
 
@@ -92,16 +92,15 @@ export function rosterDefaults(roster: ModelRoster): Partial<Record<ModelRole, s
 
 /**
  * Whether a pick may run for a role. Always true without a roster, or for a role it leaves out. A provider may split one
- * model into an endpoint for words and one for a picture (`taskTwin`): a roster that lists either lists the model, so a take
- * made on the other can still be made again or in HD.
+ * model into endpoints by what a clip starts from (`taskSiblings`): a roster that lists one lists the model, so a take made on
+ * another can still be made again or in HD.
  */
 export function rosterAllows(roster: ModelRoster | null | undefined, role: ModelRole, pick: string | null | undefined): boolean {
   const picks = rosterPicks(roster, role);
   if (!picks) return true;
   const want = normalPick(pick);
   if (want === null) return false;
-  const twin = taskTwin(want);
-  return picks.includes(want) || (twin !== null && picks.includes(twin));
+  return picks.includes(want) || taskSiblings(want).some((other) => picks.includes(other));
 }
 
 /**

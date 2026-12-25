@@ -1,6 +1,6 @@
 import type { Deployment } from "../deployment.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
-import { parseRolePick, PROVIDER_KINDS, providerLabel, taskTwin, type ProviderKind } from "./models.js";
+import { parseRolePick, PROVIDER_KINDS, providerLabel, taskSiblings, type ProviderKind } from "./models.js";
 import { listedPresetId, presetDisplayName, providerPresets } from "./presets.js";
 
 /** What naming a model depends on. `recastNaming` absent reads as "model", as before it existed. */
@@ -29,9 +29,9 @@ const PROVIDER_PREFIX = /^fal-ai\//i;
 /** The pinned name of a model, from the presets, when Riff lists it, or lists its endpoint for the other task. */
 function pinnedName(provider: ProviderKind | null | undefined, id: string): string | null {
   const bare = id.split(":")[0] ?? id;
-  const twin = taskTwin(bare);
+  const others = taskSiblings(bare);
   const pins = providerPresets().filter((p) => !provider || p.provider === provider);
-  const row = pins.find((p) => p.id === id || p.id === bare || listedPresetId(p) === id) ?? (twin ? pins.find((p) => p.id === twin) : undefined);
+  const row = pins.find((p) => p.id === id || p.id === bare || listedPresetId(p) === id) ?? pins.find((p) => others.includes(p.id));
   return row ? presetDisplayName(row) : null;
 }
 

@@ -34,7 +34,7 @@ it.each(["video", "recast"] as const)("%s uses actual listed limits, complete fa
     await s.getStorage().put("source.mp4", readFileChunks(source), { contentType: "video/mp4" });
     await s.repository.saveAsset({ id: "ast_source", ownerId: "local", kind: "video", source: "upload", storageKey: "source.mp4", contentType: "video/mp4", bytes: (await stat(source)).size, width: 1280, height: 720, durationSec: 20, posterKey: null, createdAt: new Date().toISOString() });
     if (kind === "video") {
-      await expect(reviewVideoPiecePlan({ input: { durationSec: 20, sourceAssetId: "ast_source" }, roles, repository: s.repository, storage: s.getStorage(), dataDir, ownerId: "local", getKey: () => "fake-token" })).rejects.toThrow();
+      await expect(reviewVideoPiecePlan({ input: { durationSec: 50, sourceAssetId: "ast_source" }, roles, repository: s.repository, storage: s.getStorage(), dataDir, ownerId: "local", getKey: () => "fake-token" })).rejects.toThrow();
       expect(fetchSpy).not.toHaveBeenCalled();
       return;
     }

@@ -1,7 +1,7 @@
 import { capabilitiesFromSchema, inputProps, normalizeOpenApi, type JsonSchema, type OpenApiSchema } from "../schema.js";
 import { FAL_SCHEMA_SNAPSHOT } from "../fal/snapshot.js";
 import { REPLICATE_SCHEMA_SNAPSHOT } from "../replicate/snapshot.js";
-import { taskTwin, type CatalogModel, type ProviderKind } from "../models.js";
+import { taskEndpoint, taskSiblings, type CatalogModel, type ProviderKind } from "../models.js";
 import { cutoutModelFor } from "../../jobs/cutout.js";
 import { imageReferenceCap } from "../../jobs/image.js";
 import { falListedRates, replicateListedRates } from "../listed-prices.js";
@@ -29,9 +29,9 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
   if ((pin.role === "qaVision" || pin.role === "describe") && pin.tier === "low" && pin.provider !== "fal") {
     return mediaVisionSchema();
   }
-  // Kling 4.5's own recorded schema, and that of Fal's clip edit model, so tests fit, route and send to exactly the fields they
+  // Kling 4's own recorded schema on Fal, Kling 4.5's, that of every model split by task, and that of Fal's clip edit model, so tests fit, route and send to exactly the fields they
   // list. The edit model stood in for with a first frame of its own let Extend send its clip to one that only changes it.
-  if (/kling[/-]v4\.5/i.test(pin.id) || (pin.role === "videoEdit" && pin.provider === "fal")) {
+  if (/kling[/-]v4\.5|^kling\/v4\//i.test(pin.id) || taskEndpoint(pin.id, "reference-to-video") || (pin.role === "videoEdit" && pin.provider === "fal")) {
     const recorded = pin.provider === "fal" ? FAL_SCHEMA_SNAPSHOT[pin.id] : REPLICATE_SCHEMA_SNAPSHOT[pin.id];
     if (recorded) return normalizeOpenApi(recorded);
   }
@@ -320,10 +320,10 @@ export function fakeFind(kind: ProviderKind, id: string): CatalogModel | null {
   return fakeCatalog(kind).find((m) => m.id === id) ?? fakeTaskTwin(kind, id);
 }
 
-/** A pinned model's endpoint for the other task (`taskTwin`), with its own recorded schema: findable by id, never listed. */
+/** A pinned model's endpoint for another task (`taskSiblings`), with its own recorded schema: findable by id, never listed. */
 function fakeTaskTwin(kind: ProviderKind, id: string): CatalogModel | null {
-  const twin = taskTwin(id);
-  const pin = twin ? providerPresets().find((p) => p.provider === kind && p.id === twin) : undefined;
+  const others = taskSiblings(id);
+  const pin = providerPresets().find((p) => p.provider === kind && others.includes(p.id));
   const recorded = kind === "fal" ? FAL_SCHEMA_SNAPSHOT[id] : REPLICATE_SCHEMA_SNAPSHOT[id];
   if (!pin || !recorded) return null;
   const schema = normalizeOpenApi(recorded);

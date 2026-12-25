@@ -19,7 +19,7 @@ async function route(input = need, id = seed, kind: "fal" | "replicate" = "fal")
 describe("video input routing", () => {
   it("prefers an eligible 480p draft over a model with no resolution setting", async () => {
     expect((await route()).pick.id).toBe(wan);
-    await expect(route({ ...need, visual: { identity: Array.from({ length: 11 }, (_, i) => ({ role: "identity", strength: 1, url: `https://files.example/${i}` })) } })).rejects.toThrow(/10 reference images; this request has 11/);
+    await expect(route({ ...need, visual: { identity: Array.from({ length: 51 }, (_, i) => ({ role: "identity", strength: 1, url: `https://files.example/${i}` })) } })).rejects.toThrow(/10 reference images; this request has 51/);
   });
   it("uses only a real start/end input and accepts model default when 480p cannot fit", async () => {
     for (const field of ["startUrl", "lastUrl"] as const) expect((await route({ ...need, visual: { ...need.visual, [field]: "https://files.example/frame.png" } })).pick.id).toMatch(/kling-video\/o3/);
@@ -77,7 +77,7 @@ describe("video input routing", () => {
     expect(value.note).toMatch(/Kling O3 [a-z ]+; using Wan 3.0|Seedance can't take real faces; using Wan 3.0/);
   });
   it("reports actual source bounds, independently of output duration", async () => {
-    await expect(route({ ...need, sources: [{ durationSec: 20 }], visual: { ...need.visual, sourceUrl: "source" } })).rejects.toThrow(/15 s.*20 s/);
+    await expect(route({ ...need, sources: [{ durationSec: 60 }], visual: { ...need.visual, sourceUrl: "source" } })).rejects.toThrow(/15 s.*60 s/);
   });
   it("lets Recast split a seedless motion-guide model", async () => {
     const client = createFakeProvider({ kind: "fal" });

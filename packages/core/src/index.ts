@@ -50,7 +50,7 @@ export type { ProviderKind } from "./provider/models.js";
 export { BUNDLED_PROVIDERS, isBundledModule, registerBundledProvider, unregisterBundledProvider, type BundledProvider } from "./provider/bundled.js";
 export { LOCAL_MODULE, LOCAL_NO_KEY, LOCAL_VERSION, LOCAL_MODEL_KINDS, createLocalAdapter, listLocalServerModels, localAddress, localHost, localPresets, localRoles, localSchema, parseLocalConfig, sizeForShape, type LocalConfig, type LocalModel, type LocalModelKind } from "./provider/local/adapter.js";
 export { providerDescriptor, providerDescriptors, registerProvider, unregisterProvider, type ProviderClientContext, type ProviderDescriptor } from "./provider/registry.js";
-export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef, taskTwin } from "./provider/models.js";
+export { BUILT_IN_PROVIDER_IDS, PROVIDER_KINDS, PROVIDER_LABELS, isProviderKind, providerLabel, registerProviderId, unregisterProviderId, encodeRolePick, parseRolePick, splitModelRef, taskEndpoint, taskSiblings, taskTwin } from "./provider/models.js";
 export { estimateVideo, estimateForModel, PIXEL_PRICE_FALLBACK } from "./provider/rates.js";
 export { REPLICATE_LISTED_RATES, replicateListedRates, replicatePageTiers, parseFalPriceList, falTariff, FAL_LISTED_RATES, falListedRates, falCallRates, hasListedPrice } from "./provider/listed-prices.js";
 export { FAL_PRICES } from "./provider/fal/adapter.js";

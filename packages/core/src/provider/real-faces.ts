@@ -1,5 +1,5 @@
 import { invalidInput } from "../errors.js";
-import { splitModelRef, taskTwin, type ProviderKind } from "./models.js";
+import { splitModelRef, taskEndpoint, taskSiblings, type ProviderKind } from "./models.js";
 import { RECAST_ONLY_MODELS } from "../jobs/recast-ids.js";
 import { modelName, runningProviderNames } from "./model-label.js";
 import { providerPresets, type PresetRow, type QualityTier } from "./presets.js";
@@ -89,8 +89,8 @@ export function modelIdKey(id: string): string {
 /** The pin for an endpoint, or for its twin where a provider splits one model by task. */
 function pinnedPreset(key: string): PresetRow | undefined {
   const pins = providerPresets();
-  const twin = taskTwin(key);
-  return pins.find((pin) => pin.id === key) ?? (twin ? pins.find((pin) => pin.id === twin) : undefined);
+  const others = taskSiblings(key);
+  return pins.find((pin) => pin.id === key) ?? pins.find((pin) => others.includes(pin.id));
 }
 
 /** A Kling model no pin names, by the version in its id: "Kling 3" for `kling-v3-video`. */
@@ -103,6 +103,7 @@ const klingByNumber = (key: string) => { const version = /kling[/-](?:video\/)?v
 export function shortModelName(id: string, fallback = ""): string {
   const key = modelIdKey(id);
   if (runningProviderNames().recastNaming === "plain" && RECAST_ONLY_MODELS.includes(key)) return "Recast";
+  if (taskEndpoint(key, "reference-to-video")) return pinnedPreset(key)?.name ?? key;
   if (isSeedanceId(key)) return "Seedance";
   if (isKlingO3Id(key)) return "Kling O3";
   if (isKlingMotionControlId(key)) return "Kling Motion";
@@ -209,7 +210,7 @@ function pickFallback(opts: {
     if (pin.provider !== opts.provider) continue;
     if (!roles.includes(pin.role)) continue;
     if (!eligiblePin(pin, opts.rejected)) continue;
-    if (opts.offered && !opts.offered.some((row) => row.provider === pin.provider && (row.id === pin.id || row.id === taskTwin(pin.id)))) continue;
+    if (opts.offered && !opts.offered.some((row) => row.provider === pin.provider && (row.id === pin.id || taskSiblings(pin.id).includes(row.id)))) continue;
     const score = scorePin(pin, { provider: opts.provider, role: opts.role, currentTier: tier });
     const prev = bestById.get(pin.id);
     if (!prev || better(score, prev.score)) bestById.set(pin.id, { pin, score });
