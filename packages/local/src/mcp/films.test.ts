@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
+import { angleWords, clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject } from "../jobs/plan-api.js";
@@ -430,6 +430,24 @@ describe("reading and changing a film from another app", () => {
     // An empty list makes it silent.
     expect(await say({ shot: 2, lines: [] })).toMatchObject({ words: "Sol runs.", lines: [] }); expect((await shots(filmId))[1]!.spec?.sound?.dialogue ?? []).toEqual([]);
   });
+
+
+  it("splits a shot that is too long for its model where it cuts, alone, and no other", async () => {
+    const at = studio(), { ask, s } = at, { filmId, ids } = await planned(at, [{ prompt: "Mara clears the table.", seconds: 40 }, { prompt: "Sol shuts the door.", seconds: 5 }]);
+    const angles = ["lifts a plate", "wipes the table", "folds a letter", "turns the lamp"].map((does) => ({ sec: 10, size: "medium" as const, camera: "eye level", action: `Mara ${does}` }));
+    const long = (await s.repository.getShot(ids[0]!))!;
+    await s.repository.updateShot(long.id, { prompt: `Mara clears the table. Opens with: Mara at the table. Motion: ${angleWords(angles)}`, spec: { ...(long.spec ?? {}), subjects: [], beats: angles.map((angle) => angle.action), angles, camera: { motion: "static" }, durationSec: 40, aspect: "16:9", userText: "" } });
+    const before = shotsOf(await ask("get_film", { filmId }));
+    expect(before[0].note).toMatch(/makes clips up to \d+ s; this shot is 40 s\. Make it \d+ s, or split it into (?:two|\d+) shots\.$/);
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, split: true, seconds: 9 }] })).failed).toMatch(/split goes alone/);
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 2, split: true }] })).failed).toMatch(/Shot 2 cannot be split/);
+    expect((await at.shots(filmId)).length).toBe(2);
+    const got = await ask("edit_plan", { filmId, shots: [{ shot: 1, split: true }] }), now = await at.shots(filmId);
+    expect(got.failed).toBeUndefined(); expect(got.changed.length).toBe(now.length - 1); expect(now.at(-1)!.id).toBe(ids[1]);
+    expect(now.slice(0, -1).flatMap((shot) => shot.spec!.angles!.map((angle) => angle.action))).toEqual(angles.map((angle) => angle.action));
+    expect(now.slice(0, -1).reduce((sum, shot) => sum + shot.durationSec, 0)).toBe(40);
+    s.db.close();
+  }, 60_000);
 
   it("leaves the shots and models of a film alone while something is made from them", async () => {
     const at = studio(), { ask, shots } = at, { filmId, ids } = await planned(at, FILM);

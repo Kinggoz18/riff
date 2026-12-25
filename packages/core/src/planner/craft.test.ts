@@ -130,6 +130,35 @@ describe("how a kind of film is shot", () => {
     // One view to a clip is no shorter than its kind asks: nothing is cut inside it.
     expect(on(OTHER)).toMatchObject({ angles: 1, angleLeastSec: 0.8, runSec: 15 });
   });
+  it("lets a scene run for as long as the model can go on cutting it, where its kind is worth that", () => {
+    const run = (film: Parameters<typeof craftFor>[0], modelId = KLING, longestSec: number | null = 45) => craftFor({ ...film, modelId, longestSec })!;
+    // Ten angles of three seconds. The same model held to another's fifteen, a model that holds fewer angles, and one nobody knows.
+    expect(run({ genre: "drama" })).toMatchObject({ runSec: 30, runsLong: true, oneTakeSec: 45 });
+    expect(run({ genre: "drama" }, KLING, 15)).toMatchObject({ runSec: 15, runsLong: false, oneTakeSec: null });
+    expect(run({ genre: "drama" }, "alibaba/happy-wan/reference-to-video")).toMatchObject({ runSec: 18, runsLong: true });
+    // Where nothing says how long its clips may be, no more is planned than would be sent.
+    expect(run({ genre: "thriller" })).toMatchObject({ runSec: 32 }); expect(run({ genre: "thriller" }, KLING, null)).toMatchObject({ runSec: 30, oneTakeSec: null });
+    expect(run({ genre: "drama" }, OTHER)).toMatchObject({ angles: 1, runSec: 15, runsLong: false, oneTakeSec: null });
+    // These are spent, or cut quicker than that, whatever the model could hold.
+    for (const film of [{ genre: "action" }, { genre: "chase" }, { genre: "sport" }, { genre: "commercial" }, { format: "music-video" }, { format: "photo-story" }, { format: "photo-to-life" }]) expect(run(film), JSON.stringify(film)).toMatchObject({ runsLong: false, oneTakeSec: null });
+    // Every kind follows the model: no longer clip ever makes a shorter scene, and none is longer than its clip.
+    for (const film of [{}, ...GENRES.map((row) => ({ genre: row.id })), ...PLAN_TEMPLATES.map((row) => ({ format: row.id }))]) {
+      const craft = craftFor({ ...film, modelId: KLING });
+      if (!craft) continue;
+      const runs = [5, 8, 10, 15, 20, 30, 45, 60].map((longestSec) => { const { runSec } = run(film, KLING, longestSec); expect(runSec, JSON.stringify(film)).toBeLessThanOrEqual(longestSec); return runSec; });
+      expect(runs, JSON.stringify(film)).toEqual([...runs].sort((a, b) => a - b));
+    }
+    // Where each person's lips are matched to a voice made apart, whoever answers has a shot of their own.
+    expect(run({ genre: "drama", ownVoices: true })).toMatchObject({ runSec: 15, runsLong: false });
+  });
+  it("tells the planner when a long scene is worth its time, and never to fill it", () => {
+    const said = (film: Partial<StoryboardAsk>, max: number) => storyboardSystem(ask({ stylePackId: null, ...film, limits: { min: 3, max, modelId: KLING } }));
+    expect(said({ genre: "drama" }, 45)).toContain("A scene of up to about 30 seconds is one shot"); expect(said({ genre: "drama" }, 45)).toContain("none is drawn out to fill the time");
+    expect(said({ genre: "drama" }, 45)).toContain("in a single take, with no cut in it, is one shot of up to 45 seconds");
+    // "So is one that needs more than ten angles" is said of a scene that is two shots: nothing may stand between them.
+    expect(said({ genre: "drama" }, 45)).toContain("a longer one is two. So is one that needs more than 10 angles.");
+    for (const quiet of [said({ genre: "drama" }, 15), said({ genre: "action" }, 45)]) { expect(quiet).not.toContain("drawn out to fill"); expect(quiet).not.toContain("single take"); }
+  });
   it("asks for real weight only of footage", () => {
     expect(craftFor({ genre: "chase", modelId: KLING })!.building.join(" ")).toContain("It is real life");
     expect(craftFor({ genre: "chase", stylePackId: "cel", modelId: KLING })!.building.join(" ")).not.toContain("It is real life");

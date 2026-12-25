@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { picksForTier, type ReferenceUse, type VideoPayload } from "@riff/core";
+import { angleWords, picksForTier, withinHd, type ReferenceUse, type VideoPayload } from "@riff/core";
 import { fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -11,7 +11,7 @@ import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
 import { addPlannerShot } from "./shot-authoring.js";
 import { enqueueRenderScope, enqueueShotOne, patchPlannerShot } from "./plan-api.js";
-import { forgetRoutes, refreshShotRoutes, routeLines, routeRefusal, routeShot, type RouteEnv } from "./shot-route.js";
+import { forgetRoutes, refreshShotRoutes, routeLines, routeRefusal, routeShot, splitPlannerShots, type RouteEnv } from "./shot-route.js";
 
 const dirs: string[] = [];
 beforeEach(() => forgetRoutes());
@@ -351,4 +351,63 @@ describe("the send follows the route", () => {
     expect(route.reason).toMatch(/a blocked shot is made on a layout model; pick another on the shot/);
     t.s.db.close();
   }, 60_000);
+});
+
+describe("a shot longer than its model's clips", () => {
+  const THINGS = ["the cup", "a knife", "her coat", "his letter", "the lamp", "a chair", "the keys", "an apple"];
+  /** A scene of eight angles of three seconds, planned as one shot on a model with long clips. */
+  async function longScene(t: ReturnType<typeof setup>, projectId?: string) {
+    const angles = THINGS.map((thing, i) => ({ sec: 3, size: "medium" as const, camera: "eye level", action: `Mara picks up ${thing}`, ...(i === 1 ? { says: ["I kept it."] } : i === 5 ? { says: ["You knew."] } : {}) }));
+    const dialogue = [{ who: "Mara", line: "I kept it." }, { who: "Mara", line: "You knew." }];
+    const made = await t.shot(`Mara clears the table. Opens with: Mara stands at the table. Motion: ${angleWords(angles, dialogue)}`, 24, projectId);
+    return t.s.repository.updateShot(made.id, { cut: "hard", spec: { ...(made.spec ?? {}), subjects: [], beats: angles.map((angle) => angle.action), angles, craft: "drama", camera: { motion: "static" }, sound: { dialogue }, durationSec: 24, aspect: "16:9", purpose: "She tells him.", userText: "" } });
+  }
+  const all = async (t: ReturnType<typeof setup>, projectId: string) => (await t.s.repository.listShots(projectId, { limit: 50 })).items;
+
+  it("says the longest clip its HD model makes, so a plan is held to both", async () => {
+    const t = setup(RANGE); t.s.settings.set("modelRoles", { ...t.s.settings.getModelRoles(), videoFinal: FEW }); forgetRoutes();
+    const route = await routeShot(t.env, { startFrame: true, references: [], durationSec: 4 });
+    expect(route.limits!.max).toBe(30); expect(route.final!.longest).toBe(8);
+    expect(withinHd(route.limits!, route.final!.longest).max).toBe(8);
+    t.s.db.close();
+  }, 30_000);
+
+  it("is offered a split on a shorter model, and is then made whole, in its place, with every line once", async () => {
+    const t = setup(RANGE), first = await longScene(t), after = await t.shot("Tom shuts the door.", 5, first.projectId);
+    expect((await refreshShotRoutes({ ...t.env, projectId: first.projectId })).problems).toEqual([]);
+    t.useModel(FEW);
+    expect((await refreshShotRoutes({ ...t.env, projectId: first.projectId })).problems).toMatchObject([{ shotId: first.id, parts: 4, fix: "Make it 8 s, or split it into 4 shots." }]);
+    const { shots } = await splitPlannerShots({ ...t.env, shotIds: [first.id] });
+    expect(shots.map((shot) => shot.durationSec)).toEqual([6, 6, 6, 6, 5]);
+    expect(shots.map((shot) => shot.index)).toEqual([0, 1, 2, 3, 4]); expect(shots[0]!.id).toBe(first.id); expect(shots[4]!.id).toBe(after.id);
+    expect(shots.slice(0, 4).flatMap((shot) => shot.spec!.angles!.map((angle) => angle.action))).toEqual(THINGS.map((thing) => `Mara picks up ${thing}`));
+    expect(shots.slice(0, 4).flatMap((shot) => shot.spec!.sound?.dialogue?.map((row) => row.line) ?? [])).toEqual(["I kept it.", "You knew."]);
+    // The first keeps its picture. The others open on a cut and wait for their own.
+    expect(shots[0]!.startImageAssetId).toBe(first.startImageAssetId);
+    for (const shot of shots.slice(1, 4)) expect(shot).toMatchObject({ cut: "hard", startImageAssetId: null, latestGenerationId: null, spec: { craft: "drama", purpose: "She tells him." } });
+    expect((await refreshShotRoutes({ ...t.env, projectId: first.projectId })).problems).toEqual([]);
+    t.s.db.close();
+  }, 30_000);
+
+  it("parts several at once, each in its own place", async () => {
+    const t = setup(FEW), first = await longScene(t), between = await t.shot("Rain on a window.", 4, first.projectId), last = await longScene(t, first.projectId);
+    const { shots } = await splitPlannerShots({ ...t.env, shotIds: [last.id, first.id] });
+    expect(shots.map((shot) => shot.durationSec)).toEqual([6, 6, 6, 6, 4, 6, 6, 6, 6]);
+    expect([shots[0]!.id, shots[4]!.id, shots[5]!.id]).toEqual([first.id, between.id, last.id]);
+    t.s.db.close();
+  }, 30_000);
+
+  it("changes nothing where a shot fits, is being made, has a clip, has no cut in it, or is somebody else's", async () => {
+    const t = setup(FEW), long = await longScene(t), single = await t.shot("Mara walks the length of the beach.", 20, long.projectId);
+    const before = JSON.stringify(await all(t, long.projectId));
+    // One that cannot be parted stops the ones that can, before anything is written.
+    await expect(splitPlannerShots({ ...t.env, shotIds: [long.id, single.id] })).rejects.toThrow(/Shot 2 cannot be split where it cuts/);
+    await expect(splitPlannerShots({ ...t.env, shotIds: [long.id], making: new Set([long.id]) })).rejects.toThrow(/is being made/);
+    await expect(splitPlannerShots({ ...t.env, ownerId: "someone-else", shotIds: [long.id] })).rejects.toThrow(/was not found/);
+    await expect(splitPlannerShots({ ...t.env, shotIds: [] })).rejects.toThrow(/was not found/);
+    expect(JSON.stringify(await all(t, long.projectId))).toBe(before);
+    t.useModel(RANGE);
+    await expect(splitPlannerShots({ ...t.env, shotIds: [long.id] })).rejects.toThrow(/cannot be split/);
+    t.s.db.close();
+  }, 30_000);
 });

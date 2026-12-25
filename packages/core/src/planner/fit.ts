@@ -138,6 +138,17 @@ export function fitPrompt(prompt: string, max: number): string {
 }
 
 /**
+ * A draft model's lengths, held to the longest clip the film's HD model makes too. A shot longer than that is a draft nobody can
+ * finish: its HD would have to leave out how it ends. Lengths stand as they are where the HD model lists no longest, or makes
+ * nothing as short as the draft model does.
+ */
+export function withinHd<L extends { min: number | null; max: number | null; durations: readonly number[] }>(limits: L, hdLongest: number | null | undefined): L {
+  const least = limits.min ?? limits.durations[0] ?? 0, longest = limits.max ?? (limits.durations.length ? Math.max(...limits.durations) : null);
+  if (typeof hdLongest !== "number" || !(hdLongest > 0) || hdLongest < least || (longest !== null && longest <= hdLongest)) return limits;
+  return { ...limits, max: hdLongest, durations: limits.durations.filter((sec) => sec <= hdLongest) };
+}
+
+/**
  * The length a model will make for a wanted length: not under its floor, not over its ceiling, and on a listed value when it lists them
  * (the next one up, else the longest). With no limits listed the wanted length stands.
  */

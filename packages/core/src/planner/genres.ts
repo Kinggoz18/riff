@@ -43,6 +43,13 @@ export interface GenreCraft {
   linePace: number;
   /** About how long one shot is worth keeping in one clip, in seconds, where the model makes one that long. */
   runSec: number;
+  /**
+   * A scene of it is worth one clip for as long as the model can go on cutting it: the same people in one place, whose faces,
+   * voices and light hold from start to end where a second clip would draw them again. It then runs for as many angles as a clip
+   * of the model holds, at this kind's own pace, and `runSec` is the least of that. Absent: `runSec` is where a new clip is
+   * better, whatever the model can do. A fight has spent its bodies by then, and a song or an ad is cut quicker than that.
+   */
+  runsOn?: true;
   /** What its genre is in a line where it is shot this way, in place of the genre's own (`Genre.rules`), which a style that cannot carry it keeps. */
   line?: string;
   /** One shot of it, and several, as they are spoken of: "run of action", "runs of action". */

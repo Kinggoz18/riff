@@ -1258,6 +1258,11 @@ async function runPlannerStep(body: {
     await s.prefs.set(user.id, "activeProjectId", project.id); return project;
   }
   if (action === "duplicate-shot") return rt.duplicatePlannerShot({ ownerId: user.id, shotId, repository: s.repository });
+  if (action === "split-shots") {
+    const ids = Array.isArray((body as { shotIds?: unknown }).shotIds) ? ((body as { shotIds: unknown[] }).shotIds).filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+    const making = new Set((await s.jobQueue.list({ ownerId: user.id, kind: ["video"], status: ["queued", "running"] }, { limit: 100 })).items.map((job) => (job.payload as { shotId?: string | null }).shotId ?? ""));
+    return rt.splitPlannerShots({ ownerId: user.id, projectId, shotIds: ids, making, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir });
+  }
   if (action === "remove-shot") { await rt.removePlannerShot({ ownerId: user.id, shotId, repository: s.repository }); return { ok: true }; }
   if (action === "move-shot") return { items: await rt.movePlannerShot({ ownerId: user.id, shotId, toIndex: Number(body.toIndex), repository: s.repository }) };
   const pictureOpts = { ownerId: user.id, groupId, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, hash: rt.nodeSha256 };

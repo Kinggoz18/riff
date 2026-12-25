@@ -1,4 +1,5 @@
 import { playbookFor } from "../harness/profiles/index.js";
+import { FALLBACK_MAX_SEC } from "../provider/output-settings.js";
 import { standsStill, styleProfile, takesFastAction } from "../styles/profile.js";
 import type { AngleTiming } from "./angles.js";
 import type { PlanLimits, PlanStyle } from "./parse.js";
@@ -18,6 +19,10 @@ export type Craft = GenreCraft & {
   wholeSeconds: boolean;
   /** A whole-body move (a flip, a fall, a body thrown) comes out as itself: the style draws it, or the model films it. */
   bigMoves: boolean;
+  /** A scene of it is kept in one clip for longer than most models could hold it (`GenreCraft.runsOn`). */
+  runsLong: boolean;
+  /** The longest clip there is, where that is longer than `runSec`: what a scene asked for in one take may use. Null where nothing says. */
+  oneTakeSec: number | null;
 };
 
 /**
@@ -42,11 +47,12 @@ export const craftOfPlan = (style: PlanStyle, limits: PlanLimits | null | undefi
 
 /** A kind's record where Riff makes the voices itself (`GenreCraft.ownVoices`): one person speaks in each shot, in its example too. */
 function withOwnVoices(craft: GenreCraft): GenreCraft {
-  const { ownVoices: apart, example, shot } = craft;
+  const { ownVoices: apart, example, shot, runsOn: _runsOn, ...rest } = craft;
   if (!apart) return craft;
   const dialogue = example.dialogue?.filter((row) => row.who === example.dialogue![0]!.who), kept = new Set(dialogue?.map((row) => row.line));
   return {
-    ...craft, building: craft.building.map((rule) => (rule === apart.instead ? apart.rule : rule)),
+    // Whoever answers has a shot of their own, so there is no long scene to keep whole.
+    ...rest, ownVoices: apart, building: craft.building.map((rule) => (rule === apart.instead ? apart.rule : rule)),
     shot: { ...shot, split: `${shot.split} Split it, too, wherever somebody else speaks.`, splitIf: [...shot.splitIf, apart.splitIf] },
     example: { ...example, ...(dialogue ? { dialogue } : {}), angles: example.angles.map(({ says, ...angle }) => (says && kept.has(says) ? { ...angle, says } : angle)) },
   };
@@ -61,13 +67,19 @@ export const inViews = (craft: Craft): Craft => (craft.fast ? craft : { ...craft
 /** A kind's record as it can be made in this style on this model. */
 function onModel(craft: GenreCraft, film: { stylePackId?: string | null; modelId?: string | null; longestSec?: number | null }): Craft {
   const model = playbookFor(film.modelId), style = styleProfile(film.stylePackId);
-  const longest = film.longestSec ?? model.clipSecondsMax ?? Number.POSITIVE_INFINITY, least = model.shotLeastSec ?? 0;
+  // A model that lists no longest clip is sent nothing longer than Riff allows it then (`videoModelProblem`), whatever its family can do.
+  const longest = film.longestSec ?? Math.min(model.clipSecondsMax ?? Number.POSITIVE_INFINITY, FALLBACK_MAX_SEC), least = model.shotLeastSec ?? 0;
   // A maker that asks for fast action clip by clip is given it so, whatever else its clips can hold.
   const angles = craft.oneView || (craft.fast && model.fastApart) ? 1 : Math.max(1, model.clipShotsMax ?? 1);
   const seen = craftInStyle(craft, film.stylePackId), atLeast = Math.max(angles > 1 ? least : 0, seen === craft ? 0 : style.inAngles?.leastSec ?? 0);
+  const angleSec = Math.max(craft.angleSec, atLeast);
+  // As many angles as one clip holds, each for as long as this kind stays on one, and never longer than the model's own clip. Less
+  // than one more angle's time is not worth another way of planning.
+  const holds = angles > 1 && craft.runsOn ? Math.min(longest, Math.floor(angles * angleSec)) : 0, runsLong = holds >= craft.runSec + angleSec;
+  const runSec = runsLong ? holds : Math.min(longest, craft.runSec), spare = longest - runSec;
   return {
     ...seen, angles, wholeSeconds: angles > 1 && model.shotWholeSec, bigMoves: style.bigMoves || model.bigMoves,
-    runSec: Math.min(craft.runSec, longest), angleSec: Math.max(craft.angleSec, atLeast), angleLeastSec: Math.max(craft.angleLeastSec, angles > 1 ? least : 0, seen !== craft && style.inAngles?.slow ? SLOW_SEC : 0),
+    runSec, runsLong, oneTakeSec: holds && spare >= 2 * angleSec ? longest : null, angleSec, angleLeastSec: Math.max(craft.angleLeastSec, angles > 1 ? least : 0, seen !== craft && style.inAngles?.slow ? SLOW_SEC : 0),
   };
 }
 

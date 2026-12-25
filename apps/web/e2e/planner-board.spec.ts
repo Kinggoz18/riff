@@ -207,6 +207,21 @@ test("a scene that takes a second shot leaves the other scenes side by side", as
   const needs = page.getByRole("button", { name: "Shot 4 needs a prompt", exact: true }); await expect(needs).toBeVisible(); await expect(page.locator(".plan-dock-primary")).toBeDisabled(); await snap(page, dir, info, "needs-prompt");
   await needs.click(); await expect(page.locator(".kit-inspector > header")).toContainText("Shot 04"); await expect(page.locator(".kit-inspector").getByRole("textbox").first()).toBeVisible();
 });
+test("a shot too long for its model is split where it cuts, with one press", async ({ page }, info) => {
+  await seedPlannerPictures(page, "split"); const [first, , last] = (await plannerState(page)).shots as Array<{ id: string; startImageAssetId: string }>;
+  const does = ["lifts the lid", "wipes the table", "folds a letter", "turns the lamp", "opens the door", "looks back"], angles = does.map(action => ({ sec: 4, size: "medium", camera: "eye level", action: `Mara ${action}` }));
+  const prompt = `Mara leaves. Opens with: Mara at the table. Motion: ${does.map((action, i) => `[${i * 4}-${i * 4 + 4}s] Medium shot, eye level: Mara ${action}.`).join(" ")}`;
+  const patch = { prompt, durationSec: 24, spec: { subjects: [], beats: angles.map(angle => angle.action), angles, craft: "drama", camera: { motion: "static" }, durationSec: 24, aspect: "16:9", userText: "", model: { provider: "replicate", id: "google/veo-3.1" } } };
+  expect((await page.request.post("/api/planner", { data: { action: "patch-shot", shotId: first!.id, patch } })).ok()).toBe(true);
+  await page.goto("/planner?view=board"); await closeInspector(page); await generationOptions(page, /^draft clips$/i);
+  const bar = page.locator("[data-waits-for]"); await expect(bar).toContainText("Shot 1 cannot be made"); await expect(bar).toContainText("split it into 3 shots"); await expect(page.locator(".plan-dock-primary")).toBeDisabled(); await snap(page, dir, info, "too-long");
+  await bar.getByRole("button", { name: "Split shot 1", exact: true }).click();
+  await expect.poll(async () => (await plannerState(page)).shots.length).toBe(5);
+  const now = (await plannerState(page)).shots as Array<{ id: string; durationSec: number; startImageAssetId: string | null; spec: { angles?: unknown[] } }>;
+  expect(now.slice(0, 3).map(shot => [shot.durationSec, shot.spec.angles!.length])).toEqual([[8, 2], [8, 2], [8, 2]]);
+  expect(now[0]!.id).toBe(first!.id); expect(now[0]!.startImageAssetId).toBe(first!.startImageAssetId); expect(now[4]!.id).toBe(last!.id);
+  await expect(bar.getByRole("button", { name: /^Split/ })).toHaveCount(0); await snap(page, dir, info, "split");
+});
 test("a price that arrives late moves nothing on the board", async ({ page }) => {
   await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2);
   let go = () => {}; const held = new Promise<void>(resolve => { go = resolve; });

@@ -11,7 +11,7 @@ import { formatInputs, routedRuns } from "./plan-api.js";
 import { decideFilmSpeech, effectsStatus, fitShotsToVoices, lipSyncStatus, musicStatus, projectSound, readSpeechVoices, voiceStatus } from "./planner-sound.js";
 import { projectShots } from "./sequence-api.js";
 import { draftTakesLastFrame } from "./shot-pictures.js";
-import { refreshShotRoutes, routeLines } from "./shot-route.js";
+import { refreshShotRoutes, routeLines, type RouteSummary } from "./shot-route.js";
 
 /** What a film is read with: whose it is, and the stores and settings its work, prices and checks are in. */
 export type FilmEnv = QuoteEnv & { usage: UsageMeter; ledger: Pick<Ledger, "openCount">; qa: QaStore };
@@ -38,7 +38,7 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
   let shots = await projectShots(repository, project.id);
   // Every read of the plan routes its shots again, so a change of Settings model, keys, blocking, a length or a picture shows
   // on the shot (and in what the next run will be asked to confirm) before anything is sent.
-  let routing: { routes: Array<{ model: string; name: string; shots: number[]; reason: string | null }>; problems: Array<{ shotId: string; shot: number; message: string; fix: string }>; lines: string[] } = { routes: [], problems: [], lines: [] };
+  let routing: { routes: Array<{ model: string; name: string; shots: number[]; reason: string | null }>; problems: RouteSummary["problems"]; lines: string[] } = { routes: [], problems: [], lines: [] };
   try {
     // Length follows the voice: a talking shot with its voice and no clip yet shows the length it will be made at.
     shots = await fitShotsToVoices({ ownerId, project, shots, queue, repository });

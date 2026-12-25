@@ -402,6 +402,21 @@ it("names the shots with no words, and opens the first one at its prompt", async
   expect(text(view.root)).toContain("Shot 02"); expect(posts).toEqual([]);
 });
 
+it("offers to split a shot too long for its model, and several at once", async () => {
+  const long = (shot: number) => ({ shotId: `shot-${shot}`, shot, message: "Veo 3.1 makes clips up to 8 s; this shot is 24 s.", fix: "Make it 8 s, or split it into 3 shots.", parts: 3 });
+  Object.assign(data, { routing: { problems: [long(2)], lines: [] } }); await mount(); await click("Board"); await generationOption("Draft clips");
+  expect(waits()).toContain("Shot 2 cannot be made: Veo 3.1 makes clips up to 8 s"); await click("Split shot 2");
+  expect(posts.at(-1)!.body).toMatchObject({ action: "split-shots", shotIds: ["shot-2"] });
+  await act(async () => view.unmount()); posts = [];
+  Object.assign(data, { routing: { problems: [long(1), long(2)], lines: [] } }); await mount(); await click("Board"); await generationOption("Draft clips");
+  expect(waits()).toContain("Shots 1 and 2 are longer than their model's clips."); await click("Split 2 shots");
+  expect(posts.at(-1)!.body).toMatchObject({ action: "split-shots", shotIds: ["shot-1", "shot-2"] });
+  await act(async () => view.unmount()); posts = [];
+  // One Riff cannot part says what to do, and offers no button that would fail.
+  Object.assign(data, { routing: { problems: [{ ...long(2), parts: undefined }], lines: [] } }); await mount(); await click("Board"); await generationOption("Draft clips");
+  expect(waits()).toContain("Shot 2 cannot be made"); expect(text(view.root)).not.toContain("Split shot");
+});
+
 it("hands over a finished film, with nothing more to pay", async () => {
   finishedFilm(); await mount(); await click("Board");
   expect(film()[0]!.props.href).toBe("/api/media/film-hd?download=1");

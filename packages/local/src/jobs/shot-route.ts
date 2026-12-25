@@ -1,4 +1,4 @@
-import { missingAtStart, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,7 +35,7 @@ export type ShotRoute = {
   /** Set when the shot cannot be made as it is: what is wrong and what to change. */
   problem: { message: string; fix: string } | null;
   /** The model its HD will be made on, and what to know when that differs from the draft. Null when it cannot be read. */
-  final: { model: string; name: string; note: string | null } | null;
+  final: { model: string; name: string; note: string | null; /** The longest clip that model makes, where it says. */ longest?: number | null } | null;
   /** The routed model makes its own sound: its live schema lists a switch for it, or it always does. */
   speaks: boolean;
 };
@@ -157,7 +157,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
   // A clip can be trimmed down to its shot, never stretched up to it.
   const longest = output.max ?? (output.durations.length ? Math.max(...output.durations) : null);
   const problem = !ask.layout && longest !== null && ask.durationSec > longest
-    ? { message: `${shortModelName(checked.model)} makes clips up to ${longest} s; this shot is ${ask.durationSec} s.`, fix: `Make it ${longest} s, or split it into two shots.` }
+    ? { message: `${shortModelName(checked.model)} makes clips up to ${longest} s; this shot is ${ask.durationSec} s.`, fix: `Make it ${longest} s, or split it into ${Math.ceil(ask.durationSec / longest) === 2 ? "two" : Math.ceil(ask.durationSec / longest)} shots.` }
     : null;
   // HD is made on the model the route froze for it (auto, layout), on the shot's own model where the person picked one (a take
   // made on a pick is finished on it), or on the Settings final model, checked for the same inputs.
@@ -170,7 +170,7 @@ async function decide(env: RouteEnv, ask: RouteAsk, roles: ModelRoles, mode: str
     const note = !ask.layout && hdLongest !== null && ask.durationSec > hdLongest ? `HD on ${hdName} makes clips up to ${hdLongest} s; this shot is ${ask.durationSec} s.`
       : !ask.layout && hd.durationSec !== madeSec ? `HD on ${hdName} is made at ${hd.durationSec} s (the draft at ${madeSec} s).`
       : hd.routeReason && chosen ? `HD goes to ${hdName}: ${why(hd.routeReason, hdName)}.` : null;
-    final = { model: encodeRolePick(hd.provider as ModelOverride["provider"], hd.model), name: hdName, note };
+    final = { model: encodeRolePick(hd.provider as ModelOverride["provider"], hd.model), name: hdName, note, longest: hdLongest };
   } catch (error) {
     if (!isRiffError(error) || !["invalid_input", "unsupported", "not_found"].includes(error.code)) throw error;
     final = { model: "", name: "", note: `HD cannot be made as set: ${error.message}` };
@@ -256,6 +256,10 @@ async function unseenAtStart(env: RouteEnv, project: Project, shots: readonly Sh
   return out;
 }
 
+/** The shots a shot too long for its model is parted into, or null where it cannot be. */
+export const partsOf = (shot: Shot, limits: NonNullable<ShotRoute["limits"]>) =>
+  shot.spec?.blocking ? null : shotInParts({ prompt: shot.prompt, durationSec: shot.durationSec, angles: shot.spec?.angles, dialogue: shot.spec?.sound?.dialogue }, limits, shotCraft(shot.spec)?.linePace);
+
 /** The words shown on a shot about its route. Empty when it goes to the model asked for at its own length. */
 export function routeNote(route: ShotRoute, shot: Pick<Shot, "durationSec">, was?: string | null): string {
   if (route.problem) return `${route.problem.message} ${route.problem.fix}`.trim();
@@ -273,7 +277,7 @@ export type RouteSummary = {
   /** Shots by the model they go to, in shot order, with why when it is not the model asked for. */
   routes: Array<{ model: string; name: string; shots: number[]; reason: string | null; via: ShotRoute["via"] }>;
   /** Shots no model can make as they are. */
-  problems: Array<{ shotId: string; shot: number; message: string; fix: string }>;
+  problems: Array<{ shotId: string; shot: number; message: string; fix: string; /** It is too long for its model, and Riff can part it where it cuts (`splitPlannerShot`). */ parts?: number }>;
 };
 
 /**
@@ -343,7 +347,10 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
         routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "")].filter(Boolean).join(" ");
     const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
     if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { route: next });
-    if (route.problem) { summary.problems.push({ shotId: shot.id, shot: shot.index + 1, ...route.problem }); continue; }
+    if (route.problem) {
+      const parts = !run && route.limits && !shot.latestGenerationId ? partsOf(shot, route.limits)?.length : undefined;
+      summary.problems.push({ shotId: shot.id, shot: shot.index + 1, ...route.problem, ...(parts ? { parts, fix: route.problem.fix.replace(/split it into .+ shots\.$/, `split it into ${parts === 2 ? "two" : parts} shots.`) } : {}) }); continue;
+    }
     count(route, shot);
   }
   return { ...summary, shots };
@@ -401,4 +408,55 @@ export function routeLines(summary: RouteSummary): string[] {
 export function routeRefusal(summary: RouteSummary, shotIds?: readonly string[]): { message: string; fix: string } | null {
   const hit = summary.problems.find((row) => !shotIds || shotIds.includes(row.shotId));
   return hit ? { message: `Shot ${hit.shot} cannot be made: ${hit.message}`, fix: hit.fix } : null;
+}
+
+/**
+ * Parts shots that are too long for the model they go to into shots it can make, each where it cuts already (`shotInParts`). A film
+ * planned on a model with long clips and then put on another one is made whole this way. The first part keeps the shot, its place
+ * and its picture; the others follow it, each on a cut, and wait for a picture of their own. Nothing is made and nothing is paid for.
+ */
+export async function splitPlannerShots(env: RouteEnv & { projectId?: string; shotIds: readonly string[]; /** Shots a clip is being made for. */ making?: ReadonlySet<string>; clock?: Clock }): Promise<{ shots: Shot[] }> {
+  const first = env.shotIds[0] ? await env.repository.getShot(env.shotIds[0]) : null, project = first ? await env.repository.getProject(first.projectId) : null;
+  if (!first || !project || project.ownerId !== env.ownerId || (env.projectId && env.projectId !== project.id)) throw invalidInput("That shot was not found.", "Reload the page.");
+  const read = async () => { const out: Shot[] = []; let cursor: string | undefined; do { const page = await env.repository.listShots(project.id, { limit: 200, cursor }); out.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor); return out; };
+  const shots = await read(), chosen = shots.filter((shot) => env.shotIds.includes(shot.id));
+  if (chosen.length !== new Set(env.shotIds).size) throw invalidInput("That shot was not found.", "Reload the page.");
+  // Everything is worked out before anything is written, so a shot that cannot be parted leaves the film as it was.
+  const ready: Array<{ shot: Shot; parts: NonNullable<ReturnType<typeof partsOf>> }> = [];
+  for (const shot of chosen) {
+    const named = `Shot ${shot.index + 1}`;
+    if (env.making?.has(shot.id)) throw conflict(`${named} is being made.`, "Wait for it to finish.");
+    if (shot.latestGenerationId) throw invalidInput(`${named} has a clip already.`, "Duplicate the shot, then split the copy.");
+    const ask = await askFor(env, shot, shots, project, false), limits = ask ? (await routeShot(env, ask, env.clock)).limits : null;
+    const parts = limits ? partsOf(shot, limits) : null;
+    if (!parts) throw invalidInput(`${named} cannot be split where it cuts.`, limits?.max && shot.durationSec > limits.max ? `Make it ${limits.max} s, or choose a model with longer clips.` : "It fits its model already.");
+    ready.push({ shot, parts });
+  }
+  const now = iso((env.clock ?? systemClock).now()), added: string[] = [], changed: Shot[] = [];
+  const specOf = (shot: Shot, part: (typeof ready)[number]["parts"][number]) => {
+    const { route: _route, pictureFaces: _faces, pictureNote: _note, join: _join, angles: _angles, sound, ...rest } = shot.spec!;
+    const { dialogue: _lines, ...heard } = sound ?? {};
+    return { ...rest, beats: part.angles.map((angle) => angle.action), angles: part.angles, durationSec: part.durationSec, ...(part.dialogue.length || Object.keys(heard).length ? { sound: { ...heard, ...(part.dialogue.length ? { dialogue: part.dialogue } : {}) } } : {}) };
+  };
+  try {
+    // From the last to the first, so no place counted from the start moves under the next.
+    for (const { shot, parts } of [...ready].reverse()) {
+      const [head, ...others] = parts;
+      for (const [n, part] of [...others.entries()].reverse()) {
+        const made = await env.repository.insertShot({
+          ...shot, id: newId("shot", env.clock ?? systemClock), index: shot.index + 1, title: `Shot ${shot.index + n + 2}`, prompt: part.prompt, durationSec: part.durationSec, spec: specOf(shot, part),
+          cut: "hard", startFrom: "blank", startImageAssetId: null, endImageAssetId: n === others.length - 1 ? shot.endImageAssetId ?? null : null,
+          references: shot.references.map((row) => ({ ...row })), latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now,
+        });
+        added.push(made.id);
+      }
+      changed.push(shot);
+      await env.repository.updateShot(shot.id, { prompt: head!.prompt, durationSec: head!.durationSec, spec: { ...specOf(shot, head!), ...(shot.spec!.pictureFaces ? { pictureFaces: shot.spec!.pictureFaces } : {}), ...(shot.spec!.join ? { join: shot.spec!.join } : {}) }, endImageAssetId: null, trimInMs: 0, trimOutMs: null, updatedAt: now });
+    }
+  } catch (error) {
+    for (const id of added) await env.repository.deleteShot(id).catch(() => undefined);
+    for (const was of changed) await env.repository.updateShot(was.id, was).catch(() => undefined);
+    throw error;
+  }
+  return { shots: await read() };
 }

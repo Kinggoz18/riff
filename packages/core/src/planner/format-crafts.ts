@@ -18,7 +18,7 @@ const HARDLY_MOVES = 50;
 
 /** An explainer: every idea is something that happens on the screen while a voice says it. */
 export const EXPLAINER_CRAFT: GenreCraft = {
-  id: "explainer", sharesTime: true, angleSec: 2.6, angleLeastSec: 1, linePace: EXPLAIN_PACE, runSec: 14, leastTravel: SHOWN_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: false, fast: null,
+  id: "explainer", sharesTime: true, angleSec: 2.6, angleLeastSec: 1, linePace: EXPLAIN_PACE, runSec: 14, runsOn: true, leastTravel: SHOWN_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: false, fast: null,
   noun: ["idea", "ideas"],
   shot: {
     is: "one idea, seen happening while the voice says it, and cut inside between the whole of it, the part that matters and what that does",

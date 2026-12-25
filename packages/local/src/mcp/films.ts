@@ -7,6 +7,7 @@ import { FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSai
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { createEmptyPlannerProject, enqueuePlanJob, formatInputs, isPlaceholderTitle, listPlannerProjects, patchPlannerShot, setPlannerSound, setProjectAspect } from "../jobs/plan-api.js";
 import { projectShots } from "../jobs/sequence-api.js";
+import { splitPlannerShots } from "../jobs/shot-route.js";
 import { addPlannerShot, checkShotPatch, removePlannerShot, renamePlannerProject, setPlannerDefaults } from "../jobs/shot-authoring.js";
 import { linesInWords, linesOf, specWithLines, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
 import { setFilmModels, useShotClip, useShotPicture } from "../jobs/shot-pictures.js";
@@ -440,6 +441,7 @@ function editTool(deps: McpDeps): Tool {
               model: { type: "string", description: 'A clip model by name for this shot alone, or "film" to follow the film\'s.' }, cut: { type: "string", enum: ["hard", "continue"], description: "How it starts: continue, on the last frame of the shot before." },
               take: { type: "string", description: "The jobId of another clip of this shot, listed under others in get_film, to use in place of the one it has." },
               picture: { type: "string", description: "The id of another picture of this shot, or of one from the library, for its clip to start from." }, remove: { type: "boolean" },
+              split: { type: "boolean", description: "Part a shot that is too long for its model into shots it can make, where it cuts already. On its own, with no other change to that shot." },
             },
             required: ["shot"],
           },
@@ -465,11 +467,15 @@ function editTool(deps: McpDeps): Tool {
       const rows = args.shots === undefined ? [] : args.shots, extra = args.add === undefined ? [] : args.add;
       if (!Array.isArray(rows) || !Array.isArray(extra)) throw bad("shots and add must be lists.");
       const record = (row: unknown) => (row && typeof row === "object" ? (row as Record<string, unknown>) : {});
-      const removed: Shot[] = [], changes: Change[] = [];
+      const removed: Shot[] = [], changes: Change[] = [], parted: Shot[] = [];
       for (const [i, raw] of rows.entries()) {
         const row = record(raw), shot = shotAt(film.shots, row.shot, `shots[${i}].shot`);
-        if (removed.includes(shot) || changes.some((change) => change.shot.id === shot.id)) throw bad(`Shot ${shot.index + 1} is in shots twice. Give all its changes together.`);
-        if (row.remove === true) removed.push(shot); else changes.push(await changeFor(deps, film, shot, row, `shots[${i}]`));
+        if (removed.includes(shot) || parted.includes(shot) || changes.some((change) => change.shot.id === shot.id)) throw bad(`Shot ${shot.index + 1} is in shots twice. Give all its changes together.`);
+        if (row.split === true) {
+          if (Object.keys(row).some((key) => key !== "shot" && key !== "split")) throw bad(`shots[${i}].split goes alone. Split the shot first, read the film again, then change its parts.`);
+          if (!film.routing.problems.some((problem) => problem.shotId === shot.id && problem.parts)) throw toolError(`Shot ${shot.index + 1} cannot be split: only a shot that get_film says is too long for its model, and that cuts between angles, is parted this way.`);
+          parted.push(shot);
+        } else if (row.remove === true) removed.push(shot); else changes.push(await changeFor(deps, film, shot, row, `shots[${i}]`));
       }
       const added = extra.map((raw, i) => {
         const row = record(raw), words = str(row.words), after = row.after;
@@ -496,7 +502,7 @@ function editTool(deps: McpDeps): Tool {
       };
       const card = typeof args.endCard === "string" ? args.endCard.replace(/\s+/g, " ").trim() : "", kept = parseSound(sound)?.endCard ?? "";
       if (card && kept !== card) throw bad(`endCard is too long. This much of it fits: ${kept}`);
-      if (!changes.length && !removed.length && !added.length && models === undefined && !soundAsked && !str(args.title)) throw bad("Give shots, add, or a setting of the film to change.");
+      if (!changes.length && !removed.length && !parted.length && !added.length && models === undefined && !soundAsked && !str(args.title)) throw bad("Give shots, add, or a setting of the film to change.");
 
       const touched = new Set<string>(), stale: Shot[] = [];
       for (const { shot, patch, picture, take, hardCut } of changes) {
@@ -519,6 +525,11 @@ function editTool(deps: McpDeps): Tool {
         const made = await addPlannerShot({ ownerId, projectId, atIndex: at, prompt: row.words, repository });
         await patchPlannerShot({ ownerId, projectId, shotId: made.id, patch: { ...row.patch, ...(at === 0 ? { cut: "hard" as const } : {}), ...(row.lines.length ? { spec: { ...(made.spec ?? {}), sound: { dialogue: row.lines } } } : {}) }, repository });
         last.set(row.after, made.id); touched.add(made.id);
+      }
+      if (parted.length) {
+        const were = new Set((await repository.listShots(projectId, { limit: 200 })).items.map((shot) => shot.id)), env = makeEnv(deps);
+        const { shots: whole } = await splitPlannerShots({ settings, secrets: env.secrets, repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId, projectId, shotIds: parted.map((shot) => shot.id) });
+        for (const shot of whole) if (!were.has(shot.id) || parted.some((row) => row.id === shot.id)) touched.add(shot.id);
       }
       if (str(args.title)) await renamePlannerProject({ ownerId, projectId, title: args.title, repository });
       if (models !== undefined) await setFilmModels({ ownerId, projectId, models, settings, repository });

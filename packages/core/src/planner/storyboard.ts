@@ -52,6 +52,12 @@ const seconds = (n: number) => `${n} second${n === 1 ? "" : "s"}`;
 /** A record's words with the numbers this film's model and kind give them. */
 export const filled = (words: string, craft: Pick<Craft, "angles" | "angleSec">): string => words.replaceAll("{angles}", String(craft.angles)).replaceAll("{sec}", String(craft.angleSec));
 
+/** When a scene is worth all the time its clip could give it, where that is long, and what one asked for in a single take may use. */
+export const longScenes = (craft: Pick<Craft, "runsLong" | "oneTakeSec" | "runSec">): string => [
+  craft.runsLong ? " Use that much time only where the same people stay in one place and something goes on changing there: their faces, their voices and the light then hold from start to end. A scene that is over sooner is a shorter shot, and none is drawn out to fill the time." : "",
+  craft.oneTakeSec ? ` A scene asked for in a single take, with no cut in it, is one shot of up to ${craft.oneTakeSec} seconds.` : "",
+].join("");
+
 /** The same for a kind of film with a way of its own (`GenreCraft`): what a shot is, how it is made and how long it is. */
 export function runMaking(craft: Craft): string {
   const many = craft.angles > 1;
@@ -60,7 +66,7 @@ export function runMaking(craft: Craft): string {
 2. A video model brings that picture to life as one clip of durationSec seconds${many ? ", and cuts inside it from one camera angle to the next, as the list in angles says and at the second each one starts" : ", seen from the one camera angle in angles"}. It is told only this shot's words. It never sees the story or any other shot.
 3. The clips play one after another, each on a hard cut.
 ${many
-    ? `So a shot here is not one view. It is ${craft.shot.is}: up to ${craft.angles} angles, ${filled(craft.shot.lengths ?? "each about {sec} seconds", craft)}. A scene of up to about ${craft.runSec} seconds is one shot, and a longer one is two. ${filled(craft.shot.split, craft)} ${craft.shot.first}`
+    ? `So a shot here is not one view. It is ${craft.shot.is}: up to ${craft.angles} angles, ${filled(craft.shot.lengths ?? "each about {sec} seconds", craft)}. A scene of up to about ${craft.runSec} seconds is one shot, and a longer one is two. ${filled(craft.shot.split, craft)}${longScenes(craft)} ${craft.shot.first}`
     : `So a shot here is ${craft.shot.alone}`}`;
 }
 

@@ -40,12 +40,12 @@ const PLAN = JSON.stringify({
   ],
 });
 
-function setup(pin: (typeof PINS)[number]) {
+function setup(pin: (typeof PINS)[number], { plan = PLAN, final = `${pin.provider}:${pin.id}` }: { plan?: string; final?: string } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "riff-kling45-")); dirs.push(dataDir);
   mkdirSync(join(dataDir, "files")); mkdirSync(join(dataDir, "tmp")); writeFileSync(join(dataDir, "secret.key"), randomBytes(32));
   const s = openLocal({ dataDir, start: false });
   s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
-  s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: `${pin.provider}:${pin.id}`, videoFinal: `${pin.provider}:${pin.id}` });
+  s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: `${pin.provider}:${pin.id}`, videoFinal: final });
   s.settings.set("autoTagNewItems", false);
   const sent: Array<{ model: string; input: Record<string, unknown> }> = [];
   const base = { fal: createFakeProvider({ kind: "fal" }), replicate: createFakeProvider({ kind: "replicate" }) };
@@ -56,7 +56,7 @@ function setup(pin: (typeof PINS)[number]) {
   const planner: ProviderClient = { ...replicate, getPrediction: async (...args) => {
     const got = await replicate.getPrediction(...args);
     const asked = String(sent.at(-1)?.input.prompt ?? "");
-    return got.status === "succeeded" ? { ...got, output: asked.startsWith(REVIEW_OPENING) ? '{"edits":[]}' : PLAN } : got;
+    return got.status === "succeeded" ? { ...got, output: asked.startsWith(REVIEW_OPENING) ? '{"edits":[]}' : plan } : got;
   } };
   const deps = () => ({ queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, ledger: s.ledger, log: s.log, gates: s.gates, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256, sleep: async () => undefined,
     clientFor: ({ role, roles }: { role: Parameters<typeof resolveRole>[1]; roles: Parameters<typeof resolveRole>[0] }) => { const pick = resolveRole(roles, role); return { pick, client: role === "planner" ? planner : clients[pick.provider]! }; } });
@@ -77,6 +77,38 @@ function setup(pin: (typeof PINS)[number]) {
   const env = { settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir, ownerId: "local" };
   return { s, common, env, run, picture, sent };
 }
+
+/** One talk at a kitchen table, twenty-seven seconds in nine angles: a scene the model can hold in one clip. */
+const LONG_TALK = JSON.stringify({
+  story: "", characters: [{ name: "Ines", look: "woman, 30s, short grey hair" }],
+  shots: [{ prompt: "Ines clears the table and says what she has kept from him.", durationSec: 27, openState: "Ines at the table with a stack of plates.", openPeople: ["Ines"], cast: ["Ines"], sound: "plates", cut: "hard", purpose: "She tells him.",
+    angles: ["lifts the top plate", "wipes the table with her sleeve", "sets a cup down too hard", "folds a letter in half", "turns the lamp towards the door", "pushes a chair in", "picks the keys up", "puts the keys in the cup", "blows the lamp out"].map((does, i) => ({ sec: 3, size: i % 2 ? "medium" : "close", camera: "eye level, still", action: `Ines ${does}`, ...(i === 3 ? { says: "I read it." } : {}) })),
+    dialogue: [{ who: "Ines", line: "I read it." }] }],
+});
+
+describe.each(PINS)("a long scene on Kling 4.5 ($provider)", (pin) => {
+  const plan = async (final?: string) => {
+    const t = setup(pin, { plan: LONG_TALK, ...(final ? { final } : {}) }), { s } = t;
+    const job = await enqueuePlanJob({ ownerId: "local", body: { short: "[plan] A drama: Ines clears the table and tells him she read the letter.", groupId: "group_LONGTALK00000000", genre: "drama" }, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir: s.dataDir, hash: nodeSha256 });
+    await t.run("plan");
+    const shots = (await s.repository.listShots(job.payload.projectId, { limit: 50 })).items, asked = t.sent.map((row) => JSON.stringify(row.input)).join("\n");
+    const { problems } = await refreshShotRoutes({ ...t.env, projectId: job.payload.projectId });
+    s.db.close();
+    return { shots, asked, problems };
+  };
+  it("is kept whole where drafts and HD can both hold it", async () => {
+    const { shots, asked, problems } = await plan();
+    expect(asked).toContain("A scene of up to about 30 seconds is one shot");
+    expect(shots.map((shot) => shot.durationSec)).toEqual([27]); expect(shots[0]!.spec!.angles).toHaveLength(9); expect(shots[0]!.prompt).toContain("[24-27s]");
+    expect(problems).toEqual([]);
+  }, 60_000);
+  it("is planned no longer than the HD model makes, so its HD can always be finished", async () => {
+    const { shots, asked, problems } = await plan("fal:fal-ai/kling-video/o3/standard/reference-to-video");
+    expect(asked).toContain("A scene of up to about 15 seconds is one shot"); expect(asked).not.toMatch(/up to about 30 seconds|up to 45 seconds/);
+    expect(Math.max(...shots.map((shot) => shot.durationSec))).toBeLessThanOrEqual(15);
+    expect(problems).toEqual([]);
+  }, 60_000);
+});
 
 describe.each(PINS)("a film on Kling 4.5 ($provider)", (pin) => {
   it("is planned to its room, pictured, routed, priced and drafted on it, sent its frames alone", async () => {

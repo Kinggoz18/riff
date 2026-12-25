@@ -26,7 +26,7 @@ const JUMP_CUTS = "Cut it the way people cut their own videos, with jump cuts: t
 
 /** An ad somebody films of themselves: the talk and the doing happen at once. */
 export const UGC_CRAFT: GenreCraft = {
-  id: "ugc-ad", sharesTime: true, angleSec: 2, angleLeastSec: 1, linePace: TALK_PACE, runSec: 15, leastTravel: SELF_FILMED_TRAVEL, motionFloor: HARDLY_MOVES, jumpCuts: true, fullSpeed: true, fast: null,
+  id: "ugc-ad", sharesTime: true, angleSec: 2, angleLeastSec: 1, linePace: TALK_PACE, runSec: 15, runsOn: true, leastTravel: SELF_FILMED_TRAVEL, motionFloor: HARDLY_MOVES, jumpCuts: true, fullSpeed: true, fast: null,
   delivery: "quick and easy, the way people tell a friend, with hardly a pause", wideOfPeople: true,
   noun: ["take", "takes"],
   shot: {
@@ -217,7 +217,7 @@ export const AD_CRAFT: GenreCraft = {
 
 /** A product demo: each step from how things are before it to what it changed. */
 export const DEMO_CRAFT: GenreCraft = {
-  id: "product-demo", sharesTime: true, angleSec: 2, angleLeastSec: 1, linePace: EXPLAIN_PACE, runSec: 12, leastTravel: SHOWN_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: true, fast: null,
+  id: "product-demo", sharesTime: true, angleSec: 2, angleLeastSec: 1, linePace: EXPLAIN_PACE, runSec: 12, runsOn: true, leastTravel: SHOWN_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: true, fast: null,
   noun: ["step", "steps"],
   shot: {
     is: "one step from its start to its result, cut inside between the hands, the part they work and what it did, the way a good demo is edited",

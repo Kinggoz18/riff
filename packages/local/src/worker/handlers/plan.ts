@@ -23,6 +23,7 @@ import {
   CAMERA_PRESETS,
   firstPlanPrompt,
   fitDurationToModel,
+  withinHd,
   lintCuts,
   fitPromptLength,
   planFieldRoom,
@@ -437,7 +438,7 @@ async function videoDurationLimits(deps: PlanHandlerDeps, ownerId: string, refer
   try {
     const route = await routeShot({ settings: deps.settings, secrets: deps.secrets, repository: deps.repository, storage: deps.storage, dataDir: deps.dataDir, ownerId }, { startFrame: true, references, durationSec: 4, ...(filmModel ? { model: filmModel, framesShowCast: true } : {}) }, deps.clock);
     if (route.limits) {
-      const { min, max, durations, promptMax, modelId, framesOnly } = route.limits;
+      const { promptMax, modelId, framesOnly } = route.limits, { min, max, durations } = withinHd(route.limits, route.final?.longest);
       return min === null && max === null && durations.length === 0 && !promptMax ? null : { min, max, durations, modelId, promptMax, ...(framesOnly ? { framesOnly } : {}) };
     }
   } catch { /* the Settings model below */ }
