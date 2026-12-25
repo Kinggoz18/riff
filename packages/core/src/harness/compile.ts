@@ -141,6 +141,9 @@ export interface CompileResult {
   blocked?: string;
 }
 
+/** What a line is filed under where nobody was found to say it. */
+const UNNAMED_SPEAKER = /^speaker$/i;
+
 const SPANISH_ETC = /\b(?:el|la|los|las|una|para|con|pero|donde|est[aá]|le|des|une|avec|dans|est|ich|der|die|das|und|nicht|mit|uma|não|você|che|della|sono)\b/gi;
 
 /** A cheap, deterministic guess. Non-Latin script, or several common non-English function words in a short text. */
@@ -266,7 +269,8 @@ export function compileShot(input: CompileInput): CompileResult {
   let longer = 0;
   // Quoted speech is often drawn as captions by a model that makes sound; the negative field keeps them out of the picture.
   const speechAvoid: string[] = [];
-  const lines = spec.angles?.length ? linesNow(text, spec.sound?.dialogue ?? []) : spec.sound?.dialogue ?? [];
+  // A line saved with nobody to say it is whoever the words name beside it.
+  const lines = (spec.angles?.length ? linesNow(text, spec.sound?.dialogue ?? []) : spec.sound?.dialogue ?? []).map((row) => (UNNAMED_SPEAKER.test(row.who.trim()) ? { ...row, who: scriptedLine(text, row.line)?.name ?? row.who } : row));
   if (lines.length) {
     if (profile.nativeAudio) {
       // Whose voice it is rides with each speaker's first line in the shot, in the same words in every shot.

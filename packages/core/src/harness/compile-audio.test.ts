@@ -11,6 +11,16 @@ describe("compile and sound", () => {
     expect(r.prompt).toContain("Sound: rain on a tin roof, distant thunder.");
     expect(r.negative).toBe("subtitles, captions");
   });
+  it("a line saved with nobody to say it is said by whoever the words name", () => {
+    const words = 'He knocks the rock aside. YHWACH (in Japanese, deep and cold): "苦しみなき世界だと？" The voice carries on over the next angle. He circles left. MADARA (in Japanese, low, amused): "面白い。"';
+    const lines = ["苦しみなき世界だと？", "面白い。"], memory = parseMemory({ ...emptyMemory(), cast: ["Yhwach", "Madara"].map((name, i) => ({ id: `c${i}`, kind: "person", pin: "named", references: [], description: "", name, voice: `the voice of ${name}` })) });
+    const sent = (who: readonly string[]) => compileShot({ userText: words, spec: { sound: { dialogue: lines.map((line, i) => ({ who: who[i]!, line })) } }, memory, modelId: "kwaivgi/kling-v4.5-preview", features: { audioField: true }, room: 4000 }).prompt;
+    const right = sent(["YHWACH", "MADARA"]);
+    expect(right).toContain('YHWACH (the voice of Yhwach) says, in Japanese, deep and cold: "苦しみなき世界だと？"');
+    expect(right).toContain('MADARA (the voice of Madara) says, in Japanese, low, amused: "面白い。"');
+    // As shots planned before were saved: both lines under "Speaker".
+    expect(sent(["Speaker", "Speaker"])).toBe(right);
+  });
   it("with the model's sound off, the sound line is not sent", () => {
     const r = compileShot({ userText: "Mara looks up at the sky.", spec: talk, modelId: "google/veo-3.1", features: { negativeField: true, audioField: true }, audioOn: false, room: 1000 });
     expect(r.prompt).not.toContain("Sound:");

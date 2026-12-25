@@ -7,6 +7,12 @@ describe("dialogue from a script", () => {
       { who: "MARA", line: "We leave at dawn." }, { who: "Ines", line: "Je suis prête." }, { who: "", line: "OPEN" },
     ]);
   });
+  it("knows who speaks where the script says how beside the name, on a row of its own or after the action", () => {
+    expect(extractDialogue('YHWACH (in Japanese, deep, cold and regal): "苦しみなき世界だと？"')).toEqual([{ who: "YHWACH", line: "苦しみなき世界だと？" }]);
+    expect(extractDialogue('He walks on without breaking stride. MADARA (in Japanese, low, amused): "面白い。" The voice carries on.')).toEqual([{ who: "MADARA", line: "面白い。" }]);
+    expect(extractDialogue('A sign (hand-painted) reads: "OPEN"')).toEqual([{ who: "", line: "OPEN" }]);
+    expect(scriptedLine('He turns. MADARA (low): "Hm."', "Hm.")).toMatchObject({ name: "MADARA", manner: "low" });
+  });
   it("keeps every line of a long exchange", () => {
     const lines = ["One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven.", "Eight.", "Nine."];
     expect(extractDialogue(lines.map((line, i) => `${i % 2 ? "Jonah" : "Marta"} says "${line}"`).join(" ")).map((row) => row.line)).toEqual(lines);
