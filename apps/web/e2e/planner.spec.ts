@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./test";
-import {  plannerSetup, plannerState, seedPlan } from "./planner-fixture";
+import { editBrief, plannerSetup, plannerState, seedPlan } from "./planner-fixture";
 import { closeInspector, closePlanOptions, openPlanOptions, openPlanTools, openShotSection, pickSelect, shotDir, snap, rip } from "./shot";
 const dir = shotDir("planner");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
@@ -76,6 +76,18 @@ test("planning choices and navigation do not start paid work", async ({ page }, 
 test("replacement keeps the reviewed writing action and cannot submit from the background", async ({ page }, info) => {
   await plannerSetup(page); const initial = await seedPlan(page); await page.goto("/planner"); await editOutput(page, /^story and shot plan$/i); const requests: Array<Record<string, unknown>> = []; page.on("request", r => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/planner" && r.postDataJSON()?.action !== "set-plan-options") requests.push(r.postDataJSON()); }); await rip(page);
   const dialog = page.getByRole("dialog", { name: "Replace the shot list", exact: true }); await expect(dialog).toContainText("AI will generate a story and shot plan."); await page.keyboard.press("Control+Enter"); expect(requests).toHaveLength(1); await dialog.getByRole("button", { name: "Let it rip", exact: true }).click(); await expect.poll(() => requests.length).toBe(2); expect(requests[1]).toMatchObject({ action: "story-help", projectId: initial.project.id, short: initial.project.world.logline, replace: true, retry: true }); await expect.poll(async () => (await plannerState(page)).project.world.story, { timeout: 60_000 }).toBe("A paper boat finds the sea."); await snap(page, dir, info, "writing");
+});
+test("another idea keeps the film until its plan is made, and gives it back when it is not", async ({ page }, info) => {
+  await plannerSetup(page); const was = await seedPlan(page, `[plan] A bakery before dawn, ${info.project.name}.`); const ids = was.shots.map((s: { id: string }) => s.id); const now = async () => { const { project, shots } = await plannerState(page); return { brief: project.world.logline, ids: shots.map((s: { id: string }) => s.id) }; };
+  const replace = async () => { await rip(page); const dialog = page.getByRole("dialog", { name: "This project has a plan", exact: true }); await expect(dialog).toContainText(`Replacing removes all ${ids.length} shots once the new plan is ready.`); await dialog.getByRole("button", { name: "Replace this plan", exact: true }).click(); };
+  const box = page.getByLabel("Brief or script", { exact: true }), said = page.getByText("Your last plan is still here.", { exact: false });
+  // An idea whose plan fails: the film never loses a shot, and the idea is in the box to try again, after a reload as well.
+  const idea = "[fail] A lighthouse keeper finds a door in the sea."; await page.goto("/planner"); await editBrief(page, idea); await (await openPlanTools(page)).getByRole("menuitem", { name: "Plan again", exact: true }).click(); await replace();
+  await expect(said).toBeVisible({ timeout: 60_000 }); await expect(box).toHaveValue(idea); expect(await now()).toEqual({ brief: was.project.world.logline, ids }); await snap(page, dir, info, "idea-failed");
+  await page.reload(); await expect(box).toHaveValue(idea); await expect(said).toBeVisible(); await page.getByRole("tab", { name: "Board", exact: true }).click(); await expect(page.locator(".kit-card")).toHaveCount(ids.length);
+  // Written so that it can be planned, it takes the film's place whole, and Board opens on it.
+  const next = "[plan] A lighthouse keeper finds a door in the sea."; await page.getByRole("tab", { name: "Script", exact: true }).click(); await box.fill(next); await replace(); await expect.poll(async () => (await now()).brief, { timeout: 60_000 }).toBe(next);
+  const made = (await now()).ids; expect(made).toHaveLength(2); expect(made.filter((id: string) => ids.includes(id))).toEqual([]); await expect(page).toHaveURL(/view=board/, { timeout: 15_000 }); await expect(page.locator(".kit-card")).toHaveCount(2); await expect(said).toHaveCount(0);
 });
 test("a later shot keeps its own look while sequence values remain frozen", async ({ page }, info) => {
   await plannerSetup(page); const state = await seedPlan(page); await page.goto("/planner?view=board"); await page.getByRole("button", { name: /^Shot 2:/ }).click(); await openShotSection(page, "Look"); await expect(page.getByRole("combobox", { name: /^mood$/i })).toContainText(new RegExp(state.shots[1].mood, "i")); await closeInspector(page); await page.getByRole("button", { name: /^Shot 1:/ }).click(); await openShotSection(page, "Look"); expect(state.shots[1].mood).not.toBe(state.shots[0].mood); await snap(page, dir, info, "inheritance");
