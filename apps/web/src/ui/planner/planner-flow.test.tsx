@@ -170,6 +170,11 @@ it("an idea whose plan failed while the page was closed is there to try again, u
   expect(text(view.root)).toContain("A boat 1"); expect(text(view.root)).not.toContain(NEW); expect(text(view.root)).not.toContain("Your last plan is still here.");
 });
 
+it("an idea that failed for a film with no shots says why, and speaks of no last plan", async () => {
+  data.shots = []; data.jobs = [newPlan("failed", { message: "The planner did not answer.", hint: "Try again." })] as never; await mount();
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW); expect(text(view.root)).toContain("The planner did not answer. Try again."); expect(text(view.root)).not.toContain("last plan");
+});
+
 it("a new plan that is ready is the film, and one that was stopped is no failure", async () => {
   data.jobs = [newPlan("running"), ...data.jobs] as never; await mount();
   expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW); expect(dock()).toBe("Working…");

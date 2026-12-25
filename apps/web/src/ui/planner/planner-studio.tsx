@@ -480,7 +480,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     // Over since the last look: seen at work before, or begun and ended since this page opened.
     const justEnded = (job: JobRow) => ["queued", "running"].includes(before.get(job.id) ?? "") || (!before.has(job.id) && Date.parse(job.createdAt) >= mountedAt.current - 1000);
     const failed = data.jobs.find(job => job.status === "failed" && justEnded(job) && (job.kind !== "video" || (shotOf(job) && videoJobFor(data.jobs, shotOf(job)!.id, shotOf(job)!.latestGenerationId)?.id !== job.id)));
-    if (failed?.payload.newIdea) setError(ideaFailed(failed));
+    if (failed?.payload.newIdea) setError(ideaFailed(failed, data.shots.length > 0));
     else if (failed) setError({ message: `${failed.kind === "video" ? `Shot ${shotOf(failed)!.index + 1}: ` : ""}${failed.error?.message ?? "That did not finish."}`, hint: failed.error?.hint ?? "Try again.", jobId: failed.id });
     const finished = data.jobs.filter(job => job.status === "succeeded" && justEnded(job));
     if (!finished.length) return;
@@ -627,7 +627,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     }
     if (replanning) return;
     setIncomingBrief(true);
-    if (idea.status === "failed") setError(current => current ?? ideaFailed(idea));
+    if (idea.status === "failed") setError(current => current ?? ideaFailed(idea, data.shots.length > 0));
   }, [idea?.id, replanning]);
   const multi = multiIds.filter(id => shots.some(shot => shot.id === id));
   const selected = shots.find((row) => row.id === selectedId) ?? shots[0] ?? null;

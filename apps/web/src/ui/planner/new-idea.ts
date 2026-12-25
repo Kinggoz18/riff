@@ -18,9 +18,9 @@ export function openIdea<J extends PlanJob>(jobs: readonly J[], projectId: strin
 
 export const beingWritten = (job: { status: string }): boolean => job.status === "queued" || job.status === "running";
 
-/** What is said when it failed: why, and that nothing was lost. */
-export function ideaFailed(job: PlanJob): { message: string; hint: string; jobId: string } {
-  return { message: job.error?.message ?? "That did not finish.", hint: `${job.error?.hint || "Try again."} Your last plan is still here.`, jobId: job.id };
+/** What is said when it failed: why, and, where the film has shots (`planned`), that nothing was lost. */
+export function ideaFailed(job: PlanJob, planned: boolean): { message: string; hint: string; jobId: string } {
+  return { message: job.error?.message ?? "That did not finish.", hint: `${job.error?.hint || "Try again."}${planned ? " Your last plan is still here." : ""}`, jobId: job.id };
 }
 
 const LEFT = "riff.planner.left-idea:";
