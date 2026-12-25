@@ -1296,11 +1296,22 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const savedMemory = memory !== baseMemory || settled || keepNotes
       ? { ...memory, scene: settled ?? latest.world.memory?.scene ?? memory.scene ?? (keepNotes && "scene" in parsed ? parsed.scene ?? null : null), ...(settled ? { sceneBy: "plan" as const } : {}), ...(keepNotes ? { sceneNotes } : {}) }
       : null;
-    // Everything the plan needs is in hand, so the film changes in one go: the shots that leave, the new ones, then its words.
-    // Until here nothing of it was touched, so a plan that failed leaves the film as it was.
+    // Everything the plan needs is in hand, so the film changes in one go. Until here nothing of it was touched, so a plan that
+    // failed leaves the film as it was. The new shots are written behind the ones there are, and only then do those that leave go:
+    // a shot that cannot be written takes the new ones back with it, and none is lost.
     await beat();
+    const added: string[] = [];
+    try {
+      for (const [n, shot] of ready.entries()) {
+        if (existing.some((row) => row.id === shot.id)) { await deps.repository.updateShot(shot.id, shot); continue; }
+        await deps.repository.insertShot({ ...shot, index: existing.length + n });
+        added.push(shot.id);
+      }
+    } catch (error) {
+      for (const id of added) await deps.repository.deleteShot(id).catch(() => undefined);
+      throw error;
+    }
     for (const shot of leaving) await deps.repository.deleteShot(shot.id);
-    for (const shot of ready) await (existing.some((row) => row.id === shot.id) ? deps.repository.updateShot(shot.id, shot) : deps.repository.insertShot(shot));
     await deps.repository.saveProject({
       ...latest,
       world: {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseMemory, picksForTier, resolveRole, type NewIdea, type Repository } from "@riff/core";
+import { parseMemory, picksForTier, resolveRole, type NewIdea, type Repository, type Shot } from "@riff/core";
 import { createFakeProvider } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
@@ -100,6 +100,19 @@ describe("a film planned again from another idea", () => {
     const at = bench({ reply }), id = await planned(at), before = JSON.stringify(await at.film(id));
     await at.ask(id, { short: NEW, newIdea: {} });
     await expect(at.run()).rejects.toThrow();
+    expect(JSON.stringify(await at.film(id))).toBe(before);
+  });
+
+  it("stays as it was when one of the new shots cannot be written", async () => {
+    let written = 0;
+    const at = bench({ repository: (repository) => new Proxy(repository, { get: (target, prop) => {
+      const value = Reflect.get(target, prop, target) as unknown;
+      if (prop === "insertShot") return async (shot: Shot) => { if (++written === 3) throw new Error("The disk is full."); return target.insertShot(shot); };
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    } }) });
+    const id = await planned(at), before = JSON.stringify(await at.film(id));
+    await at.ask(id, { short: NEW, newIdea: {} });
+    await expect(at.run()).rejects.toThrow("The disk is full.");
     expect(JSON.stringify(await at.film(id))).toBe(before);
   });
 
