@@ -187,7 +187,7 @@ test("a scene that takes a second shot leaves the other scenes side by side", as
   await rip(page); await expect.poll(async () => (await plannerState(page)).shots.length, { timeout: 60_000 }).toBe(3);
   await page.goto("/planner?view=board"); await closeInspector(page);
   const places = () => page.locator(".plan-picture-grid > li:not(.plan-add-picture) .kit-card-picture").evaluateAll(cards => cards.map(card => { const box = card.getBoundingClientRect(); return { x: Math.round(box.left), y: Math.round(box.top) }; }));
-  const before = await places(); await expect(page.locator(".plan-scene")).toHaveCount(0);
+  await expect(page.locator(".plan-picture-grid > li:not(.plan-add-picture)")).toHaveCount(3); const before = await places(); await expect(page.locator(".plan-scene")).toHaveCount(0);
   await addShots(page, 1); await closeInspector(page);
   await expect(page.locator(".plan-scene")).toHaveCount(4); await expect(page.getByRole("region", { name: "Scene 3", exact: true }).locator(".plan-picture-join, .kit-card-picture")).not.toHaveCount(0);
   const after = await places(), phone = page.viewportSize()!.width < 900;
