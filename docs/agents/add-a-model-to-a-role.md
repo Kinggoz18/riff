@@ -17,6 +17,8 @@ Use this when a provider's model should fill a role (image, image edit, video pr
 | Schema reading | `packages/core/src/provider/schema.ts` (`capabilitiesFromSchema`) |
 | Fal schemas (no key, no paid call) | Run `node scripts/fal-model-schemas.mjs <owner/name>`. It updates `packages/core/src/provider/fal/schema-snapshot.json`. |
 | Replicate prices and schemas (no key, no paid call) | Run `node scripts/replicate-model-pages.mjs <owner/name>`. It updates `packages/core/src/provider/replicate/page-rates.ts`. |
+| What the providers have added (no key, no paid call) | Run `node scripts/new-models.mjs`. It lists the models that are new since the last look. |
+| One model over several endpoints | `packages/core/src/provider/task-endpoints.ts`: a model Fal splits into words, a start picture and reference pictures is one pin, and each clip goes to the endpoint for what it holds. |
 | Recorded schema for tests | `packages/core/src/provider/fixtures/image-pins/` or `packages/core/src/provider/fixtures/video-pins/`, named `<owner>__<name>.json` |
 | Fake provider | `packages/core/src/provider/fake/catalog.ts` (`schemaForPin`) gives the fake provider a schema for every pin. |
 | Prompt fallbacks | `packages/core/src/jobs/limits.ts`. Only used when the schema and the model's notes list nothing. |
