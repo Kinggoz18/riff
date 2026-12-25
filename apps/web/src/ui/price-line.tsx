@@ -79,7 +79,8 @@ export function PriceLine({ estimate, className = "", quietUnpriced = false, com
   }
   const lead = extra ? "+ " : "About ";
   const tail = extra ? ` for ${extra}` : "";
-  const unknownReason = estimate.unknownReasons?.join("\n");
+  // A check that failed or was refused says nothing about what the model lists: its reason is the tooltip.
+  const unknownReason = estimate.unknownReasons?.join("\n") || estimate.reviewError;
   // One line with no listed price does not hide the rest: the priced part is shown, and what is left out is named.
   const part = estimate.oneTake === null ? pricedPart(estimate) : null;
   if (part) {

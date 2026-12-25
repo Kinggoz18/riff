@@ -10,6 +10,8 @@ describe("a price that has not arrived yet", () => {
     expect(text(<PriceLine estimate={null} extra="end pictures" />)).toBe("Working out the price…");
     expect(renderToStaticMarkup(<PriceLine estimate={null} compact />)).toContain('title="Working out the price">…<');
     expect(text(<PriceLine estimate={{ oneTake: null, upTo: null, lines: [] }} />)).toBe("No price listed");
+    const failed = { oneTake: null, upTo: null, lines: [], reviewError: "Riff could not be reached. Reload the page." };
+    expect(renderToStaticMarkup(<PriceLine estimate={failed} compact />)).toMatch(/title="Riff could not be reached[^"]*">Full price unknown</);
     expect(text(<PriceLine estimate={{ oneTake: 90_000, upTo: 90_000, lines: [] }} />)).toBe("About $0.09");
   });
 });

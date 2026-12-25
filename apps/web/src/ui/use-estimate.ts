@@ -71,6 +71,11 @@ export type EstimateQuery = {
 };
 
 export const ESTIMATE_TIMEOUT_MS = 15_000;
+/**
+ * An answer with no price is asked for again after these waits: the server may have been restarting, or a model's rates not read
+ * yet, and the screen would say so until it was reloaded. A model that lists no price costs three small requests more.
+ */
+export const ASK_AGAIN_MS = [4_000, 15_000, 45_000] as const;
 /** Past this, a quote is sent as a POST body, well inside what any proxy accepts in a web address. */
 const GET_MAX_CHARS = 2_000;
 const cache = new Map<string, { at: number; value: Estimate }>();
@@ -146,7 +151,8 @@ function loadEstimate(params: string, signal: AbortSignal): Promise<Estimate | n
     const request = ask.then((got) => {
       if (controller.signal.aborted) return cancelled() ? null : failedEstimate();
       if (!got.ok) return { oneTake: null, upTo: null, lines: [], reviewError: `${got.message} ${got.hint}` };
-      cache.set(params, { at: Date.now(), value: got.data });
+      // Only a price is kept: an answer without one is asked for again.
+      if (got.data.oneTake !== null) cache.set(params, { at: Date.now(), value: got.data });
       if (cache.size > 256) cache.delete(cache.keys().next().value!);
       return got.data;
     }).catch(() => (cancelled() ? null : failedEstimate()));
@@ -206,12 +212,20 @@ export function useEstimate(query: EstimateQuery | null): Estimate | null {
       return;
     }
     const controller = new AbortController();
-    let cancelled = false;
-    void loadEstimate(params, controller.signal).then((got) => {
-      if (!cancelled && got) setEstimate({ params, value: got });
+    let cancelled = false, tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => void loadEstimate(params, controller.signal).then((got) => {
+      if (cancelled || !got) return;
+      setEstimate({ params, value: got });
+      const wait = got.oneTake === null ? ASK_AGAIN_MS[tries] : undefined;
+      if (wait === undefined) return;
+      tries += 1;
+      timer = setTimeout(ask, wait);
     });
+    ask();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       controller.abort();
     };
   }, [params]);

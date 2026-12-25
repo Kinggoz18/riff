@@ -1,7 +1,7 @@
 import { createElement, StrictMode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { reviewEstimateNow, sameQuote, useEstimate, type EstimateQuery } from "./use-estimate";
+import { ASK_AGAIN_MS, reviewEstimateNow, sameQuote, useEstimate, type EstimateQuery } from "./use-estimate";
 import type { Estimate } from "@riff/core";
 let latest: Estimate | null = null;
 let view: ReactTestRenderer | undefined;
@@ -38,6 +38,25 @@ it("shows a failed review without leaving an unhandled request", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
   await act(async () => { view = create(createElement(Probe, { query: { kind: "video", startImageAssetId: "failed-review" } })); });
   expect(latest?.reviewError).toBe("Inputs and cost could not be checked. Reload the page.");
+});
+
+it.each([
+  ["the server was restarting", () => new Response("Bad gateway", { status: 502 })],
+  ["the model's rates were not read yet", () => Response.json({ oneTake: null, upTo: null, lines: [{ label: "Clips", microUsd: null }] })],
+])("asks again for a price that was missing because %s, and stops after a few tries", async (why, missing) => {
+  vi.useFakeTimers();
+  try {
+    let up = false;
+    const fetcher = vi.fn(async () => (up ? Response.json({ oneTake: 4930000, upTo: 4930000, lines: [] }) : missing()));
+    vi.stubGlobal("fetch", fetcher);
+    await act(async () => { view = create(createElement(Probe, { query: { kind: "video", startImageAssetId: why } })); });
+    expect(latest?.oneTake).toBeNull();
+    up = true; await act(async () => { await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS[0]); });
+    expect(latest?.oneTake).toBe(4930000); expect(fetcher).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); }); expect(fetcher).toHaveBeenCalledTimes(2);
+    up = false; await act(async () => { view!.update(createElement(Probe, { query: { kind: "video", startImageAssetId: `${why}, for good` } })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); }); expect(fetcher).toHaveBeenCalledTimes(2 + 1 + ASK_AGAIN_MS.length);
+  } finally { vi.useRealTimers(); }
 });
 
 it("times out a stuck estimate instead of leaving Checking on screen", async () => {
