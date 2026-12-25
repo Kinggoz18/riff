@@ -207,11 +207,26 @@ export function framedNotes(uses: readonly ReferenceUse[], start: string | null 
 
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth"];
 
-/** A name as people write it: the whole name, and the first word of a longer one when that is long enough to stand for them. */
+/** A first word that only says which one is meant: nobody calls Black Bess "Black". */
+const A_COLOUR = /^(?:black|white|red|blue|green|gr[ae]y|gold(?:en)?|silver|dark)$/i;
+/**
+ * A name as people write it: the whole name, and the first word of a longer one when that is long enough to stand for them. The last
+ * word is told apart in `lastNames`.
+ */
 function spellings(name: string): string[] {
   const whole = name.trim().replace(/\s+/g, " ");
   const first = whole.split(" ")[0] ?? "";
-  return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 ? [first] : [])])].filter(Boolean);
+  return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 && !A_COLOUR.test(first) ? [first] : [])])].filter(Boolean);
+}
+
+/** The last word of each longer name, by that name: "Bess" of "Black Bess". Left out where it is short, or two of the cast share it. */
+function lastNames(names: readonly string[]): Map<string, string> {
+  const last = new Map([...new Set(names.map((name) => name.trim().replace(/\s+/g, " ")))].flatMap((name) => {
+    const word = name.split(" ").at(-1)!;
+    return name.includes(" ") && word.length >= 4 && /^\p{Lu}/u.test(word) ? [[name, word] as const] : [];
+  }));
+  const all = [...last.values()].map((word) => word.toLowerCase());
+  return new Map([...last].filter(([, word]) => all.filter((other) => other === word.toLowerCase()).length === 1));
 }
 
 /**
@@ -264,6 +279,12 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
     const label = labels.get(name.trim().toLowerCase()) ?? `the ${ORDINAL[n++] ?? `${n}th`} character`;
     for (const word of words) target.set(word.toLowerCase(), label);
   }
+  // Only with its capital: "Old Man" is not every man.
+  const last = new Set<string>();
+  for (const [name, word] of lastNames(everyone)) {
+    const said = target.get(name.toLowerCase());
+    if (said && !target.has(word.toLowerCase())) { target.set(word.toLowerCase(), said); last.add(word.toLowerCase()); }
+  }
   if (!target.size) return text;
   const pattern = [...target.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
   // What someone is seen as reads on in the sentence the name stood in: "Mara runs" is "The red-haired woman runs".
@@ -287,6 +308,7 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   const kept = literalSpans(text, lines), onlyAWord = wordsIn(text, everyone);
   return text.replace(new RegExp(`(?<![\\w])@?(${pattern})${many}(?![\\w])`, "gi"), (all: string, word: string, plural: string | undefined, at: number) => {
     if (kept.some(([from, to]) => at >= from && at < to)) return all;
+    if (last.has(word.toLowerCase()) && word === word.toLowerCase()) return all;
     // "Mark leaves a mark", "winces in pain": the word, and not whoever is called by it.
     if (!all.startsWith("@") && onlyAWord(at, word, written.get(word.toLowerCase()) ?? word)) return all;
     const said = target.get(word.toLowerCase()) ?? word;

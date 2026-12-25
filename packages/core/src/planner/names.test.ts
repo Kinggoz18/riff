@@ -226,6 +226,16 @@ describe("hideCastNames", () => {
     expect(hideCastNames("Mara (a warm voice) says, gently: “Pip, tell Mara.” Pip nods.", none, ["Mara", "Pip"])).toBe("the first character (a warm voice) says, gently: “Pip, tell Mara.” the second character nods.");
   });
 
+  it("takes out the last word of a longer name as well, only where it is the name", () => {
+    const labels = new Map([["black bess", "the horned rider"], ["mara", "the red-haired woman"]]);
+    const hide = (text: string, cast = ["Black Bess", "Mara"]) => hideCastNames(text, new Map(), cast, [], labels);
+    expect(hide(`Bess rides in. Black Bess's hand opens and Mara falls. Black smoke covers the black road. She says: "Bess, no."`)).toBe(`The horned rider rides in. The horned rider's hand opens and the red-haired woman falls. Black smoke covers the black road. She says: "Bess, no."`);
+    expect(hideCastNames("Bess waits.", new Map([["black bess", "<<<image_1>>>"]]), ["Black Bess"])).toBe("<<<image_1>>> waits.");
+    // A last word that is a plain word, or that two people share, says nobody.
+    expect(hide("A man walks by.", ["Old Man", "Mara"])).toBe("A man walks by.");
+    expect(hide("The Vance house burns.", ["Tom Vance", "Mara Vance"])).toBe("The Vance house burns.");
+  });
+
   it("keeps a script's line without quotation marks too, when it is given the shot's lines", () => {
     const lines = ["Mara, is that you?", "Yes."];
     expect(hideCastNames("Pip looks at Mara.\nPIP: Mara, is that you?\nMara nods.", new Map(), ["Mara", "Pip"], lines)).toBe("the second character looks at the first character.\nthe second character: Mara, is that you?\nthe first character nods.");
