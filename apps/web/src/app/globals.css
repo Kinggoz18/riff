@@ -1237,7 +1237,8 @@ a.history-row-cells:hover { background: var(--hover); }
 .plan-dock-primary { min-height: 44px; padding: 0 16px; white-space: nowrap; }
 .plan-watch-canvas { overflow: hidden; }
 .plan-watch { display: flex; flex-direction: column; gap: 16px; height: 100%; min-height: 0; }
-.plan-watch-modes { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; }
+.plan-watch-modes { display: grid; justify-items: center; gap: 4px; }
+.plan-watch-modes p { font-size: var(--fs-small); text-align: center; }
 .plan-watch-media { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .plan-watch-media img, .plan-watch-media video { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
 .plan-watch-media { position: relative; }
@@ -2095,6 +2096,11 @@ a.history-row-cells:hover { background: var(--hover); }
 .film-brief-note { display: grid; gap: 2px; padding: 10px 14px; font-size: 13px; line-height: 1.4; color: var(--text); background: color-mix(in srgb, var(--amber) 10%, transparent); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 50%, transparent); }
 .film-brief-note strong { font-weight: 600; color: var(--amber); }
 .film-brief-note span { color: var(--muted); }
+.plan-refused.film-brief-note p { flex: 1 1 280px; min-width: 0; }
+/* Three choices alike: a row over the board, one under another in the narrow pane and on a phone. */
+.refused-ways { display: grid; gap: 8px; }
+.plan-refused .refused-ways { flex: 1 1 100%; }
+@media (min-width: 640px) { .plan-refused .refused-ways { flex: none; grid-auto-flow: column; grid-auto-columns: 1fr; } }
 
 /* A chip at the right edge opens its panel toward the left, so it stays on screen. */
 .kit-summary-chip-end .kit-chip-popover { left: auto; right: 0; }
