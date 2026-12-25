@@ -932,6 +932,9 @@ export async function enqueueReshootShot(opts: {
       references = mergeReferences(sequence.references, references);
     }
   }
+  // A shot whose join was changed since the take starts the way it is told to now: a new cut on its own picture, a new join on the
+  // last frame of the shot before. The take's own start is only for a clip of an edit made again as it was.
+  if (!opts.sequenceClipId && shot.index > 0 && shot.cut !== previousCut) { previousCut = shot.cut; previousStart = shot.cut === "hard" ? shot.startImageAssetId : null; }
   // A hard cut whose picture was changed since the take starts from the picture now chosen for it.
   if (!opts.sequenceClipId && (previousCut === "hard" || shot.index === 0) && shot.startImageAssetId && shot.startImageAssetId !== previousStart) previousStart = shot.startImageAssetId;
   let startImageAssetId = opts.startImageAssetId ?? previousStart;

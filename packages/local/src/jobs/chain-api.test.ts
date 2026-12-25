@@ -555,6 +555,31 @@ describe("manual reshoot", () => {
     s.db.close();
   });
 
+  it.each([
+    ["a cut with a picture of its own", { cut: "hard", startImageAssetId: "ast_own" }, "continue", "ast_last", "ast_own"],
+    ["a shot that carries on", { cut: "continue", startImageAssetId: null }, "hard", "ast_own", "ast_last"],
+    ["the join it was made with", { cut: "continue", startImageAssetId: null }, "continue", "ast_last", "ast_last"],
+  ] as const)("a shot changed to %s since its clip starts that way when it is made again", async (_what, now, madeCut, madeFrom, start) => {
+    const s = openLocal({ dataDir: tmp(), start: false });
+    s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token"));
+    s.settings.set("modelRoles", picksForTier("medium"));
+    await twoShots(s);
+    for (const id of ["ast_last", "ast_own"]) {
+      await s.getStorage().put(`assets/local/${id}/original.png`, (async function* () { yield new Uint8Array([1, 2, 3]); })(), { contentType: "image/png" });
+      await s.repository.saveAsset({ id, ownerId: "local", kind: "image", source: "upload", storageKey: `assets/local/${id}/original.png`, contentType: "image/png", bytes: 3, width: null, height: null, durationSec: null, posterKey: null, createdAt: NOW });
+    }
+    const made = await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "g_made", payload: payload(picksForTier("medium").videoPreview!.split(":")[1] ?? "m", { shotId: "sht_b", thenShotId: null, shotCut: madeCut, startImageAssetId: madeFrom, mode: "image" }) });
+    await s.jobQueue.complete(made.id, (await s.jobQueue.claim({ kinds: ["video"] }))!.claimToken, { generationId: "gen_b" });
+    await s.repository.saveGeneration({ id: "gen_a", ownerId: "local", kind: "video", prompt: "walk", model: "fake", params: { lastAssetId: "ast_last" }, references: [], jobId: null, outputAssetId: null, seed: null, createdAt: NOW });
+    await s.repository.saveGeneration({ id: "gen_b", ownerId: "local", kind: "video", prompt: "walk", model: "fake", params: {}, references: [], jobId: made.id, outputAssetId: null, seed: null, createdAt: NOW });
+    await s.repository.updateShot("sht_a", { latestGenerationId: "gen_a", updatedAt: NOW });
+    await s.repository.updateShot("sht_b", { ...now, latestGenerationId: "gen_b", updatedAt: NOW });
+    const job = await enqueueReshootShot({ ownerId: "local", groupId: "group_test", shotId: "sht_b", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256 });
+    expect(job.payload).toMatchObject({ startImageAssetId: start, shotCut: now.cut });
+    if (now.cut === "hard") expect(job.payload.prompt).not.toContain("Continues directly from the previous shot"); else if (madeCut !== now.cut) expect(job.payload.prompt).toContain("Continues directly from the previous shot");
+    s.db.close();
+  });
+
   it("copies stored references onto a new draft take", async () => {
     const dataDir = tmp();
     const s = openLocal({ dataDir, start: false });
