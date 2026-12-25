@@ -49,12 +49,15 @@ import { anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening
   type HashFactory,
   type Job,
   type JobQueue,
+  type NewIdea,
   type PlanPayload,
+  type Project,
   type Storage,
   type Repository,
   type Shot,
 } from "@riff/core";
 import { parseWorld, type Preferences } from "@riff/core";
+import { withNewIdea } from "./last-plan.js";
 import { decideFilmSpeech, fitShotsToVoices } from "./planner-sound.js";
 import { syncVoiceWords } from "./cast-voice.js";
 import type { VoiceStore } from "../voice/voice-store.js";
@@ -212,6 +215,8 @@ export async function enqueuePlanJob(opts: {
     genre?: string | null;
     aspectRatio?: unknown;
     replace?: boolean;
+    /** Another idea for a film that has a plan: what the film becomes with it. Nothing of the film changes before that plan is ready. */
+    newIdea?: NewIdea;
     retry?: boolean;
     variant?: PlanPayload["variant"];
     references?: PlanPayload["references"];
@@ -236,10 +241,11 @@ export async function enqueuePlanJob(opts: {
   if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
   const roles = filledRoles(opts.settings, "film");
   clientForRole({ roles, role: "planner", getKey: (kind) => opts.secrets.getText(kind) });
+  const asFound = (row: Project) => (opts.body.newIdea ? withNewIdea(row, opts.body.newIdea) : row);
   // A format that sells something or cuts to a track cannot be planned without it. Checked before any new project is made,
   // so a refused plan never leaves a stray project behind; a new project carries the same cast and sound, so the answer holds.
   if (!opts.body.variant && !opts.body.baseShots?.length && !opts.body.replanIndices?.length) {
-    const blocked = formatBlocker(planTemplate(typeof opts.body.format === "string" ? opts.body.format : null), formatInputs(project.world));
+    const blocked = formatBlocker(planTemplate(typeof opts.body.format === "string" ? opts.body.format : null), formatInputs(asFound(project).world));
     if (blocked) throw invalidInput(blocked, "Open Plan options to add it.");
   }
   if (opts.body.variant || (opts.body.newProject && (project.world.logline || (await allShots(opts.repository, project.id)).length > 0))) {
@@ -247,8 +253,10 @@ export async function enqueuePlanJob(opts: {
     project = await opts.repository.saveProject({ ...project, id: newId("project", clock), title: opts.body.variant ? `${project.title} · ${opts.body.variant.setting}` : briefTitle(short),
       world: opts.body.variant ? { ...project.world, shots: [], variantOf: project.world.variantOf ?? project.id, variant: opts.body.variant } : carriedWorld(project.world), createdAt: now, updatedAt: now });
   }
+  // The film as this plan will find it.
+  const film = asFound(project);
   const existing = await allShots(opts.repository, project.id);
-  const replace = opts.body.replace === true;
+  const replace = opts.body.replace === true || Boolean(opts.body.newIdea);
   if (existing.length > 0 && !replace && !opts.body.retry && !opts.body.replanIndices?.length) {
     throw conflict(
       "Replace the shot list? This removes shots that have not been generated.",
@@ -257,10 +265,11 @@ export async function enqueuePlanJob(opts: {
   }
   // An ad format suggests its ratio only while the person has not chosen one.
   const requested = isAspectRatio(opts.body.aspectRatio) ? opts.body.aspectRatio : null;
-  const suggested = requested ?? (project.aspectSource === "user" ? null : adFormat(typeof opts.body.format === "string" ? opts.body.format : null)?.aspect ?? null);
-  const named = isPlaceholderTitle(project.title) ? briefTitle(short) : null;
-  if (project.world.logline !== short || (suggested && suggested !== project.aspectRatio) || named) {
-    project = await opts.repository.saveProject({ ...project, ...(suggested ? { aspectRatio: suggested } : {}), ...(named ? { title: named } : {}), world: { ...project.world, logline: short } });
+  const suggested = requested ?? (film.aspectSource === "user" ? null : adFormat(typeof opts.body.format === "string" ? opts.body.format : null)?.aspect ?? null);
+  const named = isPlaceholderTitle(film.title) ? briefTitle(short) : null;
+  const next = { ...(suggested && suggested !== film.aspectRatio ? { aspectRatio: suggested } : {}), ...(named ? { title: named } : {}) };
+  if (!opts.body.newIdea && (project.world.logline !== short || Object.keys(next).length)) {
+    project = await opts.repository.saveProject({ ...project, ...next, world: { ...project.world, logline: short } });
   }
   const starts = await ownUses({ repository: opts.repository, ownerId: opts.ownerId, uses: opts.body.starts ?? [] });
   const payload = assertPlanPayload({
@@ -271,11 +280,12 @@ export async function enqueuePlanJob(opts: {
     format: typeof opts.body.format === "string" ? opts.body.format : null,
     genre: opts.body.genre ?? null,
     replace,
+    ...(opts.body.newIdea ? { newIdea: { ...opts.body.newIdea, ...next } } : {}),
     ...(opts.body.replanIndices?.length ? { replanIndices: opts.body.replanIndices } : {}),
     variant: opts.body.variant ?? null,
     ...(opts.body.baseShots ? { baseShots: opts.body.baseShots } : {}),
     // Only what is attached counts: the request's own list, else the project cast chosen on Idea or Shots.
-    references: await ownUses({ repository: opts.repository, ownerId: opts.ownerId, uses: opts.body.references ?? project.world.defaults?.references ?? [] }),
+    references: await ownUses({ repository: opts.repository, ownerId: opts.ownerId, uses: opts.body.references ?? film.world.defaults?.references ?? [] }),
     ...(starts.length ? { starts } : {}),
   });
   const keyHash = opts.hash();

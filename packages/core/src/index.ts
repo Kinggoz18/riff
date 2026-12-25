@@ -502,7 +502,7 @@ export {
   PLAN_MAX_ATTEMPTS,
 } from "./jobs/plan.js";
 export { buildDepthInput, buildSegmentInput, buildStemInput } from "./jobs/stage-input.js";
-export type { PlanPayload, PlanResult as PlanJobResult, PlanCheckpoint, ImproveJobResult, SceneJobResult, TailorJobResult } from "./jobs/plan.js";
+export type { NewIdea, PlanPayload, PlanResult as PlanJobResult, PlanCheckpoint, ImproveJobResult, SceneJobResult, TailorJobResult } from "./jobs/plan.js";
 export { fixtureAssetUrl } from "./provider/fixture-provider.js";
 
 export { videoSettingsForModel, constrainVideoInput, hasVeoReferenceImages, VEO_REFERENCE_NOTE } from "./provider/video-settings.js";

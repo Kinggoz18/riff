@@ -1,5 +1,5 @@
 import { withContinuity } from "../../blocking/continuity.js";
-import { withoutLastPlan } from "../../jobs/last-plan.js";
+import { withNewIdea, withoutLastPlan } from "../../jobs/last-plan.js";
 import { arenaLine, inOneView, inViews, onlyHeard, CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, anglesNeed, angleTiming, angleWords, craftFor, partedAngles, sharedAngles, runFieldRoom, runFits, filmKind, plannedFormat, shotCraftOn, type AngleTiming, timedAngles, withLinesPlaced, withoutPlacedLines, type Craft, type ShotAngle, withModelOverride, scriptLineSeconds, CLIP_VOICE_PACE, lineTimeNote, type LineTiming, FILM_CALL_BOUND, styleCamera, cameraPhrase, beatSeconds, crowdedNote, motionLine, scriptParts, statedLength, briefSubject, settingWithPlace, shotPlaces, filmLength, trackLength, fitSeconds, fitToLength, lengthProblem, lineBudget, shorterLinesPrompt, withShorterLines, SPEECH_PACE_FALLBACK, settlePeople, showsSubject, subjectProblem, withOwnOutfit, withSubjectSeen, planJobTool } from "@riff/core";
 import { DEFAULT_SOUND, PLACE_LOOKS_MAX, effectiveTalking, joinSpoken, modelSpeech, withVoiceWords, writtenVoices, withCastBodies, notAPerson, styleProfile, filmRules } from "@riff/core";
 import { readSavedMoves } from "../../blocking/moves-store.js";
@@ -121,7 +121,9 @@ import {
   parseImprove,
   resolveProfile,
   IMPROVE_FAILED_LINE,
+  type CastItem,
   type PlanPayload,
+  type Project,
   varietyLine,
   type ReferenceUse,
   type Repository,
@@ -457,12 +459,31 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     if (liveProviderAllowed()) deps.artifacts.requireRemote();
     const loaded = await deps.repository.getProject(payload.projectId);
     if (!loaded || loaded.ownerId !== job.ownerId) throw new RiffError("not_found", "The project was not found.", "Reload the page.");
+    const seen = new Map<string, Partial<CastItem>>();
+    /** A film whose people and things have with them what a look at their pictures found. */
+    const withSeen = (film: Project): Project => {
+      const memory = film.world.memory;
+      if (!memory?.cast.some((item) => seen.has(item.id))) return film;
+      return { ...film, world: { ...film.world, memory: { ...memory, revision: memory.revision + 1, cast: memory.cast.map((item) => ({ ...item, ...seen.get(item.id) })) } } };
+    };
     // A plan from a different brief is a different plan: it does not inherit the place the last plan settled on or the people
     // it invented. What the person set or attached (a chosen scene, their cast, their avatars) stays, as does everything in
     // a re-plan of the same brief, a variant or a continuation.
-    const project = withoutLastPlan(loaded, payload);
-    // A spoken shot is sized at the pace of the short's own voices once one is made, else at the named fallback.
-    const pace = await projectVoicePace({ ownerId: job.ownerId, project: loaded, queue: deps.queue, repository: deps.repository }).catch(() => null);
+    const asPlanned = (film: Project): Project => withSeen(withoutLastPlan(payload.newIdea ? withNewIdea(film, payload.newIdea) : film, payload));
+    const project = asPlanned(loaded);
+    /**
+     * Keeps with someone what a look at their picture found. The look is paid for, so it is saved at once, on the film as it is
+     * now; whatever else this plan changes of the film waits until the plan is ready.
+     */
+    const keepSeen = async (rows: ReadonlyMap<string, Partial<CastItem>>) => {
+      for (const [id, row] of rows) seen.set(id, { ...seen.get(id), ...row });
+      project.world = withSeen(project).world;
+      const now = await deps.repository.getProject(payload.projectId), next = now && withSeen(now);
+      if (next && next !== now) await deps.repository.saveProject({ ...next, updatedAt: iso(deps.clock.now()) });
+    };
+    // A spoken shot is sized at the pace of the short's own voices once one is made, else at the named fallback. The voices of a
+    // film's last plan are not those of another idea.
+    const pace = payload.newIdea ? null : await projectVoicePace({ ownerId: job.ownerId, project: loaded, queue: deps.queue, repository: deps.repository }).catch(() => null);
 
     const resolveClient = deps.clientFor ?? defaultClientForRole;
     const { client, pick } = resolveClient({
@@ -562,10 +583,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
           if (named === product) deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "planner", action: "product_unread", stage: null, detail: { source: product.references[0]!.source.type } });
         }
         if (named.pin === "always") named = { ...named, pin: "named" };
-        if (named !== product) {
-          project.world = { ...project.world, memory: { ...memoryNow, revision: memoryNow.revision + 1, cast: memoryNow.cast.map((item) => (item.id === product.id ? named : item)) } };
-          await deps.repository.saveProject({ ...project, updatedAt: iso(deps.clock.now()) });
-        }
+        if (named !== product) await keepSeen(new Map([[product.id, { name: named.name, description: named.description, pin: named.pin, references: named.references }]]));
         // With no description, the Library name is the only word on what it is.
         const libraryName = named.description.trim() ? "" : product.references[0]!.source.type === "reference" ? (await deps.repository.getReference(product.references[0]!.source.id))?.name ?? "" : "";
         productNote = productLine(named.name, named.description, libraryName);
@@ -649,11 +667,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
           timeoutMs: Math.min(job.timeoutMs, PLAN_PAID_TIMEOUT_MS), startedAt, queue: deps.queue, settings: deps.settings, secrets: deps.secrets, storage: deps.storage, usage: deps.usage,
           ledger: deps.ledger, log: deps.log, clock: deps.clock, heartbeat: beat, sleep: deps.sleep ?? sleep, progressLabel: "Planning", checkpointKey: `cast-${ids[0]!.toLowerCase()}`, clientFor: deps.clientFor,
         }, signal);
-        const seen = new Map(parseSeen(text, ids).flatMap((row, n) => (row ? [[looked[n]!.id, row] as const] : [])));
-        if (seen.size) {
-          project.world = { ...project.world, memory: { ...memoryNow, revision: memoryNow.revision + 1, cast: memoryNow.cast.map((item) => (seen.has(item.id) ? { ...item, seen: seen.get(item.id)! } : item)) } };
-          await deps.repository.saveProject({ ...project, updatedAt: iso(deps.clock.now()) });
-        }
+        const told = new Map(parseSeen(text, ids).flatMap((row, n) => (row ? [[looked[n]!.id, { seen: row }] as const] : [])));
+        if (told.size) await keepSeen(told);
         break;
       } catch (error) {
         // Pictures that cannot be read are not a failed plan.
@@ -1089,8 +1104,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // A music video cuts on the beat of its track: each shot is made at a length the model takes and trimmed to a beat, and so is
     // every cut inside it, where the model counts in less than whole seconds.
     const cuts = track && track.beats.length ? beatRuns(plannedShots, track.beats, (seconds) => (limits ? fitDurationToModel(seconds, limits) : seconds)) : null;
-    const existing = await allShots(deps.repository, payload.projectId);
-    if (!payload.replace && existing.length > 0 && !payload.replanIndices?.length) {
+    if (!payload.replace && !payload.replanIndices?.length && (await allShots(deps.repository, payload.projectId)).length > 0) {
       throw new RiffError("conflict", "The shot list changed while planning.", "Plan again if you still want a new list.");
     }
 
@@ -1113,16 +1127,20 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       quality: null,
     });
 
-    if (payload.replace && !payload.replanIndices?.length) {
-      for (const shot of existing) {
-        if (shot.latestGenerationId) continue;
-        await deps.repository.deleteShot(shot.id);
-      }
-    }
-
-    const kept = payload.replace ? (await allShots(deps.repository, payload.projectId)).length : 0;
+    // The film as it is now, not as it was when planning began: what the person changed meanwhile stays.
+    const current = await deps.repository.getProject(payload.projectId);
+    if (!current || current.ownerId !== job.ownerId) throw new RiffError("not_found", "The project was not found.", "Reload the page.");
+    const latest: Project = {
+      ...asPlanned(current),
+      ...(current.title !== loaded.title ? { title: current.title } : {}),
+      ...(current.aspectRatio !== loaded.aspectRatio ? { aspectRatio: current.aspectRatio, aspectSource: current.aspectSource } : {}),
+    };
+    // Planned again, a film keeps the shots that have a clip, and the new ones go after them. Another idea takes the place of them all.
+    const existing = await allShots(deps.repository, payload.projectId);
+    const leaving = !payload.replace || payload.replanIndices?.length ? [] : existing.filter((shot) => payload.newIdea || !shot.latestGenerationId);
+    const kept = payload.replace ? existing.length - leaving.length : 0;
     // The people the plan invented join the project cast before shots are written, so each shot can name them by id.
-    const baseMemory = project.world.memory ?? parseMemoryOf(project.world);
+    const baseMemory = latest.world.memory ?? parseMemoryOf(latest.world);
     const drafted: PlannedCharacter[] | undefined = payload.baseShots?.length || "error" in reply ? undefined : newPeople([...(reply.characters ?? []), ...foundPeople]);
     // Everyone the plan wrote says whether they read as a woman, a man or neither, and each shot that shows one person
     // alone uses the pronouns their look calls for. People the person added keep their own words and only set the pronouns.
@@ -1166,6 +1184,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const hasSubject = subject ? (worldMemory.props ?? []).some((prop) => showsSubject(prop.name, subject) || showsSubject(subject, prop.name)) : true;
     const memory = subject && !hasSubject ? { ...worldMemory, props: [...(worldMemory.props ?? []), { name: subject, look: `one ${subject}, the same one in every shot it appears in`, by: "plan" as const }], revision: worldMemory.revision + 1 } : worldMemory;
     const now = iso(deps.clock.now());
+    const ready: Shot[] = [];
     const notes: Record<string, string> = {};
     // Which scene or paragraph of the person's text each shot came from, so the script stays beside its own shots.
     const madeFrom: Record<string, number> = {};
@@ -1206,7 +1225,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const run = Boolean((planned.angles ?? alternative?.[i]?.base?.spec?.angles)?.length);
       const cameraPicked = run ? null : planned.cameraPreset === "static" && planned.cameraMotion && !STILL_CAMERA.test(planned.cameraMotion) ? cameraPresetForWords(planned.cameraMotion, cameras) : planned.cameraPreset ?? cameraPresetForWords(planned.cameraMotion ?? "", cameras);
       // A film of flat artwork keeps to flat camera moves, whatever the planner picked.
-      const cameraPreset = styleCamera(project.world.memory?.look.stylePackId, cameraPicked);
+      const cameraPreset = styleCamera(latest.world.memory?.look.stylePackId, cameraPicked);
       if (cameraPreset !== cameraPicked) planned.cameraMotion = cameraPhrase(cameraPreset) ?? "static";
       if (run) planned.cameraMotion = "with the action";
       // Spoken lines are the plan's own, else the quoted lines in the shot's words, kept exactly as written.
@@ -1241,7 +1260,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const note = [sceneNote, run ? null : crowdedNote(planned.beats, madeSec, beatSec)].filter(Boolean).join(" ");
       if (note) notes[shotId] = note;
       if (source !== undefined) madeFrom[shotId] = source;
-      const authored: import("@riff/core").Shot = {
+      ready.push({
         id: shotId,
         projectId: payload.projectId,
         index,
@@ -1251,7 +1270,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         // A shot with lines lasts at least as long as they take to say, at a length the model makes.
         durationSec: madeSec,
         cameraPresetId: cameraPreset,
-        stylePresetId: alternative?.[i]?.base?.stylePresetId ?? payload.baseShots?.[0]?.stylePresetId ?? project.world.defaults?.stylePresetId ?? null,
+        stylePresetId: alternative?.[i]?.base?.stylePresetId ?? payload.baseShots?.[0]?.stylePresetId ?? latest.world.defaults?.stylePresetId ?? null,
         startFrom: startAsset ? "image" : "blank",
         startImageAssetId: startAsset,
         mood: planned.mood,
@@ -1266,31 +1285,36 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         trimOutMs: cuts?.[i]?.trimOutMs ?? null,
         createdAt: now,
         updatedAt: now,
-      };
-      if (prior) await deps.repository.updateShot(prior.id, authored); else await deps.repository.insertShot(authored);
+      });
     }
 
     // With no scene picture and no scene chosen yet, the place the planner settled on is kept and sent with every shot.
-    const settled = !project.world.scene && !sceneSet.length && planPlaces.length < 2 && "scene" in parsed && parsed.scene ? parsed.scene : null;
+    const settled = !latest.world.scene && !sceneSet.length && planPlaces.length < 2 && "scene" in parsed && parsed.scene ? parsed.scene : null;
     const keepNotes = Object.keys(sceneNotes).length > 0;
     // One memory carries every change at once: the people the plan invented, the place it settled on and the scene notes.
     // Writing each change from the memory as it was loaded dropped the invented people whenever a place was settled too.
     const savedMemory = memory !== baseMemory || settled || keepNotes
-      ? { ...memory, scene: settled ?? project.world.memory?.scene ?? memory.scene ?? (keepNotes && "scene" in parsed ? parsed.scene ?? null : null), ...(settled ? { sceneBy: "plan" as const } : {}), ...(keepNotes ? { sceneNotes } : {}) }
+      ? { ...memory, scene: settled ?? latest.world.memory?.scene ?? memory.scene ?? (keepNotes && "scene" in parsed ? parsed.scene ?? null : null), ...(settled ? { sceneBy: "plan" as const } : {}), ...(keepNotes ? { sceneNotes } : {}) }
       : null;
+    // Everything the plan needs is in hand, so the film changes in one go: the shots that leave, the new ones, then its words.
+    // Until here nothing of it was touched, so a plan that failed leaves the film as it was.
+    await beat();
+    for (const shot of leaving) await deps.repository.deleteShot(shot.id);
+    for (const shot of ready) await (existing.some((row) => row.id === shot.id) ? deps.repository.updateShot(shot.id, shot) : deps.repository.insertShot(shot));
     await deps.repository.saveProject({
-      ...project,
+      ...latest,
       world: {
-        ...project.world,
+        ...latest.world,
         logline: payload.short,
-        story: payload.variant ? project.world.story : parsed.story || project.world.story,
+        story: payload.variant ? latest.world.story : parsed.story || (payload.newIdea ? "" : latest.world.story),
+        ...(payload.newIdea ? { keptJoins: [] } : {}),
         format: payload.format,
         // A variant keeps the project's genre; a new plan saves the one chosen, or clears it so the planner picks again.
         ...(payload.baseShots?.length ? {} : { genre: payload.genre ?? undefined }),
         ...(settled ? { scene: settled } : {}),
         ...(keepNotes ? { sceneNotes } : {}),
         ...(savedMemory ? { memory: savedMemory } : {}),
-        ...(scenes && read.kind === "script" ? { script: { text: payload.short, scriptSec: read.scriptSec, notes, madeFrom: { ...(payload.replanIndices?.length ? project.world.script?.madeFrom : {}), ...madeFrom } } } : blocks ? { script: { text: payload.short, scriptSec: null, notes, madeFrom } } : { script: undefined }),
+        ...(scenes && read.kind === "script" ? { script: { text: payload.short, scriptSec: read.scriptSec, notes, madeFrom: { ...(payload.replanIndices?.length ? latest.world.script?.madeFrom : {}), ...madeFrom } } } : blocks ? { script: { text: payload.short, scriptSec: null, notes, madeFrom } } : { script: undefined }),
         shots: plannedShots,
       },
       updatedAt: now,

@@ -100,8 +100,11 @@ export function withFilmSpeech(project: Project, shots: readonly Shot[], setting
 
 /** `withFilmSpeech`, saved when it changed. Called where a plan is made, read and rendered, so every step sees one route. */
 export async function decideFilmSpeech(opts: { project: Project; shots: readonly Shot[]; settings: Pick<SettingsStore, "getModelRoles">; repository: Repository; clock?: Clock }): Promise<Project> {
-  const next = withFilmSpeech(opts.project, opts.shots, opts.settings);
-  if (next === opts.project) return opts.project;
+  if (withFilmSpeech(opts.project, opts.shots, opts.settings) === opts.project) return opts.project;
+  // A look at a film works the route out for a moment, and a new plan may have landed since the film was read. The route goes on
+  // the film as it is now: saved on the copy read before, it put the last plan's words and people back over the new one's.
+  const now = (await opts.repository.getProject(opts.project.id)) ?? opts.project, next = withFilmSpeech(now, opts.shots, opts.settings);
+  if (next === now) return now;
   const saved = { ...next, updatedAt: iso((opts.clock ?? systemClock).now()) };
   await opts.repository.saveProject(saved);
   return saved;

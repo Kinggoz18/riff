@@ -15,7 +15,7 @@ import { withToolWork } from "../jobs/tool-work.js";
 import { clientForRole } from "../provider/for-role.js";
 import { modelsLine, ownPick, pickModel, standingModel } from "../settings/model-choices.js";
 import { quoteJob } from "../usage/quote-job.js";
-import { clearLastPlan } from "../jobs/last-plan.js";
+import { newIdeaOf, onPaper, withoutLastPlan } from "../jobs/last-plan.js";
 import { filmOut, isFilmStep, shotOut, stepsOut } from "./film-view.js";
 import {
   bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, runOf, said, secondsSaid, soon, startGuarded, str, toolError,
@@ -182,13 +182,6 @@ function queueFor(queue: JobQueue, run: string): JobQueue {
   });
 }
 
-/** Puts a film back as it was before a plan that could not start after all: what was chosen for it, and its shots in their places. */
-async function putBack(deps: McpDeps, film: Project, shots: readonly Shot[]): Promise<void> {
-  const there = new Set((await projectShots(deps.repository, film.id)).map((shot) => shot.id));
-  for (const shot of shots) if (!there.has(shot.id)) await deps.repository.insertShot(shot);
-  await deps.repository.saveProject(film);
-}
-
 function planTool(deps: McpDeps): Tool {
   const limit = limitName(deps);
   return {
@@ -216,7 +209,7 @@ function planTool(deps: McpDeps): Tool {
         },
         track: { type: "string", description: "A sound from the library: the song a music-video is cut to, or music to lay under any other film." },
         filmId: { type: "string", description: "A film to plan again from this script. Its other choices stay as they are unless given here." },
-        replace: { type: "boolean", description: "Needed when that film has shots: they go as soon as the new plan is asked for. Clips already made stay in the library." },
+        replace: { type: "boolean", description: "Needed when that film has shots: the new plan takes the place of them all. Until it is ready, and if it fails, the film stays as it was. Clips already made stay in the library." },
         ...limitProps(deps),
       },
       required: ["script", limit, "idempotencyKey"],
@@ -224,9 +217,9 @@ function planTool(deps: McpDeps): Tool {
     async run(args, given) {
       const deps = filmDeps(given), { repository, ownerId, settings } = deps;
       const answer = async (jobs: readonly Job[]): Promise<{ [key: string]: Json }> => {
-        const film = await repository.getProject((jobs[0]!.payload as PlanPayload).projectId);
+        const { projectId, newIdea } = jobs[0]!.payload as PlanPayload, film = await repository.getProject(projectId);
         if (!film) throw notFound("The film this request planned");
-        return { film: { id: film.id, title: film.title }, jobs: jobsOut(jobs), next: "Riff is writing the plan. Read it with get_film." };
+        return { film: { id: film.id, title: newIdea?.title ?? film.title }, jobs: jobsOut(jobs), next: `Riff is writing the plan. Read it with get_film.${newIdea ? " Until it is ready, the film is as it was." : ""}` };
       };
       return startGuarded("plan_film", args, deps, { repeated: answer, prepare: async (run) => {
         const words = str(args.script);
@@ -261,33 +254,33 @@ function planTool(deps: McpDeps): Tool {
           quote, large: true, run: { pictures: [] },
           async start(): Promise<Started> {
             const project = film ?? await createEmptyPlannerProject({ ownerId, repository });
-            // Should the plan not be queued after all, a new film goes again and one that was there is as it was.
-            let undo: (() => Promise<unknown>) | null = film ? null : () => repository.deleteProject(project.id);
+            // A new film whose plan is not queued after all goes again. One that was there is never touched.
+            let stray = !film;
             try {
               const job = await withToolWork(deps.queue, ownerId, "planner", async () => {
-                if (film) undo = () => putBack(deps, film, shots);
-                if (film && shots.length) await clearLastPlan({ ownerId, project: film, short: script, repository });
+                // A film planned again is changed on paper: what is chosen here goes with its plan, and the film stays as it was until that is ready.
+                const paper = film ? onPaper(repository, withoutLastPlan(film, { short: script })) : null, on = { ownerId, projectId: project.id, repository: paper?.repository ?? repository };
                 // A length said above the words is not what the film is about, so it never names it.
                 const title = str(args.title) ?? (isPlaceholderTitle(project.title) ? briefTitle(words) : null);
-                if (title && title !== project.title) await renamePlannerProject({ ownerId, projectId: project.id, title, repository });
-                if (isAspectRatio(args.aspectRatio)) await setProjectAspect({ ownerId, projectId: project.id, aspectRatio: args.aspectRatio, repository });
-                const world = (await repository.getProject(project.id))!.world;
-                if (cast || styleAsked) await setPlannerDefaults({ ownerId, projectId: project.id, references: cast ? cast.uses : world.defaults?.references ?? [], stylePresetId: styleAsked ? style : world.memory?.look.stylePackId ?? null, repository });
-                if (track) await setPlannerSound({ ownerId, projectId: project.id, sound: { ...(world.sound ?? {}), music: { assetId: track.id, volume: world.sound?.music?.volume } }, repository });
-                if (models !== undefined) await setFilmModels({ ownerId, projectId: project.id, models, settings, repository });
+                if (title && title !== project.title) await renamePlannerProject({ ...on, title });
+                if (isAspectRatio(args.aspectRatio)) await setProjectAspect({ ...on, aspectRatio: args.aspectRatio });
+                const world = (await on.repository.getProject(project.id))!.world;
+                if (cast || styleAsked) await setPlannerDefaults({ ...on, references: cast ? cast.uses : world.defaults?.references ?? [], stylePresetId: styleAsked ? style : world.memory?.look.stylePackId ?? null });
+                if (track) await setPlannerSound({ ...on, sound: { ...(world.sound ?? {}), music: { assetId: track.id, volume: world.sound?.music?.volume } } });
+                if (models !== undefined) await setFilmModels({ ...on, models, settings });
                 const starts = template ? startPictures(template.media, cast?.starts ?? []) : [];
                 return enqueuePlanJob({
                   ownerId, projectId: project.id, queue: queueFor(deps.queue, run), settings, secrets: deps.spend.secrets, repository, hash: deps.spend.hash,
                   // The picture the film opens on goes into the plan as well as onto its first shot, so the plan is about what it shows.
-                  body: { projectId: project.id, short: script, format: kindId, genre, ...(starts.length ? { starts, references: [...(cast?.uses ?? []), ...starts] } : {}), groupId: run },
+                  body: { projectId: project.id, short: script, format: kindId, genre, ...(film && paper ? { newIdea: newIdeaOf(film, paper.film()) } : {}), ...(starts.length ? { starts, references: [...(cast?.uses ?? []), ...starts] } : {}), groupId: run },
                 });
               }, project.id);
-              undo = null;
+              stray = false;
               // The same request was started a moment ago by another process: its film is the answer, not this empty one.
               if (!film && job.payload.projectId !== project.id) await repository.deleteProject(project.id);
               return { jobs: [job], answer: await answer([job]) };
             } catch (error) {
-              await undo?.().catch(() => undefined);
+              if (stray) await repository.deleteProject(project.id).catch(() => undefined);
               throw error;
             }
           },

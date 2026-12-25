@@ -1066,8 +1066,6 @@ async function runPlannerStep(body: {
     const differs = !body.replanIndices?.length && Boolean(current && (current.world.logline ?? "") !== (body.short?.trim() ?? ""));
     const hasPlan = differs && current ? (await s.repository.listShots(current.id, { limit: 1 })).items.length > 0 : false;
     if (hasPlan && body.briefChoice !== "replace" && body.briefChoice !== "new") throw new RiffError("conflict", "This project already has a plan.", "Replace it, or start a new project with the same cast and look.");
-    // Replace keeps the person's own cast, look, sound, scenes and aspect. The shots, the old brief and whoever the last plan made up go.
-    if (hasPlan && body.briefChoice === "replace") await rt.clearLastPlan({ ownerId: user.id, project: current!, short: body.short ?? "", repository: s.repository });
     const job = await rt.enqueuePlanJob({
       ownerId: user.id,
       projectId,
@@ -1083,6 +1081,9 @@ async function runPlannerStep(body: {
         genre: body.genre,
         aspectRatio: body.aspectRatio,
         replace: body.replace,
+        // Replace keeps the person's own cast, look, sound, scenes and aspect. The shots, the old brief and whoever the last plan
+        // made up go once the new plan is ready; until then, and if it never is, the film is as it was.
+        ...(hasPlan && body.briefChoice === "replace" ? { newIdea: {} } : {}),
         retry: body.retry,
         groupId,
       },

@@ -92,6 +92,7 @@ import { PriceLine } from "@/ui/price-line";
 import { Select } from "@/ui/select";
 import { useEstimate, type EstimateQuery } from "@/ui/use-estimate";
 import { queueIdea, takePlannerIdea } from "@/ui/generate/handoff";
+import { beingWritten, ideaFailed, ideaLeft, leaveIdea, openIdea } from "./new-idea";
 import { takePlanMedia, type PlanPicture } from "./plan-media";
 import { ImproveButton } from "@/ui/generate/harness-bar";
 import { deployment } from "@/brand";
@@ -157,7 +158,7 @@ type JobRow = {
   status: string;
   approved?: boolean;
   checkpoint?: { faceNote?: string | null } | null;
-  payload: { userText?: string; model?: string; compile?: import("@riff/core").FrozenCompile; references?: ReferenceUse[]; faceNote?: string | null; short?: string; prompt?: string; storyHelp?: boolean; shotId?: string | null; quality?: string; shotIds?: string[]; shotPicture?: "first" | "preview" | "end"; castSheet?: { castId: string }; planner?: { use: "voice" | "lipsync" | "effects"; shotId: string }; op?: string; editSource?: { assetId: string; change?: string }; improvedFrom?: { jobId: string; change: string } };
+  payload: { userText?: string; model?: string; compile?: import("@riff/core").FrozenCompile; references?: ReferenceUse[]; faceNote?: string | null; short?: string; prompt?: string; storyHelp?: boolean; projectId?: string; mode?: string; variant?: unknown; format?: string | null; genre?: string | null; /** A plan made from another idea (`openIdea`). */ newIdea?: { aspectRatio?: string }; shotId?: string | null; quality?: string; shotIds?: string[]; shotPicture?: "first" | "preview" | "end"; castSheet?: { castId: string }; planner?: { use: "voice" | "lipsync" | "effects"; shotId: string }; op?: string; editSource?: { assetId: string; change?: string }; improvedFrom?: { jobId: string; change: string } };
   progress: { fraction: number; label: string; etaSec: number | null } | null;
   result: { shotCount?: number; story?: string; assetIds?: string[]; assetId?: string; generationId?: string; joins?: Array<{ shotId: string; fromShotId: string; jump: number }>; sound?: { problems: Array<{ id: string; problem: string }> } } | null;
   error: { code?: string; message: string; hint: string } | null;
@@ -213,6 +214,7 @@ const GUEST_PLAN: PlannerData = {
   budget: { ...DEFAULT_BUDGET }, lastAssetId: {},
 };
 
+const NO_SHOTS: Shot[] = [];
 const SESSION_KEY = "riff.session";
 
 /** Every picture version of a shot, oldest first: each take it made, and each improvement with the change asked for. A picture in use that no take made (an upload) comes first. */
@@ -478,7 +480,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     // Over since the last look: seen at work before, or begun and ended since this page opened.
     const justEnded = (job: JobRow) => ["queued", "running"].includes(before.get(job.id) ?? "") || (!before.has(job.id) && Date.parse(job.createdAt) >= mountedAt.current - 1000);
     const failed = data.jobs.find(job => job.status === "failed" && justEnded(job) && (job.kind !== "video" || (shotOf(job) && videoJobFor(data.jobs, shotOf(job)!.id, shotOf(job)!.latestGenerationId)?.id !== job.id)));
-    if (failed) setError({ message: `${failed.kind === "video" ? `Shot ${shotOf(failed)!.index + 1}: ` : ""}${failed.error?.message ?? "That did not finish."}`, hint: failed.error?.hint ?? "Try again.", jobId: failed.id });
+    if (failed?.payload.newIdea) setError(ideaFailed(failed));
+    else if (failed) setError({ message: `${failed.kind === "video" ? `Shot ${shotOf(failed)!.index + 1}: ` : ""}${failed.error?.message ?? "That did not finish."}`, hint: failed.error?.hint ?? "Try again.", jobId: failed.id });
     const finished = data.jobs.filter(job => job.status === "succeeded" && justEnded(job));
     if (!finished.length) return;
     // HD was chosen for one run. Once its film is joined, the dock goes back to what comes next: the film itself.
@@ -610,13 +613,28 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   useEffect(() => { if (data?.sound) setGenerateAudio(data.sound.talking === "native"); }, [data?.sound?.talking]);
   const projectStamp = (data?.project as { updatedAt?: string } | undefined)?.updatedAt;
   useEffect(() => { if (projectStamp) void projectContext.reload(); }, [projectStamp]);
-  const shots = data?.shots ?? [];
+  // Another idea for this film. The film keeps its last plan until the new one is ready, so while that is being written the page
+  // shows the idea and how far it is, as it does for a first plan. If it fails or is stopped, the last plan is there again.
+  const idea = openIdea(data?.jobs ?? [], data?.project.id);
+  const replanning = Boolean(idea && beingWritten(idea));
+  const shots = replanning ? NO_SHOTS : data?.shots ?? NO_SHOTS;
+  // The idea stays in the brief box until its plan is ready, also where it was asked for in another tab or by an AI app.
+  useEffect(() => {
+    if (!idea || !data || (!replanning && ideaLeft(data.project.id, idea.id))) return;
+    if (!short.trim() || short.trim() === data.project.world.logline.trim()) {
+      setShort(idea.payload.short ?? ""); setFormat(idea.payload.format ?? null); setGenre(idea.payload.genre ?? null);
+      setTemplateAspect(idea.payload.newIdea?.aspectRatio ?? null); setPlanOutput(idea.payload.storyHelp ? "story" : "shots");
+    }
+    if (replanning) return;
+    setIncomingBrief(true);
+    if (idea.status === "failed") setError(current => current ?? ideaFailed(idea));
+  }, [idea?.id, replanning]);
   const multi = multiIds.filter(id => shots.some(shot => shot.id === id));
   const selected = shots.find((row) => row.id === selectedId) ?? shots[0] ?? null;
   const linked = data?.jobs.find(job => job.id === reviewJobId && (!job.payload.shotId || job.payload.shotId === selected?.id));
   const shotJob = linked?.kind === "video" ? linked : selected ? videoJobFor(data?.jobs ?? [], selected.id, selected.latestGenerationId) : undefined;
   const stageAsset = shotJob?.status === "succeeded" ? shotJob.result?.assetId : undefined;
-  const story = data?.project.world.story ?? "";
+  const story = replanning ? "" : data?.project.world.story ?? "";
   const defaultRefs = projectContext.memory ? [...projectContext.cast.flatMap(item => item.references), ...projectContext.memory.sceneReferences] : data?.project.world.defaults?.references ?? [];
   const pasted = useMemo(() => readScript(short), [short]);
   // A blocked shot needs its set picture (the empty place) even when it has a composed picture: that one is never sent.
@@ -750,7 +768,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const pickedBusy = pickedList.some(shot => { const job = videoJobFor(jobs, shot.id, shot.latestGenerationId); return job?.status === "queued" || job?.status === "running"; });
   const draftsStarted = shots.some(shot => Boolean(videoJobFor(jobs, shot.id, shot.latestGenerationId)));
   const videoEstimate = (items: Shot[], kind: "video" | "hd" = "video"): EstimateQuery => clipsQuote(items, shots, { kind, hasAudio: nativeAudio && generateAudio });
-  const showBrief = shots.length === 0 || incomingBrief;
+  // An idea on its way to being planned stays in the box, so the last plan is never shown for a moment beside its words.
+  const showBrief = shots.length === 0 || incomingBrief || posting?.briefChoice === "replace";
   const isPlanning = shots.length === 0 || replan || (incomingBrief && step === "idea");
   // Once every shot has a clip, missing start pictures no longer hold up the next step.
   // With end pictures on, the shots that land on a pose get one once their start pictures exist, before any clip is made.
@@ -1128,6 +1147,13 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const finishedShots = shots.filter(shot => shot.latestGenerationId).length;
   // Only what was chosen: a format, the shape, a genre. Defaults stay out so the header keeps room for the views.
   const madeOn = modelsLine(modelRows, filmModels?.tier ?? null);
+  /** Back from an idea to the film as it is. */
+  function returnToScript() {
+    if (!data) return;
+    const { logline, format: kind, genre: own } = data.project.world;
+    if (idea) { leaveIdea(data.project.id, idea.id); setFormat(kind); setGenre(own ?? null); setError(null); }
+    setIncomingBrief(false); setTemplateAspect(null); setShort(logline);
+  }
   const planSummary = [format ? adFormat(format)?.label ?? planTemplate(format)?.label : null, ideaAspect, genre ? GENRES.find(row => row.id === genre)?.label : null].filter(Boolean).join(" · ");
   return <Workspace className="planner-kit">
     <CanvasHeader title="Planner" actions={<>
@@ -1147,7 +1173,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
           {planPictures.length ? <button type="button" className="btn-quiet min-h-11" disabled={busy} onClick={() => setPlanPictures([])}>{planPictures.length === 1 ? "Leave it out" : "Leave them out"}</button> : null}
         </div> : null}
         <JobWait job={planJob} />
-        {!shots.length ? <button type="button" className="btn-quiet" onClick={() => { setIncomingBrief(false); setTemplateAspect(null); goStep("shots"); }}>Skip, add shots myself</button> : <button type="button" className="btn-quiet" onClick={() => { setIncomingBrief(false); setTemplateAspect(null); setShort(data.project.world.logline); }}>Return to project script</button>}
+        {replanning ? null : !shots.length ? <button type="button" className="btn-quiet" onClick={() => { setIncomingBrief(false); setTemplateAspect(null); goStep("shots"); }}>Skip, add shots myself</button> : <button type="button" className="btn-quiet" onClick={returnToScript}>Return to project script</button>}
       </div> : <div className="plan-script-stack">
         {filmLine}
         {scriptLine ? <p className="font-mono text-muted">{scriptLine}</p> : null}
@@ -1536,7 +1562,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
             <button type="button" className="btn-danger cut-sm" disabled={busy} aria-busy={posting?.briefChoice === "replace" || undefined} onClick={() => { const request = replaceRequest; if (!request) { setConfirm(null); return; } answer({ ...request, briefChoice: "replace" }, true, closeReplace); }}>{posting?.briefChoice === "replace" ? "Replacing…" : "Replace this plan"}</button>
           </span>
         </>}>
-          <p>{finishedShots ? `Replacing removes all ${shots.length} shots. ${finishedShots} ${finishedShots === 1 ? "has a finished take; it stays" : "have finished takes; they stay"} in Assets and History.` : `Replacing removes all ${shots.length} shots.`} A new project keeps this one as it is and brings the same cast, product, look, sound and scenes.</p>
+          <p>{finishedShots ? `Replacing removes all ${shots.length} shots once the new plan is ready. ${finishedShots} ${finishedShots === 1 ? "has a finished take; it stays" : "have finished takes; they stay"} in Assets and History.` : `Replacing removes all ${shots.length} shots once the new plan is ready.`} A new project keeps this one as it is and brings the same cast, product, look, sound and scenes.</p>
         </Sheet>
       ) : confirm ? (
         <Sheet title="Replace the shot list?" label="Replace the shot list" size="sm" onClose={() => setConfirm(null)} footer={<>

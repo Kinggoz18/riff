@@ -169,6 +169,14 @@ function filmNotes(film: FilmRead): string[] {
 export async function filmOut(deps: McpDeps, film: FilmRead, opts: { words: boolean; only?: ReadonlySet<string> | null }): Promise<Json> {
   const { project, shots } = film, world = project.world;
   const planJob = film.jobs.find(isPlan), planning = planJob && isWorking(planJob) ? planJob : null;
+  // Planned again, a film keeps its last plan until the new one is ready, and for good where that one never is. The app that
+  // asked for the new one has to be told which it is reading, until something else is made of the film.
+  const again = Boolean(planJob && payloadOf<PlanPayload>(planJob).newIdea && shots.length);
+  const lost = Boolean(planJob) && (again
+    ? (planJob!.status === "failed" || planJob!.status === "cancelled") && !film.jobs.some((job) => job.createdAt > planJob!.createdAt)
+    : !shots.length && planJob!.status === "failed");
+  const lastPlan = !again ? [] : planning ? ["Riff is writing a new plan for this film. Until that is ready the film is as it was, with the shots of its last plan."]
+    : lost ? ["The new plan was not made, so the film is as it was: what is read here is its last plan. Ask for the new one again with plan_film, or go on with this one."] : [];
   const coming = comingShots(film);
   const style = world.memory?.look.stylePackId ?? null;
   const head = {
@@ -182,12 +190,12 @@ export async function filmOut(deps: McpDeps, film: FilmRead, opts: { words: bool
     spent: priceOut(deps, film.spent.microUsd),
   };
   const busy = filmBusy(film);
-  const state = planning ? "planning" : shots.length ? busy ? "working" : "ready" : planJob?.status === "failed" ? "plan failed" : "empty";
+  const state = planning ? "planning" : lost ? "plan failed" : shots.length ? busy ? "working" : "ready" : "empty";
   const asked = filmScenes(project, shots).map((scene) => ({ ...scene, shots: scene.shots.filter((shot) => !opts.only || opts.only.has(shot.id)) })).filter((scene) => !opts.only || scene.shots.length > 0);
   const scenes = asked.map((scene) => ({ scene: scene.scene, ...(opts.words && scene.words ? { script: scene.words } : {}), shots: scene.shots.map((shot) => shotOut(deps, film, shot, { words: opts.words, coming })) }));
   return plain({
-    film: head, state, why: state === "plan failed" ? whyOf(planJob!) : undefined,
-    notes: opts.words ? filmNotes(film) : undefined, cast: opts.words ? castOut(film) : undefined,
+    film: head, state, why: lost ? planJob!.status === "cancelled" ? "It was stopped." : whyOf(planJob!) : undefined,
+    notes: opts.words && !(again && planning) ? [...lastPlan, ...filmNotes(film)] : lastPlan.length ? lastPlan : undefined, cast: opts.words ? castOut(film) : undefined,
     scenes: planning ? undefined : scenes, working: busy ? workingOut(film) : undefined, cut: await cutOut(deps, film),
     steps: planning || !shots.length ? undefined : opts.words || !busy ? await stepsOut(deps, film) : undefined,
   });

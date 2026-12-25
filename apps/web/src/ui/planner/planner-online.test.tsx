@@ -190,6 +190,14 @@ describe("work that fails", () => {
     expect(page()).toContain("No shots yet");
   });
 
+  it("shows another idea being planned as it does a first plan, and gives the film back when that fails", async () => {
+    const waits = () => view.root.findAll(node => node.props["data-job-wait"] !== undefined && typeof node.type === "string").length;
+    const plan = (status: string) => ({ id: "plan-new", kind: "plan", status, payload: { projectId: "project-a", short: "A door in the sea", newIdea: {} }, progress: null, result: null, error: status === "failed" ? { message: "The planner did not answer.", hint: "Try again." } : null, createdAt: "2026-01-02T00:00:00.000Z" });
+    data.jobs = [plan("running"), ...data.jobs] as never; await mount();
+    expect(waits()).toBe(1); await click("Board"); expect(waits()).toBe(1); expect(page()).not.toContain("A boat 1");
+    data.jobs[0] = plan("failed") as never; await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(waits()).toBe(0); expect(page()).toContain("A boat 1"); expect(page()).toContain("The planner did not answer. Try again. Your last plan is still here."); expect(page()).toContain("Tell us what happened");
+  });
   it("says why a shot's clip failed in its Review, as the other tools do", async () => {
     data.jobs = [{ id: "job-clip", kind: "video", status: "failed", payload: { shotId: "shot-1", quality: "draft" }, progress: null, result: null, error: { code: "provider_rejected", message: "The model refused this picture.", hint: "Change the picture, then reshoot." }, qa: null, createdAt: "2027-01-01T00:00:00.000Z" }];
     await mount(); await selectedShot(); await click("Review");

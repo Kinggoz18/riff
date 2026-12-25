@@ -26,7 +26,15 @@ export const draftModelOf = (shots: readonly Shot[]): string | null => shots.fin
  */
 export async function readFilm(env: FilmEnv, opened: Project, projects: readonly Project[]) {
   const { ownerId, repository, queue, settings, secrets } = env;
-  let project = opened;
+  // The work comes first, then the film: a job seen here as done is then seen with what it made. Read the other way round, a plan
+  // that landed in between was shown as ready beside the shots it had just taken the place of.
+  const filter: { ownerId: string; kind: Array<"plan" | "image" | "video" | "stitch" | "qa" | "edit"> } = { ownerId, kind: ["plan", "image", "video", "stitch", "qa", "edit"] };
+  const root = opened.world.variantOf ?? opened.id;
+  // Newest first, and nothing of a film is older than the film it was made in: an account's earlier work is never read.
+  const since = projects.find((row) => row.id === root)?.createdAt ?? opened.createdAt;
+  const all: Job[] = []; let cursor: string | undefined;
+  do { const page = await queue.list(filter, { limit: 200, cursor }); all.push(...page.items); cursor = (page.items.at(-1)?.createdAt ?? "") >= since ? page.nextCursor ?? undefined : undefined; } while (cursor);
+  let project = (await repository.getProject(opened.id)) ?? opened;
   let shots = await projectShots(repository, project.id);
   // Every read of the plan routes its shots again, so a change of Settings model, keys, blocking, a length or a picture shows
   // on the shot (and in what the next run will be asked to confirm) before anything is sent.
@@ -41,12 +49,6 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
   // One speech route for the whole film, from its video model; kept once a clip exists. Decided here so the voices, the
   // lip sync and the cut all read the same answer.
   try { project = await decideFilmSpeech({ project, shots, settings, repository }); } catch { /* the route is decided at the first render */ }
-  const filter: { ownerId: string; kind: Array<"plan" | "image" | "video" | "stitch" | "qa" | "edit"> } = { ownerId, kind: ["plan", "image", "video", "stitch", "qa", "edit"] };
-  const root = project.world.variantOf ?? project.id;
-  // Newest first, and nothing of a film is older than the film it was made in: an account's earlier work is never read.
-  const since = projects.find((row) => row.id === root)?.createdAt ?? project.createdAt;
-  const all: Job[] = []; let cursor: string | undefined;
-  do { const page = await queue.list(filter, { limit: 200, cursor }); all.push(...page.items); cursor = (page.items.at(-1)?.createdAt ?? "") >= since ? page.nextCursor ?? undefined : undefined; } while (cursor);
   const family = new Set(projects.filter((row) => row.id === root || row.world.variantOf === root).map((row) => row.id));
   const ids = new Set(all.filter((job) => { const id = plannerProjectOf(job.payload); return id === project.id || (job.kind === "plan" && id && family.has(id)); }).map((job) => job.id));
   // Voice lines and lip syncs are edits the Planner tracks as they are; only clip improvements are shown as takes.

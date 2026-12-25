@@ -122,6 +122,66 @@ it("after a re-plan is confirmed and starts, the dock stops saying a re-plan is 
   expect(text(view.root)).not.toContain("Re-plan needed");
 });
 
+/** The new plan another idea is given, as the page reads it: the film's own shots are still there until it is ready. */
+const NEW = "A lighthouse keeper finds a door in the sea";
+const newPlan = (status: string, error: { message: string; hint: string } | null = null) => ({ id: "plan-new", kind: "plan", status, payload: { projectId: "project-a", short: NEW, format: "short-story", genre: "drama", storyHelp: false, newIdea: { aspectRatio: "9:16" } }, progress: null, result: null, error, createdAt: "2026-01-02T00:00:00.000Z" });
+const read = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(2000); }); };
+const board = () => view.root.findAllByType("ol").filter(node => node.props["aria-label"] === "Shot board");
+
+it("another idea shows its plan being written, and a plan that fails gives the film back as it was", async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (body?.action !== "plan") return original(url, init);
+    posts.push({ path: String(url), body });
+    if (!body.briefChoice) return Response.json({ message: "This project already has a plan.", hint: "Replace it, or start a new project." }, { status: 409 });
+    data.jobs = [newPlan("running"), ...data.jobs] as never;
+    return Response.json(newPlan("queued"));
+  });
+  await mount(); await click("Edit brief"); await act(async () => { view.root.findByProps({ id: "edit-script" }).props.onChange({ target: { value: NEW } }); }); await click("Done");
+  await click("Plan again"); await rip();
+  expect(text(view.root)).toContain("Replacing removes all 2 shots once the new plan is ready.");
+  await click("Replace this plan");
+  expect(posts[1]!.body).toMatchObject({ action: "plan", short: NEW, briefChoice: "replace", replace: true });
+  // The idea being planned, and nothing of the last plan to change by mistake.
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW); expect(dock()).toBe("Working…");
+  expect(buttons("Skip, add shots myself")).toHaveLength(0); expect(buttons("Return to project script")).toHaveLength(0);
+  await click("Board"); expect(board()).toHaveLength(0); await click("Script");
+  data.jobs[0] = newPlan("failed", { message: "The planner did not answer.", hint: "Try again." }) as never; await read();
+  expect(text(view.root)).toContain("The planner did not answer. Try again. Your last plan is still here.");
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW);
+  await click("Board"); expect(board()[0]!.findAllByType("article")).toHaveLength(2); await click("Script");
+  // Asked for again from the same words, or left for the film as it is.
+  await rip(); expect(posts[2]!.body).toMatchObject({ action: "plan", short: NEW }); await click("Cancel");
+  await click("Return to project script");
+  expect(text(view.root)).toContain("A boat 1"); expect(text(view.root)).not.toContain("Your last plan is still here.");
+});
+
+it("an idea whose plan failed while the page was closed is there to try again, until the person goes back to the film", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } });
+  data.jobs = [newPlan("failed", { message: "The planner did not answer.", hint: "Try again." }), ...data.jobs] as never;
+  await mount();
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW); expect(text(view.root)).toContain("Your last plan is still here.");
+  // Tried again, it is the same request: its kind, its genre and its shape as well as its words.
+  await rip(); expect(posts[0]!.body).toMatchObject({ action: "plan", short: NEW, format: "short-story", genre: "drama", aspectRatio: "9:16" });
+  await act(async () => view.unmount()); await mount(); await click("Return to project script"); expect(text(view.root)).toContain("A boat 1");
+  await act(async () => view.unmount()); await mount();
+  expect(text(view.root)).toContain("A boat 1"); expect(text(view.root)).not.toContain(NEW); expect(text(view.root)).not.toContain("Your last plan is still here.");
+});
+
+it("a new plan that is ready is the film, and one that was stopped is no failure", async () => {
+  data.jobs = [newPlan("running"), ...data.jobs] as never; await mount();
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW); expect(dock()).toBe("Working…");
+  data.shots = data.shots.map(shot => ({ ...shot, id: `new-${shot.id}`, prompt: shot.prompt.replace("boat", "door"), latestGenerationId: null as never }));
+  data.project.world.logline = NEW; data.jobs[0] = { ...newPlan("succeeded"), result: { shotCount: 2 } } as never; await read();
+  // Board opens on it by itself, as it does on a first plan.
+  await read(); expect(board()[0]!.findAllByType("article")).toHaveLength(2); expect(text(view.root)).toContain("A door 1");
+  await act(async () => view.unmount());
+  data = fixture(); data.jobs = [newPlan("cancelled"), ...data.jobs] as never; await mount();
+  expect(view.root.findByProps({ id: "short" }).props.value).toBe(NEW); expect(view.root.findAllByProps({ role: "alert" })).toHaveLength(0);
+});
+
 it("skip leaves the brief so Script can open it again", async () => {
   emptyPlan(); await mount();
   await click("Skip, add shots myself");

@@ -268,7 +268,7 @@ describe("planning a film from another app", () => {
     expect((await s.repository.getProject(mine.film.id))!.ownerId).toBe("local"); expect((await s.repository.getProject(others.film.id))!.ownerId).toBe("u2");
   });
 
-  it("puts a film back as it was when planning it again cannot start", async () => {
+  it("never touches a film when planning it again cannot start", async () => {
     let full = true;
     const stops = (queue: JobQueue) => new Proxy(queue, { get: (target, prop) => (prop === "enqueue" && full ? async () => { throw conflict("The library is full.", "Delete something."); } : Reflect.get(target, prop, target)) });
     const at = studio({ queue: stops }), { s, ask, shots } = at, { filmId } = await planned(at, [{ prompt: "Mara opens the oven." }, { prompt: "Smoke." }, { prompt: "They run." }]);
@@ -279,23 +279,60 @@ describe("planning a film from another app", () => {
     // A film that was new is not left behind empty.
     expect((await ask("plan_film", { script: "A crow.", maxUsd: 2, idempotencyKey: "new" })).failed).toMatch(/library is full/); expect((await ask("get_film")).films).toHaveLength(1);
     full = false;
-    expect((await ask("plan_film", call)).film).toMatchObject({ id: filmId, title: "Boom" }); expect(await shots(filmId)).toHaveLength(0);
+    expect(await ask("plan_film", call)).toMatchObject({ film: { id: filmId, title: "Boom" }, next: expect.stringContaining("the film is as it was") });
+    expect(JSON.stringify([await shots(filmId), await s.repository.getProject(filmId)])).toBe(before);
   });
 
+  it("keeps a film's last plan until the new one is ready, and for good when it never is, and says which one is read", async () => {
+    const at = studio(), { s, ask, shots, jobs } = at, { filmId, ids } = await planned(at, [{ prompt: "Mara opens the oven." }, { prompt: "Smoke." }]);
+    const film = async () => JSON.stringify([await shots(filmId), await s.repository.getProject(filmId)]), read = () => ask("get_film", { filmId });
+    await read(); const before = await film();
+    const call = { filmId, script: "The oven explodes.", style: "clay", title: "Boom", aspectRatio: "9:16", replace: true, maxUsd: 2 };
+    await ask("plan_film", { ...call, idempotencyKey: "one" });
+    const planning = await read();
+    expect(planning).toMatchObject({ state: "planning", film: { title: "The bakery", aspectRatio: "16:9" }, notes: [expect.stringMatching(/writing a new plan.*as it was/)] });
+    expect(planning).not.toHaveProperty("scenes"); expect(planning).not.toHaveProperty("steps");
+    expect((await ask("get_film", { filmId, progress: true })).notes).toEqual(planning.notes);
+    const claimed = (await s.jobQueue.claim({ kinds: ["plan"] }))!;
+    await s.jobQueue.fail(claimed.id, claimed.claimToken, { code: "provider", message: "The planner did not answer.", hint: "Try again." } as never);
+    const failed = await read();
+    expect(failed).toMatchObject({ state: "plan failed", why: "The planner did not answer. Try again.", film: { title: "The bakery", aspectRatio: "16:9" }, notes: expect.arrayContaining([expect.stringMatching(/not made.*last plan/)]) });
+    expect(shotsOf(failed).map((shot) => shot.words)).toEqual(["Mara opens the oven.", "Smoke."]); expect(failed.steps.length).toBeGreaterThan(0);
+    expect(await film()).toBe(before);
+    // Asked for once more and stopped, it is the same: nothing is lost, and it is not called ready.
+    await ask("plan_film", { ...call, idempotencyKey: "two" }); await s.jobQueue.cancel((await jobs("plan"))[0]!.id);
+    expect(await read()).toMatchObject({ state: "plan failed", why: "It was stopped." }); expect(await film()).toBe(before);
+    // Going on with the last plan is going on: the film is no longer told by the plan that was not made.
+    await clipOf(at, filmId, ids[0]!, "one"); later();
+    const on = await read(); expect(on.state).toBe("ready"); expect(on).not.toHaveProperty("why");
+  });
+
+  it("changes a film all at once when its new plan is ready", async () => {
+    const at = studio({ start: true }), { s, ask, shots, settled } = at, { filmId, ids } = await planned(at, [{ prompt: "Mara opens the oven." }, { prompt: "Smoke." }]);
+    await clipOf(at, filmId, ids[0]!, "one"); await picture(at, "ast_song", "local", "audio");
+    await ask("plan_film", { filmId, script: "The oven explodes.", style: "clay", title: "Boom", aspectRatio: "9:16", track: "ast_song", replace: true, maxUsd: 2, idempotencyKey: "one" });
+    const film = await settled(filmId);
+    expect(film).toMatchObject({ state: "ready", film: { title: "Boom", aspectRatio: "9:16", style: "clay", music: { assetId: "ast_song" } } });
+    // Every shot of the last plan has gone, the one with a clip too, and that clip is still in the library.
+    expect((await shots(filmId)).map((shot) => [ids.includes(shot.id), shot.index])).toEqual(shotsOf(film).map((_shot, i) => [false, i]));
+    expect((await s.repository.getProject(filmId))!.world.logline).toBe("The oven explodes."); expect(await s.repository.getAsset("ast_one")).toBeTruthy();
+  }, 60_000);
+
   it("changes a film's style without forgetting how its people look, sound and dress", async () => {
-    const at = studio(), { s, ask } = at, { filmId } = await planned(at, [{ prompt: "Mara opens the oven." }]), project = (await s.repository.getProject(filmId))!;
+    const at = studio({ start: true }), { s, ask } = at, { filmId } = await planned(at, [{ prompt: "Mara opens the oven." }]), project = (await s.repository.getProject(filmId))!;
     await picture(at, "ast_mara"); await picture(at, "ast_sol");
     const mara = { id: "cast_mara", name: "Mara", kind: "person", references: [{ source: { type: "asset", id: "ast_mara" }, role: "identity", strength: 1 }], description: "60, flour to her elbows", wardrobe: "a white coat", voiceId: "voice_7", pin: "always" };
     await s.repository.saveProject({ ...project, world: { ...project.world, memory: parseMemory({ cast: [mara, { id: "cast_sol", name: "Sol", kind: "person", description: "20, nervous", references: [] }], look: { stylePackId: "clay" } }) } });
     const cast = async () => (await s.repository.getProject(filmId))!.world.memory!.cast.map((item) => ({ name: item.name, looks: item.description, wears: item.wardrobe, voice: item.voiceId }));
     const was = await cast();
     expect((await ask("plan_film", { filmId, script: "A bakery before dawn.", style: "cel", replace: true, maxUsd: 2, idempotencyKey: "cel" })).film.id).toBe(filmId);
+    await at.settled(filmId);
     expect((await s.repository.getProject(filmId))!.world.memory!.look.stylePackId).toBe("cel"); expect(await cast()).toEqual(was);
     // Somebody new joins, by the name the script calls them, and those in the film stay who they are.
-    await s.jobQueue.cancel((await at.jobs("plan"))[0]!.id);
     await ask("plan_film", { filmId, script: "A bakery before dawn.", cast: [{ id: "ast_mara" }, { id: "ast_sol", name: "Ola" }], replace: true, maxUsd: 2, idempotencyKey: "cast" });
+    await at.settled(filmId);
     expect(await cast()).toEqual([...was, { name: "Ola", looks: "", wears: undefined, voice: undefined }]);
-  });
+  }, 60_000);
 
   it("plans a film again only when told to replace its shots, and keeps the choices it was not given", async () => {
     const at = studio(), { s, ask, jobs, shots } = at;
@@ -309,7 +346,6 @@ describe("planning a film from another app", () => {
     expect((await ask("plan_film", { ...call, replace: true })).film.id).toBe(filmId);
     expect((await jobs("plan"))[0]!.payload).toMatchObject({ projectId: filmId, short: "The oven explodes.", format: "short-story", genre: "drama" });
     expect((await s.repository.getProject(filmId))!.world.memory?.look.stylePackId).toBe("clay");
-    expect(await shots(filmId)).toHaveLength(0); expect(await s.repository.getAsset("ast_one")).toBeTruthy();
     // Being planned, it is left alone.
     expect((await ask("edit_plan", { filmId, title: "New" })).failed).toMatch(/being planned/);
   });

@@ -3,9 +3,11 @@ import type { Json } from "../json.js";
 import { invalidInput } from "../errors.js";
 import type { PredictionUrls } from "../provider/models.js";
 import { assignSchemaScalar, collectEnum, inputProps, type JsonSchema, type OpenApiSchema } from "../provider/schema.js";
-import type { ReferenceUse, Shot } from "../types.js";
+import { isAspectRatio, type Project, type ReferenceUse, type Shot } from "../types.js";
 import { parseReferenceUses } from "../validate.js";
 import { isGenreId } from "../planner/genres.js";
+import type { FilmModels } from "../planner/film-models.js";
+import { parseWorld } from "../planner/world.js";
 
 // A 20-shot plan is a long reply from a slow model, and the paid window is counted from the start of the job, so scene looks share it.
 export const PLAN_JOB_TIMEOUT_MS = 360_000;
@@ -26,6 +28,13 @@ export function planOutputTokens(shots = 0, thinks = false): number {
   return Math.max(PLAN_OUTPUT_TOKENS, PLAN_TOKENS + Math.max(0, Math.ceil(shots)) * SHOT_TOKENS) + (thinks ? THINKING_TOKENS : 0);
 }
 
+/**
+ * What a film that has a plan becomes along with one made from another idea. It travels with that plan, and nothing of the film
+ * changes before the plan is ready: one that cannot start, fails or is stopped leaves the film as it was. `models` is null where
+ * the film goes back to following Settings.
+ */
+export type NewIdea = Partial<Pick<Project, "title" | "aspectRatio" | "aspectSource">> & Partial<Pick<Project["world"], "defaults" | "memory" | "scene" | "sound">> & { models?: FilmModels | null };
+
 export type PlanPayload = {
   /** Reviewed scene positions; all other authored shots and takes stay untouched. */
   replanIndices?: number[];
@@ -38,6 +47,8 @@ export type PlanPayload = {
   /** A genre id the person chose; absent lets the planner pick the one that fits the brief. */
   genre?: string | null;
   replace: boolean;
+  /** Set where the plan takes the place of one made from another idea: all of that one goes, finished shots too, once this one is ready. */
+  newIdea?: NewIdea;
   variant: { setting: "format" | "hook" | "length"; value: string } | null;
   references: ReferenceUse[];
   /**
@@ -131,6 +142,7 @@ export function assertPlanPayload(raw: unknown): PlanPayload {
     format: asNullableString(row.format),
     ...(isGenreId(row.genre) ? { genre: row.genre } : {}),
     replace: row.replace === true,
+    ...(row.newIdea && typeof row.newIdea === "object" && !Array.isArray(row.newIdea) ? { newIdea: parseNewIdea(row.newIdea as Record<string, unknown>) } : {}),
     variant,
     references: parseReferenceUses(row.references),
     ...(() => { const starts = parseReferenceUses(row.starts); return starts.length ? { starts } : {}; })(),
@@ -138,6 +150,21 @@ export function assertPlanPayload(raw: unknown): PlanPayload {
     ...(row.mode === "tailor" ? { mode: "tailor" as const, tailor: parseTailorOpts(row.tailor) } : row.mode === "improve" ? { mode: "improve" as const, improve: parseImproveOpts(row.improve) } : row.mode === "scene" ? { mode: "scene" as const, ...(row.revise === true ? { revise: true } : {}), ...(typeof row.sceneShotId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(row.sceneShotId) ? { sceneShotId: row.sceneShotId } : {}) } : {}),
     ...(Array.isArray(row.baseShots) ? { baseShots: row.baseShots as PlanPayload["baseShots"] } : {}),
   };
+}
+
+function parseNewIdea(raw: Record<string, unknown>): NewIdea {
+  const world = parseWorld(raw);
+  const idea: NewIdea = {
+    ...(typeof raw.title === "string" && raw.title.trim() ? { title: raw.title.trim() } : {}),
+    ...(isAspectRatio(raw.aspectRatio) ? { aspectRatio: raw.aspectRatio } : {}),
+    ...(raw.aspectSource === "user" ? { aspectSource: "user" as const } : {}),
+    // Only what was sent: a part of the film nobody chose anew stays as it is.
+    ...("memory" in raw ? { memory: world.memory } : {}), ...("defaults" in raw ? { defaults: world.defaults } : {}),
+    ...("scene" in raw ? { scene: world.scene } : {}), ...(world.sound ? { sound: world.sound } : {}),
+    ...("models" in raw ? { models: world.models ?? null } : {}),
+  };
+  // A job carries plain data: a setting that is there but empty is left out.
+  return JSON.parse(JSON.stringify(idea)) as NewIdea;
 }
 
 function parseTailorOpts(raw: unknown): NonNullable<PlanPayload["tailor"]> {
@@ -185,7 +212,7 @@ export function planIdempotencyKey(payload: PlanPayload, hash: IncrementalHash):
     ).slice(0, 24)}`;
   }
   return `plan:${payload.projectId}:${hashJson(
-    { short: payload.short, replanIndices: payload.replanIndices ?? [], storyHelp: payload.storyHelp, format: payload.format, ...(payload.genre ? { genre: payload.genre } : {}), references: payload.references as unknown as Json, ...(payload.starts?.length ? { starts: payload.starts as unknown as Json } : {}) },
+    { short: payload.short, replanIndices: payload.replanIndices ?? [], storyHelp: payload.storyHelp, format: payload.format, ...(payload.genre ? { genre: payload.genre } : {}), references: payload.references as unknown as Json, ...(payload.starts?.length ? { starts: payload.starts as unknown as Json } : {}), ...(payload.newIdea ? { newIdea: payload.newIdea as unknown as Json } : {}) },
     hash,
   ).slice(0, 32)}`;
 }
