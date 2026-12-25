@@ -52,7 +52,6 @@ async function estimate(searchParams: URLSearchParams) {
         likeness: searchParams.get("likeness") === "1",
         pickBest: searchParams.get("pickBest") === "1",
         reviseScene: searchParams.get("reviseScene") === "1",
-        film: searchParams.get("film") === "1",
         planReview: searchParams.get("planReview") === "1",
         looks: Math.min(20, Math.max(0, Math.floor(Number(searchParams.get("looks") ?? "0")) || 0)) || undefined,
         pictureCheck: searchParams.get("pictureCheck") === "1",

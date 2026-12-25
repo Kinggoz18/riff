@@ -129,7 +129,7 @@ function readTools(deps: McpDeps): Tool[] {
       inputSchema: { type: "object", properties: { kind: { type: "string", enum: [...ESTIMATE_KINDS, ...(films ? ["plan"] : [])] }, op: { type: "string", enum: [...MCP_EDIT_OPS] }, durationSec: { type: "number" }, count: { type: "number" }, jobId: { type: "string" }, ...pickProps() }, required: ["kind"] },
       async run(args, deps) {
         const kind = str(args.kind), out = (price: Priced): Json => ({ ...(quoteOut(deps, price.quote) as { [key: string]: Json }), ...leastLimit(deps, price) });
-        if (kind === "plan" && films) return out({ quote: await priced(deps, { kind: "plan", film: true, planReview: true, durationSec: 0 }) });
+        if (kind === "plan" && films) return out({ quote: await priced(deps, { kind: "plan", planReview: true, durationSec: 0 }) });
         if (!ESTIMATE_KINDS.some((row) => row === kind)) throw bad(`kind must be ${ESTIMATE_KINDS.slice(0, -1).join(", ")} or ${ESTIMATE_KINDS.at(-1)}.`);
         const op = MCP_EDIT_OPS.find((row) => row === str(args.op));
         if (kind === "edit" && !op) throw bad(`op must be one of ${MCP_EDIT_OPS.join(", ")}.`);

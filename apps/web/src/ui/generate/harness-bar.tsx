@@ -29,7 +29,7 @@ export function ImproveButton({ prompt, model, onAccept, groupId, disabled, medi
   projectId?: string | null;
 }) {
   const [improve, setImprove] = useState<ImproveState>({ phase: "idle" });
-  const estimate = useEstimate(improve.phase === "confirm" ? { kind: "plan", count: 1, ...(shotId ? { film: true } : {}) } : null);
+  const estimate = useEstimate(improve.phase === "confirm" ? { kind: "plan", count: 1 } : null);
   // Where people pay from a balance (null in the free app), Improve is a paid text call like any other: with less credit
   // than its one call costs, the dialog says so and offers Add credit instead of starting a call that would be refused.
   const balance = useBalance();

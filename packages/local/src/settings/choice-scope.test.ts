@@ -128,17 +128,17 @@ const DEFAULT_PICTURE_CHECK = new SettingsStore(new MemoryBackend()).getQa().pic
 describe("one active provider in a service", () => {
   const providerOf = (pick: string) => pick.split(":")[0];
   /** The roles that follow the active provider: all but the two that look at pictures and clips, which run on one model (`deployment.checks`). */
-  const LOOKS = "replicate:google/gemini-3-pro";
-  const following = (roles: Record<string, string>) => Object.entries(roles).filter(([role, pick]) => pick && role !== "qaVision" && role !== "describe").map(([, pick]) => pick);
+  const LOOKS = "replicate:google/gemini-3-pro", WRITES = "replicate:openai/gpt-5.6-sol";
+  const following = (roles: Record<string, string>) => Object.entries(roles).filter(([role, pick]) => pick && !["qaVision", "describe", "planner"].includes(role)).map(([, pick]) => pick);
 
-  it("gives every role of a level the active provider's pin, never a mix by role, but for the model that looks", () => {
+  it("gives every role of a level the active provider's pin, never a mix by role, but for the models that look and write", () => {
     for (const provider of ["fal", "replicate"] as const) {
       for (const tier of ["low", "medium", "high"] as const) {
         const backend = new MemoryBackend();
         backend.set("activeProvider", provider);
         const roles = new SettingsStore(backend, ONLINE).withChoices({ tier, qa: "fast" }).getModelRoles();
         expect(new Set(following(roles).map(providerOf)), `${provider} ${tier}`).toEqual(new Set([provider]));
-        expect(roles).toEqual({ ...picksForTier(tier, provider), qaVision: LOOKS, describe: LOOKS });
+        expect(roles).toEqual({ ...picksForTier(tier, provider), qaVision: LOOKS, describe: LOOKS, planner: WRITES });
       }
     }
   });

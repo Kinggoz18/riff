@@ -39,12 +39,11 @@ function open(deployment: Deployment, keys: ReadonlyArray<"fal" | "replicate"> =
   return { s, dataDir, deps };
 }
 
-describe("the planner a film is made with", () => {
+describe("the model that writes", () => {
   it("follows the level in the free app, whatever a person picked", () => {
     const { s } = open(LOCAL);
     s.settings.set("modelRoles", { ...picksForTier("medium"), planner: "replicate:anthropic/claude-4.5-sonnet" });
-    expect(s.settings.getFilmRoles()).toEqual(s.settings.getModelRoles());
-    expect(s.settings.getFilmRoles().planner).toBe("replicate:anthropic/claude-4.5-sonnet");
+    expect(s.settings.getModelRoles().planner).toBe("replicate:anthropic/claude-4.5-sonnet");
     s.db.close();
   });
 
@@ -54,9 +53,9 @@ describe("the planner a film is made with", () => {
       s.settings.set(ACTIVE_PROVIDER_KEY, provider);
       for (const tier of ["low", "medium", "high"] as QualityTier[]) {
         s.settings.set("modelRoles", picksForTier(tier, provider));
-        const film = s.settings.getFilmRoles();
-        expect(film.planner, `${provider} ${tier}`).toBe(SOL);
-        expect({ ...film, planner: "" }).toEqual({ ...s.settings.getModelRoles(), planner: "" });
+        const roles = s.settings.getModelRoles();
+        expect(roles.planner, `${provider} ${tier}`).toBe(SOL);
+        expect(roles.videoPreview, `${provider} ${tier}`).toBe(picksForTier(tier, provider).videoPreview);
       }
     }
     s.db.close();
@@ -83,7 +82,7 @@ describe("the planner a film is made with", () => {
     return { model: asked[0]!.planner, held };
   }
 
-  it("writes the film's plan and improves its shots online, while Improve in Create stays on the level's own", async () => {
+  it("writes a film's plan and improves words online, on a storyboard's shot and in Create, whatever model the level names", async () => {
     const level = "fal:fal-ai/any-llm:deepseek/deepseek-v3.1-terminus";
     const online = () => {
       const services = open(ONLINE);
@@ -112,19 +111,19 @@ describe("the planner a film is made with", () => {
     const create = online();
     const other = await addPlannerShot({ ownerId: "local", repository: create.s.repository, prompt: "Anything." });
     await enqueuePromptImprove({ ...create.deps, ownerId: "local", projectId: other.projectId, groupId: "group_CREATE", prompt: "A paper boat in the rain.", modelId: null, media: "video" });
-    expect((await runsOn(create)).model).toBe(level);
+    expect((await runsOn(create)).model).toBe(SOL);
   });
 
-  it("is what a plan is priced on, where the page says it is a film's", async () => {
+  it("is what a plan and an Improve are priced on", async () => {
     const { s, dataDir } = open(ONLINE);
     s.settings.set(ACTIVE_PROVIDER_KEY, "fal");
     s.settings.set("modelRoles", { ...picksForTier("medium", "fal"), planner: "fal:fal-ai/any-llm:deepseek/deepseek-v3.1-terminus" });
     const query = { kind: "plan", durationSec: 5, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false };
-    const film = await estimateFromQuery({ dataDir, settings: s.settings, query: { ...query, film: true } });
-    const other = await estimateFromQuery({ dataDir, settings: s.settings, query });
-    expect(film.lines[0]!.model).toBe("openai/gpt-5.6-sol");
-    expect(film.oneTake).toBeGreaterThan(0);
-    expect(other.lines[0]!.model).not.toBe("openai/gpt-5.6-sol");
+    for (const extra of [{}, { planReview: true }]) {
+      const price = await estimateFromQuery({ dataDir, settings: s.settings, query: { ...query, ...extra } });
+      expect(price.lines[0]!.model).toBe("openai/gpt-5.6-sol");
+      expect(price.oneTake).toBeGreaterThan(0);
+    }
     s.db.close();
   });
 

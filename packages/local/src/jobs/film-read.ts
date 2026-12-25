@@ -62,7 +62,7 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
   const caps = await readGenerateCaps({ settings, secrets });
   const modelRoles = settings.getModelRoles();
   const connected = (provider: Parameters<typeof secrets.last4>[0]) => Boolean(secrets.last4(provider));
-  const canPlan = connected(parseRolePick(settings.getFilmRoles().planner)?.provider ?? defaultProviderFor("planner"));
+  const canPlan = connected(parseRolePick(settings.getModelRoles().planner)?.provider ?? defaultProviderFor("planner"));
   const roleConnected = (role: ModelRole) => connected(parseRolePick(modelRoles[role])?.provider ?? defaultProviderFor(role));
   const lastAssetId: Record<string, string> = {};
   for (const shot of shots) {

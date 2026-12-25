@@ -838,7 +838,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     ...(planPictures.length ? { references: [...(data?.project.world.defaults?.references ?? []), ...planPictures.map(row => row.use)] } : {}) };
   const planStarts = startUses.length ? { starts: startUses.map(row => row.use) } : {};
   /** One plan of the brief, with the pictures it looks at first: what planning it, updating it and starting again each ask for. */
-  const briefQuote: EstimateQuery = { kind: "plan", film: true, count: 1, planReview: true, looks: planLooks([...defaultRefs, ...planPictures.map(row => row.use)], projectContext.memory) };
+  const briefQuote: EstimateQuery = { kind: "plan", count: 1, planReview: true, looks: planLooks([...defaultRefs, ...planPictures.map(row => row.use)], projectContext.memory) };
   const planWait = !canPlan ? keyLine("Add a planning key in Settings.") : !short.trim() ? "Describe the short and plan the shots." : null;
   let generation: GenerationReview | null = null;
   if (isPlanning) {
@@ -848,7 +848,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
       detail: `${alternatives ? "Creates three separate AI shot plans, one planning request each. Review and choose a plan before generating media." : output === "story" ? "AI writes a story and shot list. Review them before generating images or video." : "AI turns your brief into shot descriptions. Review them before generating images or video."}${startUses.length && !alternatives ? " Shot 1 starts from your photo as it is, so no picture is made or paid for it." : ""}`,
       body: { ...(replan && !incomingBrief && replannable ? { replanIndices: replannable } : {}), action: alternatives ? "variants" : output === "story" ? "story-help" : "plan", ...planBody,
         ...(alternatives ? {} : planStarts) },
-      estimate: alternatives ? { kind: "plan", film: true, count: 3 } : briefQuote,
+      estimate: alternatives ? { kind: "plan", count: 3 } : briefQuote,
       issue: planWait ?? (alternatives && !format ? "Choose a format for the three alternatives." : formatBlocked),
     };
   } else if (shouldPicture) {

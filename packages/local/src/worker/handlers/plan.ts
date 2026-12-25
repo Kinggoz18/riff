@@ -487,7 +487,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
 
     const resolveClient = deps.clientFor ?? defaultClientForRole;
     const { client, pick } = resolveClient({
-      roles: planJobTool(payload) === "planner" ? deps.settings.getFilmRoles() : deps.settings.getModelRoles(),
+      roles: deps.settings.getModelRoles(),
       role: "planner",
       getKey: (kind) => deps.secrets.getText(kind),
     });

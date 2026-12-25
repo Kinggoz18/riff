@@ -236,19 +236,9 @@ export class SettingsStore {
 
   /** Each role's model: the saved pick, or the one model this deployment looks at pictures and clips with (`deployment.checks`). */
   getModelRoles(): ModelRoles {
-    const roles = parseRoles(this.get<Partial<ModelRoles>>("modelRoles")), checks = this.deployment.checks;
-    if (checks === "by-level") return roles;
-    const pick = encodeRolePick(checks.provider, checks.id);
-    return { ...roles, qaVision: pick, describe: pick };
-  }
-
-  /**
-   * The role picks a film's own planning runs with: the level's, with the one planner this deployment plans every film on
-   * where it names one (`deployment.filmPlanner`).
-   */
-  getFilmRoles(): ModelRoles {
-    const film = this.deployment.filmPlanner;
-    return film === "by-level" ? this.getModelRoles() : { ...this.getModelRoles(), planner: encodeRolePick(film.provider, film.id) };
+    const roles = parseRoles(this.get<Partial<ModelRoles>>("modelRoles")), { checks, filmPlanner: writer } = this.deployment;
+    const looks = checks === "by-level" ? null : encodeRolePick(checks.provider, checks.id);
+    return { ...roles, ...(writer === "by-level" ? {} : { planner: encodeRolePick(writer.provider, writer.id) }), ...(looks ? { qaVision: looks, describe: looks } : {}) };
   }
 
   getBudget(): BudgetCaps {

@@ -54,7 +54,6 @@ export type JobQuoteQuery = VideoInputReview & {
   hdMode?: "rerender" | "upscale-draft";
   pickBest?: boolean;
   reviseScene?: boolean;
-  film?: boolean;
   planReview?: boolean;
   /** A plan: how many times it looks at pictures it was given. A one-step recast: how many shots of its clip are looked at. */
   looks?: number;

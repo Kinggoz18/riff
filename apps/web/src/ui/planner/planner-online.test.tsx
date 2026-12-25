@@ -135,13 +135,6 @@ describe("credit", () => {
     expect(buttons("Let it rip").at(-1)!.props.disabled).not.toBe(true);
   });
 
-  it("prices a plan as a film's, on the film's own planner", async () => {
-    data.shots = [];
-    await mount(); await primary();
-    expect(now.queries.some(query => query.kind === "plan")).toBe(true);
-    expect(now.queries.filter(query => query.kind === "plan").every(query => query.film === true)).toBe(true);
-  });
-
   it("prices the looks a plan takes at the pictures it is given", async () => {
     data.shots = []; data.project.id = "project-with-a-cast";
     const use = (id: string, role: string) => ({ source: { type: "asset", id }, role, strength: 0.7 }), person = (id: string) => ({ id, kind: "person", name: id, references: [use(id, "identity")], description: "", pin: "named" });

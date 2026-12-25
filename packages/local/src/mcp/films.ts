@@ -247,9 +247,9 @@ function planTool(deps: McpDeps): Tool {
         const made = shots.filter((shot) => shot.latestGenerationId).length;
         if (shots.length && args.replace !== true) throw toolError(`This film has a plan of ${shots.length} ${shots.length === 1 ? "shot" : "shots"}${made ? `, ${made} with a clip` : ""}. Send replace: true to plan it again, or leave filmId out to start a new film.`);
         // A missing key is said before anything of the film is touched.
-        clientForRole({ roles: settings.getFilmRoles(), role: "planner", getKey: (kind) => deps.spend.secrets.getText(kind) });
+        clientForRole({ roles: settings.getModelRoles(), role: "planner", getKey: (kind) => deps.spend.secrets.getText(kind) });
         const looks = planLooks([...(cast?.uses ?? film?.world.defaults?.references ?? []), ...(template ? startPictures(template.media, cast?.starts ?? []) : [])], film?.world.memory);
-        const quote = await quoteJob(quoteEnv(deps), { kind: "plan", film: true, planReview: true, looks, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
+        const quote = await quoteJob(quoteEnv(deps), { kind: "plan", planReview: true, looks, durationSec: 0, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false });
         return {
           quote, large: true, run: { pictures: [] },
           async start(): Promise<Started> {

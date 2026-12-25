@@ -197,10 +197,9 @@ export type Deployment = {
    */
   providerChoice: ProviderChoice;
   /**
-   * Which model a film is planned on: every plan and story, and Improve on a storyboard's shot (`planJobTool` "planner").
+   * Which model writes: every plan and story of a film, and Improve, on a storyboard's shot and in Create alike.
    * `by-level`: the Models level's own planner (the free app, where it follows the person's keys). A model: that one, at
    * every level and whichever provider the service runs on, because every picture and clip of a film is made from its plan.
-   * Improve in Create keeps the level's own.
    */
   filmPlanner: FilmPlanner;
   /**
