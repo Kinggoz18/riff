@@ -1,7 +1,7 @@
 import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  askedSeconds, assertEditPayload, briefTitle, buildEditInput, clipSizeFor, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId, outputsPerCall,
+  askedSeconds, assertEditPayload, BRIDGE_SEC, briefTitle, buildEditInput, clipSizeFor, createProviderClient, editPrompt, editUnits, EDIT_RESULT, EDIT_ROLE, invalidInput, iso, liveProviderAllowed, missingProviderMessage, newId, outputsPerCall,
   isLocalFix, isProviderKind, PART_OPS, readPaidCheckpoint, RiffError, runPaid,
   type Artifact, type ArtifactStore, type ClaimedJob, type Clock, type EditOp, type EditResult, type JobQueue, type PaidArtifact, type PaidCheckpoint, type ProviderClient, type ProviderKind,
   type Repository, type Storage, type UsageMeter,
@@ -196,8 +196,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
       // is given charges for (Kling 4.0), and the outputs it makes, each billed (a sound model's samples).
       const sent = sends(urls.video);
       const part = span ?? partSpan;
-      // Seconds made again are paid for at the length the model was asked for, which is often longer than what they replace.
-      const made = payload.fixKind === "motion" && span ? askedSeconds(model.schema, span.endSec - span.startSec) : null;
+      // Seconds made again are paid for at the length the model was asked for, which is often longer than what they replace, and
+      // a bridge at its own, which has nothing to do with the clips on its two sides.
+      const made = payload.fixKind === "motion" && span ? askedSeconds(model.schema, span.endSec - span.startSec) : payload.op === "bridge" ? askedSeconds(model.schema, BRIDGE_SEC) ?? BRIDGE_SEC : null;
       const units = editUnits(made === null ? payload : { ...payload, durationSec: made });
       const billedBy = { inputDurationSec: sent ? (part ? part.endSec - part.startSec : source?.durationSec ?? 0) : 0, outputs: outputsPerCall(model.schema, input) };
       const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();

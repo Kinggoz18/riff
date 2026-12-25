@@ -17,7 +17,7 @@ import { WORK_LIMIT } from "./clip-work";
 import type { EditorMediaView, EditorShotView } from "./types";
 
 /** What the sheet reads from the models set for its edits (`/api/editor/edit-choices`). */
-type EditSheetChoices = { seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<EditOp, EditTextLimit>>; clips?: Partial<Record<EditOp, PartLimit>>; standing?: Partial<Record<EditOp, string>> };
+type EditSheetChoices = { seconds: number[] | null; aspects: string[] | null; limits: Partial<Record<EditOp, EditTextLimit>>; clips?: Partial<Record<EditOp, PartLimit>>; standing?: Partial<Record<EditOp, string>>; /** Set for an edit whose model comes from another role's. */ roles?: Partial<Record<EditOp, OverrideRole>> };
 
 type Phase = { name: "pick" } | { name: "form"; op: EditOp } | { name: "failed"; message: string };
 
@@ -88,6 +88,7 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
     void getJson<EditSheetChoices>(`/api/editor/edit-choices${asked}`).then(got => { if (live && got.ok) setChoices(got.data); });
     return () => { live = false; };
   }, [open, asked]);
+  const roleOf = (kind: EditOp) => choices.roles?.[kind] ?? (EDIT_ROLE[kind] as OverrideRole);
   const [consent, setConsent] = useState(false);
   const [seconds, setSeconds] = useState("4");
   const [aspect, setAspect] = useState("9:16");
@@ -156,11 +157,13 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
   const limit = op ? choices.limits[op] ?? null : null;
   const over = limit !== null && (limit.field === "text" ? text : prompt).trim().length > limit.max;
   const full = running >= WORK_LIMIT;
+  // A picked model that cannot do this edit says so in place of its price.
+  const cannot = op ? estimate?.reviewError ?? null : null;
   return (
     <Sheet title={op ? EDIT_LABELS[op] : "Generative edits"} label="Generative edits" size="md" dismiss="light" onClose={onClose} footer={
       op ? <>
         <button type="button" className="btn-quiet" onClick={() => setPhase({ name: "pick" })}>Back</button>
-        <button type="button" className="btn-primary cut-sm btn-sized harness-go" disabled={sending || full || needsClip || over || Boolean(partStuck) || ((op === "speech" || op === "lipsync") && !consent) || (op === "speech" && !text.trim()) || (op === "fix" && (!prompt.trim() || !box)) || (op === "bridge" && !others.some(row => row.assetId === second)) || (op === "lipsync" && !sounds.some(row => row.assetId === soundId))} onClick={() => void start()}>{sending ? "Starting…" : "Let it rip"}</button>
+        <button type="button" className="btn-primary cut-sm btn-sized harness-go" disabled={sending || full || needsClip || over || Boolean(cannot) || Boolean(partStuck) || ((op === "speech" || op === "lipsync") && !consent) || (op === "speech" && !text.trim()) || (op === "fix" && (!prompt.trim() || !box)) || (op === "bridge" && !others.some(row => row.assetId === second)) || (op === "lipsync" && !sounds.some(row => row.assetId === soundId))} onClick={() => void start()}>{sending ? "Starting…" : "Let it rip"}</button>
       </> : phase.name === "failed" ? <button type="button" className="btn-quiet" data-dialog-initial="" onClick={() => setPhase({ name: "pick" })}>Back</button> : null
     }>
       <div className="grid gap-3" data-generative-edits="">
@@ -199,9 +202,9 @@ export function GenerativeEdits({ open, scope = "all", onClose, clip, shots, sou
               {voices.length ? <div><FieldLabel htmlFor="edit-voice">Voice</FieldLabel><Select id="edit-voice" value={voice} emptyLabel="Default voice" options={[{ value: "", label: "Default voice" }, ...voices.map(id => ({ value: id, label: id.replace(/_/g, " ") }))]} onChange={setVoice} /></div> : null}
             </> : null}
             {op === "speech" || op === "lipsync" ? <label className="harness-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> {VOICE_CONSENT_LINE}</label> : null}
-            {choices.standing?.[op] ? <QualityModels key={op} id="edit" rows={[{ role: EDIT_ROLE[op] as OverrideRole, label: "Model", standing: choices.standing[op]!, value: picked }]} tier={picks[op]?.tier ?? null} disabled={sending}
-              onChange={(next, tier) => setPicks(current => ({ ...current, [op]: { model: next[EDIT_ROLE[op] as OverrideRole] ?? null, tier } }))} /> : null}
-            <PriceLine estimate={estimate} />
+            {choices.standing?.[op] ? <QualityModels key={op} id="edit" rows={[{ role: roleOf(op), label: "Model", standing: choices.standing[op]!, value: picked }]} tier={picks[op]?.tier ?? null} disabled={sending}
+              onChange={(next, tier) => setPicks(current => ({ ...current, [op]: { model: next[roleOf(op)] ?? null, tier } }))} /> : null}
+            {cannot ? <p className="text-sm" role="alert">{cannot}</p> : <PriceLine estimate={estimate} />}
           </div>
         ) : null}
         {phase.name === "failed" ? <p className="text-sm" role="alert">{phase.message}</p> : null}

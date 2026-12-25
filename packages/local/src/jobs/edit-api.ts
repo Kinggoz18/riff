@@ -1,8 +1,8 @@
 import { onPickProvider, reachablePick, rolesWithPick } from "../settings/pick-provider.js";
 import {
-  EDIT_OPS, parseModelOverride,
+  EDIT_OPS, overrideRoleValue, parseModelOverride,
   assertEditPayload, conflict, editClipLimit, editOutputLongest, editPartSec, PART_MIN_SEC, PART_OPS, type EditClipLimit, continueClipFor, EDIT_ROLE, editChoices, editTextLimit, editTextProblem, type EditTextLimit, improveOptions, type ImproveOptions, loadRoleModel, shortModelName, stepInputProblem, clipSizeFor, type EditOp, type RolePick, type EditChoices, editIdempotencyKey, editRequestPlan, invalidInput, missingProviderMessage, newId, parseRolePick, picksForTier,
-  createProviderClient, endpointForInputs, isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, remakeProblem, rosterModels, type OpenApiSchema, type ProviderKind,
+  carriesOn, createProviderClient, endpointForInputs, providerPresets, type ModelOverride, type ModelRole, isLocalFix, JOB_CONCURRENCY, LOCAL_FIX, remakeProblem, rosterModels, type OpenApiSchema, type ProviderKind,
   type HashFactory, type Job, type JobQueue, type EditPayload, type Repository,
 } from "@riff/core";
 import { capablePick } from "../provider/for-role.js";
@@ -26,14 +26,14 @@ type EditStepCheck = { op: EditOp; pick: { provider: string; id: string }; clip?
 /** The step's problem, if any, and how its request will be built for its model (`editRequestPlan`), from one schema read. */
 async function readEditStep(opts: EditStepCheck): Promise<{ problem: string | null; plan: string }> {
   try {
-    const role = EDIT_ROLE[opts.op];
-    const { client } = clientForRole({ roles: opts.settings.getModelRoles(), role, getKey: (kind) => opts.secrets.getText(kind) });
+    const { provider } = opts.pick as RolePick, client = createProviderClient({ key: opts.secrets.getText(provider) ?? "", kind: provider });
     const model = await loadRoleModel(client, { ...opts.pick, version: null } as RolePick);
     const plan = editRequestPlan(opts.op, model.schema);
     // Extend and Bridge send the clip only where the model takes it as the clip to carry on; otherwise only its last frame
     // goes, so the model's clip limits do not apply, and a model with no way to start from a frame cannot do the step at all.
-    const carry = opts.op === "extend" || opts.op === "bridge" ? continueClipFor(model.schema) : "send";
-    if (carry === "cannot") return { problem: `${shortModelName(opts.pick.id)} takes a clip only as a reference, so it cannot carry one on.`, plan };
+    const adds = opts.op === "extend" || opts.op === "bridge" ? opts.op : null, carry = adds ? continueClipFor(model.schema) : "send";
+    const cannot = adds && carryProblem(opts.pick.id, model.schema, adds);
+    if (cannot) return { problem: cannot, plan };
     // Fix and Reframe make the clip again: a clip longer than the model makes would come back short.
     const made = (opts.op === "fix" || opts.op === "reframe") && opts.clip?.durationSec ? editOutputLongest(model.schema) : null;
     const short = made !== null && opts.clip!.durationSec! > made + 0.05 ? `makes clips up to ${made} s; this part is ${Math.round(opts.clip!.durationSec! * 10) / 10} s` : null;
@@ -65,17 +65,46 @@ export async function assertEditSteps(opts: { op: EditOp; items: ReadonlyArray<{
 }
 
 /**
- * The model that makes part of a take again: the one that made it, on its endpoint that starts from a picture where its provider
- * keeps one for that, and what it says it takes. The schema is null when it cannot be read just now; the run then says what is wrong.
+ * A model as it is asked to go on from a frame: on its endpoint that starts from a picture, where its provider keeps one for that,
+ * with what it says it takes. The schema is null when it cannot be read just now; the run then says what is wrong.
  */
-export async function remakeModel(opts: { madeOn: { provider: ProviderKind; id: string }; secrets: SecretBox }): Promise<{ pick: RolePick; schema: OpenApiSchema | null }> {
-  const { provider } = opts.madeOn, id = endpointForInputs(opts.madeOn.id, { startUrl: "https://input.invalid/start" }) ?? opts.madeOn.id, key = opts.secrets.getText(provider);
-  const model = key ? await createProviderClient({ key, kind: provider }).getModel(id).catch(() => null) : null;
-  return { pick: { provider, id, version: null } as RolePick, schema: model?.schema ?? null };
+export async function modelFromFrame(model: { provider: ProviderKind; id: string }, secrets: SecretBox): Promise<{ pick: RolePick; schema: OpenApiSchema | null }> {
+  const { provider } = model, id = endpointForInputs(model.id, { startUrl: "https://input.invalid/start" }) ?? model.id, key = secrets.getText(provider);
+  const read = key ? await createProviderClient({ key, kind: provider }).getModel(id).catch(() => null) : null;
+  return { pick: { provider, id, version: null } as RolePick, schema: read?.schema ?? null };
+}
+
+/** Why this model cannot add to a clip, or null when it can. */
+export function carryProblem(id: string, schema: OpenApiSchema | null, op: "extend" | "bridge"): string | null {
+  if (carriesOn(schema, op)) return null;
+  return `${shortModelName(id)} ${continueClipFor(schema) === "cannot" ? "takes a clip only to change it or to refer to, so it cannot carry one on" : "cannot arrive on the next clip, so it cannot bridge the two"}.`;
+}
+
+/**
+ * The model Extend or Bridge runs on where that is not the edit model's: a model that only changes the clip it is given gives the
+ * clip back changed, and adds nothing to it. They then run on a model clips are made on, which starts from the clip's last frame,
+ * and one is picked for them from those (`role`). Null for every other edit, where the edit model can do it, and where none is read.
+ */
+export async function carryingPick(env: { settings: SettingsStore; secrets: SecretBox }, op: EditOp): Promise<{ role: ModelRole; pick: ModelOverride } | null> {
+  if (op !== "extend" && op !== "bridge") return null;
+  const roles = env.settings.getModelRoles(), own = parseRolePick(roles[EDIT_ROLE[op]] ?? "");
+  const edits = own && (await modelFromFrame(own, env.secrets)).schema;
+  if (!own || !edits || carriesOn(edits, op)) return null;
+  const offered = rosterModels(env.settings.getModelRoster(), "videoPreview") ?? providerPresets().filter((row) => row.role === "videoPreview" && row.provider === own.provider);
+  const clips = [...(["videoPreview", "videoFinal"] as const).map((role) => ({ role, set: parseRolePick(roles[role] ?? "") })), ...offered.map((set) => ({ role: "videoPreview" as const, set }))];
+  for (const { role, set } of clips) {
+    if (!set) continue;
+    const { pick, schema } = await modelFromFrame(set, env.secrets);
+    if (schema && carriesOn(schema, op)) return { role, pick: { provider: pick.provider, id: pick.id } };
+  }
+  return null;
 }
 
 /** Why part of a take cannot be made again when nothing says which model made it. */
 export const UNKNOWN_TAKE = { message: "The model this clip was made on is not known, so part of it cannot be made again.", hint: "Use Reshoot to make the whole clip again." };
+
+/** What to do about a model that cannot add to a clip. */
+export const CARRY_FIX = "Choose another model for this step.";
 
 /** The hint that goes with a step its model cannot take. */
 export const EDIT_STEP_FIX = "Shorten or change it, or choose another model for this step in Settings.";
@@ -92,24 +121,25 @@ export async function enqueueEditJob(opts: {
   const groupId = opts.groupId.trim();
   if (!groupId || groupId.length > 80) throw invalidInput("The session is not valid.", "Reload the page.");
   const draft = assertEditPayload({ ...opts.body, provider: "replicate", modelId: "pending" });
-  const role = EDIT_ROLE[draft.op];
+  const carry = await carryingPick(opts, draft.op), role = carry?.role ?? EDIT_ROLE[draft.op];
   // A model picked for this edit alone. On the service's other provider, the whole job goes there: its price, checks and result.
-  const own = draft.fixKind ? null : opts.body.modelOverride;
+  const own = draft.fixKind ? null : parseModelOverride(opts.body.modelOverride) ?? carry?.pick;
   const moved = onPickProvider(opts, role, reachablePick(opts.settings, role, parseModelOverride(own)));
   if (moved) return enqueueEditJob(moved);
   const { roles } = rolesWithPick(opts.settings, role, own);
   // A cut or a hold needs no model and no key. Re-made seconds use the take's own model. Everything else uses its role.
   const local = isLocalFix(draft);
-  let pick: RolePick, remade: Awaited<ReturnType<typeof remakeModel>> | null = null;
+  let pick: RolePick, remade: Awaited<ReturnType<typeof modelFromFrame>> | null = null;
   if (local) pick = { provider: LOCAL_FIX.provider, id: LOCAL_FIX.modelId, version: null } as unknown as RolePick;
   else {
     const set = (draft.fixKind === "motion" && opts.onModel ? ({ provider: opts.onModel.provider, id: opts.onModel.id, version: null } as RolePick) : null) ?? parseRolePick(roles[role] ?? "") ?? parseRolePick(picksForTier("medium")[role] ?? "");
     if (!set) throw invalidInput("No model is set for this edit.", "Choose one in Settings.");
     if (draft.fixKind === "motion" && !opts.onModel) throw invalidInput(UNKNOWN_TAKE.message, UNKNOWN_TAKE.hint);
     if (!opts.secrets.getText(set.provider)) { const copy = missingProviderMessage(set.provider); throw invalidInput(copy.message, copy.hint); }
-    if (draft.fixKind === "motion") remade = await remakeModel({ madeOn: { provider: set.provider, id: set.id }, secrets: opts.secrets });
+    if (draft.fixKind === "motion") remade = await modelFromFrame({ provider: set.provider, id: set.id }, opts.secrets);
     // A model its provider has retired is replaced by one that does the same job, found by what its schema takes and returns.
-    pick = remade ? remade.pick : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind), offered: rosterModels(opts.settings.getModelRoster(), role) })).pick;
+    const usual = remade ? remade.pick : (await capablePick({ pick: set as RolePick, role, getKey: (kind) => opts.secrets.getText(kind), offered: rosterModels(opts.settings.getModelRoster(), role) })).pick;
+    pick = draft.op === "extend" || draft.op === "bridge" ? (await modelFromFrame({ provider: usual.provider, id: usual.id }, opts.secrets)).pick : usual;
   }
   const mine = async (id: string | null) => {
     if (!id) return null;
@@ -155,7 +185,9 @@ export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, Ed
   /** The clip lengths each edit's model takes, so the sheet asks for a part before a clip it cannot take is sent. */
   clips: Partial<Record<EditOp, EditClipLimit & { model: string }>>;
   /** The model each edit runs on until another is picked, as `provider:id`. */
-  standing: Partial<Record<EditOp, string>> };
+  standing: Partial<Record<EditOp, string>>;
+  /** Where that model is not one of the edit's own role, the role it is of: another is then picked for the edit from those. */
+  roles: Partial<Record<EditOp, ModelRole>> };
 
 /**
  * Extend lengths and Reframe shapes the Video edit model lists (nulls when it lists none), and the words each edit can take
@@ -163,26 +195,30 @@ export type EditSheetChoices = EditChoices & { limits: Partial<Record<EditOp, Ed
  * With `pick`, the edit's own choices are those of the model picked for it.
  */
 export async function readEditChoices(opts: { settings: SettingsStore; secrets: SecretBox; pick?: { op: EditOp; model: unknown } | null }): Promise<EditSheetChoices> {
-  const standing = Object.fromEntries(EDIT_OPS.map((op) => [op, opts.settings.getModelRoles()[EDIT_ROLE[op]]]).filter(([, value]) => value)) as EditSheetChoices["standing"];
-  const { roles } = opts.pick ? rolesWithPick(opts.settings, EDIT_ROLE[opts.pick.op], opts.pick.model) : { roles: opts.settings.getModelRoles() };
+  const carry = { extend: await carryingPick(opts, "extend"), bridge: await carryingPick(opts, "bridge") } as Partial<Record<EditOp, Awaited<ReturnType<typeof carryingPick>>>>;
+  const roleOf = (op: EditOp): ModelRole => carry[op]?.role ?? EDIT_ROLE[op];
+  const own = opts.settings.getModelRoles();
+  const standing = Object.fromEntries(EDIT_OPS.map((op) => [op, carry[op] ? overrideRoleValue(carry[op]!.pick) : own[EDIT_ROLE[op]]]).filter(([, value]) => value)) as EditSheetChoices["standing"];
+  const roles = Object.fromEntries(EDIT_OPS.flatMap((op) => (carry[op] ? [[op, carry[op]!.role]] : []))) as EditSheetChoices["roles"];
+  const picked = opts.pick ? { role: roleOf(opts.pick.op), roles: rolesWithPick(opts.settings, roleOf(opts.pick.op), opts.pick.model).roles } : null;
   const ops = [...new Set([...WORDED_OPS, ...PART_OPS])];
-  const key = ops.map((op) => String(roles[EDIT_ROLE[op]] ?? "")).join("|");
+  const modelOf = (op: EditOp) => String((picked?.role === roleOf(op) ? picked.roles[picked.role] : standing[op]) ?? "");
+  const key = ops.map(modelOf).join("|");
   const hit = choiceCache.get(key);
-  if (hit && Date.now() - hit.at < 300_000) return { ...hit.choices, standing };
-  const modelFor = async (op: EditOp) => {
-    try {
-      const { client, pick } = clientForRole({ roles, role: EDIT_ROLE[op], getKey: (kind) => opts.secrets.getText(kind) });
-      return { model: await loadRoleModel(client, pick), name: shortModelName(pick.id) };
-    } catch { return null; }
+  if (hit && Date.now() - hit.at < 300_000) return { ...hit.choices, standing, roles };
+  const read = async (op: EditOp) => {
+    const set = parseRolePick(modelOf(op)), at = set && (op === "extend" || op === "bridge") ? (await modelFromFrame(set, opts.secrets)).pick : set, secret = at && opts.secrets.getText(at.provider);
+    if (!at || !secret) return null;
+    return loadRoleModel(createProviderClient({ key: secret, kind: at.provider }), { ...at, version: null }).then((model) => ({ model, name: shortModelName(at.id) }), () => null);
   };
-  const models = new Map<string, Awaited<ReturnType<typeof modelFor>>>();
-  for (const op of ops) { const role = EDIT_ROLE[op]; if (!models.has(role)) models.set(role, await modelFor(op)); }
-  const schemaOf = (op: EditOp) => models.get(EDIT_ROLE[op])?.model.schema ?? null;
+  const models = new Map<string, Awaited<ReturnType<typeof read>>>();
+  for (const op of ops) if (!models.has(modelOf(op))) models.set(modelOf(op), await read(op));
+  const schemaOf = (op: EditOp) => models.get(modelOf(op))?.model.schema ?? null;
   const limits: Partial<Record<EditOp, EditTextLimit>> = {};
   for (const op of WORDED_OPS) { const limit = editTextLimit(op, schemaOf(op)); if (limit) limits[op] = limit; }
   const clips: EditSheetChoices["clips"] = {};
-  for (const op of PART_OPS) { const got = models.get(EDIT_ROLE[op]); if (got) clips[op] = { ...editClipLimit(got.model, op), model: got.name }; }
-  const choices: EditSheetChoices = { ...editChoices(schemaOf("extend")), limits, clips, standing };
+  for (const op of PART_OPS) { const got = models.get(modelOf(op)); if (got) clips[op] = { ...editClipLimit(got.model, op), model: got.name }; }
+  const choices: EditSheetChoices = { ...editChoices(schemaOf("extend")), limits, clips, standing, roles };
   choiceCache.set(key, { at: Date.now(), choices });
   return choices;
 }

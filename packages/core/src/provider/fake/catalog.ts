@@ -29,8 +29,9 @@ export function schemaForPin(pin: PresetRow): OpenApiSchema {
   if ((pin.role === "qaVision" || pin.role === "describe") && pin.tier === "low" && pin.provider !== "fal") {
     return mediaVisionSchema();
   }
-  // Kling 4.5's own recorded schema, so tests fit, route and send to exactly the fields it lists.
-  if (/kling[/-]v4\.5/i.test(pin.id)) {
+  // Kling 4.5's own recorded schema, and that of Fal's clip edit model, so tests fit, route and send to exactly the fields they
+  // list. The edit model stood in for with a first frame of its own let Extend send its clip to one that only changes it.
+  if (/kling[/-]v4\.5/i.test(pin.id) || (pin.role === "videoEdit" && pin.provider === "fal")) {
     const recorded = pin.provider === "fal" ? FAL_SCHEMA_SNAPSHOT[pin.id] : REPLICATE_SCHEMA_SNAPSHOT[pin.id];
     if (recorded) return normalizeOpenApi(recorded);
   }

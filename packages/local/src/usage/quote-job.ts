@@ -1,8 +1,8 @@
 import {
-  askedSeconds, combineEstimates, editUnits, remakeProblem, EDIT_OPS, EDIT_ROLE, encodeRolePick, invalidInput, isBlockedShot, parseModelOverride, parseRolePick, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, recastPick, withModelOverride,
+  askedSeconds, BRIDGE_SEC, combineEstimates, editUnits, remakeProblem, EDIT_OPS, EDIT_ROLE, encodeRolePick, invalidInput, isBlockedShot, parseModelOverride, parseRolePick, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, recastPick, withModelOverride,
   type Estimate, type EstimateJob, type ImagePayload, type Job, type JobQueue, type RecastPayload, type Repository, type Shot, type Storage, type VideoPayload, type VideoResult,
 } from "@riff/core";
-import { remakeModel, UNKNOWN_TAKE } from "../jobs/edit-api.js";
+import { CARRY_FIX, carryingPick, carryProblem, modelFromFrame, UNKNOWN_TAKE } from "../jobs/edit-api.js";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { takeMadeOn } from "../jobs/improve-api.js";
 import { reviewVideoInputs, type VideoInputReview } from "../jobs/input-review.js";
@@ -105,7 +105,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
   // Part of a take is made again by the model that made it, at the shortest length it makes that holds those seconds.
   if (query.kind === "edit" && query.remake) {
     const take = query.jobId ? await env.queue.get(query.jobId) : null, madeOn = take?.ownerId === env.ownerId ? await takeMadeOn(env.queue, take) : null;
-    const remade = madeOn && await remakeModel({ madeOn, secrets: env.secrets });
+    const remade = madeOn && await modelFromFrame(madeOn, env.secrets);
     const stuck = !remade ? UNKNOWN_TAKE : remade.schema && remakeProblem(remade.schema, query.remake === "inside");
     if (!remade || stuck) return { oneTake: null, upTo: null, lines: [], reviewError: [stuck!.message, stuck!.hint].join(" ") };
     const { pick, schema } = remade;
@@ -114,9 +114,19 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
   const video = ["video", "reshoot", "hd", "recast", "recast-hd"].includes(query.kind);
   const role = query.kind === "hd" || query.kind === "recast-hd" ? "videoFinal" : "videoPreview";
   let ownPick = query.kind === "recast" || query.kind === "recast-hd" ? null : parseModelOverride(query.modelOverride);
+  // An edit its own model cannot do is priced on the one it goes to.
+  const editOp = query.kind === "edit" ? EDIT_OPS.find((op) => op === query.op) ?? "fix" : null, editRole = editOp && EDIT_ROLE[editOp];
+  const carry = editOp && await carryingPick(env, editOp);
+  ownPick ??= carry?.pick ?? null;
+  if (editOp === "extend" || editOp === "bridge") {
+    // What is added to a clip is priced by its own length, on a model that can add to one. One that cannot says so here.
+    const set = ownPick ?? parseRolePick(env.settings.getModelRoles()[EDIT_ROLE[editOp]] ?? ""), schema = set && (await modelFromFrame(set, env.secrets)).schema;
+    const cannot = set && schema && carryProblem(set.id, schema, editOp);
+    if (cannot) return { oneTake: null, upTo: null, lines: [], reviewError: `${cannot} ${CARRY_FIX}` };
+    if (editOp === "bridge") query = { ...query, durationSec: askedSeconds(schema, BRIDGE_SEC) ?? BRIDGE_SEC };
+  }
   // A picked model is priced where it runs, as the job will be: on its own provider, or on the other while that one is down.
-  const editRole = query.kind === "edit" ? EDIT_ROLE[EDIT_OPS.find((op) => op === query.op) ?? "fix"] : null;
-  const pickRole = video ? role : editRole ?? (query.imageTask === "edit" ? "imageEdit" : "image");
+  const pickRole = video ? role : carry?.role ?? editRole ?? (query.imageTask === "edit" ? "imageEdit" : "image");
   ownPick = reachablePick(env.settings, pickRole, ownPick) as typeof ownPick;
   const there = otherProviderFor(env.settings, pickRole, ownPick);
   if (there) env = { ...env, settings: env.settings.onProvider(there) };

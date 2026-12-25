@@ -181,7 +181,7 @@ export function assertEditPayload(raw: unknown): EditPayload {
  * The version of how an edit's inputs become a model request. Raise it whenever `buildEditInput` sends something different
  * for the same inputs, so a finished edit made the old way is not handed back in place of the request now asked for.
  */
-export const EDIT_REQUEST_SHAPE = 2;
+export const EDIT_REQUEST_SHAPE = 3;
 
 /**
  * How this edit's request is built for this model: the request shape's version, and for Extend and Bridge whether the clip
@@ -362,6 +362,9 @@ export function askedSeconds(schema: OpenApiSchema | null | undefined, seconds: 
   return Math.min(max ?? Infinity, Math.max(min ?? 0, Math.ceil(seconds - 0.05)));
 }
 
+/** How long the clip between two others is asked to be: what most models make when nothing is said. One that does not make that is asked for its nearest. */
+export const BRIDGE_SEC = 5;
+
 /** The field a model takes the picture its clip opens on in, and the one it arrives on, by the names providers use. */
 const opensOn = (schema: OpenApiSchema | null | undefined) => field(schema, START_FRAME_KEYS);
 const arrivesOn = (schema: OpenApiSchema | null | undefined) => field(schema, [...END_FRAME_KEYS, "last_image"]);
@@ -405,17 +408,18 @@ export function editUnits(payload: Pick<EditPayload, "op" | "seconds" | "duratio
  * Whether Extend or Bridge sends the clip itself, read from the model's schema. Both make new seconds that start on the clip's
  * last frame, so that frame is what carries the clip on. A clip field whose own words say it is a reference (a style or camera
  * reference, or an edit that keeps the clip's own length) does not continue anything: given one beside a start frame, Kling 3
- * Omni sent the reference back instead of carrying it on. Nor does an optional clip field whose words say it is the clip the
- * model edits ("Video to edit"): given one, Kling 4.0 changes that clip and keeps its length. Such a field is left out when the
- * model starts from a frame, and a model that has nothing else cannot continue a clip. A clip field the model requires, or whose
- * words say it is the clip to extend or continue, is sent.
+ * Omni sent the reference back instead of carrying it on. Nor does a clip field whose words say it is the clip the model edits
+ * ("Video to edit"): given one, Kling 4.0 changes that clip and keeps its length. Such a field is left out when the model starts
+ * from a frame, and a model that has nothing else, or has to have its clip to edit, cannot continue a clip. Any other clip field
+ * the model requires, or whose words say it is the clip to extend or continue, is sent.
  */
 export function continueClip(schema: OpenApiSchema | null | undefined, clipField: string | null, startField: string | null): "send" | "frame-only" | "cannot" {
   if (!clipField) return startField ? "frame-only" : "cannot";
   const props = inputProps(schema);
-  const words = about(props[clipField]);
-  if (/\b(?:extend|continu)/i.test(words) || requiredInputFields(schema).includes(clipField)) return "send";
-  if (CLIP_TO_EDIT.test(words)) return startField ? "frame-only" : "cannot";
+  const words = about(props[clipField]), needed = requiredInputFields(schema).includes(clipField);
+  if (/\b(?:extend|continu)/i.test(words)) return "send";
+  if (CLIP_TO_EDIT.test(words)) return startField && !needed ? "frame-only" : "cannot";
+  if (needed) return "send";
   if (!/reference/i.test(clipField) && !/reference/i.test(words)) return "send";
   return startField ? "frame-only" : "cannot";
 }
@@ -435,7 +439,12 @@ export function frameLengths(schema: OpenApiSchema | null | undefined): number[]
 
 /** The same choice from the schema alone, before a job is queued: whether Extend or Bridge will send the clip to this model. */
 export function continueClipFor(schema: OpenApiSchema | null | undefined): "send" | "frame-only" | "cannot" {
-  return continueClip(schema, field(schema, ["video", "input_video", "video_url", "video_path", "media"], /video/), field(schema, ["first_frame", "start_image", "first_frame_image", "image"]));
+  return continueClip(schema, field(schema, ["video", "input_video", "video_url", "video_path", "media"], /video/), opensOn(schema));
+}
+
+/** Whether a model can add to a clip: carry it on from its end (Extend), and arrive on the first frame of the next one as well (Bridge). */
+export function carriesOn(schema: OpenApiSchema | null | undefined, op: "extend" | "bridge"): boolean {
+  return continueClipFor(schema) !== "cannot" && (op === "extend" || arrivesOn(schema) !== null);
 }
 
 export function buildEditInput(
@@ -452,7 +461,7 @@ export function buildEditInput(
   const audioField = field(schema, ["audio", "audio_url", "input_audio"], /audio/);
   // A field the schema lists as a list (reference videos, reference sounds, reference pictures) takes the one file as a list of one.
   const put = (name: string, url: string): Json => (props[name]?.type === "array" ? [url] : url);
-  const startField = field(schema, ["first_frame", "start_image", "first_frame_image", "image"]);
+  const startField = opensOn(schema);
   const continuing = payload.op === "extend" || payload.op === "bridge";
   const carry = continuing && urls.video ? continueClip(schema, videoField, urls.first ? startField : null) : "send";
   if (carry === "cannot") throw invalidInput("This model takes a clip only as a reference, so it cannot carry one on.", "Choose a video edit model in Settings, Models, that starts from a frame.");
@@ -489,11 +498,11 @@ export function buildEditInput(
   if (editPlan) Object.assign(input, editPlan.set);
   // A clip made again is asked for at the length it replaces; Reframe's chosen shape is set below and wins.
   if ((payload.op === "fix" || payload.op === "reframe") && urls.like) Object.assign(input, outputAsks(schema, urls.like));
-  const remade = payload.fixKind === "motion", stuck = remade ? remakeProblem(schema, Boolean(urls.last)) : null;
+  const stuck = payload.fixKind === "motion" ? remakeProblem(schema, Boolean(urls.last)) : null;
   if (stuck) throw invalidInput(stuck.message, stuck.hint);
-  const first = remade ? opensOn(schema) : startField;
-  const last = remade ? arrivesOn(schema) : field(schema, ["last_frame", "end_image", "last_frame_image", "last_image"]);
-  if (urls.first && first) input[first] = put(first, urls.first);
+  const last = arrivesOn(schema);
+  if (payload.op === "bridge" && !last) throw invalidInput("This model cannot arrive on the next clip, so it cannot bridge the two.", "Choose another model for this step.");
+  if (urls.first && startField) input[startField] = put(startField, urls.first);
   if (urls.last && last) input[last] = put(last, urls.last);
   if (urls.mask) { const mask = field(schema, ["mask", "mask_url", "mask_image"]); if (mask) input[mask] = put(mask, urls.mask); }
   if (payload.aspectRatio && props.aspect_ratio) input.aspect_ratio = payload.aspectRatio;
@@ -502,6 +511,11 @@ export function buildEditInput(
     const fromFrame = carry === "frame-only" ? frameLengths(schema) : null;
     const seconds = fromFrame ? fromFrame.find((n) => n >= payload.seconds! - 0.05) ?? fromFrame.at(-1)! : Math.round(payload.seconds);
     input.duration = schemaNumberInput(props.duration, seconds);
+  }
+  // Left unsaid, a bridge is as long as its model likes, ten seconds on one and thirty on another, whatever its price said.
+  if (payload.op === "bridge") {
+    const length = props.duration ?? props.seconds, sec = askedSeconds(schema, BRIDGE_SEC);
+    if (length && sec !== null) input[props.duration ? "duration" : "seconds"] = schemaNumberInput(length, sec);
   }
   // A sound laid on a clip keeps the clip whole: when the model lists how to handle a sound shorter than the clip, the one
   // that fills the rest with silence is chosen. Its default may cut the clip to the sound and lose the end of the action.
@@ -576,10 +590,11 @@ export function editChoices(schema: OpenApiSchema | null | undefined): EditChoic
   let seconds: number[] | null = null;
   if (duration) {
     const listed = [...new Set(collectEnum(duration).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= FALLBACK_MAX_SEC).sort((a, b) => a - b);
+    const { min, max } = durationBounds(duration);
     if (listed.length) seconds = listed;
-    else if (typeof duration.maximum === "number") {
-      const low = Math.max(1, Math.ceil(typeof duration.minimum === "number" ? duration.minimum : 1));
-      const high = Math.min(FALLBACK_MAX_SEC, Math.floor(duration.maximum));
+    else if (max !== null) {
+      const low = Math.max(1, Math.ceil(min ?? 1));
+      const high = Math.min(FALLBACK_MAX_SEC, Math.floor(max));
       if (high >= low) seconds = Array.from({ length: high - low + 1 }, (_, i) => low + i);
     }
   }

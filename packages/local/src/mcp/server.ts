@@ -3,7 +3,7 @@ import {
   type AspectRatio, type AssetKind, type EditOp, type Job, type MicroUsd, type ModelOverride, type ModelRole, type ReferenceUse,
 } from "@riff/core";
 import { enqueueCutoutJob } from "../jobs/cutout-api.js";
-import { enqueueEditJob, readEditChoices, type EditSheetChoices } from "../jobs/edit-api.js";
+import { carryingPick, enqueueEditJob, readEditChoices, type EditSheetChoices } from "../jobs/edit-api.js";
 import { enqueueImageJob } from "../jobs/image-api.js";
 import { enqueueImproveTake } from "../jobs/improve-api.js";
 import { enqueueRecastJob, type EnqueueRecastBody } from "../jobs/recast-api.js";
@@ -32,6 +32,9 @@ export type RpcResponse = { jsonrpc: "2.0"; id: number | string | null; result?:
 /** What a job costs, asked as Riff's own screens ask it (`quoteJob`): on the model that will run, at the length and size it makes. */
 const priced = (deps: McpDeps, query: Partial<JobQuoteQuery> & { kind: string }): Promise<Quote> =>
   quoteJob(quoteEnv(deps), { durationSec: 4, shots: 1, count: 1, packs: 1, motionGuide: "fast", upscale: false, missing: false, ...query });
+
+/** Which of the models an edit is picked from: its own, or, where that one cannot do it, those of the job it goes to. */
+const editRole = async (deps: McpDeps, op: McpEditOp): Promise<ModelRole> => (await carryingPick(quoteEnv(deps), op))?.role ?? EDIT_ROLE[op];
 
 /** The model a job is asked to be made on, by name or by quality; null for the one that work runs on already. */
 const pickFor = (deps: McpDeps, role: ModelRole, args: Record<string, unknown>): ModelOverride | null => {
@@ -133,7 +136,7 @@ function readTools(deps: McpDeps): Tool[] {
         const durationSec = typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 4;
         const count = typeof args.count === "number" && args.count >= 1 ? Math.min(8, Math.floor(args.count)) : 1;
         if (kind === "reshoot" && str(args.jobId)) return out(await reshootQuote(deps, await ownTake(deps, args.jobId)));
-        const role = kind === "edit" ? EDIT_ROLE[op!] : kind === "image" ? "image" : kind === "hd" ? "videoFinal" : kind === "video" ? "videoPreview" : null;
+        const role = kind === "edit" ? await editRole(deps, op!) : kind === "image" ? "image" : kind === "hd" ? "videoFinal" : kind === "video" ? "videoPreview" : null;
         if (!role && (args.quality !== undefined || args.model !== undefined)) throw bad(kind === "recast" ? "Recast runs on the Recast model chosen in Settings." : "A reshoot runs on the model of its take: give jobId.");
         const pick = role ? pickFor(deps, role, args) : null;
         if (kind === "video" || kind === "image") return out(await newTakeQuote(deps, kind, { ...(kind === "video" ? { durationSec } : {}), count, modelOverride: pick }));
@@ -309,7 +312,7 @@ function spendingTools(deps: McpDeps): Tool[] {
           if (!op) throw bad(`op must be one of ${MCP_EDIT_OPS.join(", ")}.`);
           const source = op === "music" ? null : await ownAsset(deps, args.assetId, "video", "assetId");
           if (op === "bridge") await ownAsset(deps, args.secondAssetId, "video", "secondAssetId");
-          const pick = pickFor(deps, EDIT_ROLE[op], args);
+          const pick = pickFor(deps, await editRole(deps, op), args);
           const clipSec = source ? source.durationSec ?? 4 : typeof args.durationSec === "number" && args.durationSec > 0 ? args.durationSec : 30;
           const part = { op, startMs: typeof args.startMs === "number" ? args.startMs : null, endMs: typeof args.endMs === "number" ? args.endMs : null };
           // A part goes in place of the whole: it is what is priced, and what must fit the model.
