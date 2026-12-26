@@ -57,20 +57,40 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const mentions = (text: string, name: string) => new RegExp(`(?:^|[^\\w])@?${escape(name)}(?![\\w])`, "i").test(text);
 
 export type ShotScene = { index: number | null; place: string | null };
+/** What every place has: "he drops out of the sky" does not set a street in the picture whose sky was listed. */
+const ANYWHERE = /^(?:the\s+)?(?:sky|ground|floor|walls?|ceiling|horizon|foreground|background|air|clouds?|light|shadows?|windows?|doors?)$/i;
 
 /** A place's name as it is compared: "The Pond" and "pond" are one. */
 const placeKey = (name: string | undefined): string => (name ?? "").trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
+/** Words that tell no place from another. */
+const ANY_PLACE = new Set("the and with for from near beside scene image picture photo place room area spot corner side inside outside interior exterior night day morning evening afternoon dawn dusk noon midnight later old new big small little main front back same other another empty dark bright left right first second last".split(" "));
+/** The words that say which place it is: "kitchen" and "counter", of "Kitchen counter at night". */
+const telling = (text: string): Set<string> => new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((word) => word.replace(/(?<=\p{L}{3})s$/u, "")).filter((word) => !ANY_PLACE.has(word)));
 /**
- * Which of a plan's places each scene picture shows: the one the planner set in it, or one called by its name. Empty where the plan
- * ties none of its places to a picture.
+ * Which picture each of a plan's places is seen in: the one the planner set it in, or one called by its name. A place that shares a
+ * word with one of those is a part of it ("Kitchen table" beside "Kitchen counter", the same kitchen by night), and so is one that is
+ * said to be in it ("the window seats of the carriage"). Null for a place that is neither: no picture of it was given. A plan that ties
+ * none of its places to a picture says nothing here.
  */
-export function picturedPlaces(shots: ReadonlyArray<{ scene?: string; location?: string }>, scenes: readonly SceneEntry[]): Map<string, number> {
-  const out = new Map<string, number>();
+export function picturedPlaces(shots: ReadonlyArray<{ scene?: string; location?: string }>, scenes: readonly SceneEntry[], places: ReadonlyArray<{ name: string; setting?: string }> = []): Map<string, number | null> {
+  const out = new Map<string, number | null>(), words = scenes.map((scene) => telling([...scene.names.filter((name) => !/^scene \d+$/i.test(name)), ...(scene.note?.places.map((place) => place.name) ?? [])].join(" ")));
   for (const { scene, location } of shots) {
     const own = placeKey(location), label = scene?.trim().toLowerCase();
     if (!own || out.has(own)) continue;
     const at = scenes.findIndex((row) => row.names.some((name) => (label ? name.toLowerCase() === label : placeKey(name) === own)));
-    if (at >= 0) out.set(own, at);
+    if (at < 0) continue;
+    out.set(own, at); for (const word of telling(own)) words[at]!.add(word);
+  }
+  if (!out.size) return out;
+  for (const { location } of shots) {
+    const own = placeKey(location);
+    if (!own || out.has(own)) continue;
+    const mine = telling(own), setting = places.find((place) => placeKey(place.name) === own)?.setting?.toLowerCase() ?? "";
+    const shared = words.map((theirs) => [...mine].filter((word) => theirs.has(word)).length), most = Math.max(...shared);
+    const within = words.findIndex((theirs) => [...theirs].some((word) => new RegExp(`\\b(?:of|in|inside|within|aboard|on board) (?:the |an? |this |that )?(?:[\\p{L}-]+ ){0,3}?${word}`, "u").test(setting)));
+    if (most > 0) out.set(own, shared.indexOf(most)); else if (within >= 0) out.set(own, within);
+    // Where a picture is called nothing that says what it shows, nobody can say that this is another place.
+    else if (mine.size && words.every((theirs) => theirs.size)) out.set(own, null);
   }
   return out;
 }
@@ -83,13 +103,13 @@ export function picturedPlaces(shots: ReadonlyArray<{ scene?: string; location?:
  * tale's dusty road at noon was drawn at the pond by night, whose picture was the only one there was. With a single scene and
  * nothing to go by, the shot uses it.
  */
-export function sceneForShot(text: string, planned: { scene?: string; place?: string; location?: string }, scenes: readonly SceneEntry[], previous: number | null, pictured: ReadonlyMap<string, number> = new Map()): ShotScene {
+export function sceneForShot(text: string, planned: { scene?: string; place?: string; location?: string }, scenes: readonly SceneEntry[], previous: number | null, pictured: ReadonlyMap<string, number | null> = new Map()): ShotScene {
   if (!scenes.length) return { index: null, place: null };
   const placeIn = (i: number, wanted: string | undefined) => scenes[i]!.note?.places.find((p) => wanted && p.name.toLowerCase() === wanted.trim().toLowerCase())?.name ?? null;
   // The longest name the words hold is the one they mean: "the courtyard under a red moon" also holds "the courtyard".
   let said: (ShotScene & { length: number }) | null = null;
   for (const [i, scene] of scenes.entries()) {
-    const place = scene.note?.places.find((p) => mentions(text, p.name))?.name ?? null;
+    const place = scene.note?.places.find((p) => !ANYWHERE.test(p.name.trim()) && mentions(text, p.name))?.name ?? null;
     const length = Math.max(place?.length ?? 0, ...scene.names.filter((name) => mentions(text, name)).map((name) => name.length));
     if (length > (said?.length ?? 0)) said = { index: i, place, length };
   }
@@ -101,7 +121,7 @@ export function sceneForShot(text: string, planned: { scene?: string; place?: st
     if (i >= 0) return { index: i, place: placeIn(i, planned.place) };
   }
   const own = placeKey(planned.location);
-  if (own && pictured.size) return { index: pictured.get(own) ?? null, place: null };
+  if (own && pictured.has(own)) return { index: pictured.get(own) ?? null, place: null };
   const i = scenes.length === 1 ? 0 : previous ?? 0;
   return { index: i, place: null };
 }

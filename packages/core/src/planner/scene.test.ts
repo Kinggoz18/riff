@@ -58,6 +58,21 @@ describe("scene for a shot", () => {
     expect(untied.map((row) => sceneForShot("Rope.", row, pond, null, picturedPlaces(untied, pond)).index)).toEqual([0, 0]);
     expect(sceneForShot("Rope.", {}, pond, null, at).index).toBe(0);
   });
+  it("a part of a place that has a picture, or the same place at another hour, is in that picture", () => {
+    const at = (film: Array<{ scene?: string; location?: string }>, set: ReturnType<typeof sceneEntries>, places: Array<{ name: string; setting?: string }> = []) => { const pictured = picturedPlaces(film, set, places); return film.map((row) => sceneForShot("Rope.", row, set, null, pictured).index); };
+    const kitchen = sceneEntries([{ use: use("a"), name: null, note: { summary: "A bright kitchen.", places: [] } }]);
+    expect(at([{ scene: "Scene 1", location: "Kitchen counter" }, { location: "Kitchen table" }, { location: "Kitchen Night" }, { location: "Dana's kitchen" }, { location: "Garden" }], kitchen)).toEqual([0, 0, 0, 0, null]);
+    const train = sceneEntries([{ use: use("a"), name: "The carriage", note: null }, { use: use("b"), name: "The platform", note: null }]);
+    expect(at([{ location: "The carriage" }, { location: "Carriage nine" }, { location: "Window seats" }, { location: "Platform with no name" }, { location: "Rooftop" }], train, [{ name: "Window seats", setting: "two old leather seats of the night train carriage" }, { name: "Rooftop", setting: "a flat roof near the platform" }])).toEqual([0, 0, 0, 1, null]);
+    // A second picture that nobody named, and no shot was set in, may be the one it is in.
+    const two = sceneEntries([{ use: use("a"), name: "The carriage", note: null }, { use: use("b"), name: null, note: null }]);
+    expect(at([{ location: "The carriage" }, { location: "Rooftop" }], two)).toEqual([0, 0]);
+  });
+  it("is not set in a picture by its sky", () => {
+    const both = sceneEntries([{ use: use("a"), name: "the street", note: null }, { use: use("b"), name: "the wasteland", note: { summary: "", places: [{ name: "sky", what: "red" }, { name: "wrecked bus", what: "left" }] } }]), film = [{ scene: "the street", location: "Street" }];
+    expect(sceneForShot("Voss drops out of the sky.", film[0]!, both, null, picturedPlaces(film, both)).index).toBe(0);
+    expect(sceneForShot("Voss lands on the wrecked bus.", film[0]!, both, null, picturedPlaces(film, both)).index).toBe(1);
+  });
   it("the setting line says what the place looks like, short, after the scene label", () => {
     const long = sceneEntries([{ use: { source: { type: "asset", id: "a" }, role: "scene", strength: 0.8 }, name: null, note: { summary: `A canyon at twilight. ${"Mist hangs over the water. ".repeat(12)}`, places: [{ name: "Statue Canyon", what: "two colossal statues flank a waterfall over a turquoise river" }] } }]);
     // A part of a place is told with the rest of it, or the shots of one room are pictured as several rooms.

@@ -205,6 +205,9 @@ export function presenterFormat(id: string | null | undefined): boolean {
   return PRESENTER_FORMATS.has(id ?? "");
 }
 
+/** Whether this format is always in one place, whatever its shots call the parts of it. */
+export const staysInOnePlace = (id: string | null | undefined): boolean => PLAN_TEMPLATES.find((row) => row.id === id)?.moves === false;
+
 /** Whether a film of this format moves between places. A film with no format is read as staying in one. */
 export function formatMoves(id: string | null | undefined): boolean {
   return PLAN_TEMPLATES.find((row) => row.id === id)?.moves === true;
