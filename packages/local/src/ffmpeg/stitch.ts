@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
+import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseDeliveryCanvas, RiffError, SEQUENCE_FPS, type ClipEffects, type DeliveryCanvas, type MusicClip, type OverlayClip, type StitchPlan, type VideoPiece } from "@riff/core";
 import { renderTextImage } from "./text-image.js";
 import { resolveFfmpeg } from "./bin.js";
 import { probeMedia, type ProbeInfo } from "./poster.js";
+import { videoFailed } from "./fail.js";
 
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
 const CANCELLED = () => new RiffError("cancelled", "This job was cancelled.", "Start a new one if you still want it.");
 
 let slot: Promise<unknown> = Promise.resolve();
@@ -62,9 +63,9 @@ export function runFfmpeg(
     });
     child.on("error", () => {
       opts.signal?.removeEventListener("abort", onAbort);
-      reject(FAIL());
+      reject(videoFailed());
     });
-    child.on("close", (code) => {
+    child.on("close", (code, stopped) => {
       opts.signal?.removeEventListener("abort", onAbort);
       if (opts.signal?.aborted) {
         reject(CANCELLED());
@@ -75,7 +76,7 @@ export function runFfmpeg(
         resolve();
         return;
       }
-      reject(FAIL());
+      reject(videoFailed({ code, signal: stopped, said: stderr }));
     });
   });
 }
@@ -127,11 +128,11 @@ async function normalizeClip(input: string, output: string, opts: {
 }): Promise<void> {
   const effects = opts.effects ?? {};
   const speed = effects.speed ?? 1;
-  const args = ["-y", "-i", input];
+  const args = ["-y", ...LIGHT_DECODE, "-i", input];
   if (opts.keepAudio && !opts.hasAudio) args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
   const textFirst = opts.keepAudio && !opts.hasAudio ? 2 : 1;
   const texts = effects.texts ?? [];
-  if (texts.length && !opts.workDir) throw FAIL();
+  if (texts.length && !opts.workDir) throw videoFailed();
   for (const [i, text] of texts.entries()) {
     const png = join(opts.workDir!, `${opts.tag ?? "clip"}-text-${i}.png`);
     await renderTextImage(png, text, opts.width, opts.height);
@@ -150,7 +151,7 @@ async function normalizeClip(input: string, output: string, opts: {
     texts.forEach((text, i) => chain.push(`[v${i}][${textFirst + i}:v]overlay=0:0:format=auto:enable='between(t,${(text.startMs / 1000).toFixed(3)},${(text.endMs / 1000).toFixed(3)})':shortest=0[v${i + 1}]`));
     args.push("-filter_complex", chain.join(";"), "-map", `[v${texts.length}]`);
   } else args.push("-map", "0:v:0", "-vf", `${cropped}${picture}${matched},${timing}`);
-  args.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-video_track_timescale", "90000");
+  args.push(...WORK_PICTURE, "-pix_fmt", "yuv420p");
   if (opts.keepAudio) args.push("-map", opts.hasAudio ? "0:a:0" : "1:a:0", "-af",
     `aresample=48000:async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo${speed !== 1 ? `,${tempoChain(speed)}` : ""}${effects.volume !== undefined ? `,volume=${effects.volume}` : ""}${opts.fades ?? ""},apad,asetpts=PTS-STARTPTS`,
     "-c:a", "aac", "-ar", "48000", "-ac", "2");
@@ -193,7 +194,7 @@ export async function stitch(
   signal: AbortSignal,
   opts: StitchOpts,
 ): Promise<void> {
-  if (inputs.length === 0) throw FAIL();
+  if (inputs.length === 0) throw videoFailed();
   return withSlot(async () => {
     const probes = await Promise.all(inputs.map((p) => probeMedia(p)));
     if (opts.pieces) return stitchPieces(inputs, probes, output, onProgress, signal, opts);
@@ -205,7 +206,6 @@ export async function stitch(
       codec: probes[i]?.codec ?? "",
       hasAudio: probes[i]?.hasAudio === true,
     }));
-    const durationMs = probes.reduce((sum, p) => sum + Math.max(0, (p.durationSec ?? 0) * 1000), 0);
     const dir = dirname(output);
     const keepAudio = clips.some((clip) => clip.hasAudio);
     const canvas = opts.canvas === undefined ? null : parseDeliveryCanvas(opts.canvas);
@@ -226,61 +226,104 @@ export async function stitch(
       });
       work.push(normalized);
     }
-    const plain = !hasTracks && !effects.some(Boolean);
     const joinedPath = hasTracks ? join(dir, "base.mp4") : output;
-    if (!plain) {
-      const lengths = await Promise.all(work.map(async file => ((await probeMedia(file)).durationSec ?? 0)));
-      const transitions = lengths.map((_, i) => (i > 0 ? effects[i]?.transitionIn ?? null : null));
-      const total = lengths.reduce((sum, ms, i) => sum + ms - (transitions[i] ? transitions[i]!.durationMs / 1000 : 0), 0);
-      await joinClips(work, lengths, transitions, keepAudio || keepAny, joinedPath, { signal, onProgress: hasTracks ? f => onProgress(f * 0.6) : onProgress, durationMs: total * 1000, faststart: opts.faststart && !hasTracks, fps: opts.fps });
-      if (hasTracks) await composeTracks(joinedPath, output, { fps: opts.fps, width, height, total, overlays: opts.overlays ?? [], music: opts.music ?? [], baseAudio: keepAudio || keepAny, roomTone, faststart: opts.faststart, signal, onProgress: f => onProgress(0.6 + f * 0.4) });
-      return;
-    }
-    // Decode normalized inputs together: per-file AAC priming must not accumulate at the cuts.
-    const args = ["-y"];
-    for (const file of work) args.push("-i", file);
-    const streams = work.map((_, i) => `[${i}:v:0]${keepAudio ? `[${i}:a:0]` : ""}`).join("");
-    args.push("-filter_complex", `${streams}concat=n=${work.length}:v=1:a=${keepAudio ? 1 : 0}[v]${keepAudio ? "[a]" : ""}`,
-      "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(opts.fps ?? SEQUENCE_FPS), "-video_track_timescale", "90000");
-    if (keepAudio) args.push("-map", "[a]", "-c:a", "aac", "-ar", "48000", "-ac", "2");
-    args.push("-t", String(durationMs / 1000));
-    if (opts.faststart) args.push("-movflags", "+faststart");
-    args.push("-progress", "pipe:1", output);
-    await runFfmpeg(args, { signal, onProgress, durationMs });
+    const lengths: number[] = [];
+    for (const file of work) lengths.push((await probeMedia(file)).durationSec ?? 0);
+    const transitions = lengths.map((_, i) => (i > 0 ? effects[i]?.transitionIn ?? null : null));
+    const total = lengths.reduce((sum, sec, i) => sum + sec - (transitions[i] ? transitions[i]!.durationMs / 1000 : 0), 0);
+    await joinClips(work, lengths, transitions, keepAudio || keepAny, joinedPath, { signal, onProgress: hasTracks ? f => onProgress(f * 0.6) : onProgress, faststart: opts.faststart && !hasTracks, fps: opts.fps });
+    if (hasTracks) await composeTracks(joinedPath, output, { fps: opts.fps, width, height, total, overlays: opts.overlays ?? [], music: opts.music ?? [], baseAudio: keepAudio || keepAny, roomTone, faststart: opts.faststart, signal, onProgress: f => onProgress(0.6 + f * 0.4) });
   });
 }
 
 const XFADE: Record<string, string> = { fade: "fade", dissolve: "dissolve", wipeleft: "wipeleft", slideup: "slideup" };
 
-/** Join normalized clips; a transition overlaps the clip with the one before it, plain cuts concatenate. */
-async function joinClips(files: string[], lengths: number[], transitions: Array<{ kind: string; durationMs: number } | null>, withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; durationMs: number; faststart: boolean; fps?: number }): Promise<void> {
+/**
+ * The most clips one ffmpeg opens at once. Every open clip holds its own decoded pictures, so a film joined in one go needed
+ * more memory the longer it was: ten clips at 1080 by 1920 took 1.5 GB, and a small server killed the export. A few at a time,
+ * a film of sixty clips needs no more than one of four.
+ */
+export const JOIN_AT_ONCE = 4;
+
+/** One decoding thread per input: each further one keeps more decoded pictures, and the encoder is what the time goes to. */
+const LIGHT_DECODE = ["-threads", "1"] as const;
+
+/**
+ * How a working file's picture is kept: a clip made ready to join, or a joined part of the film. So close to what it was made from
+ * that encoding it again costs nothing anyone sees, and quick to make: looking far ahead for a small file is for the last one alone.
+ * Each encoding thread keeps pictures of its own, so the threads are few whatever the server has.
+ */
+const WORK_PICTURE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-threads", "3", "-video_track_timescale", "90000"] as const;
+
+/** How the finished film's picture is encoded. */
+const FILM_PICTURE = ["-c:v", "libx264", "-threads", "3", "-video_track_timescale", "90000"] as const;
+
+/** How a film of so many clips is joined: for each round, how many files each of its joins takes in. The last round leaves one file. */
+export function joinRounds(clips: number): number[][] {
+  const rounds: number[][] = [];
+  let left = clips;
+  do {
+    const round: number[] = [];
+    // Shared out evenly, so no round ends on a join of one file.
+    const joins = Math.ceil(left / JOIN_AT_ONCE);
+    for (let i = 0; i < joins; i += 1) round.push(Math.floor(((i + 1) * left) / joins) - Math.floor((i * left) / joins));
+    rounds.push(round);
+    left = joins;
+  } while (left > 1);
+  return rounds;
+}
+
+type JoinPart = { file: string; sec: number; /** Into this part from the one before it. */ transition: { kind: string; durationMs: number } | null };
+
+/** Join normalized clips, a few at a time; a transition overlaps the clip with the one before it, plain cuts concatenate. */
+async function joinClips(files: string[], lengths: number[], transitions: Array<{ kind: string; durationMs: number } | null>, withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; faststart: boolean; fps?: number }): Promise<void> {
+  let parts: JoinPart[] = files.map((file, i) => ({ file, sec: lengths[i] ?? 0, transition: transitions[i] ?? null }));
+  const rounds = joinRounds(parts.length);
+  for (const [round, joins] of rounds.entries()) {
+    const last = round === rounds.length - 1, next: JoinPart[] = [];
+    let at = 0;
+    for (const [index, size] of joins.entries()) {
+      const group = parts.slice(at, at + size), file = last ? output : join(dirname(output), `joined-${round}-${index}.mov`), before = (round + at / parts.length) / rounds.length, share = size / parts.length / rounds.length;
+      at += size;
+      const sec = await joinGroup(group, withAudio, file, { ...opts, part: !last, onProgress: (fraction) => opts.onProgress(last && fraction >= 1 ? 1 : before + share * Math.min(1, fraction)) });
+      next.push({ file, sec, transition: group[0]!.transition });
+      for (const used of group) await rm(used.file, { force: true });
+    }
+    parts = next;
+  }
+}
+
+/** One join of a few files. Gives how long the result runs. */
+async function joinGroup(parts: readonly JoinPart[], withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; faststart: boolean; fps?: number; part: boolean }): Promise<number> {
   const args = ["-y", "-filter_complex_threads", "1"];
-  for (const file of files) args.push("-i", file);
-  const graph = files.map((_, i) => `[${i}:v]settb=AVTB,setpts=PTS-STARTPTS[v${i}]` + (withAudio ? `;[${i}:a]asetpts=PTS-STARTPTS[a${i}]` : ""));
-  let video = "v0", audio = "a0", total = lengths[0] ?? 0;
-  for (let i = 1; i < files.length; i++) {
-    const cross = transitions[i];
+  for (const { file } of parts) args.push(...LIGHT_DECODE, "-i", file);
+  // Decoded together, so what each file's sound is padded with at its start never adds up at the cuts.
+  const graph = parts.map((_, i) => `[${i}:v]settb=AVTB,setpts=PTS-STARTPTS[v${i}]` + (withAudio ? `;[${i}:a]asetpts=PTS-STARTPTS[a${i}]` : ""));
+  let video = "v0", audio = "a0", total = parts[0]!.sec;
+  for (let i = 1; i < parts.length; i++) {
+    const { sec, transition: cross } = parts[i]!;
     const nameV = `jv${i}`, nameA = `ja${i}`;
     if (cross) {
       const seconds = cross.durationMs / 1000;
       graph.push(`[${video}][v${i}]xfade=transition=${XFADE[cross.kind] ?? "fade"}:duration=${seconds}:offset=${(total - seconds).toFixed(3)}[${nameV}]`);
       if (withAudio) graph.push(`[${audio}][a${i}]acrossfade=d=${seconds}[${nameA}]`);
-      total += lengths[i]! - seconds;
+      total += sec - seconds;
     } else {
       graph.push(`[${video}][v${i}]concat=n=2:v=1:a=0[${nameV}]`);
       if (withAudio) graph.push(`[${audio}][a${i}]concat=n=2:v=0:a=1[${nameA}]`);
-      total += lengths[i]!;
+      total += sec;
     }
     video = nameV; audio = nameA;
   }
   graph.push(`[${video}]format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", String(opts.fps ?? SEQUENCE_FPS), "-video_track_timescale", "90000");
-  if (withAudio) args.push("-map", `[${audio}]`, "-c:a", "aac", "-ar", "48000", "-ac", "2");
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", ...(opts.part ? WORK_PICTURE : FILM_PICTURE), "-r", String(opts.fps ?? SEQUENCE_FPS));
+  if (withAudio) args.push("-map", `[${audio}]`, ...(opts.part ? ["-c:a", "pcm_s16le"] : ["-c:a", "aac"]), "-ar", "48000", "-ac", "2");
   else args.push("-an");
   args.push("-t", total.toFixed(3));
-  if (opts.faststart) args.push("-movflags", "+faststart");
+  if (opts.faststart && !opts.part) args.push("-movflags", "+faststart");
   args.push("-progress", "pipe:1", output);
-  await runFfmpeg(args, { signal: opts.signal, onProgress: opts.onProgress, durationMs: opts.durationMs });
+  await runFfmpeg(args, { signal: opts.signal, onProgress: opts.onProgress, durationMs: total * 1000 });
+  return total;
 }
 
 /**
@@ -353,7 +396,7 @@ async function composeTracks(base: string, output: string, opts: { fps?: number;
   if (labels.length === 1) audio = `[${labels[0]}]`;
   else if (labels.length > 1) { graph.push(`${labels.map(label => `[${label}]`).join("")}amix=inputs=${labels.length}:normalize=0:duration=longest,alimiter=limit=0.95[aout]`); audio = "[aout]"; }
   graph.push(`${video}format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", "-c:v", "libx264", "-r", String(opts.fps ?? SEQUENCE_FPS), "-video_track_timescale", "90000");
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", ...FILM_PICTURE, "-r", String(opts.fps ?? SEQUENCE_FPS));
   if (audio) args.push("-map", audio, "-c:a", "aac", "-ar", "48000", "-ac", "2"); else args.push("-an");
   args.push("-t", opts.total.toFixed(3));
   if (opts.faststart) args.push("-movflags", "+faststart");
@@ -371,14 +414,14 @@ export function pieceHoldSeconds(actual: number | null, wanted: number): number 
 export async function prepareGeneratedPiece(input: string, output: string, durationSec: number, signal: AbortSignal): Promise<void> {
   const probe = await probeMedia(input);
   const holdSec = pieceHoldSeconds(probe.videoDurationSec ?? probe.durationSec, durationSec);
-  if (!probe.width || !probe.height) throw FAIL();
+  if (!probe.width || !probe.height) throw videoFailed();
   await normalizeClip(input, output, { width: probe.width, height: probe.height, duration: durationSec, hasAudio: false, keepAudio: false, signal, holdSec });
 }
 async function stitchPieces(inputs: string[], probes: ProbeInfo[], output: string, onProgress: (fraction: number) => void, signal: AbortSignal, opts: StitchOpts): Promise<void> {
   const pieces = opts.pieces!;
-  if (pieces.length !== inputs.length) throw FAIL();
+  if (pieces.length !== inputs.length) throw videoFailed();
   const width = probes[0]?.width, height = probes[0]?.height;
-  if (!width || !height) throw FAIL();
+  if (!width || !height) throw videoFailed();
   const work: string[] = [];
   for (let i = 0; i < inputs.length; i++) {
     const normalized = join(dirname(output), `piece-normalized-${i}.mp4`);
@@ -393,7 +436,7 @@ async function stitchPieces(inputs: string[], probes: ProbeInfo[], output: strin
   let previous = "v0", duration = pieces[0]!.durationSec;
   for (let index = 1; index < work.length; index++) {
     const overlap = pieces[index]!.overlapSec;
-    if (overlap && (pieces[index]!.shotCut || overlap < 0.5 || overlap > 1)) throw FAIL();
+    if (overlap && (pieces[index]!.shotCut || overlap < 0.5 || overlap > 1)) throw videoFailed();
     const name = `joined${index}`;
     graph.push(overlap ? `[${previous}][v${index}]xfade=transition=fade:duration=${overlap}:offset=${duration - overlap}[${name}]` : `[${previous}][v${index}]concat=n=2:v=1:a=0[${name}]`);
     previous = name; duration += pieces[index]!.durationSec - overlap;

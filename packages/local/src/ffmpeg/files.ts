@@ -1,9 +1,7 @@
 import { mkdir, open, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ByteStream, ObjectInfo, Storage } from "@riff/core";
-import { RiffError } from "@riff/core";
-
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
+import { videoFailed } from "./fail.js";
 
 export function jobTmpDir(dataDir: string, jobId: string): string {
   return join(dataDir, "tmp", jobId.toLowerCase());
@@ -11,7 +9,7 @@ export function jobTmpDir(dataDir: string, jobId: string): string {
 
 export async function writeObjectFile(storage: Storage, key: string, dest: string): Promise<void> {
   const got = await storage.get(key);
-  if (!got) throw FAIL();
+  if (!got) throw videoFailed();
   await mkdir(dirname(dest), { recursive: true });
   const fh = await open(dest, "w");
   try {

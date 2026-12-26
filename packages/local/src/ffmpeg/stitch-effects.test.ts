@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveFfmpeg } from "./bin.js";
 import { probeMedia } from "./poster.js";
-import { cropFilter, stitch, tempoChain } from "./stitch.js";
+import { cropFilter, JOIN_AT_ONCE, joinRounds, stitch, tempoChain } from "./stitch.js";
 import { sampleFrames } from "../media/metrics.js";
 import { flattenAlpha, stillToClip, stillToOverlay, trimAudio } from "./trim.js";
 
@@ -85,6 +85,48 @@ describe("clip effects render", () => {
     expect(probe.durationSec).toBeGreaterThan(2.8); expect(probe.durationSec).toBeLessThan(3.25);
     expect(probe.hasAudio).toBe(true);
   }, 60_000);
+});
+
+describe("a film of many clips", () => {
+  it("never opens more than a few clips at once, however many there are", () => {
+    for (const clips of [1, 2, 4, 5, 10, 17, 60]) {
+      const rounds = joinRounds(clips);
+      expect(Math.max(...rounds.flat())).toBeLessThanOrEqual(JOIN_AT_ONCE);
+      // Every round takes in all that the one before it left, and the last one leaves one file.
+      let left = clips;
+      for (const round of rounds) { expect(round.reduce((sum, n) => sum + n, 0)).toBe(left); left = round.length; }
+      expect(left).toBe(1);
+    }
+  });
+
+  it("joins ten clips in order with a transition across two groups, the picture and the sound in step", async () => {
+    const dir = scratch("many");
+    const colours = ["red", "lime", "blue", "white", "yellow", "magenta", "cyan", "gray", "orange", "purple"];
+    // One of them is under a second long, and each has a tone of its own pitch.
+    const seconds = colours.map((_, i) => (i === 6 ? 0.8 : 1.2));
+    const clips = colours.map((colour, i) => {
+      const dest = path.join(dir, `${i}.mp4`);
+      const made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", `color=c=${colour}:s=64x112:d=${seconds[i]}:r=24`, "-f", "lavfi", "-i", `sine=frequency=${300 + i * 100}:duration=${seconds[i]}:sample_rate=48000`, "-pix_fmt", "yuv420p", "-shortest", dest], { encoding: "utf8" });
+      expect(made.status, made.stderr).toBe(0);
+      return dest;
+    });
+    const fractions: number[] = [], out = path.join(dir, "film.mp4");
+    // Clip 5 is the first of its group, so its fade crosses into the group before it.
+    await stitch(clips, out, (fraction) => { fractions.push(fraction); }, new AbortController().signal, { ...base, effects: colours.map((_, i) => (i === 4 ? { transitionIn: { kind: "fade", durationMs: 400 } } : undefined)) });
+    const total = seconds.reduce((sum, s) => sum + s, 0) - 0.4, probe = await probeMedia(out);
+    expect(probe.durationSec!).toBeGreaterThan(total - 0.25); expect(probe.durationSec!).toBeLessThan(total + 0.25);
+    expect(probe.hasAudio).toBe(true);
+    // The colour half way through each clip is that clip's own.
+    const frames = await sampleFrames(out, { fps: 30, seconds: total, width: 16 });
+    let start = 0; const seen = colours.map((_, i) => { const at = start + seconds[i]! / 2; start += seconds[i]! - (i === 3 ? 0.4 : 0); const f = frames[Math.min(frames.length - 1, Math.round(at * 30))]!; return [f.rgb[0]!, f.rgb[1]!, f.rgb[2]!]; });
+    const want = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255], [128, 128, 128], [255, 165, 0], [128, 0, 128]];
+    seen.forEach((rgb, i) => { for (let c = 0; c < 3; c++) expect(Math.abs(rgb[c]! - want[i]![c]!), `${colours[i]} ${rgb.join(",")}`).toBeLessThan(45); });
+    // Progress only goes forward, and gets there.
+    expect(fractions.every((value, i) => i === 0 || value >= fractions[i - 1]! - 1e-9)).toBe(true);
+    expect(fractions.at(-1)).toBe(1);
+    // The files each round joined are gone as soon as they are used: a long film does not fill the disk either.
+    expect(readdirSync(dir).filter((name) => /^(normalized|joined)-/.test(name))).toEqual([]);
+  }, 120_000);
 });
 
 describe("second video track and sound track", () => {

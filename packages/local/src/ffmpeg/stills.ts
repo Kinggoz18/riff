@@ -1,11 +1,10 @@
 import { spawn } from "node:child_process";
 import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
-import { FRAME_SAMPLE_FPS, FRAME_SAMPLE_MAX, RiffError } from "@riff/core";
+import { FRAME_SAMPLE_FPS, FRAME_SAMPLE_MAX } from "@riff/core";
 import { resolveFfmpeg } from "./bin.js";
 import { probeMedia } from "./poster.js";
-
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
+import { videoFailed } from "./fail.js";
 
 export async function extractStills(opts: {
   inputPath: string;
@@ -23,9 +22,9 @@ export async function extractStills(opts: {
   const args = ["-y", "-i", opts.inputPath, "-vf", `fps=${fps}${scale}`, "-frames:v", String(max), pattern];
   await new Promise<void>((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
-      if (code !== 0) reject(FAIL());
+      if (code !== 0) reject(videoFailed());
       else resolve();
     });
   });
@@ -40,9 +39,9 @@ export const QA_FRAME_PERCENTS = [0.1, 0.5, 0.9] as const;
 function run(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
-      if (code !== 0) reject(FAIL());
+      if (code !== 0) reject(videoFailed());
       else resolve();
     });
   });
@@ -56,7 +55,7 @@ export async function extractPercentFrames(opts: {
 }): Promise<string[]> {
   const percents = opts.percents ?? QA_FRAME_PERCENTS;
   const probe = await probeMedia(opts.inputPath);
-  if (probe.durationSec === null || !(probe.durationSec > 0)) throw FAIL();
+  if (probe.durationSec === null || !(probe.durationSec > 0)) throw videoFailed();
   await mkdir(opts.outputDir, { recursive: true });
   const bin = resolveFfmpeg();
   const paths: string[] = [];

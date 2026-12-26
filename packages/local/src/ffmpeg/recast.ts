@@ -12,8 +12,8 @@ import {
 } from "@riff/core";
 import { resolveFfmpeg, resolveFfprobe, resolveRubberband, vocalPitchKind } from "./bin.js";
 import { probeMedia } from "./poster.js";
+import { videoFailed } from "./fail.js";
 
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
 const CANCELLED = () => new RiffError("cancelled", "This job was cancelled.", "Start a new one if you still want it.");
 const NO_AUDIO = () => new RiffError("invalid_input", "This clip has no audio.", "Use a clip with a soundtrack.");
 const HOLD_FAIL = () =>
@@ -40,11 +40,11 @@ function runFfmpeg(args: string[], signal?: AbortSignal): Promise<void> {
       reject(CANCELLED());
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
       if (code === 0) resolve();
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }
@@ -61,11 +61,11 @@ function runBin(bin: string, args: string[], signal?: AbortSignal): Promise<void
       reject(CANCELLED());
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
       if (code === 0) resolve();
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }
@@ -77,10 +77,10 @@ async function ffprobeText(args: string[]): Promise<string> {
     child.stdout?.on("data", (c: Buffer) => {
       stdout += c.toString("utf8");
     });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       if (code === 0) resolve(stdout.trim());
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }
@@ -112,7 +112,7 @@ export async function countVideoFrames(inputPath: string): Promise<number> {
     inputPath,
   ]);
   const frames = Number(counted.split("\n")[0] ?? "");
-  if (!Number.isFinite(frames) || frames < 1) throw FAIL();
+  if (!Number.isFinite(frames) || frames < 1) throw videoFailed();
   return frames;
 }
 

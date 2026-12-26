@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { RiffError, type VideoPiece } from "@riff/core";
 import { resolveFfmpeg, resolveFfprobe } from "./bin.js";
+import { videoFailed } from "./fail.js";
 
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
 const UNREADABLE = () => new RiffError("invalid_input", "This clip could not be read.", "Reshoot.");
 
 function run(bin: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -13,7 +13,7 @@ function run(bin: string, args: string[]): Promise<{ code: number; stdout: strin
     const stderr: Buffer[] = [];
     child.stdout?.on("data", (c: Buffer) => stdout.push(c));
     child.stderr?.on("data", (c: Buffer) => stderr.push(c));
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       resolve({
         code: code ?? 1,

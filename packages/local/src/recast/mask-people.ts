@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
-import { RiffError } from "@riff/core";
-import { resolveFfmpeg } from "../ffmpeg/bin.js";
 
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
+import { resolveFfmpeg } from "../ffmpeg/bin.js";
+import { videoFailed } from "../ffmpeg/fail.js";
 
 /** Black out light regions of the people mask so Describe never sees an unmasked person. */
 export async function maskPeople(framePath: string, maskPath: string, outputPath: string): Promise<void> {
@@ -23,10 +22,10 @@ export async function maskPeople(framePath: string, maskPath: string, outputPath
       ],
       { stdio: ["ignore", "pipe", "pipe"] },
     );
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }

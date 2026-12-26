@@ -1,18 +1,17 @@
 import { spawn } from "node:child_process";
-import { RiffError } from "@riff/core";
+
 import { resolveFfmpeg } from "../ffmpeg/bin.js";
 import { probeMedia } from "../ffmpeg/poster.js";
 import { assertMaskTimeline } from "./mask-stats.js";
-
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
+import { videoFailed } from "../ffmpeg/fail.js";
 
 function run(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(resolveFfmpeg(), args, { stdio: ["ignore", "pipe", "pipe"] });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }

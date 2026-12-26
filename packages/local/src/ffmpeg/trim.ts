@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { RiffError } from "@riff/core";
 import { resolveFfmpeg } from "./bin.js";
+import { videoFailed } from "./fail.js";
 
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
 const CANCELLED = () => new RiffError("cancelled", "This job was cancelled.", "Start a new one if you still want it.");
 
 function run(args: string[], signal?: AbortSignal): Promise<void> {
@@ -18,13 +18,13 @@ function run(args: string[], signal?: AbortSignal): Promise<void> {
     signal?.addEventListener("abort", onAbort, { once: true });
     child.on("error", () => {
       signal?.removeEventListener("abort", onAbort);
-      reject(FAIL());
+      reject(videoFailed());
     });
     child.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
       if (signal?.aborted) reject(CANCELLED());
       else if (code === 0) resolve();
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }

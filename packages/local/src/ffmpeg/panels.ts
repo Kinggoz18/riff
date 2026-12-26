@@ -1,10 +1,9 @@
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { RiffError } from "@riff/core";
-import { resolveFfmpeg, resolveFfprobe } from "./bin.js";
 
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
+import { resolveFfmpeg, resolveFfprobe } from "./bin.js";
+import { videoFailed } from "./fail.js";
 
 let chain: Promise<void> = Promise.resolve();
 
@@ -23,11 +22,11 @@ function run(bin: string, args: string[]): Promise<{ code: number }> {
     const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(FAIL());
+      reject(videoFailed());
     }, 30_000);
     child.on("error", () => {
       clearTimeout(timer);
-      reject(FAIL());
+      reject(videoFailed());
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -50,15 +49,15 @@ async function sizeOf(path: string): Promise<{ width: number; height: number }> 
     const child = spawn(bin, ["-v", "error", "-print_format", "json", "-show_streams", path], { stdio: ["ignore", "pipe", "pipe"] });
     const stdout: Buffer[] = [];
     child.stdout?.on("data", (c: Buffer) => stdout.push(c));
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => resolve({ code: code ?? 1, stdout: Buffer.concat(stdout).toString("utf8") }));
   });
-  if (result.code !== 0) throw FAIL();
+  if (result.code !== 0) throw videoFailed();
   const parsed = JSON.parse(result.stdout) as { streams?: Array<{ codec_type?: string; width?: number; height?: number }> };
   const video = parsed.streams?.find((s) => s.codec_type === "video");
   const width = typeof video?.width === "number" ? video.width : 0;
   const height = typeof video?.height === "number" ? video.height : 0;
-  if (width < 1 || height < 1) throw FAIL();
+  if (width < 1 || height < 1) throw videoFailed();
   return { width, height };
 }
 
@@ -82,7 +81,7 @@ export async function cutPanels(sheet: string, count: number, outputDir: string)
         ? `crop=${cellW}:${cellH}:${col * cellW}:${row * cellH}`
         : `scale=${cols * 64}:${rows * 64},crop=64:64:${col * 64}:${row * 64}`;
       const result = await run(bin, ["-y", "-i", sheet, "-frames:v", "1", "-vf", vf, dest]);
-      if (result.code !== 0) throw FAIL();
+      if (result.code !== 0) throw videoFailed();
       paths.push(dest);
     }
     return paths;

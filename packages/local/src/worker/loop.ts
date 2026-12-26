@@ -34,6 +34,7 @@ import { runStartedFrom } from "../jobs/start-scope.js";
 import { runFilingFor } from "../jobs/place-scope.js";
 import { storageCause } from "../storage/errors.js";
 import { exclusiveKinds, handlerFor, modelKinds, visionKinds, type JobHandler, type WorkerCtx } from "./registry.js";
+import { ffmpegReason } from "../ffmpeg/fail.js";
 
 export type WorkerHandle = { stop: () => Promise<void> };
 
@@ -219,6 +220,9 @@ export function startWorker(opts: StartWorkerOpts): WorkerHandle {
         await opts.queue.ackCancel(job.id, job.claimToken).catch(() => undefined);
         return;
       }
+      // Why a video step stopped is ffmpeg's to say: the person is told in plain words, and only the log can say more.
+      const reason = ffmpegReason(err);
+      if (reason) log({ event: "job_failed", jobId: job.id, kind: job.kind, code: err.code, reason });
       await opts.queue
         .fail(job.id, job.claimToken, err.toJobError(), {
           retry: err.retryable,

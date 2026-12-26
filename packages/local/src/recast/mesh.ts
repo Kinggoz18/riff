@@ -1,13 +1,12 @@
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { RECAST_PREPARE_CRF, RECAST_PREPARE_FPS, RiffError } from "@riff/core";
+import { RECAST_PREPARE_CRF, RECAST_PREPARE_FPS } from "@riff/core";
 import { resolveFfmpeg } from "../ffmpeg/bin.js";
 import { probeMedia } from "../ffmpeg/poster.js";
 import { countVideoFrames } from "../ffmpeg/recast.js";
 import type { FaceFrame } from "./track.js";
-
-const FAIL = () => new RiffError("internal", "The edit failed.", "Reshoot the failed shot, then export again.");
+import { videoFailed } from "../ffmpeg/fail.js";
 
 const TESSELLATION = { r: 50, g: 170, b: 205 };
 const LIPS = { r: 255, g: 135, b: 100 };
@@ -20,10 +19,10 @@ const RIGHT_EYE = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 3
 function run(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(resolveFfmpeg(), args, { stdio: ["ignore", "pipe", "pipe"] });
-    child.on("error", () => reject(FAIL()));
+    child.on("error", () => reject(videoFailed()));
     child.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(FAIL());
+      else reject(videoFailed());
     });
   });
 }
@@ -142,16 +141,16 @@ export async function overlayMesh(opts: {
   const probe = await probeMedia(opts.videoPath);
   const width = probe.width ?? 0;
   const height = probe.height ?? 0;
-  if (width < 2 || height < 2) throw FAIL();
+  if (width < 2 || height < 2) throw videoFailed();
   const fps = probe.fps && probe.fps > 0 ? probe.fps : RECAST_PREPARE_FPS;
   const frames = await countVideoFrames(opts.videoPath);
   const rawPath = join(opts.tmp, "mesh-src.rgb");
   await run(["-y", "-i", opts.videoPath, "-f", "rawvideo", "-pix_fmt", "rgb24", rawPath]);
   const raw = await readFile(rawPath);
   const stride = width * height * 3;
-  if (raw.byteLength < stride) throw FAIL();
+  if (raw.byteLength < stride) throw videoFailed();
   const count = Math.min(frames, Math.floor(raw.byteLength / stride));
-  if (count < 1) throw FAIL();
+  if (count < 1) throw videoFailed();
   const drawn = Buffer.from(raw.subarray(0, count * stride));
   for (let i = 0; i < count; i++) {
     const frame = drawn.subarray(i * stride, (i + 1) * stride);

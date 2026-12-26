@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flicker, labShift, measureClip, sampleFrames, type ClipMetrics } from "../media/metrics.js";
 import { colourMatchFilters } from "./colour-match.js";
+import { inTurns } from "./in-turns.js";
 import { runFfmpeg } from "./stitch.js";
 
 /** Filters each step needs. A step whose filter is missing is skipped and reported. */
@@ -61,9 +62,9 @@ export async function finishEdit(input: string, output: string, steps: Pick<Fini
   const plan = planFinish(steps, { seed: opts.seed, hasAudio: probe.hasAudio === true });
   if (opts.extraVideoFilters?.length) { plan.videoFilters.push(...opts.extraVideoFilters); plan.applied.push("grade"); }
   if (plan.applied.length === 0) return plan;
-  const args = ["-y", "-i", input];
+  const args = ["-y", "-threads", "1", "-i", input];
   if (plan.videoFilters.length) args.push("-vf", plan.videoFilters.join(","));
-  args.push("-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30", "-video_track_timescale", "90000");
+  args.push("-c:v", "libx264", "-crf", "16", "-preset", "medium", "-threads", "3", "-pix_fmt", "yuv420p", "-r", "30", "-video_track_timescale", "90000");
   if (probe.hasAudio) {
     if (plan.audioFilters.length) args.push("-af", plan.audioFilters.join(","));
     args.push("-c:a", "aac", "-ar", "48000", "-ac", "2");
@@ -92,12 +93,12 @@ export async function planClipFinish(paths: readonly string[], steps: Pick<Finis
     if (!has("deflicker")) plan.skipped.push({ step: "deflicker", reason: "this ffmpeg has no deflicker filter" });
     else {
       // Flicker can start late, so a second window from the middle of the clip is read too; the worse of the two counts.
-      const measured = await Promise.all(paths.map(async (path) => {
+      const measured = await inTurns(paths, async (path) => {
         const length = (await probeMedia(path)).durationSec ?? 0;
         const windows = [0, ...(length > 6 ? [Math.max(2, length / 2 - 1)] : [])];
         const values = await Promise.all(windows.map(async (startSec) => flicker(await sampleFrames(path, { fps: 12, seconds: 2, width: 96, startSec, signal: opts.signal }))));
         return Math.max(...values);
-      }));
+      }, 1);
       measured.forEach((value, i) => {
         if (value > DEFLICKER_THRESHOLD) plan.filters[i] = { ...plan.filters[i], pre: [...(plan.filters[i]?.pre ?? []), "deflicker=mode=pm:size=5"] };
       });
