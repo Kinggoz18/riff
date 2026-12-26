@@ -1,11 +1,12 @@
 "use client";
 
-import { clampTrim, clipStartsMs, formatTrimTc, outputMs, SEQUENCE_FPS, shotSpanMs, snapToFrame, timelineDuration, type MusicClip, type OverlayClip } from "@riff/core";
-import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
+import { clampTrim, clipStartsMs, formatTrimTc, outputMs, overlapMs, SEQUENCE_FPS, shotSpanMs, snapToFrame, timelineDuration, type MusicClip, type OverlayClip } from "@riff/core";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from "react";
 import { VideoThumbnail } from "../video-thumbnail";
 import { Sheet } from "../dialog";
 import { Dock, TIMELINE_HEIGHT } from "../kit";
 import { isPlainKey } from "../hotkeys";
+import { joinName } from "./transitions";
 import type { EditorBlock, EditorShotView } from "./types";
 
 function blockClass(block: EditorBlock, on: boolean): string {
@@ -48,12 +49,14 @@ function LaneBar({ title, startMs, lengthMs, total, minStart = 0, maxStart, clas
 const TOOLS = [{ name: "Select", glyph: "↖", key: "V" }, { name: "Razor", glyph: "✂", key: "C" }, { name: "Trim", glyph: "⟦", key: "T" }] as const;
 type Tool = (typeof TOOLS)[number]["name"];
 
-export function EditorTimeline({ overlays = [], music = [], working, onOpenTracks, onOpenEffects, onGenerative, onOpenTrim, onClipMenu, onDropMedia, onSplit, onLaneMove, onTextMove, shots, selectedId, playheadMs, onSelect, onTrim, onTrimPreview, onMove: onMoveClip, onSeek, disabled = false, onGestureChange }: {
+export function EditorTimeline({ overlays = [], music = [], working, onOpenTracks, onOpenEffects, onGenerative, onOpenTrim, onClipMenu, onDropMedia, onSplit, selectedJoin = null, onJoin, onJoinMenu, onJoinRemove, onLaneMove, onTextMove, shots, selectedId, playheadMs, onSelect, onTrim, onTrimPreview, onMove: onMoveClip, onSeek, disabled = false, onGestureChange }: {
   overlays?: OverlayClip[]; music?: MusicClip[];
   /** Clips with AI work started from the Editor still running (an edit, HD, Improve). They read as working, as a reshoot does. */
   working?: ReadonlySet<string>;
   onOpenTracks: () => void; onOpenEffects: () => void; onGenerative: () => void; onOpenTrim: () => void;
   onClipMenu: (id: string, anchor: HTMLElement) => void; onDropMedia: (id: string) => void; onSplit: (shot: EditorShotView, atMs: number) => void;
+  /** The clip whose transition is selected, in place of the clip itself. */
+  selectedJoin?: string | null; onJoin: (id: string) => void; onJoinMenu: (id: string, anchor: HTMLElement) => void; onJoinRemove: (id: string) => void;
   onLaneMove?: (track: "overlay" | "music", id: string, startMs: number) => void;
   onTextMove?: (clipId: string, textId: string, startMs: number, endMs: number) => void;
   shots: EditorShotView[]; selectedId: string | null; playheadMs: number;
@@ -182,7 +185,7 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
     const trim = clampTrim(shot, edge === "in" ? { inMs: next } : { outMs: next }); onTrim(shot.id, trim.trimInMs, trim.trimOutMs);
   }
   function beginReorder(event: PointerEvent<HTMLLIElement>, shot: EditorShotView) {
-    if (disabled || tool !== "Select" || event.button !== 0 || event.pointerType === "touch" || (event.target as HTMLElement).closest(".timeline-edge, .timeline-clip-menu")) return;
+    if (disabled || tool !== "Select" || event.button !== 0 || event.pointerType === "touch" || (event.target as HTMLElement).closest(".timeline-edge, .timeline-clip-menu, .timeline-join, .timeline-join-menu")) return;
     const startX = event.clientX; let active = false; let over = shots.findIndex(row => row.id === shot.id);
     const overIndex = (x: number) => {
       const items = Array.from(rowRef.current?.children ?? []) as HTMLElement[];
@@ -226,8 +229,14 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
         </div>
         <p className="timeline-track-label label" aria-hidden="true">Video</p>
         <ul className="timeline-row flex" ref={rowRef}>
-          {shots.map((shot, i) => { const block = working?.has(shot.id) && shot.block !== "failed" && shot.block !== "queued" ? "generating" : shot.block; return <li key={shot.id} className={`timeline-item relative shrink-0${reorder?.id === shot.id ? " timeline-item-dragging" : ""}${reorder && reorder.id !== shot.id && reorder.over === i ? " timeline-drop-target" : ""}`} style={{ width: `${spans[i]! / total * 100}%`, ...(i > 0 && shot.transitionMs ? { marginLeft: `-${shot.transitionMs / total * 100}%` } : {}) }} onPointerDown={event => beginReorder(event, shot)} onClickCapture={event => { if (justReordered.current) { justReordered.current = false; event.stopPropagation(); event.preventDefault(); } }}>
-            <button type="button" className={blockClass(block, shot.id === selectedId)} aria-pressed={shot.id === selectedId} onClick={event => {
+          {shots.map((shot, i) => { const joined = overlapMs(shots, i), under = overlapMs(shots, i + 1), pressed = shot.id === selectedId && selectedJoin !== shot.id; const block = working?.has(shot.id) && shot.block !== "failed" && shot.block !== "queued" ? "generating" : shot.block; return <li key={shot.id} className={`timeline-item relative shrink-0${reorder?.id === shot.id ? " timeline-item-dragging" : ""}${reorder && reorder.id !== shot.id && reorder.over === i ? " timeline-drop-target" : ""}`} style={{ width: `${spans[i]! / total * 100}%`, ...(i > 0 && shot.transitionMs ? { marginLeft: `-${shot.transitionMs / total * 100}%` } : {}), ...(joined ? { "--join": joined / Math.max(1, spans[i]!) } : {}), ...(under ? { "--under": under / Math.max(1, spans[i]!) } : {}) } as CSSProperties} onPointerDown={event => beginReorder(event, shot)} onClickCapture={event => { if (justReordered.current) { justReordered.current = false; event.stopPropagation(); event.preventDefault(); } }}>
+            {joined ? <button type="button" className="timeline-join" data-timeline-join="" aria-pressed={selectedJoin === shot.id} aria-label={`${joinName(shot.effects!.transitionIn!)} into ${shot.title || `clip ${i + 1}`}`} title={joinName(shot.effects!.transitionIn!)}
+              onClick={() => onJoin(shot.id)} onContextMenu={event => { event.preventDefault(); onJoinMenu(shot.id, event.currentTarget); }}
+              onKeyDown={event => { if (event.key !== "Delete" && event.key !== "Backspace") return; event.preventDefault(); event.stopPropagation(); if (!disabled) onJoinRemove(shot.id); }}>
+              <svg viewBox="0 0 14 10" aria-hidden="true"><path d="M0 0 7 5 0 10zM14 0 7 5l7 5z" /></svg>
+            </button> : null}
+            {joined && selectedJoin === shot.id ? <button type="button" className="timeline-join-menu kit-icon" aria-label="Transition actions" title="Transition actions" aria-haspopup="menu" onClick={event => onJoinMenu(shot.id, event.currentTarget)}><span aria-hidden="true">⋯</span></button> : null}
+            <button type="button" className={blockClass(block, pressed)} aria-pressed={pressed} onClick={event => {
               if (tool === "Razor" && event.detail > 0 && !disabled) {
                 const box = event.currentTarget.getBoundingClientRect();
                 const end = shot.trimOutMs ?? shot.durationMs;
@@ -243,7 +252,7 @@ export function EditorTimeline({ overlays = [], music = [], working, onOpenTrack
               {block === "queued" || block === "generating" || block === "failed" ? <span className="label">{block === "generating" ? "Working" : block === "queued" ? "Queued" : "Failed"}</span> : null}
             </button>
             <button type="button" className="timeline-clip-menu kit-icon" aria-label="Clip actions" title="Clip actions" aria-haspopup="menu" onClick={event => onClipMenu(shot.id, event.currentTarget)}><span aria-hidden="true">⋯</span></button>
-            {(["in", "out"] as const).map(edge => <button key={edge} type="button" role="slider" tabIndex={shot.id === selectedId ? 0 : -1} aria-label={`Trim ${edge} edge`} title={`Trim ${edge} edge`} aria-valuemin={0} aria-valuemax={shot.durationMs} aria-valuenow={edge === "in" ? shot.trimInMs : shot.trimOutMs ?? shot.durationMs} aria-valuetext={`${edge === "in" ? shot.trimInMs : shot.trimOutMs ?? shot.durationMs} milliseconds`} className={`timeline-edge timeline-edge-${edge}`} disabled={disabled} onPointerDown={event => begin(event, shot, edge)} onPointerMove={move} onPointerUp={() => finish()} onPointerCancel={() => finish(true)} onKeyDown={event => edgeKey(event, shot, edge)}><span aria-hidden="true">{edge === "in" ? "[" : "]"}</span></button>)}
+            {(["in", "out"] as const).map(edge => <button key={edge} type="button" role="slider" tabIndex={pressed ? 0 : -1} aria-label={`Trim ${edge} edge`} title={`Trim ${edge} edge`} aria-valuemin={0} aria-valuemax={shot.durationMs} aria-valuenow={edge === "in" ? shot.trimInMs : shot.trimOutMs ?? shot.durationMs} aria-valuetext={`${edge === "in" ? shot.trimInMs : shot.trimOutMs ?? shot.durationMs} milliseconds`} className={`timeline-edge timeline-edge-${edge}`} disabled={disabled} onPointerDown={event => begin(event, shot, edge)} onPointerMove={move} onPointerUp={() => finish()} onPointerCancel={() => finish(true)} onKeyDown={event => edgeKey(event, shot, edge)}><span aria-hidden="true">{edge === "in" ? "[" : "]"}</span></button>)}
           </li>; })}
         </ul>
         {shots.some(shot => shot.effects?.texts?.length) ? <><p className="timeline-track-label label" aria-hidden="true">Text</p><ul className="timeline-lane" aria-label="Text track">{shots.flatMap((shot, i) => (shot.effects?.texts ?? []).map(text => { const length = Math.max(100, text.endMs - text.startMs); const base = offsets[i] ?? 0; return <LaneBar key={text.id} title={text.text} startMs={base + text.startMs} lengthMs={length} total={total} minStart={base} maxStart={base + (spans[i] ?? 0) - length} className="timeline-lane-bar timeline-lane-text" disabled={disabled} onCommit={abs => onTextMove?.(shot.id, text.id, abs - base, abs - base + length)} onClick={() => { onSelect(shot.id); onOpenEffects?.(); }} />; }))}</ul></> : null}

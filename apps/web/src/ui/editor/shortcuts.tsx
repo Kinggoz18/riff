@@ -7,7 +7,7 @@ export const EDITOR_SHORTCUTS: ReadonlyArray<{ keys: string; does: string }> = [
   { keys: "Space", does: "Play or pause" },
   { keys: "S", does: "Split at the playhead" },
   { keys: "D", does: "Duplicate the clip" },
-  { keys: "Delete", does: "Remove the clip from the timeline" },
+  { keys: "Delete", does: "Remove the clip, or the selected transition" },
   { keys: "Alt ← / Alt →", does: "Move the clip earlier or later" },
   { keys: "J", does: "Go to the next clip" },
   { keys: "V · C · T", does: "Select, Razor and Trim tools" },

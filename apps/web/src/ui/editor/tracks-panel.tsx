@@ -3,6 +3,7 @@
 import { MAX_MUSIC, MAX_OVERLAYS, formatTrimTc, type MusicClip, type OverlayClip } from "@riff/core";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "@/ui/select";
+import { useBroughtIntoView } from "./brought-into-view";
 import { useEditorStills } from "./media-bin";
 import type { EditorMediaView } from "./types";
 
@@ -61,11 +62,7 @@ export function TracksPanel({ overlays, music, media, sounds = [], editPhotos = 
   const chosen = media.find(item => item.assetId === mediaId);
   const chosenPhoto = mediaId.startsWith("photo:") ? photos.find(photo => `photo:${photo.assetId}` === mediaId) : undefined;
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!picked) return;
-    const group = root.current?.parentElement?.querySelector<HTMLElement>(`[data-overlay-section="${CSS.escape(picked.id)}"]`);
-    group?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [picked?.id, picked?.at]);
+  useBroughtIntoView(() => picked && root.current?.parentElement?.querySelector<HTMLElement>(`[data-overlay-section="${CSS.escape(picked.id)}"]`), picked?.at);
   return <>
     <div ref={root} className="editor-inspector-group" data-page-section="">
       <p className="label text-xs">Add to a track</p>

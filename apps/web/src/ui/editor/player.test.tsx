@@ -24,3 +24,12 @@ it("renders the clip on the server and never asks for it with CORS, so it plays 
   expect(redirected).toMatch(/<video[^>]*src="\/api\/media\/ast_clip"/);
   expect(redirected).not.toMatch(/crossorigin/i);
 });
+
+it("renders the clip a transition brings in ahead of it, out of sight and out of reach until it is due", async () => {
+  vi.resetModules();
+  const { EditorPlayer } = await import("./player");
+  const next = { id: "b", assetId: "ast_next", still: false, trimInMs: 0, trimOutMs: null, durationMs: 4000, fit: "pad" as const, effects: { transitionIn: { kind: "fade" as const, durationMs: 500 } } };
+  const html = renderToStaticMarkup(<EditorPlayer clipId="a" after={next} assetId="ast_clip" missing={false} playing={false} onPlaying={() => {}} trimInMs={0} trimOutMs={null} durationMs={4000} prompt="" />);
+  expect(html).toMatch(/<div class="editor-layer"><video[^>]*src="\/api\/media\/ast_clip"/);
+  expect(html).toMatch(/<div class="editor-layer" data-beside="" style="visibility:hidden"><video[^>]*src="\/api\/media\/ast_next"/);
+});

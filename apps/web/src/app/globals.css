@@ -1568,6 +1568,11 @@ a.history-row-cells:hover { background: var(--hover); }
 @container (max-width: 30rem) { .editor-monitor .editor-player { --controls-room: 104px; } }
 .editor-monitor .editor-picture { position: relative; width: min(100%, calc((100cqh - var(--controls-room)) * var(--delivery-aspect))); margin-inline: auto; height: auto; aspect-ratio: var(--delivery-aspect); background: var(--surface); border-radius: var(--r-lg); overflow: hidden; }
 .editor-monitor .editor-picture video { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* One clip's picture and its text. A transition lays the clip coming in over the one going out. */
+.editor-layer { position: absolute; inset: 0; overflow: hidden; }
+.editor-layer[data-beside] { pointer-events: none; }
+.editor-layer > img { display: block; width: 100%; height: 100%; aspect-ratio: auto; }
+.editor-specks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .editor-monitor[data-guides=true] .editor-picture::after { content: ""; position: absolute; inset: 8%; border: 1px dashed #fff9; box-shadow: 0 0 0 1px #0005; pointer-events: none; }
 .editor-playback { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
 .editor-playback [data-playback-position] { white-space: nowrap; }
@@ -1616,6 +1621,15 @@ a.history-row-cells:hover { background: var(--hover); }
 .editor-v3 .timeline-edge-out { right: 8px; }
 .editor-v3 .timeline-item:has(.timeline-block[aria-pressed=false]) .timeline-edge { pointer-events: none; }
 .editor-v3 .timeline-item:hover .timeline-edge, .editor-v3 .timeline-edge:focus-visible, .editor-v3 .timeline-item:has(.timeline-block[aria-pressed=true]) .timeline-edge { visibility: visible; }
+/* A transition: a small bar over the two clips it joins, as long as they overlap. Its menu takes the clip menu's place while it is selected. */
+.editor-v3 .timeline-join { position: absolute; z-index: 4; top: 0; left: calc(var(--join) * 50%); width: max(28px, calc(var(--join) * 100%)); height: 24px; transform: translateX(-50%); display: grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--bg) 86%, transparent); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--steel); cursor: pointer; }
+.editor-v3 .timeline-join::before { content: ""; position: absolute; inset: -8px min(0px, calc((100% - 44px) / 2)) -12px; }
+.editor-v3 .timeline-join:hover { box-shadow: inset 0 0 0 1px var(--text); }
+.editor-v3 .timeline-join[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--hot); }
+.editor-v3 .timeline-join svg { width: 14px; height: 10px; fill: currentColor; }
+.editor-v3 .timeline-join-menu { position: absolute; z-index: 5; top: 0; left: calc(var(--join) * 50% + max(14px, var(--join) * 50%) + 4px); height: 40px; color: var(--text); background: color-mix(in srgb, var(--bg) 86%, transparent); border-radius: var(--r-md); }
+/* A clip that runs under the next one keeps its menu on the part of it that shows. */
+.editor-v3 .timeline-item[style*="--under"] .timeline-clip-menu { right: calc(8px + var(--under) * 100%); }
 .editor-v3 .timeline-playhead { top: 40px; bottom: 0; pointer-events: none; }
 .editor-v3 .editor-track-add { align-self: flex-start; padding: 0 24px; min-height: 32px; }
 @media (max-width: 899px) {

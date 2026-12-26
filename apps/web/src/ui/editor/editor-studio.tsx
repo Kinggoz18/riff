@@ -13,7 +13,7 @@ import { SaveStatus } from "../save-status";
 import { DeliveryControl, deliveryLabel } from "./delivery-control";
 import { FinishControl } from "./finish-control";
 import Link from "next/link";
-import { ASPECT_RATIOS, aspectValue, newId, STILL_DEFAULT_MS, STILL_SOURCE_MS, markupNote, positionInSequence, nextPlayableShotId, shotSpanMs, clipStartsMs, timelineDuration, type FinishOptions, type MarkupItem, type SceneSpec } from "@riff/core";
+import { ASPECT_RATIOS, aspectValue, newId, STILL_DEFAULT_MS, STILL_SOURCE_MS, markupNote, positionInSequence, nextPlayableShotId, firstWholeMs, overlapMs, shotSpanMs, clipStartsMs, timelineDuration, type FinishOptions, type MarkupItem, type SceneSpec } from "@riff/core";
 import { rosterCutout, toolShown } from "@riff/core";
 import { deployment } from "@/brand";
 import { useModelRoster } from "@/settings/roster";
@@ -33,7 +33,8 @@ import { TracksPanel } from "./tracks-panel";
 import { SoundPreview } from "./sound-preview";
 import { compositeMarkupFrame } from "./markup";
 import { GenerativeEdits } from "./generative-edits";
-import { EditorPlayer } from "./player";
+import { EditorPlayer, type PlayerClip } from "./player";
+import { withFittingJoins } from "./transitions";
 import { EditorTimeline } from "./timeline";
 import { EditorShortcuts } from "./shortcuts";
 import { useClipWork, type ClipWork, type WorkResult } from "./clip-work";
@@ -152,7 +153,11 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   // What the last request to the Editor answered (an export's job), for the step that sent it.
   const posted = useRef<unknown>(null);
   const [genScope, setGenScope] = useState<"all" | "picture" | "sound" | null>(null);
-  const [menu, setMenu] = useState<"clip" | "save" | "export" | null>(null);
+  // The clip whose transition is selected on the timeline, in place of the clip. `at` tells taps apart.
+  const [join, setJoin] = useState<{ id: string; at: number } | null>(null);
+  // Where Play transition stops by itself, on the edit's own time.
+  const playUntil = useRef<number | null>(null);
+  const [menu, setMenu] = useState<"clip" | "join" | "save" | "export" | null>(null);
   const clipAnchor = useRef<HTMLElement | null>(null);
   const [previewClip, setPreviewClip] = useState(false);
   // "frame": Reshoot from the frame in view (Use this frame), which goes in as the clip's start picture.
@@ -205,6 +210,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   const groupRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const sourcePosition = useRef<{ id: string; assetId: string | null; ms: number } | null>(null);
+  // The transition into the selected clip as it was last shown, to tell a change of it from a change of clip.
+  const shownJoin = useRef<{ id: string; ms: number; kind: string | undefined } | null>(null);
   const readVersion = useRef(0);
   const quiet = useRef<Promise<void>>(Promise.resolve());
   const quietCount = useRef(0);
@@ -395,7 +402,16 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (!selected) { sourcePosition.current = null; setPlayheadMs(0); return; }
     const prior = sourcePosition.current;
     const sameSource = prior?.id === selected.id && prior.assetId === selected.assetId;
-    const point = positionInSequence(shots, selected.id, sameSource ? prior.ms : selected.trimInMs);
+    let at = sameSource ? prior.ms : firstWholeMs(shots, selectedIndex);
+    // A transition just added or changed is shown at once: where the playhead already is in it, or halfway through it.
+    const joined = overlapMs(shots, selectedIndex), was = shownJoin.current, kind = joined ? selected.effects?.transitionIn?.kind : undefined;
+    if (was?.id === selected.id && (was.ms !== joined || was.kind !== kind) && joined) {
+      const into = was.ms ? (at - selected.trimInMs) / (selected.speed ?? 1) / was.ms : 1;
+      at = Math.round(selected.trimInMs + (into < 1 ? into : 0.5) * joined * (selected.speed ?? 1));
+      setPlaying(false);
+    }
+    shownJoin.current = { id: selected.id, ms: joined, kind };
+    const point = positionInSequence(shots, selected.id, at);
     if (!point) return;
     sourcePosition.current = { id: selected.id, assetId: selected.assetId, ms: point.sourceMs };
     setPlayheadMs(point.timelineMs);
@@ -405,23 +421,59 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   function mediaTime(sourceMs: number) {
     if (!selected || sourcePosition.current?.id !== selected.id || sourcePosition.current.assetId !== selected.assetId) return;
     const point = positionInSequence(shots, selected.id, sourceMs); if (!point) return;
-    sourcePosition.current = { id: selected.id, assetId: selected.assetId, ms: point.sourceMs }; setPlayheadMs(point.timelineMs);
+    sourcePosition.current = { id: selected.id, assetId: selected.assetId, ms: point.sourceMs };
+    // A clip that has just taken over from a transition may be a few frames behind: the playhead waits for it, and never steps back.
+    setPlayheadMs(shown => playing && point.timelineMs < shown && shown - point.timelineMs < 250 ? shown : point.timelineMs);
+    if (playUntil.current !== null && point.timelineMs >= playUntil.current) setPlaying(false);
+  }
+  useEffect(() => { if (!playing) playUntil.current = null; }, [playing]);
+
+  /** Puts the playhead at a moment of a clip, in the clip's own time. */
+  function showClipAt(index: number, sourceMs: number) {
+    const clip = shots[index]!;
+    setSelectedId(clip.id); writeShotQuery(clip.id);
+    sourcePosition.current = { id: clip.id, assetId: clip.assetId, ms: sourceMs };
+    setSeekMs(sourceMs); setSeekRevision(value => value + 1);
+    const point = positionInSequence(shots, clip.id, sourceMs);
+    if (point) setPlayheadMs(point.timelineMs);
+  }
+  /** A transition selected on the timeline: the picture is halfway through it, and its settings open. */
+  function selectJoin(id: string, showSettings = true) {
+    const index = shots.findIndex(row => row.id === id), ms = overlapMs(shots, index);
+    if (!ms || (rangeInvalid && id !== selected?.id)) return;
+    setLinkedJobId(null); setPlaying(false);
+    showClipAt(index, Math.round(shots[index]!.trimInMs + ms / 2 * (shots[index]!.speed ?? 1)));
+    setJoin({ id, at: Date.now() });
+    if (showSettings) inspect("effects");
+  }
+  /** Plays a transition from its first frame to a moment after its last, and stops there. */
+  function playJoin(id: string) {
+    const index = shots.findIndex(row => row.id === id), ms = overlapMs(shots, index);
+    if (!ms || rangeInvalid) return;
+    // On a phone the settings lie over the picture.
+    if (frame.narrow) frame.update({ inspector: false });
+    const start = clipStartsMs(shots)[index]!;
+    showClipAt(index, shots[index]!.trimInMs);
+    playUntil.current = start + Math.min(ms + 800, shotSpanMs(shots[index]!) - 100);
+    setPlaying(true);
+  }
+  function removeJoin(id: string) {
+    if (editLocked) return;
+    const held = Boolean(document.activeElement?.closest(".timeline-join, .timeline-join-menu"));
+    editEffects({ transitionIn: null }, id); setJoin(null);
+    // The bar that had the keyboard is gone: the clip it led into takes it.
+    if (held) requestAnimationFrame(() => document.querySelector<HTMLElement>(".timeline-block[aria-pressed=true]")?.focus());
   }
 
   function selectShot(id: string, keepPlaying = false, showInspector = false) {
     setLinkedJobId(null);
     if (rangeInvalid && id !== selected?.id) return;
     if (showInspector) frame.show();
-    setSelectedId(id);
-    const clip = shots.find(shot => shot.id === id);
-    sourcePosition.current = clip ? { id: clip.id, assetId: clip.assetId, ms: clip.trimInMs } : null;
-    setSeekMs(clip?.trimInMs ?? null); setSeekRevision(value => value + 1);
-    if (keepPlaying !== true) setPlaying(false);
-    writeShotQuery(id);
+    if (keepPlaying !== true) { setPlaying(false); setJoin(null); }
     const idx = shots.findIndex((row) => row.id === id);
-    if (idx < 0) return;
-    const point = positionInSequence(shots, id, clip?.trimInMs ?? 0);
-    if (point) setPlayheadMs(point.timelineMs);
+    if (idx < 0) { setSelectedId(id); writeShotQuery(id); sourcePosition.current = null; setSeekMs(null); setSeekRevision(value => value + 1); return; }
+    // The first moment that is all this clip's own: a transition into it still shows the clip before.
+    showClipAt(idx, firstWholeMs(shots, idx));
   }
 
   function advanceShot(): boolean {
@@ -512,7 +564,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   function onTrim(shotId: string, trimInMs: number, trimOutMs: number | null) {
     previewTrim.current = null;
     setData((cur) =>
-      cur ? { ...cur, shots: cur.shots.map((row) => (row.id === shotId ? { ...row, trimInMs, trimOutMs } : row)) } : cur,
+      cur ? { ...cur, shots: withFittingJoins(cur.shots.map((row) => (row.id === shotId ? { ...row, trimInMs, trimOutMs } : row))) } : cur,
     );
     if (data?.project) edits.enqueue(`${data.project.id}/${shotId}`, { trimInMs, trimOutMs });
   }
@@ -615,7 +667,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       if (isPlainKey(e, "s") && !typing && selected) { e.preventDefault(); void command("split"); return; }
       if (isPlainKey(e, "d") && !typing && selected) { e.preventDefault(); void command("duplicate"); return; }
       if (isPlainKey(e, "g") && !typing && selected && selected.media !== "still") { e.preventDefault(); setGenScope("all"); return; }
-      if ((e.key === "Delete" || e.key === "Backspace") && !typing && selected && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); void command("remove"); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && !typing && selected && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (join?.id === selected.id) removeJoin(join.id); else void command("remove"); return; }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); void command(e.shiftKey ? "redo" : "undo"); return; }
       if (e.altKey && !e.metaKey && !e.ctrlKey && !typing && selected && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
         e.preventDefault();
@@ -635,6 +687,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         e.preventDefault();
         if (marking) { setMarking(false); setMarkupTool(null); }
         else if (comparing) { setComparing(false); writeReviewQuery(false); }
+        else if (join) setJoin(null);
         else { setSelectedId(""); setPlaying(false); writeShotQuery(null); }
         return;
       }
@@ -666,18 +719,15 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   }
   function seek(ms: number) {
     if (rangeInvalid) return;
-    setPlaying(false); setSeekRevision(value => value + 1);
-    const starts = clipStartsMs(shots);
-    for (const [at, shot] of shots.entries()) {
-      const start = starts[at]!;
-      const end = start + shotSpanMs(shot);
-      if (ms < end || shot === shots.at(-1)) {
-        setSelectedId(shot.id); writeShotQuery(shot.id);
-        const sourceMs = Math.max(shot.trimInMs, Math.min((shot.trimOutMs ?? shot.durationMs) - 1, Math.round(shot.trimInMs + (ms - start) * (shot.speed ?? 1))));
-        sourcePosition.current = { id: shot.id, assetId: shot.assetId, ms: sourceMs }; setSeekMs(sourceMs);
-        const point = positionInSequence(shots, shot.id, sourceMs); if (point) setPlayheadMs(point.timelineMs); return;
-      }
-    }
+    setPlaying(false);
+    const starts = clipStartsMs(shots), within = (at: number) => ms >= starts[at]! && ms < starts[at]! + shotSpanMs(shots[at]!);
+    // Where two clips overlap, the one already selected stays so. Otherwise it is the first that is on, or the last clip.
+    const first = shots.findIndex((shot, at) => ms < starts[at]! + shotSpanMs(shot));
+    const at = selectedIndex >= 0 && within(selectedIndex) ? selectedIndex : first < 0 ? shots.length - 1 : first;
+    const shot = shots[at];
+    if (!shot) return;
+    if (join && (shot.id !== join.id || ms >= starts[at]! + overlapMs(shots, at))) setJoin(null);
+    showClipAt(at, Math.max(shot.trimInMs, Math.min((shot.trimOutMs ?? shot.durationMs) - 1, Math.round(shot.trimInMs + (ms - starts[at]!) * (shot.speed ?? 1)))));
   }
   function splitAtMs(): number {
     const clip = selected!;
@@ -685,13 +735,13 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
   }
   function editEffects(patch: Record<string, unknown>, clipId = selected?.id) {
     if (!clipId) return;
-    quietEdit({ action: "effects", clipId, effects: patch }, current => ({ ...current, shots: current.shots.map(shot => {
+    quietEdit({ action: "effects", clipId, effects: patch }, current => ({ ...current, shots: withFittingJoins(current.shots.map(shot => {
       if (shot.id !== clipId) return shot;
       const effects: Record<string, unknown> = { ...shot.effects, ...patch };
       for (const key of Object.keys(patch)) if (patch[key] === null) delete effects[key];
       const next = effects as NonNullable<EditorShotView["effects"]>;
       return { ...shot, effects: next, speed: next.speed, transitionMs: next.transitionIn?.durationMs };
-    }) }));
+    })) }));
   }
   function moveText(clipId: string, textId: string, startMs: number, endMs: number) {
     const clip = shots.find(shot => shot.id === clipId);
@@ -953,6 +1003,12 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     try { await load(); } finally { lock.current = false; setBusy(false); }
   }} />;
   const playingProps = { playing, onPlaying: setPlaying };
+  // The clips either side, for the player: the one before while this clip's transition from it is on, and the one after where
+  // it comes in with a transition of its own.
+  const playerClip = (shot: EditorShotView | undefined): PlayerClip | null => shot?.assetId && !shot.missing ? { id: shot.id, assetId: shot.assetId, still: shot.media === "still", trimInMs: shot.trimInMs, trimOutMs: shot.trimOutMs, durationMs: shot.durationMs, effects: shot.effects, fit: shot.effects?.fit ?? data?.canvas?.fit ?? "pad" } : null;
+  const joinedMs = overlapMs(shots, selectedIndex);
+  const clipBefore = joinedMs && playheadMs < clipStartsMs(shots)[selectedIndex]! + joinedMs - 2 ? playerClip(shots[selectedIndex - 1]) : null;
+  const clipAfter = overlapMs(shots, selectedIndex + 1) ? playerClip(shots[selectedIndex + 1]) : null;
   const effectsProps = selected ? { shot: selected, index: selectedIndex, disabled: editLocked, playheadInClipMs: Math.max(0, Math.round(playheadMs - (clipStartsMs(shots)[selectedIndex] ?? 0))), onEffects: editEffects } : null;
   const menuButton = "btn-quiet justify-start text-left";
   // The photo Export can save as a picture: the selected one, else the only kind of thing in the edit.
@@ -1007,7 +1063,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
           {selected.takes.slice(0, 2).map(take => <EditorPlayer key={take.generationId} assetId={take.assetId} missing={false} {...playingProps} trimInMs={selected.trimInMs} trimOutMs={selected.trimOutMs} durationMs={selected.durationMs} prompt={selected.prompt} fit={fit} />)}
         </div> : selected ? <>
           <SoundPreview music={data.music ?? []} playheadMs={playheadMs} playing={playing} />
-          <EditorPlayer key={selected.id} assetId={selected.missing ? null : selected.assetId} missing={selected.missing} {...playingProps} onClipEnd={advanceShot}
+          <EditorPlayer clipId={selected.id} before={clipBefore} after={clipAfter} assetId={selected.missing ? null : selected.assetId} missing={selected.missing} {...playingProps} onClipEnd={advanceShot}
             trimInMs={selected.trimInMs} trimOutMs={selected.trimOutMs} durationMs={selected.durationMs} prompt={selected.prompt} fit={fit}
             downloadHref={!exporting && !linkedFile && data.stitchAssetId ? `/api/media/${data.stitchAssetId}?download=1` : null} effects={selected.effects}
             markup={selected.markup} markupTool={marking ? markupTool : null} noteText={noteText} onMarkupAdd={addMarkup}
@@ -1026,6 +1082,8 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       shots={shots} selectedId={selected?.id ?? null} playheadMs={playheadMs} overlays={data.overlays} music={data.music}
       onSelect={id => selectShot(id, false, true)} onOpenTrim={() => inspect("clip")} onOpenTracks={() => inspect("tracks")} onOpenEffects={() => inspect("effects")} onGenerative={() => setGenScope("all")}
       onClipMenu={(id, anchor) => { if (id !== selected?.id) selectShot(id); clipAnchor.current = anchor; setMenu("clip"); }} onDropMedia={id => void addMedia(id)}
+      selectedJoin={join?.id ?? null} onJoin={id => selectJoin(id)} onJoinRemove={removeJoin}
+      onJoinMenu={(id, anchor) => { if (join?.id !== id) selectJoin(id, false); clipAnchor.current = anchor; setMenu("join"); }}
       onSplit={(shot, atMs) => void post({ action: "sequence-edit", edit: { action: "split", clipId: shot.id, newId: newId("clip"), atMs } })}
       onLaneMove={(track, id, startMs) => updateTrackClip(track, id, { startMs })} onTextMove={moveText} onTrim={onTrim} onMove={moveClip} onSeek={seek} disabled={editLocked}
       onGestureChange={active => { setGesturing(active); if (!active) { previewTrim.current = null; edits.invalidateReads(); } }}
@@ -1043,7 +1101,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
           if (range) onTrim(selected.id, range.start, range.end);
         }} onRemove={() => onTrim(selected.id, 0, null)} />
           {clipCutout ? <ClipTools locked={cutoutLock} working={cutoutRunning} onRemoveBackground={() => { if (clipCutoutTarget) openCutout(clipCutoutTarget); }} /> : null}</>}
-        look={<EffectsPanel section="look" finishAvailable={data.finishAvailable?.grade} pickText={canvasPick?.kind === "text" ? canvasPick : null} {...effectsProps} />}
+        look={<EffectsPanel section="look" finishAvailable={data.finishAvailable?.grade} pickText={canvasPick?.kind === "text" ? canvasPick : null} pickJoin={join?.id === selected.id ? join.at : null} onPlayJoin={joinedMs ? () => playJoin(selected.id) : undefined} {...effectsProps} />}
         sound={<TracksPanel overlays={data.overlays ?? []} music={data.music ?? []} media={data.media ?? []} sounds={data.sounds ?? []} playheadMs={playheadMs} disabled={editLocked} picked={canvasPick?.kind === "overlay" ? canvasPick : null}
           editPhotos={shots.flatMap(shot => shot.media === "still" && shot.assetId ? [{ assetId: shot.assetId, name: shot.title || "Photo" }] : [])}
           onAddPhoto={photo => void addPhotoOverlay(photo)} onAdd={(track, media) => void addTrackClip(track, media)} onUpdate={updateTrackClip} onRemove={(track, id) => void removeTrackClip(track, id)} />}
@@ -1070,6 +1128,10 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
         selected.media === "still" ? null : { label: "Recast this clip", disabled: !selected.assetId || selected.missing ? "This clip has no media to recast." : null, href: recastHref(selected) },
       ] },
       { items: [{ label: "Remove from timeline", tone: "danger", shortcut: "Delete", disabled: editLocked ? "Wait for the current change." : null, onSelect: () => void command("remove") }] },
+    ]} /> : null}
+    {menu === "join" && join ? <MenuList label="Transition actions" anchor={clipAnchor.current} onClose={closeMenu} groups={[
+      { items: [{ label: "Play transition", onSelect: () => playJoin(join.id) }] },
+      { items: [{ label: "Remove transition", tone: "danger", shortcut: "Delete", disabled: editLocked ? "Wait for the current change." : null, onSelect: () => removeJoin(join.id) }] },
     ]} /> : null}
     {previewClip && selected?.assetId ? <MediaPreview src={`/api/media/${selected.assetId}`} kind={selected.media === "still" ? "image" : "video"} name={selected.title || (selected.media === "still" ? "Selected photo" : "Selected clip")} onClose={() => setPreviewClip(false)} /> : null}
 
