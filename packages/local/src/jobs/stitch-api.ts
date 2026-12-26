@@ -147,9 +147,15 @@ export async function enqueueStitchJob(opts: {
     idempotencyKey: opts.replace ? undefined : stitchIdempotencyKey(payload, assetIds, opts.hash(), trims),
     // Joining again after a failed or cancelled join starts a new one. The automatic join after the last draft does not retry on its own.
     freshIfDead: opts.retryDead !== false,
-    timeoutMs: 30 * 60 * 1000,
+    timeoutMs: joinTimeoutMs(clips),
     maxAttempts: 1,
   });
+}
+
+/** How long a join may take: half an hour, and more for a long film. A small server makes a minute of a finished film in well over ten. */
+export function joinTimeoutMs(clips: ReadonlyArray<{ inMs: number; outMs: number | null; sourceDurationMs?: number }>): number {
+  const minute = 60 * 1000, film = clips.reduce((sum, clip) => sum + Math.max(0, (clip.outMs ?? clip.sourceDurationMs ?? 15_000) - clip.inMs), 0);
+  return Math.min(180 * minute, Math.max(30 * minute, film * 30));
 }
 
 export async function enqueuePlannerHd(opts: {
@@ -240,7 +246,7 @@ export async function enqueueFinalStitch(opts: {
   const sound = lipSynced.length || music.length ? `:${soundKey(music, opts.hash)}${lipSynced.length ? `:${lipSynced.join(",")}` : ""}${mix.roomTone ? "" : ":dry"}` : mix.roomTone ? "" : ":dry";
   return opts.queue.enqueue({ ownerId: opts.ownerId, kind: "stitch", payload, groupId: opts.groupId,
     idempotencyKey: run ? `hd-stitch:${project.id}:${runKey(run)}${sound}` : stitchIdempotencyKey(payload, joined.map(clip => clip.assetId), opts.hash(), joined),
-    timeoutMs: 30 * 60 * 1000, maxAttempts: 1 });
+    timeoutMs: joinTimeoutMs(texted), maxAttempts: 1 });
 }
 
 /**

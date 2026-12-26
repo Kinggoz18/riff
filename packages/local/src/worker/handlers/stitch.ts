@@ -227,6 +227,7 @@ export function createStitchHandler(getDeps: () => StitchHandlerDeps): JobHandle
           canvas: payload.canvas, faststart: payload.faststart, padAspect: plan.padAspect, mixAudio: plan.mixAudio, plan,
           effects: frozen.map(spec => (spec.speed || spec.volume !== undefined || spec.crop || spec.fit || spec.texts || spec.transitionIn ? { speed: spec.speed, volume: spec.volume, crop: spec.crop, fit: spec.fit, texts: spec.texts, transitionIn: spec.transitionIn } : undefined)),
           overlays, music, clipFilters: clipPlan.filters, joins: frozen.map(spec => spec.joinIn), ...(payload.mix?.roomTone ? { roomTone: payload.mix.roomTone } : {}), ...(payload.mix ? { cutFades: true } : {}), ...(fps ? { fps } : {}),
+          finishAfter: finishSteps.loudness || finishSteps.grade || finishSteps.grain,
         },
       );
       if (signal.aborted) throw CANCELLED();

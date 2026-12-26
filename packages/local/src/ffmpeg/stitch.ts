@@ -184,6 +184,8 @@ export type StitchOpts = {
   roomTone?: number;
   /** The frame rate the clips are joined at, where it is not the app's own (`SEQUENCE_FPS`). */
   fps?: number;
+  /** The whole edit is finished in a pass of its own after this, so what is made here is a working file and is encoded like one. */
+  finishAfter?: boolean;
 };
 
 /** Normalize picture clocks and audio before joining; silent cuts retain their place in the mix. */
@@ -231,8 +233,8 @@ export async function stitch(
     for (const file of work) lengths.push((await probeMedia(file)).durationSec ?? 0);
     const transitions = lengths.map((_, i) => (i > 0 ? effects[i]?.transitionIn ?? null : null));
     const total = lengths.reduce((sum, sec, i) => sum + sec - (transitions[i] ? transitions[i]!.durationMs / 1000 : 0), 0);
-    await joinClips(work, lengths, transitions, keepAudio || keepAny, joinedPath, { signal, onProgress: hasTracks ? f => onProgress(f * 0.6) : onProgress, faststart: opts.faststart && !hasTracks, fps: opts.fps });
-    if (hasTracks) await composeTracks(joinedPath, output, { fps: opts.fps, width, height, total, overlays: opts.overlays ?? [], music: opts.music ?? [], baseAudio: keepAudio || keepAny, roomTone, faststart: opts.faststart, signal, onProgress: f => onProgress(0.6 + f * 0.4) });
+    await joinClips(work, lengths, transitions, keepAudio || keepAny, joinedPath, { signal, onProgress: hasTracks ? f => onProgress(f * 0.6) : onProgress, faststart: opts.faststart && !hasTracks, fps: opts.fps, working: opts.finishAfter || hasTracks });
+    if (hasTracks) await composeTracks(joinedPath, output, { fps: opts.fps, working: opts.finishAfter, width, height, total, overlays: opts.overlays ?? [], music: opts.music ?? [], baseAudio: keepAudio || keepAny, roomTone, faststart: opts.faststart, signal, onProgress: f => onProgress(0.6 + f * 0.4) });
   });
 }
 
@@ -276,7 +278,7 @@ export function joinRounds(clips: number): number[][] {
 type JoinPart = { file: string; sec: number; /** Into this part from the one before it. */ transition: { kind: string; durationMs: number } | null };
 
 /** Join normalized clips, a few at a time; a transition overlaps the clip with the one before it, plain cuts concatenate. */
-async function joinClips(files: string[], lengths: number[], transitions: Array<{ kind: string; durationMs: number } | null>, withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; faststart: boolean; fps?: number }): Promise<void> {
+async function joinClips(files: string[], lengths: number[], transitions: Array<{ kind: string; durationMs: number } | null>, withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; faststart: boolean; fps?: number; /** The joined film is encoded again after this. */ working?: boolean }): Promise<void> {
   let parts: JoinPart[] = files.map((file, i) => ({ file, sec: lengths[i] ?? 0, transition: transitions[i] ?? null }));
   const rounds = joinRounds(parts.length);
   for (const [round, joins] of rounds.entries()) {
@@ -294,7 +296,7 @@ async function joinClips(files: string[], lengths: number[], transitions: Array<
 }
 
 /** One join of a few files. Gives how long the result runs. */
-async function joinGroup(parts: readonly JoinPart[], withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; faststart: boolean; fps?: number; part: boolean }): Promise<number> {
+async function joinGroup(parts: readonly JoinPart[], withAudio: boolean, output: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void; faststart: boolean; fps?: number; working?: boolean; part: boolean }): Promise<number> {
   const args = ["-y", "-filter_complex_threads", "1"];
   for (const { file } of parts) args.push(...LIGHT_DECODE, "-i", file);
   // Decoded together, so what each file's sound is padded with at its start never adds up at the cuts.
@@ -316,7 +318,7 @@ async function joinGroup(parts: readonly JoinPart[], withAudio: boolean, output:
     video = nameV; audio = nameA;
   }
   graph.push(`[${video}]format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", ...(opts.part ? WORK_PICTURE : FILM_PICTURE), "-r", String(opts.fps ?? SEQUENCE_FPS));
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", ...(opts.part || opts.working ? WORK_PICTURE : FILM_PICTURE), "-r", String(opts.fps ?? SEQUENCE_FPS));
   if (withAudio) args.push("-map", `[${audio}]`, ...(opts.part ? ["-c:a", "pcm_s16le"] : ["-c:a", "aac"]), "-ar", "48000", "-ac", "2");
   else args.push("-an");
   args.push("-t", total.toFixed(3));
@@ -355,7 +357,7 @@ export function roomToneSource(level: number, total: number): string {
   return `anoisesrc=d=${total.toFixed(3)}:c=brown:r=48000:a=${level.toFixed(4)}:seed=7,highpass=f=70,lowpass=f=1400,aformat=sample_rates=48000:channel_layouts=stereo[amroom]`;
 }
 
-async function composeTracks(base: string, output: string, opts: { fps?: number; width: number; height: number; total: number; overlays: Array<{ path: string; spec: OverlayClip }>; music: Array<{ path: string; spec: MusicClip }>; baseAudio: boolean; roomTone?: number; faststart: boolean; signal: AbortSignal; onProgress: (fraction: number) => void }): Promise<void> {
+async function composeTracks(base: string, output: string, opts: { fps?: number; working?: boolean; width: number; height: number; total: number; overlays: Array<{ path: string; spec: OverlayClip }>; music: Array<{ path: string; spec: MusicClip }>; baseAudio: boolean; roomTone?: number; faststart: boolean; signal: AbortSignal; onProgress: (fraction: number) => void }): Promise<void> {
   const args = ["-y", "-filter_complex_threads", "1", "-i", base];
   const sources = [...opts.overlays.map(row => row.path), ...opts.music.map(row => row.path)];
   sources.forEach((path, i) => args.push(...(i < opts.overlays.length && /\.webm$/i.test(path) ? ["-c:v", "libvpx-vp9"] : []), "-i", path));
@@ -396,7 +398,7 @@ async function composeTracks(base: string, output: string, opts: { fps?: number;
   if (labels.length === 1) audio = `[${labels[0]}]`;
   else if (labels.length > 1) { graph.push(`${labels.map(label => `[${label}]`).join("")}amix=inputs=${labels.length}:normalize=0:duration=longest,alimiter=limit=0.95[aout]`); audio = "[aout]"; }
   graph.push(`${video}format=yuv420p[vout]`);
-  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", ...FILM_PICTURE, "-r", String(opts.fps ?? SEQUENCE_FPS));
+  args.push("-filter_complex", graph.join(";"), "-map", "[vout]", ...(opts.working ? WORK_PICTURE : FILM_PICTURE), "-r", String(opts.fps ?? SEQUENCE_FPS));
   if (audio) args.push("-map", audio, "-c:a", "aac", "-ar", "48000", "-ac", "2"); else args.push("-an");
   args.push("-t", opts.total.toFixed(3));
   if (opts.faststart) args.push("-movflags", "+faststart");

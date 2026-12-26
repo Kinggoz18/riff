@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { picksForTier } from "@riff/core";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
-import { enqueuePlannerHd, enqueueStitchJob } from "./stitch-api.js";
+import { enqueuePlannerHd, enqueueStitchJob, joinTimeoutMs } from "./stitch-api.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -278,5 +278,16 @@ describe("stitch api", () => {
     expect(draft.id).toBeTruthy();
     expect(stitch.id).toBeTruthy();
     s.db.close();
+  });
+});
+
+describe("how long a join may take", () => {
+  it("is half an hour for a short film, more for a long one, and never without end", () => {
+    const minute = 60_000, clip = (sec: number) => ({ inMs: 0, outMs: null, sourceDurationMs: sec * 1000 });
+    expect(joinTimeoutMs([clip(10), clip(20)])).toBe(30 * minute);
+    // A trimmed clip counts for what is left of it.
+    expect(joinTimeoutMs([...Array(10)].map(() => clip(12)))).toBe(60 * minute);
+    expect(joinTimeoutMs([...Array(10)].map(() => ({ inMs: 1000, outMs: 7000, sourceDurationMs: 12_000 })))).toBe(30 * minute);
+    expect(joinTimeoutMs([...Array(200)].map(() => clip(15)))).toBe(180 * minute);
   });
 });

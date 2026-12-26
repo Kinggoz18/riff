@@ -64,7 +64,8 @@ export async function finishEdit(input: string, output: string, steps: Pick<Fini
   if (plan.applied.length === 0) return plan;
   const args = ["-y", "-threads", "1", "-i", input];
   if (plan.videoFilters.length) args.push("-vf", plan.videoFilters.join(","));
-  args.push("-c:v", "libx264", "-crf", "16", "-preset", "medium", "-threads", "3", "-pix_fmt", "yuv420p", "-r", "30", "-video_track_timescale", "90000");
+  // Grain is costly to encode: at a slower setting the same picture took twice the time and twice the file, and a long film ran out of time.
+  args.push("-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-threads", "3", "-pix_fmt", "yuv420p", "-r", "30", "-video_track_timescale", "90000");
   if (probe.hasAudio) {
     if (plan.audioFilters.length) args.push("-af", plan.audioFilters.join(","));
     args.push("-c:a", "aac", "-ar", "48000", "-ac", "2");
