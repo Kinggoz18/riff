@@ -40,7 +40,8 @@ const NUM = String.raw`\d{1,2}(?::\d{2}){1,2}(?:\.\d+)?`;
 const SECS = String.raw`(?<!\d)\d{1,3}(?:\.\d+)?\s*s(?:ec(?:onds?)?)?`;
 const RANGE_CLOCK = new RegExp(String.raw`[\[(]?\s*(${NUM})\s*(?:[-–—]|to)\s*(${NUM})\s*[\])]?`, "i");
 const RANGE_SECS = new RegExp(String.raw`[\[(]?\s*(?<!\d)(\d{1,3}(?:\.\d+)?)\s*s?\s*(?:[-–—]|to)\s*(\d{1,3}(?:\.\d+)?)\s*s(?:ec(?:onds?)?)?\s*[\])]?`, "i");
-const LENGTH_ONLY = new RegExp(String.raw`[\[(]\s*(${SECS})\s*[\])]`, "i");
+/** "(80s)" is when it is set: a scene of so long is written "(80 seconds)" or "(1:20)". */
+const LENGTH_ONLY = new RegExp(String.raw`[\[(]\s*(?![789]0s\b)(${SECS})\s*[\])]`, "i");
 const HEADING = /^\s*(?:#{1,4}\s*)?(?:\*\*)?\s*(?:scene|shot|beat|part|sequence|segment|panel|take|clip|frame|step|section|act|chapter)\s*\d+\b\s*(?:\*\*)?\s*[:.\-–—)]*\s*/i;
 const NUMBERED = /^\s*(?:\d{1,2}\s*(?:[.)·•]\s+|\s[·•–—-]\s+)|\(\d{1,2}\)\s+|#\d{1,2}\b)/;
 /** Bold and heading marks are formatting, not wording. */

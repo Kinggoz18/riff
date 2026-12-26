@@ -147,13 +147,20 @@ export function readsAsAd(text: string): boolean {
 
 const CAMERA = String.raw`(?:the |my |our )?(?:camera|lens|viewers?|followers|subscribers)`;
 /** Said or shown to whoever is watching: "talks straight to the viewer", "looks into the camera and confesses". */
-const TO_CAMERA = new RegExp(String.raw`\b(?:talk|speak|explain|tell|say|address|look|star|gaz|smil|confess|read|present|answer|introduc|report|teach|chat|joke|sing)\w*\b[^.!?\n]{0,80}\b(?:to|into|at)\s+${CAMERA}\b|\b(?:talk|speak|explain|tell|joke)\w*\b[^.!?\n]{0,60}\bto (?:us|the audience)\b|\bto camera\b`, "i");
+const TO_CAMERA = new RegExp(String.raw`\b(?:talk|speak|explain|tell|say|address|look|star|gaz|smil|confess|read|present|answer|introduc|report|teach|chat|joke|sing)\w*\b[^.!?\n]{0,80}\b(?:to|into|at)\s+${CAMERA}\b|\b(?:talk|speak|explain|tell|joke)\w*\b[^.!?\n]{0,60}\bto (?:us|the audience)\b|\bto camera\b|\b(?:breaks?|breaking) the fourth wall\b|\bgives? (?:her|his|their|my) testimony\b|\b(?:just me|my face|spoken by me)\b`, "i");
 /** A film that is somebody's face and what they say, by its own name for itself. "At a job interview" is where a story happens. */
-const OF_A_FACE = calls(String.raw`talking heads?|podcast|interview|news (?:bulletin|report)|stand-?up|video (?:message|letter|diary)|birthday (?:video|message)|message from|portrait|testimonial`);
+const ABOUT = String.raw`(?=\s*(?:[:,.;–—-]|$)|\s+(?:about|with|of|where|between|in which|on|from|for)\b)`;
+const OF_A_FACE = calls(String.raw`talking heads?|podcast(?: (?:clip|episode|style|show))?${ABOUT}|interviews?${ABOUT}|news (?:bulletin|report)|stand-?up(?: comedy)?(?: (?:set|routine|special|clip))?${ABOUT}|video (?:message|letter|diary)|birthday (?:video|message)|message from|portraits? (?:film|video|of)|testimonials?${ABOUT}|monologues?${ABOUT}|confession(?:al)?(?: (?:booth|video|tape))*${ABOUT}`);
+/** A script whose lines are marked as said to us, most of them: a mockumentary, a vlog written out. */
+const MARKED = /\(\s*(?:(?:[\p{L}-]+,?\s+){0,4})?(?:to|at|into)\s+(?:the\s+|us\b|camera\b|lens\b)?(?:camera|lens|viewers?|audience|us)?\s*[^()\n]{0,40}\)\s*:/giu;
+function saidToUs(words: string): boolean {
+  const marked = [...words.matchAll(MARKED)].filter((row) => /\b(?:camera|lens|viewers?|audience|us)\b/i.test(row[0])).length, lines = (words.match(/^[ \t]*\p{Lu}[\p{Lu}\d.'’ -]{1,30}(?:[ \t]*\([^)\n]*\))?[ \t]*:/gmu) ?? []).length;
+  return marked >= 2 && marked * 2 >= lines;
+}
 /** Whether a film is somebody who talks to whoever is watching, or a portrait of them: it is of their face, which stays in view. */
 export function talksToUs(words: string): boolean {
   const said = title(words);
-  return TO_CAMERA.test(said) || OF_A_FACE.test(said);
+  return TO_CAMERA.test(said) || OF_A_FACE.test(said) || saidToUs(words);
 }
 
 // ------------------------------------------------------------------ the kind of a film

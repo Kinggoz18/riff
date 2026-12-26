@@ -277,7 +277,7 @@ describe("scripts people write for their own videos", () => {
 describe("a year in a heading", () => {
   const read = (heading: string) => { const said = readScript(`${heading}\nA waitress wipes the counter while the radio plays and the rain comes down.`); if (said.kind !== "script") throw new Error("unread"); return said.scenes; };
   it("is when the scene is set and never how long it lasts", () => {
-    for (const heading of ["INT. DINER - NIGHT (1950s)", "INT. DINER - NIGHT (1940s-1950s)", "INT. DINER, 1950s - NIGHT", "INT. DINER - NIGHT (1950-1960s)"]) { const [scene, ...more] = read(heading); expect(more).toEqual([]); expect(scene!.durationSec ?? 0, heading).toBeLessThan(60); }
-    expect(read("INT. DINER - NIGHT (30s)")[0]!.durationSec).toBe(30); expect(read("INT. DINER - NIGHT (0-12s)")[0]!.durationSec).toBe(12);
+    for (const heading of ["INT. DINER - NIGHT (1950s)", "INT. DINER - NIGHT (1940s-1950s)", "INT. DINER, 1950s - NIGHT", "INT. DINER - NIGHT (1950-1960s)", "INT. ROLLER RINK - NIGHT (80s)"]) { const [scene, ...more] = read(heading); expect(more).toEqual([]); expect(scene!.durationSec ?? 0, heading).toBeLessThan(60); }
+    expect(read("INT. DINER - NIGHT (30s)")[0]!.durationSec).toBe(30); expect(read("INT. DINER - NIGHT (80 seconds)")[0]!.durationSec).toBe(80); expect(read("INT. DINER - NIGHT (0-12s)")[0]!.durationSec).toBe(12);
   });
 });
