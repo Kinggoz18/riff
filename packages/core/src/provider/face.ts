@@ -519,19 +519,23 @@ export function imageReferenceLabel(schema: OpenApiSchema | null | undefined, n:
   return /<<<image_(?:1|\d|\{)/i.test(text) ? `<<<image_${n}>>>` : /@image(?:1|\d|\{)/i.test(text) ? `@image${n}` : /<image_(?:1|\d|\{)/i.test(text) ? `<image_${n}>` : /\bimage_1\b/i.test(text) ? `image_${n}` : `Image ${n}`;
 }
 
+/** What a picture, or a clip, makes of the people it is sent: more than one of somebody, nobody's face, or only a part of them. */
+export type PictureUse = { copies?: boolean; faceless?: boolean; part?: boolean };
+const howOften = (still: PictureUse) => (still.copies ? "Draw as many of them as the words say, in this shot's own poses and place" : still.part ? "Draw only the part of them that the words show, in this shot's own pose and place" : "Draw them once, in this shot's own pose and place");
+
 /**
  * How a person's and a product's picture are named to a picture model for a Planner still: one strict job each. Given a
  * bare "identity" or "object only", a picture model blended the pictures: one object's parts on another, a person
  * drawn twice.
  */
-export const STILL_IDENTITY_USE = (who: string) => `only who ${who} is: the face, hair, skin tone, build and clothes. Draw them once, in this shot's own pose and place`;
+export const STILL_IDENTITY_USE = (who: string, still: PictureUse = {}) => `only who ${who} is: the ${still.faceless ? "" : "face, "}hair, skin tone, build and clothes.${still.faceless ? " Their face is not seen here." : ""} ${howOften(still)}`;
 /** The same where they do not look as in it here (`Changed`): the picture gives the face alone, or it wins over the words. */
-export const STILL_CHANGED_USE = (who: string) => `only whose face ${who} has: take the face from it and nothing else. The body, size, colours, hair and clothes here are as the words say. Draw them once, in this shot's own pose and place`;
+export const STILL_CHANGED_USE = (who: string, still: PictureUse = {}) => `${still.faceless ? `${who} as they look otherwise: take nothing from it, since their face is not seen here` : `only whose face ${who} has: take the face from it and nothing else`}. The body, size, colours, hair and clothes here are as the words say. ${howOften(still)}`;
 export const STILL_OBJECT_USE = "only this object: copy its shape, colour, material and parts as they are, and draw it once, as a separate object; never merge it with another object";
 
 /** `before`: pictures this request sends that the model counts ahead of these (`picturesBeforeReferences`), such as a start frame. */
-export function referenceLegend(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, hideNames = false, strict = false, before = 0, /** Names of those who look different here. */ changed: readonly string[] = []): string {
-  return legendParts(schema, slots, description, splitStyle, modelId, hideNames, strict, before, changed).legend;
+export function referenceLegend(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, hideNames = false, strict = false, before = 0, /** Names of those who look different here. */ changed: readonly string[] = [], use: PictureUse = {}): string {
+  return legendParts(schema, slots, description, splitStyle, modelId, hideNames, strict, before, changed, use).legend;
 }
 
 /**
@@ -542,14 +546,14 @@ export function referenceHandles(schema: OpenApiSchema | null | undefined, slots
   return legendParts(schema, slots, description, splitStyle, modelId, true, false, before).named;
 }
 
-function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description: string, splitStyle: boolean | undefined, modelId: string | undefined, hideNames: boolean, strict = false, before = 0, changed: readonly string[] = []): { legend: string; named: Map<string, string> } {
+function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description: string, splitStyle: boolean | undefined, modelId: string | undefined, hideNames: boolean, strict = false, before = 0, changed: readonly string[] = [], use: PictureUse = {}): { legend: string; named: Map<string, string> } {
   slots = orderReferenceSlots(slots);
   const handles = new Map<string, string>();
   const things = new Map<string, string>();
   const thing = (slot: ImageSlot, label: string) => { const name = slot.role === "object" ? slot.character?.trim().toLowerCase() : ""; if (name && !things.has(name)) things.set(name, label); };
   const who = (key: string) => hideNames ? "this character" : characters.get(key);
   const looksOther = (key: string) => { const name = slots.find((slot) => slot.role === "identity" && (slot.characterSource ?? slot.url) === key)?.character?.trim().toLowerCase(); return Boolean(name) && changed.some((row) => row.trim().toLowerCase() === name); };
-  const identityUse = (key: string) => strict ? (looksOther(key) ? STILL_CHANGED_USE : STILL_IDENTITY_USE)(who(key) ?? "this character") : `identity of ${who(key)}, keep face and features`;
+  const identityUse = (key: string) => strict ? (looksOther(key) ? STILL_CHANGED_USE : STILL_IDENTITY_USE)(who(key) ?? "this character", use) : `identity of ${who(key)}, keep ${use.faceless ? "hair, build, clothes" : "face"} and features`;
   const otherUse = (role: string) => strict && role === "object" ? STILL_OBJECT_USE : `${role} only`;
   const finish = (legend: string) => {
     const named = new Map<string, string>();

@@ -136,7 +136,7 @@ export function faceProblems(shots: ReadonlyArray<Pick<PlannedShot, "angles" | "
     const go: typeof seen = [];
     for (const row of [...seen].sort((a, b) => b.sec - a.sec)) { if (over <= 1e-6) break; go.push(row); over -= row.sec; }
     const where = [...new Set(go.map((row) => row.shot))].sort((a, b) => a - b).map((shot) => `shot ${shot}, ${angleList(go.filter((row) => row.shot === shot).map((row) => row.angle).sort((a, b) => a - b))}`);
-    out.push({ shot: 0, problem: `After the first angles somebody's face is seen for ${percent(shown / total)} of the time, and a film of this kind holds together at ${percent(most)} or less. Film some of these without one, ${WITHOUT}: ${where.join("; ")}.` });
+    out.push({ shot: 0, problem: `${shots.some((shot) => (shot.angles?.length ?? 0) > 1) ? "After the first angles somebody's" : "Somebody's"} face is seen for ${percent(shown / total)} of the time, and a film of this kind holds together at ${percent(most)} or less. Film some of these without one, ${WITHOUT}: ${where.join("; ")}.` });
   }
   return out;
 }

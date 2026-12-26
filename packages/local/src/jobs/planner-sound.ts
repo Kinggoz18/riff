@@ -33,6 +33,8 @@ import {
   voicedSeconds,
   type Clock,
   type VoiceChoice,
+  anglesAsWritten,
+  facesIn,
   samePerson,
   effectiveTalking,
   voiceKey,
@@ -159,10 +161,15 @@ function voiceStarts(shot: Shot | undefined, here: readonly VoiceLine[], voiceMs
   return voiceMs.map((ms) => { const from = at; at += ms + LINE_GAP_MS; return from; });
 }
 
-/** A shot whose single line is said by someone on screen. Only these are lip synced. */
-export function talksToCamera(lines: readonly VoiceLine[], shotId: string): VoiceLine | null {
-  const here = lines.filter((row) => row.shotId === shotId);
-  return here.length === 1 && !NARRATOR.test(here[0]!.who) ? here[0]! : null;
+/**
+ * A shot whose single line is said by someone on screen. Only these are lip synced. One whose plan shows nobody's face in it, or not
+ * the face of whoever speaks, has no lips to match: matching them was paid for and changed nothing.
+ */
+export function talksToCamera(lines: readonly VoiceLine[], shot: Pick<Shot, "id" | "prompt" | "spec">): VoiceLine | null {
+  const here = lines.filter((row) => row.shotId === shot.id), line = here[0];
+  if (here.length !== 1 || !line || NARRATOR.test(line.who)) return null;
+  const faces = shot.spec?.angles?.length ? facesIn(anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label))) : null;
+  return faces && !faces.some((name) => samePerson(name, line.who)) ? null : line;
 }
 
 async function plannerEdits(queue: JobQueue, ownerId: string, projectId: string): Promise<Job<EditPayload>[]> {
@@ -469,7 +476,7 @@ export async function lipSyncStatus(opts: { ownerId: string; project: Project; s
   const missing: LipSyncTarget[] = [];
   let talking = 0, synced = 0;
   for (const shot of opts.shots) {
-    const line = talksToCamera(lines, shot.id);
+    const line = talksToCamera(lines, shot);
     if (!line) continue;
     talking++;
     const clip = hd.get(shot.id) ?? drafts.get(shot.id)?.assetId;
@@ -820,7 +827,7 @@ export async function plannerMix(opts: { ownerId: string; project: Project; clip
   const voiceMode = sound.talking === "voice";
   const unvoiced = voiceMode ? lines.filter((line) => !voiced(line)).length : lines.filter((line) => !ownSound(line.shotId)).length;
   // One performance, one source: a voice laid over a mouth that was neither made with it nor synced to it.
-  const unsynced = voiceMode ? shots.filter((shot) => inCut.has(shot.id) && talksToCamera(lines, shot.id) && voiced(talksToCamera(lines, shot.id)!) && !opts.synced?.has(shot.id) && !opts.placed?.has(shot.id)).length : 0;
+  const unsynced = voiceMode ? shots.filter((shot) => inCut.has(shot.id) && talksToCamera(lines, shot) && voiced(talksToCamera(lines, shot)!) && !opts.synced?.has(shot.id) && !opts.placed?.has(shot.id)).length : 0;
   const captions = sound.captions ?? profile?.captions ?? false;
   // A clip that speaks for itself is measured at the join: for its captions when they are on, and always for when the
   // first word of the cut is heard.

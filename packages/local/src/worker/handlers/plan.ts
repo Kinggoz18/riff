@@ -538,7 +538,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // The kind of film this is: what the person chose, else what the words plainly are (a creator's ad, a demo, a match, a
     // chase, a fight). A parody is comedy played straight, whatever happens in it, so an idea that asks for one is read as that first.
     const parody = read.kind === "brief" && !payload.baseShots?.length ? briefGenre(payload.short) : null;
-    const { format, genre } = filmKind({ format: payload.format, genre: payload.genre ?? parody, logline: payload.short });
+    const { format, genre, toUs } = filmKind({ format: payload.format, genre: payload.genre ?? parody, logline: payload.short });
     const blocks = read.kind === "text" ? read.blocks : null;
 
     const startedAt = job.startedAt ? Date.parse(job.startedAt) : deps.clock.now();
@@ -580,6 +580,9 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // A story's props are looked at once, all together, and each is told as the thing it is.
       const props = (project.world.memory?.cast ?? []).filter((item) => item.kind === "product" && item.references.length > 0 && !item.missing).slice(0, CAST_LOOK_MAX);
       const unknown = props.filter((item) => !item.description.trim()), looks = new Map<string, Partial<CastItem>>();
+      // A thing is in the shots that show it. Kept in every one, a cup from the kitchen was in the sword fight as well.
+      const everywhere = props.filter((item) => item.pin === "always");
+      if (everywhere.length) await keepSeen(new Map(everywhere.map((item) => [item.id, { pin: "named" as const }])));
       if (unknown.length) try {
         await mkdir(tmp, { recursive: true });
         const pngs: string[] = [], looked: typeof unknown = [];
@@ -684,7 +687,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // How this kind is shot in this style on this model: in single views where the writer has made every shot of it.
     const clipModel = (limits ?? variantLimits)?.modelId ?? project.world.models?.clips?.id ?? parseRolePick(deps.settings.getModelRoles().videoPreview ?? "")?.id;
     const ownVoices = effectiveTalking(project.world.sound ?? DEFAULT_SOUND, modelSpeech(null, clipModel)) === "voice";
-    const kind = craftFor({ format, genre, stylePackId, modelId: clipModel, longestSec: longestShot(limits ?? variantLimits), ownVoices }), craft: Craft | null = kind && scenes?.every((scene) => scene.view) ? inViews(kind) : kind;
+    const kind = craftFor({ format, genre, toUs, stylePackId, modelId: clipModel, longestSec: longestShot(limits ?? variantLimits), ownVoices }), craft: Craft | null = kind && scenes?.every((scene) => scene.view) ? inViews(kind) : kind;
     // What the planner is told: the model's lengths, and how long the whole short runs when a track sets it. An alternative keeps
     // its plan's lengths and is told none, but how many angles one of its clips may hold is its model's all the same.
     const planLimits = limits || trackSec || film ? { ...(limits ?? { min: null, max: null }), ...(trackSec ? { targetSec: trackSec } : {}), ...(film ? { film } : {}) } : craft && clipModel ? { min: null, max: null, modelId: clipModel } : null;
@@ -972,7 +975,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       await beat({ checkpoint: { ...after, passes: { ...((after.passes as Record<string, string> | undefined) ?? {}), [name]: answer.text } } });
       return answer;
     }
-    const style = { format, genre, tone: briefTone(payload.short), stylePackId, ...(payload.storyHelp ? { tell: true } : {}), ...(ownVoices ? { ownVoices } : {}) };
+    const style = { format, genre, ...(toUs ? { toUs } : {}), tone: briefTone(payload.short), stylePackId, ...(payload.storyHelp ? { tell: true } : {}), ...(ownVoices ? { ownVoices } : {}) };
     let storyWorld: import("@riff/core").TreatmentWorld | null = null;
     if (useSteps && isIdea) {
       // The steps before the shots know the film they are for: its kind, its style, its length and what it already has.

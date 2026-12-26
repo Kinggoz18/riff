@@ -26,24 +26,29 @@ const NOUN = new RegExp(String.raw`(?<![\p{L}\p{N}'’-])(?:(${PLURALS[0]})|(${P
 
 const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100, thousand: 1000 };
 /** Words for more than anybody counted. */
-const MANY = /^(?:several|some|many|more|few|dozens?|hundreds|thousands|countless|endless|other|extra|armed|line|row|ring|circle|pair|gang|crowd|swarm|army|horde|mob|group)$/i;
+const MANY = /^(?:several|some|many|more|few|dozens?|hundreds|thousands|countless|endless|extra|armed|line|row|ring|circle|pair|gang|crowd|swarm|army|horde|mob|group)$/i;
 const LEADS = /^(?:the|both|these|those|his|her|their|its|my|your|our|no|an?|another|one|second|third|every|each|all)$/i;
 /** Where the words for one thing end and another begins, read backwards from a noun. */
 const BREAKS = /^(?:to|at|in|on|with|and|or|but|by|for|from|into|onto|over|under|past|behind|beside|between|before|after|as|while|when|where|who|that|then|until|than|like|is|are|was|were|be)$/i;
 
+/** Said to be nowhere in it: "no other figure is visible", "the other warriors out of frame". */
+const NONE = /(?:^|[^\p{L}])(?:no|without|nor)\s+(?:(?:any|a|single|other|more|further)\s+){0,2}(?:[\p{L}-]+\s+){0,2}$/iu;
+const AWAY = /^\s+(?:(?:are|is|stay|stays|remain|remains|kept|still)\s+)?(?:out of (?:the )?(?:frame|shot|view|sight|picture)|off[- ]?(?:screen|camera|frame)|unseen|not (?:seen|visible|shown|in (?:the )?(?:frame|shot|picture)))\b/i;
+
 /** What stands before a noun: how many, whose, which. */
-function leadOf(before: string): { lead: string; count: number | null } {
+function leadOf(before: string): { lead: string; count: number | null; rest: boolean } {
   const tokens = (/[^,.;:!?()"“”\n]*$/.exec(before)?.[0] ?? "").trim().split(/\s+/).filter(Boolean).slice(-4).reverse();
-  let count: number | null = null;
+  let count: number | null = null, rest = false;
   for (const token of tokens) {
     const low = token.toLowerCase();
+    if (low === "other") rest = true;
     if (low === "of") continue;
     if (BREAKS.test(low)) break;
     const n = NUMBER[low] ?? (/^\d+$/.test(low) ? Number(low) : MANY.test(low) ? Infinity : null);
     if (n !== null) count = Math.max(count ?? 0, n);
-    if (LEADS.test(low)) return { lead: low, count };
+    if (LEADS.test(low)) return { lead: low, count, rest };
   }
-  return { lead: "", count };
+  return { lead: "", count, rest };
 }
 
 const BODY = String.raw`hands?|faces?|eyes?|arms?|legs?|foot|feet|heads?|shoulders?|backs?|voices?|fingers?|fists?|mouths?`;
@@ -104,10 +109,12 @@ export function bringsOthers(words: string, cast: readonly Known[] = [], size = 
   if (TOLD_AS_ONE.test(words)) return true;
   for (const found of words.matchAll(NOUN)) {
     const word = found[0], at = found.index, before = words.slice(Math.max(0, at - 80), at), after = words.slice(at + word.length, at + word.length + 60);
-    if (isThing(word, before, after) || saidOfThem(before, after)) continue;
-    const { lead, count } = leadOf(before);
+    if (isThing(word, before, after) || saidOfThem(before, after) || NONE.test(before) || AWAY.test(after)) continue;
+    const { lead, count, rest } = leadOf(before);
+    // "The other two", of three who are in it, are the rest of them.
+    if (rest && lead === "the" && size > (count ?? 1) && !/^(?:crowds?|people|everyone|passengers|guests|customers|audience)$/i.test(word) && mayBeThem(word, cast)) continue;
     if (found[3]) {
-      if (!/^(?:an?|another|one|second|third)$/.test(lead) && count === null) continue;
+      if (!/^(?:an?|another|one|second|third)$/.test(lead) && count === null && !(rest && lead === "the")) continue;
       // "An old man sits on a bench" is the Old Man himself. Another one is somebody else.
       if (/^(?:an?|one)$/.test(lead) && cast.some((row) => row.name.trim().split(/\s+/).at(-1)?.toLowerCase() === word.toLowerCase())) continue;
       return true;
@@ -117,7 +124,7 @@ export function bringsOthers(words: string, cast: readonly Known[] = [], size = 
       continue;
     }
     if (count !== null) { if (count > size) return true; if (lead !== "the" && !mayBeThem(word, cast)) return true; continue; }
-    if (/^(?:both|these|those|no)$/.test(lead)) continue;
+    if (/^(?:both|these|those)$/.test(lead)) continue;
     if (lead !== "the" || size < 2 || !mayBeThem(word, cast)) return true;
   }
   return false;

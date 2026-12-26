@@ -49,6 +49,8 @@ export type PlanTemplate = {
   anyKind?: true;
   /** It is shot as a fight where it is one: a music video, an explainer or a film of photos may be. An ad, a vlog and a demo stay what they are. */
   mayFight?: true;
+  /** Whoever is in it is somebody's own, from their photos or their clips: the film is of their faces, whatever happens in it. */
+  ownPeople?: true;
   talking: FormatTalking;
   sound: FormatMusic;
   /** Planner instructions for this format, sent with the brief. Written for live action. */
@@ -137,7 +139,7 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
   },
   // Started from what the person brings: offered only once something is brought, so a start from words lists the six above.
   {
-    id: "photo-to-life", label: "Bring a photo to life", aspect: "16:9", shots: 3, seconds: [8, 20], needs: [], moves: false, story: false, craft: PHOTO_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "photo-to-life", label: "Bring a photo to life", aspect: "16:9", shots: 3, seconds: [8, 20], needs: [], moves: false, story: false, craft: PHOTO_CRAFT, mayFight: true, ownPeople: true, talking: "none", sound: "bed", captions: false, endCard: false,
     // The photo itself moves: the first shot starts from it as it is. Photo story keeps its photos as cast instead: the planner
     // writes each shot without seeing them, so a photo set as some later shot's first frame could fight that shot's words.
     media: { suits: { picture: 1 }, pictures: "start", clips: null },
@@ -146,20 +148,20 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = [
     rules: "Format: Photo to life. The film starts from the attached photo itself: the first shot opens on it exactly as it is and lets what is in it begin to move. Every later shot keeps its people, things, place and light exactly as pictured, never redesigned, and moves a little more, with gentle and believable motion. Nobody speaks. End on a held moment.",
   },
   {
-    id: "photo-story", label: "Turn photos into a film", aspect: "16:9", shots: 6, seconds: [20, 45], needs: [], moves: true, story: true, craft: PHOTO_STORY_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "photo-story", label: "Turn photos into a film", aspect: "16:9", shots: 6, seconds: [20, 45], needs: [], moves: true, story: true, craft: PHOTO_STORY_CRAFT, mayFight: true, ownPeople: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { pictures: 1 }, pictures: "cast", clips: null },
     idea: "A short film made from my photos: the people, things and places in them become one small story, told with gentle movement and a calm pace.",
     otherOpening: "Open close on one detail of a photo, before the place it belongs to is seen.",
     rules: "Format: Photo story. The attached photos are the film's people, things and places: keep each exactly as pictured, never redesign it. Tell one small story through them, one moment per shot, and show every photo's place or subject at least once. Gentle movement and a calm pace. Nobody speaks.",
   },
   {
-    id: "clip-cut", label: "Cut my clips into a film", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, craft: BETWEEN_CLIPS_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "clip-cut", label: "Cut my clips into a film", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, craft: BETWEEN_CLIPS_CRAFT, mayFight: true, ownPeople: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { clip: 1, clips: 1 }, pictures: "hold", clips: "cut-in" },
     idea: "My clips cut into one film, in the order I added them, ready to trim, add text and music, and export.",
     rules: "Format: Cut my clips. The person's own clips are the film's shots, in the order they were added. Plan a new shot only where the brief asks for one, and match it to the clips around it: the same place, light and people.",
   },
   {
-    id: "clips-and-photos", label: "Mix my clips and photos", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, craft: BETWEEN_CLIPS_CRAFT, mayFight: true, talking: "none", sound: "bed", captions: false, endCard: false,
+    id: "clips-and-photos", label: "Mix my clips and photos", aspect: "16:9", shots: 6, seconds: [15, 60], needs: [], moves: true, story: true, craft: BETWEEN_CLIPS_CRAFT, mayFight: true, ownPeople: true, talking: "none", sound: "bed", captions: false, endCard: false,
     media: { suits: { "clips-and-pictures": 1 }, pictures: "hold", clips: "cut-in" },
     idea: "My clips and photos in one film, in the order I added them: each photo holds for a moment between the clips.",
     rules: "Format: Clips and photos. The person's own clips and photos are the film, in the order they were added, and each photo holds on screen for a moment. Plan a new shot only where the brief asks for one, and match it to the clips and photos around it: the same place, light and people.",

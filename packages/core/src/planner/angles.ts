@@ -2,9 +2,10 @@ import { scriptedLine } from "../harness/dialogue.js";
 import { EACH_AT_ITS_SECOND, onWholeSeconds, SHOT_CLOCK } from "../harness/shot-list.js";
 import { spokenWords } from "../harness/spoken.js";
 import type { ShotAngle, ShotType } from "../harness/spec.js";
-import { holdsName } from "./everyday-names.js";
+import { holdsName, isEverydayWord } from "./everyday-names.js";
 import { facesIn, facesOfBoth, NO_FACE } from "./faces.js";
 import { CLIP_VOICE_PACE } from "./line-time.js";
+import { bringsOthers } from "./others.js";
 import type { PlannedShot } from "./parse.js";
 
 /**
@@ -232,17 +233,20 @@ const SIZE_SAID: Record<ShotType, string> = { "extreme-wide": "Extreme wide shot
  */
 const SIZE_OF_BODIES: Record<ShotType, string> = { ...SIZE_SAID, "extreme-wide": "Wide shot", wide: "Full shot, whole bodies filling the height of the frame" };
 /** Words that somebody is in an angle, whatever they are called there. */
-const SOMEBODY = /\b(?:he|she|they|him|her|his|hers|their|them|man|men|woman|women|girls?|boys?|child(?:ren)?|people|crowd|everybody|somebody|figures?|faces?|hands?)\b/i;
+const SOMEBODY = /\b(?:he|she|they|him|her|his|hers|their|them|man|men|woman|women|girls?|boys?|child(?:ren)?|people|crowd|everybody|somebody|figures?|faces?|(?<!\b(?:minute|hour|second|clock) )hands?)\b/i;
 /** Words that whoever is in it is meant to look small there: the place is what it is of. */
 const SMALL_THERE = /\b(?:specks?|dwarfed|smaller and smaller|(?:small|tiny) (?:in|on|under|below|beside|between|against|among|figures?|shapes?|dots?)|far (?:off|away|below)|in the distance)\b/i;
 /** Words for a part of somebody, or for what they wear: whoever it belongs to is a turn of the head away. */
-const PART_OF_SOMEBODY = /\b(?:bod(?:y|ies)|heads?|backs?|shoulders?|chests?|ribs|arms?|elbows?|fists?|gloves?|palms?|fingers?|legs?|knees?|feet|foot|boots?|shoes?|heels?|sleeves?|coats?|capes?|cloaks?|robes?)\b/i;
+const PART_OF_SOMEBODY = /(?<=(?:\b(?:his|her|their|its|a|the|whose)|['’]s)\s(?:[\p{L}-]+\s)?)backs?\b(?!\s+(?:doors?|seats?|rooms?|walls?|rows?|streets?|yards?|windows?|to|up|and forth|again)\b)|\b(?:bod(?:y|ies)|heads?|shoulders?|chests?|ribs|arms?|elbows?|fists?|gloves?|palms?|fingers?|legs?|knees?|feet|foot|boots?|shoes?|heels?|sleeves?|coats?|capes?|cloaks?|robes?)\b/iu;
 /** Whether an angle is of somebody: one of those in the shot, or anybody its own words speak of. */
 export function hasSomebody(angle: Pick<ShotAngle, "action" | "camera">, names: readonly string[]): boolean {
   const told = `${angle.action} ${angle.camera ?? ""}`;
   // As the cast has it, or in the capitals of a script: "a dancing shadow" is not Shadow.
   return SOMEBODY.test(told) || names.map((name) => name.trim().replace(/^(?:the|an?)\s+/i, "")).some((name) => name !== "" && (holdsName(told, name) || holdsName(told, name.toUpperCase())));
 }
+/** Whether there is anybody in an angle whose face its words may hide: those, a part of one, one of the cast as a sentence has them ("the conductor"), or others. */
+const showsAnybody = (angle: Pick<ShotAngle, "action" | "camera">, cast: readonly string[]): boolean =>
+  hasSomebody(angle, cast) || PART_OF_SOMEBODY.test(angle.action) || cast.some((name) => !isEverydayWord(name) && inWords(angle.action, name)) || bringsOthers(angle.action, cast.map((name) => ({ name })));
 const plain = (text: string) => text.trim().replace(/[.;,\s]+$/, "");
 const clock = (n: number) => String(tenth(n));
 
@@ -270,7 +274,7 @@ export function angleWords(angles: readonly ShotAngle[], dialogue: readonly Line
     const from = at; at = tenth(at + angle.sec);
     // The clip begins on its first picture. Where that is wide enough for everyone, a run that opens on an eye gets there from it.
     const near = wide && i === 0 && angles.length > 1 && angle.size && ["medium-close", "close", "extreme-close"].includes(angle.size);
-    const view = [near ? `From the first frame into ${angle.size === "extreme-close" ? "an" : "a"} ${(ofThem(angle) ? SIZE_OF_BODIES : SIZE_SAID)[angle.size!].toLowerCase()}` : angle.size ? (ofThem(angle) ? SIZE_OF_BODIES : SIZE_SAID)[angle.size] : "", angle.camera ? plain(angle.camera) : "", angle.faces && !angle.faces.length && (hasSomebody(angle, cast) || PART_OF_SOMEBODY.test(angle.action)) ? NO_FACE : ""].filter(Boolean).join(", ");
+    const view = [near ? `From the first frame into ${angle.size === "extreme-close" ? "an" : "a"} ${(ofThem(angle) ? SIZE_OF_BODIES : SIZE_SAID)[angle.size!].toLowerCase()}` : angle.size ? (ofThem(angle) ? SIZE_OF_BODIES : SIZE_SAID)[angle.size] : "", angle.camera ? plain(angle.camera) : "", angle.faces && !angle.faces.length && showsAnybody(angle, cast) ? NO_FACE : ""].filter(Boolean).join(", ");
     const lines = (angle.says ?? []).flatMap((line) => { const row = dialogue.find((said) => said.line === line); return row ? [asSaid(words, row)] : []; });
     const told = `${view ? `${view[0]!.toUpperCase()}${view.slice(1)}: ` : ""}${plain(angle.action)}.`;
     return [angles.length > 1 ? `[${clock(from)}-${clock(at)}s]` : "", told, ...lines, lines.length ? runsOn(angles, i, pace) : ""].filter(Boolean).join(" ");
@@ -300,7 +304,7 @@ const inWords = (text: string, name: string) => { const bare = name.trim().repla
 function facesNow(plan: ShotAngle, text: string, cast: readonly string[]): string[] | undefined {
   if (HIDES_FACES.test(text)) return [];
   if (!plan.faces) return undefined;
-  const told = plan.faces.length || !(hasSomebody(plan, cast) || PART_OF_SOMEBODY.test(plan.action)) ? null : cast.filter((name) => inWords(text, name));
+  const told = plan.faces.length || !showsAnybody(plan, cast) ? null : cast.filter((name) => inWords(text, name));
   if (told) return told.length ? told : undefined;
   const left = plan.faces.filter((name) => inWords(text, name) || !inWords(`${plan.action} ${plan.camera ?? ""}`, name));
   return left.length || !plan.faces.length ? left : undefined;

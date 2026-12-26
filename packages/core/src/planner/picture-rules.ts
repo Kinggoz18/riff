@@ -62,6 +62,9 @@ export function backOnlyLine(look: string): string {
   return `${BACK_PERSON[0]!.toUpperCase()}${BACK_PERSON.slice(1)} is seen only from behind: the back of the head and one shoulder at the edge of the frame, out of focus, face hidden, and nowhere else in the picture.${line ? ` From behind they match: ${line}.` : ""}`;
 }
 
+/** Words that there is nobody in it, whoever the shot lists. "Nobody else" is said of those who are. */
+const NOBODY_SEEN = /\b(?:no people|nobody|no one|no figures?|no person)\b(?!\s+else)(?!['’])/i;
+
 /**
  * How many people the picture holds, when the words let it be counted: the listed cast in frame plus anyone seen from behind.
  * Null when the words bring in people the cast does not list (a crowd, a waiter), or when nobody is listed. `cast` is those people,
@@ -71,7 +74,7 @@ export function headCount(words: string, full: number, backs: number, cast: read
   // Riff's own cast line ("People in frame are limited to ... (at most three people)") is not the shot bringing in a crowd:
   // read as one, it left every picture with attached cast uncounted, so the count was never said and never checked.
   const own = words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n");
-  if (bringsOthers(own, cast, full + backs)) return null;
+  if (NOBODY_SEEN.test(own) || bringsOthers(own, cast, full + backs)) return null;
   const total = full + backs;
   return total > 0 ? total : null;
 }
@@ -171,7 +174,7 @@ export function pictureRuleLines(facts: PictureFacts): string[] {
   if (facts.faces) lines.push(facts.faces.line);
   for (const look of facts.backs) lines.push(backOnlyLine(look));
   if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(facts.uncounted ? null : headCount(facts.words, facts.full, facts.backs.length, facts.cast), facts.backs.length));
-  if (facts.full >= 2) lines.push(PEOPLE_APART_LINE);
+  if (facts.full >= 2 && !facts.uncounted) lines.push(PEOPLE_APART_LINE);
   if (facts.object) lines.push(OBJECT_APART_LINE);
   lines.push(OBJECT_STRUCTURE_LINE);
   if (facts.identity && !changed.length) lines.push(facts.faces?.none ? LOOK_LOCK_FACELESS_LINE : LOOK_LOCK_LINE);

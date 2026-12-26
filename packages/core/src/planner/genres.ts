@@ -108,6 +108,10 @@ export interface GenreCraft {
    * talks to whoever is watching, somebody's own photo), or hardly anybody is in it, and nothing is asked.
    */
   faces?: { most: number; each?: number };
+  /** Rules that speak of a shot's angles, as they are told where a clip is one view and a shot has only one. */
+  inOneView?: ReadonlyArray<{ instead: string; rule: string }>;
+  /** The kind this is another reading of, by its id: a fight among somebody's own people is still a fight. */
+  of?: string;
   /** In footage its faces are played in one clear move at a time, as they are in any story: tears and trembling come out wrong. */
   plainFaces?: true;
   /** Its lines are the planner's best guess and may be written again when the plan is read over, as a story's are. */
@@ -232,8 +236,8 @@ export function genreCraft(id: string | null | undefined): GenreCraft | null {
  * The planner line for a chosen genre, or a line on each to pick from when none is chosen. `craft` is how the film is shot, where
  * its kind has a way of its own: a funny phone ad is still held in a hand, whatever camera a comedy likes.
  */
-export function genreLine(id: string | null | undefined, craft: Pick<GenreCraft, "id" | "line"> | null = null): string {
+export function genreLine(id: string | null | undefined, craft: Pick<GenreCraft, "id" | "line" | "of"> | null = null): string {
   const chosen = genreOf(id);
-  if (chosen) return `Genre: ${!craft ? chosen.rules : craft.id === chosen.craft?.id ? craft.line ?? chosen.rules : `${chosen.rules} ${SHOT_ITS_WAY}`}`;
+  if (chosen) return `Genre: ${!craft ? chosen.rules : (craft.of ?? craft.id) === chosen.craft?.id ? craft.line ?? chosen.rules : `${chosen.rules} ${SHOT_ITS_WAY}`}`;
   return `Decide which one kind of story this is and film it that way throughout. ${GENRES.map((row) => `${row.label}: ${row.gist}.`).join(" ")}${craft ? ` ${SHOT_ITS_WAY}` : ""}`;
 }

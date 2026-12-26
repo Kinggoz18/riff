@@ -323,7 +323,7 @@ function runExample(ask: StoryboardAsk, craft: Craft): string {
   const lines = dialogue.filter((row) => shown.some((angle) => angle.says === row.line));
   const shot = { ...from, durationSec, openState, openPeople, angles: shown, cast, ...(lines.length ? { dialogue: lines } : {}), sound, cut: "hard", purpose };
   // What there is to notice is in the angles together: one of them alone does not show it.
-  return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it.${shown.length > 1 ? ` ${note}` : ""}\n"shots":${JSON.stringify([shot])}`;
+  return `AN EXAMPLE OF THE SHAPE, from another film. Take nothing else from it.${shown.length > 1 ? ` ${note}` : craft.faces && first.faces?.length ? " It is one of the few shots that show a face: most of them do not." : ""}\n"shots":${JSON.stringify([shot])}`;
 }
 
 /** Everything the planner is told before the film's own words. */

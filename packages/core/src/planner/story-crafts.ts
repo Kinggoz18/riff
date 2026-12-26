@@ -45,12 +45,15 @@ const TALK_APART = "The voices of this film are made apart, and only one person'
 /** How a scene uses faces, by how much of it goes without one. */
 const facesRarely = (without: string) => `Let a face be rare, and it counts. The video model holds one that is near, alone and nearly still; one that is small, turning or beside another comes out as a stranger's. So after the first angle ${without} of a scene is told without one: a hand and what it holds, a back on its way to the door, two shapes against a lit window, the thing they are both looking at, the place once they have gone. Who it is is told by what they wear and carry, one plain mark each (a yellow umbrella, a torn sleeve), and one of them is in every angle they are in. Then the face, near, as something changes in it.`;
 
+/** The same where every clip is one view: of the film's shots, and not of the angles in one of them. */
+const facesRarelyInShots = (without: string) => facesRarely(without).replace(`So after the first angle ${without} of a scene is told without one`, `So ${without} of the film's shots are told without one`).replace("one of them is in every angle they are in", "one of them is in every shot they are in");
+
 /** A scene of a story, whatever kind it is, with what its kind says for itself. */
 function scene(kind: Scene): GenreCraft {
   const { faces } = kind;
   return {
     id: kind.id, ...(kind.line ? { line: kind.line } : {}), sharesTime: true, angleSec: kind.angleSec, angleLeastSec: 0.8, linePace: SAID_PACE, runSec: 15, runsOn: true, carriesOn: "a door still opening, a hand still reaching, somebody in the middle of a step", leastTravel: SCENE_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: false, fast: null,
-    wideOfPeople: true, plainFaces: true, linesReviewed: true, ...(faces ? { faces: { most: faces.most } } : {}),
+    wideOfPeople: true, plainFaces: true, linesReviewed: true, ...(faces ? { faces: { most: faces.most }, inOneView: [{ instead: facesRarely(faces.without), rule: facesRarelyInShots(faces.without) }] } : {}),
     ownVoices: { instead: TALK, rule: TALK_APART, splitIf: "one where somebody else speaks" },
     noun: ["scene", "scenes"],
     shot: {
@@ -116,6 +119,18 @@ function scene(kind: Scene): GenreCraft {
   };
 }
 
+const TO_US = new Map<GenreCraft, GenreCraft>();
+/** A kind of story, and beside it the same for a film in which somebody talks straight to us: that one is of their face, and it looks at us. */
+function story(kind: Scene): GenreCraft {
+  const craft = scene(kind), { faces: _faces, ...shown } = kind, open = scene(shown);
+  TO_US.set(craft, { ...open, id: `${kind.id}-to-us`, of: kind.id, firstFrame: { ...open.firstFrame, picture: open.firstFrame.picture.replace("and nobody looking into the lens", "and whoever talks to us looking into the lens") } });
+  return craft;
+}
+/** How a kind is shot where somebody in it talks to whoever is watching (`talksToUs`). A kind that is made of that already is as it is. */
+export const toUs = (craft: GenreCraft): GenreCraft => TO_US.get(craft) ?? craft;
+/** Every one of them, for whoever looks a shot's own record up. */
+export const toUsCrafts = (): GenreCraft[] => [...TO_US.values()];
+
 const LINE = { cobbler: ["It squeaks, that's all. It only squeaks.", "Squeaks, does it."], chair: ["He'd say we're doing it wrong.", "We are doing it wrong."], goose: "Will you be wanting breakfast?", sheet: ["You've done this before.", "Never with anybody."], nets: "My mother did three metres an hour. I do five." } as const;
 
 const FILM: Scene = {
@@ -142,13 +157,13 @@ const FILM: Scene = {
   still: "for a scene of a film",
 };
 /** Any scene of any film: what a story nobody gave a kind, and a film nobody gave a format, is shot as. */
-export const FILM_CRAFT: GenreCraft = scene(FILM);
+export const FILM_CRAFT: GenreCraft = story(FILM);
 const { faces: _faces, ...ownFilm } = FILM;
 /** The same for a film of somebody's own people, whose faces are what it is of. */
 export const OWN_FILM_CRAFT: GenreCraft = scene(ownFilm);
 
 /** People and what they do not say. */
-export const DRAMA_CRAFT: GenreCraft = scene({
+export const DRAMA_CRAFT: GenreCraft = story({
   id: "drama", angleSec: 3, faces: { without: "about half", most: 0.6 },
   line: "Drama: medium and wide views of people doing things, and one close one kept for the turning point; soft light from a real source; what somebody feels is shown by what they do with their hands, with a thing or with the space between them, never by a named emotion or tears.",
   camera: "The camera is quiet and never asleep: it comes a step nearer as something gets harder to say, stays on a hand that has stopped, goes with somebody who leaves. It may stand still, and then what happens in the frame is small and exact.",
@@ -176,7 +191,7 @@ export const DRAMA_CRAFT: GenreCraft = scene({
 });
 
 /** The gag seen whole, and then the face that saw it. */
-export const COMEDY_CRAFT: GenreCraft = scene({
+export const COMEDY_CRAFT: GenreCraft = story({
   id: "comedy", angleSec: 2.4, faces: { without: "a third", most: 0.8 },
   line: "Comedy: also a parody, a spoof or a send-up of a soap opera, a drama or an advert, played completely straight and never sincere; bright, even light and frames wide enough for the whole gag; big, clear, physical actions with things; a beat held on whoever saw it; the biggest joke last.",
   camera: "The camera keeps a straight face: it stands still, wide enough for all of the gag, and moves once, quickly, for an entrance or for what is behind the door. It never winks.",
@@ -204,7 +219,7 @@ export const COMEDY_CRAFT: GenreCraft = scene({
 });
 
 /** A wait, and then something that is over before anybody is sure of it. */
-export const THRILLER_CRAFT: GenreCraft = scene({
+export const THRILLER_CRAFT: GenreCraft = story({
   id: "thriller", angleSec: 3.2, faces: { without: "more than half", most: 0.5 },
   line: "Thriller or horror: slow push-ins and long holds; one hard light and deep shadow; empty space where something could appear; the threat half hidden, and shown late.",
   camera: "The camera creeps. It is always moving, and so slowly that nobody could say when it began: in towards a door, round a back, along a row. It stops dead just before something happens.",
@@ -237,7 +252,7 @@ export const THRILLER_CRAFT: GenreCraft = scene({
 });
 
 /** How near two people are. */
-export const ROMANCE_CRAFT: GenreCraft = scene({
+export const ROMANCE_CRAFT: GenreCraft = story({
   id: "romance", angleSec: 2.8, faces: { without: "about half", most: 0.7 },
   line: "Romance: the two of them in one frame, with little in focus but them, and one close view kept for the look that matters; warm, soft light such as golden hour or lamps; what they feel is carried by what they do together (sharing an umbrella, passing a cup).",
   camera: "The camera drifts with the two of them, round them and a little nearer each time, the way somebody would who does not want to be noticed.",
@@ -265,7 +280,7 @@ export const ROMANCE_CRAFT: GenreCraft = scene({
 });
 
 /** Real work, found by somebody who is there. */
-export const DOCUMENTARY_CRAFT: GenreCraft = scene({
+export const DOCUMENTARY_CRAFT: GenreCraft = story({
   id: "documentary", angleSec: 2.8, faces: { without: "about half", most: 0.6 },
   camera: "The camera is held by somebody who is there, at eye level: it finds a thing a moment late, leans in, shifts round a shoulder to see, and lets people walk out of the frame.",
   styledCamera: "The picture is what somebody who was there would have seen: at eye level, near, and sometimes a moment late.",
@@ -296,7 +311,7 @@ export const DOCUMENTARY_CRAFT: GenreCraft = scene({
 });
 
 /** Somebody small in a world that is at work. */
-export const WORLD_CRAFT: GenreCraft = scene({
+export const WORLD_CRAFT: GenreCraft = story({
   id: "sci-fi", angleSec: 2.8, faces: { without: "more than half", most: 0.5 },
   line: "Sci-fi or fantasy: a wide view that shows how big the world is, and then nearer; the world's design, its colours and its light the same in every view; smooth, gliding moves.",
   camera: "The camera travels through the world: it glides in past something huge to somebody small, rises past them, comes round to show what they are standing in.",

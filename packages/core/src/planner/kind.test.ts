@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filmKind, readFormat, readsAsAd, readsAsChase, readsAsSport } from "./kind.js";
+import { filmKind, readFormat, readsAsAd, readsAsChase, readsAsSport, talksToUs } from "./kind.js";
 import { inAdSections } from "./script.js";
 
 const MATCH = `EXT. TRAINING GROUND - DAWN
@@ -153,5 +153,17 @@ describe("the kind of film every step works by", () => {
     expect(filmKind({ logline: "Two amateur boxers in the final round of a bout in a packed hall." }).genre).toBe("sport");
     expect(filmKind({ logline: "Two men brawl in a car park over a scratched door and one is thrown through a windscreen. An epic fight scene." }).genre).toBe("action");
     expect(filmKind({ logline: "A marathon runner sprints out of a collapsing building." }).genre).toBe("chase");
+  });
+});
+
+describe("somebody who talks to whoever is watching", () => {
+  it("is read from what the film calls itself, or from an idea that says so", () => {
+    for (const words of ["Me talking to the camera about how I quit sugar and what changed.", "A doctor explains to camera why sleep matters, sitting at her desk.", "A teacher talks straight to the viewer about the French Revolution.", "A message from our CEO about the merger. She speaks to the viewer.", "An interview with a chef about his mother's kitchen.", "A podcast clip: two hosts laugh about bad first dates.", "Talking head: a dentist answers five questions.", "A birthday video for my grandmother.", "A girl looks into the camera and confesses that she broke the vase.", "A portrait film of my father: his face, his hands, his laugh, close up."]) expect(filmKind({ logline: words }), words).toEqual({ format: null, genre: null, toUs: true });
+    for (const words of ["At a job interview, Mia spills coffee on the boss.", "A dog runs to the camera on a beach.", "A singer bows to the audience, and a shot rings out.", "The killer looks at us through the window of the train.", "A boy finds a camera in the snow and looks at it.", "A spy meets a news presenter in a bar."]) expect(talksToUs(words), words).toBe(false);
+  });
+  it("is not read from one look in a long script, nor asked of a fight", () => {
+    const script = "THE EMPEROR. Soft watercolour on paper.\n\nEXT. CITY STREET - DAY (5s)\nThe EMPEROR marches through a crowd. He looks straight into the camera.\nHERON (V.O.): The emperor knew he had no clothes.\n\nEXT. POND - NIGHT (6s)\nIvo laughs on his stool. The Heron stands right behind him. Ivo stops laughing. He does not turn round. The water is still.";
+    expect(filmKind({ logline: script })).not.toHaveProperty("toUs");
+    expect(filmKind({ genre: "action", logline: "Kai talks to the camera, then fights six men in a corridor." })).not.toHaveProperty("toUs");
   });
 });

@@ -7,7 +7,7 @@ import { prepareReferences, bindPreparedReferences, hideNamesIn, withoutReferenc
 import { mkdir, readFile } from "node:fs/promises";
 import { ensureLayoutAsset } from "../../blocking/stage.js";
 import { join } from "node:path";
-import {
+import { facesIn,
   assertInputFits,
   applyLook,
   videoReferenceRoom, withShotsAsTold, referencesWithEndFrame, sendsFramesAlone, picturesBeforeReferences, lookFromLastFrame, productFromFirstFrame,
@@ -270,7 +270,7 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
       const SPLIT = "\n\u241e\n";
       const addedLines = payload.compile?.droppable ?? payload.compile?.added ?? [];
       const droppable = addedLines.length ? (await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: payload.shotId, model, slots: need.identity, before, prompt: shown(addedLines.join(SPLIT)) })).split(SPLIT) : [];
-      const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true,
+      const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true, use: { faceless: facesIn(payload.compile?.check?.spec.angles)?.length === 0 },
         build: (slots, snapshot) => buildVideoInput(model.schema, { ...payload, referenceSnapshot: undefined, prompt: withoutReferenceLegend(hidden, savedSnapshot?.legend) }, { start: startUrl, last: lastUrl, guide: guideUrl, slots, legend: snapshot.legend, splitStyle: snapshot.splitStyle, promptCap: cap, droppable }),
       });
       const referenceSnapshot = bound.snapshot;

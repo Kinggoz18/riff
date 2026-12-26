@@ -333,13 +333,15 @@ export function compileShot(input: CompileInput): CompileResult {
   if (input.photoreal) candidates.push({ id: "photoreal", text: input.still ? PHOTOREAL_STILL_PHRASE : PHOTOREAL_PHRASE, reason: "Photoreal look is on" });
   const memory = input.memory;
   if (memory) {
-    const namedNow = [...new Set([...(input.named ?? []), ...(spec.subjects ?? []).flatMap(subject => { const item = memory.cast.find(item => item.id === subject.castId); return item ? [item.name] : []; }), ...namedCast(input.userText, memory)])];
+    // Whoever is only spoken of is not in the picture: "The hare got the pool" sent the hare's picture and his look with it.
+    const shownWords = (spec.sound?.dialogue ?? []).reduce((words, row) => (row.line.trim() ? words.split(row.line.trim()).join(" ") : words), input.userText.replace(/["“][^"”\n]*["”]/g, " "));
+    const namedNow = [...new Set([...(input.named ?? []), ...(spec.subjects ?? []).flatMap(subject => { const item = memory.cast.find(item => item.id === subject.castId); return item ? [item.name] : []; }), ...namedCast(shownWords, memory)])];
     const named = new Set(namedNow.map((n) => n.toLowerCase()));
     // Cast: named people first, then pinned ones. Past the model's picture limit the rest are listed as left out.
     const byName = (c: { name: string }) => named.has(c.name.toLowerCase());
     const tied = input.scope !== "own";
     // Who the take itself chose, by name in its words or in its cast list: the reason shown for a pinned person differs.
-    const chosen = new Set([...(spec.subjects ?? []).flatMap((subject) => { const item = memory.cast.find((row) => row.id === subject.castId); return item ? [item.name.toLowerCase()] : []; }), ...namedCast(input.userText, memory).map((n) => n.toLowerCase())]);
+    const chosen = new Set([...(spec.subjects ?? []).flatMap((subject) => { const item = memory.cast.find((row) => row.id === subject.castId); return item ? [item.name.toLowerCase()] : []; }), ...namedCast(shownWords, memory).map((n) => n.toLowerCase())]);
     // A take on its own gets no pinned cast: pinned means "in every shot of this project's plan", not "in everything made here".
     const used = [...memory.cast.filter((c) => byName(c)), ...(tied ? memory.cast.filter((c) => !byName(c) && c.pin === "always") : [])];
     let room = typeof input.refCap === "number" && input.refCap >= 0 ? input.refCap : Infinity;

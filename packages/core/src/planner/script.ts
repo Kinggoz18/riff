@@ -36,9 +36,10 @@ export type ScriptRead =
   | { kind: "text"; blocks: string[] };
 
 const NUM = String.raw`\d{1,2}(?::\d{2}){1,2}(?:\.\d+)?`;
-const SECS = String.raw`\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?`;
+/** Never four figures: "INT. DINER - NIGHT (1950s)" says when it is, and was planned as a scene of half an hour. */
+const SECS = String.raw`(?<!\d)\d{1,3}(?:\.\d+)?\s*s(?:ec(?:onds?)?)?`;
 const RANGE_CLOCK = new RegExp(String.raw`[\[(]?\s*(${NUM})\s*(?:[-–—]|to)\s*(${NUM})\s*[\])]?`, "i");
-const RANGE_SECS = new RegExp(String.raw`[\[(]?\s*(\d+(?:\.\d+)?)\s*s?\s*(?:[-–—]|to)\s*(\d+(?:\.\d+)?)\s*s(?:ec(?:onds?)?)?\s*[\])]?`, "i");
+const RANGE_SECS = new RegExp(String.raw`[\[(]?\s*(?<!\d)(\d{1,3}(?:\.\d+)?)\s*s?\s*(?:[-–—]|to)\s*(\d{1,3}(?:\.\d+)?)\s*s(?:ec(?:onds?)?)?\s*[\])]?`, "i");
 const LENGTH_ONLY = new RegExp(String.raw`[\[(]\s*(${SECS})\s*[\])]`, "i");
 const HEADING = /^\s*(?:#{1,4}\s*)?(?:\*\*)?\s*(?:scene|shot|beat|part|sequence|segment|panel|take|clip|frame|step|section|act|chapter)\s*\d+\b\s*(?:\*\*)?\s*[:.\-–—)]*\s*/i;
 const NUMBERED = /^\s*(?:\d{1,2}\s*(?:[.)·•]\s+|\s[·•–—-]\s+)|\(\d{1,2}\)\s+|#\d{1,2}\b)/;
@@ -153,8 +154,8 @@ const isTitle = (text: string): boolean => text.length > 0 && text.split(/\s+/).
 
 const opensAnyScene = (line: string): boolean => HEADING.test(line) || NUMBERED.test(line) || SLUG.test(line) || TIME_START.test(line);
 
-/** A scene heading on a line of its own, in capitals: "INT. NIGHT TRAIN - NIGHT (30s)". */
-const SLUG_ALONE = /^\s*(?:INT|EXT|INT\.?\s*\/\s*EXT)[.\s]+\p{Lu}[^\p{Ll}\n]{2,100}(?:[\[(]\s*[\d.:\s–—-]{1,12}\s*s?(?:ec(?:onds?)?)?\s*[\])])?\s*$/u;
+/** A scene heading on a line of its own, in capitals: "INT. NIGHT TRAIN - NIGHT (30s)", "EXT. DINER, 1950s - NIGHT". */
+const SLUG_ALONE = /^\s*(?:INT|EXT|INT\.?\s*\/\s*EXT)[.\s]+\p{Lu}(?:[^\p{Ll}\n]|(?<=\d['’]?)s(?!\p{L})){2,100}(?:[\[(]\s*[\d.:\s–—-]{1,12}\s*s?(?:ec(?:onds?)?)?\s*[\])])?\s*$/u;
 /**
  * Whether a text is a script of one scene: one such heading, and what happens under it. A film that never leaves its place has
  * no second one, and read as an idea its lines were written again.

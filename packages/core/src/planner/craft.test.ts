@@ -9,7 +9,7 @@ import { fitPromptLength } from "./lint.js";
 import { planFieldRoom } from "./room.js";
 import { standsStill, styleProfile } from "../styles/profile.js";
 import { GENRES, READ_GENRES } from "./genres.js";
-import { PLAN_TEMPLATES } from "./templates.js";
+import { PLAN_TEMPLATES, planTemplate } from "./templates.js";
 import { parsePlan } from "./parse.js";
 import { readScript } from "./script.js";
 
@@ -46,8 +46,8 @@ describe("how a kind of film is shot", () => {
     const OWN: Array<[format: string | null, id: string | null]> = [["explainer", "explainer"], ["music-video", "music-video"], ["short-story", "film"], ["photo-to-life", "photo-to-life"], ["photo-story", "photo-story"], ["clip-cut", "between-clips"], ["clips-and-photos", "between-clips"], ["talking-head", null], [null, "film"]];
     for (const [format, id] of OWN) {
       expect(craftFor({ format, genre: null, stylePackId: null, modelId: KLING })?.id ?? null, String(format)).toBe(id);
-      // A fight is one in any of them. Any other genre is a story's or a film's own, and never makes a kind of its own into another.
-      expect(craftFor({ format, genre: "action", stylePackId: null, modelId: KLING }), String(format)).toMatchObject({ id: "action" });
+      // A fight is one in any of them, with the faces of somebody's own people left in view. Any other genre is a story's or a film's own, and never makes a kind of its own into another.
+      expect(craftFor({ format, genre: "action", stylePackId: null, modelId: KLING }), String(format)).toMatchObject({ id: planTemplate(format)?.ownPeople ? "own-fight" : "action", fast: { is: "a fight" } });
       for (const genre of ["sport", "chase", "commercial", "drama"]) expect(craftFor({ format, genre, stylePackId: null, modelId: KLING })?.id ?? null, `${format} ${genre}`).toBe(format === null || format === "short-story" ? genre : id);
     }
     expect(craftFor({ genre: "commercial", modelId: KLING })).toMatchObject({ id: "commercial" });

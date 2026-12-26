@@ -92,9 +92,13 @@ export type PictureBrief = {
   changed: Changed[];
   /** Its words ask for more than one of somebody in the cast. */
   copies: boolean;
+  /** Nobody's face can be made out in it. */
+  faceless: boolean;
+  /** Only a part of somebody is in it: a hand, a boot. */
+  part: boolean;
 };
 /** What the look at a finished picture is told of it. */
-const checkOf = (brief: Pick<PictureBrief, "people" | "changed" | "copies">) => ({ kind: "shot" as const, people: brief.people, ...(brief.changed.length ? { changed: brief.changed } : {}), ...(brief.copies ? { copies: true as const } : {}) });
+const checkOf = (brief: Pick<PictureBrief, "people" | "changed" | "copies" | "faceless" | "part">) => ({ kind: "shot" as const, people: brief.people, ...(brief.changed.length ? { changed: brief.changed } : {}), ...(brief.copies ? { copies: true as const } : {}), ...(brief.faceless ? { faceless: true as const } : {}), ...(brief.part ? { part: true as const } : {}) });
 
 /**
  * What one shot picture is asked for. Each cast member is in it in full, seen only from behind, or not in it; only the first
@@ -163,6 +167,8 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
     uses,
     changed,
     copies,
+    faceless: Boolean(faces) && !facesIn(run!)!.length,
+    part: detail,
   };
 }
 

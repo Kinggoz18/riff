@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { criticChecklist, fieldEdit } from "../harness/critique.js";
 import { parseAngles, type ShotAngle } from "../harness/spec.js";
 import { anglesAsWritten, angleWords, fewerAngles, inOneView, openingOf } from "./angles.js";
-import { craftFor } from "./craft.js";
+import { craftFor, shotCraft } from "./craft.js";
 import { directionLints, directShots } from "./direct.js";
-import { asFaces, faceProblems, facesChecked, facesIn, facesPictured, NO_FACE, withFacesFirst, withFacesLearned } from "./faces.js";
-import { GENRES, READ_GENRES, type GenreCraft } from "./genres.js";
+import { asFaces, FACELESS_CHECK, faceProblems, facesChecked, facesIn, facesPictured, NO_FACE, withFacesFirst, withFacesLearned } from "./faces.js";
+import { genreLine, GENRES, READ_GENRES, type GenreCraft } from "./genres.js";
 import type { PlannedShot } from "./parse.js";
 import { parsePlan } from "./parse.js";
 import { applyPlanEdits, parseReview, reviewPrompt } from "./passes.js";
@@ -121,6 +121,11 @@ describe("words somebody changed by hand", () => {
     const one = [angle([], { size: "wide", action: "Mara runs from us" })], told = `Opens with: The roof. Motion: ${angleWords(one, [], "", null, { cast: CAST })}`;
     expect(facesIn(now(told, one))).toEqual([]); expect(facesIn(now(told.replace(", no face seen", ""), one))).toEqual(["Mara"]);
   });
+  it("are said to hide a face where somebody is, and nowhere else", () => {
+    const told = (action: string, cast = ["Mara", "Conductor", "Storm"]) => angleWords([angle(["Mara"]), angle([], { action, camera: "level with the table" })], [], "", null, { cast }).includes("no face seen");
+    for (const action of ["The conductor walks away down the aisle", "Soldiers run past", "Paul's back fills the door", "Her heel slides off the step", "A hand closes on the clasp", "Mara goes over the wall"]) expect(told(action), action).toBe(true);
+    for (const action of ["The door swings back", "The minute hand jumps", "Rain runs down the black window", "The storm rolls in over the roofs", "A bus goes past the back door"]) expect(told(action), action).toBe(false);
+  });
   it("say it with a capital where nothing stands before it", () => {
     const bare = { size: undefined, camera: undefined }, plan = [angle(["Mara"], { ...bare, action: "Mara turns" }), angle([], { ...bare, action: "Voss falls" })], told = `Motion: ${angleWords(plan, [], "", null, { cast: CAST })}`;
     expect(told).toContain("No face seen: Voss falls"); expect(now(told, plan).map((row) => row.faces)).toEqual([["Mara"], []]);
@@ -166,7 +171,7 @@ describe("what a plan is told of the faces in it", () => {
     expect(faceProblems([{ ...long, angles: long.angles!.map((row, i) => (i === 2 ? { ...row, faces: [] } : row)) }], FIGHT)).toEqual([]);
     // On a model that makes one view to a clip, every shot is a first angle: there they all count.
     const single = [shot([angle(["Mara"])]), shot([angle(["Mara"])], { location: "Street" }), shot([angle([])])];
-    expect(faceProblems(single, FIGHT)).toEqual([{ shot: 0, problem: expect.stringMatching(/^After the first angles somebody's face is seen for 67% .*: shot 1, angle 1; shot 2, angle 1\.$/) }]);
+    expect(faceProblems(single, FIGHT)).toEqual([{ shot: 0, problem: expect.stringMatching(/^Somebody's face is seen for 67% .*: shot 1, angle 1; shot 2, angle 1\.$/) }]);
   });
   it("names a cut that goes from a face to the same face, on two pictures drawn apart", () => {
     const pair = (cut: "hard" | "continue", location = "Roof", last: string[] = ["Mara"]) => [shot([angle(["Mara"], { sec: 1 }), angle([], { sec: 9 }), angle(last, { sec: 1 })]), shot([angle(["Mara"], { sec: 1 }), angle([], { sec: 9 })], { cut, location })];
@@ -178,6 +183,56 @@ describe("what a plan is told of the faces in it", () => {
     const seen = [shot([angle(["Mara"]), angle(["Mara"]), angle(["Mara"])])], ctx = (film: { genre?: string; format?: string }) => ({ brief: "x", ...film, stylePackId: null, craft: craftFor({ ...film, modelId: KLING }), people: [{ name: "Mara" }] });
     expect(directionLints(seen, ctx({ genre: "action" })).some((row) => row.kind === "face")).toBe(true);
     for (const format of ["ugc-ad", "influencer", "product-demo", "explainer", "music-video", "photo-story"]) expect(directionLints(seen, ctx({ format })).some((row) => row.kind === "face"), format).toBe(false);
+  });
+});
+
+describe("a kind told without faces, on a model whose clips are one view", () => {
+  const ONE_VIEW = "minimax/hailuo-02", told = (film: Partial<StoryboardAsk>) => storyboardSystem(ask({ source: "script", ...film, limits: { min: 3, max: 10, durations: [], modelId: ONE_VIEW } }));
+  it("is told of the film's shots, and never of the angles its shots do not have", () => {
+    for (const film of [{ genre: "action" }, { genre: "chase" }, { genre: "sport" }, { genre: "drama" }, {}]) {
+      const text = told(film);
+      expect(text, JSON.stringify(film)).not.toMatch(/after the first angle|is seen in it: in the first angle/i); expect(text, JSON.stringify(film)).toMatch(/shots of (?:four|five) nobody's face|of the film's shots are told without one/);
+      expect(text).toContain("It is one of the few shots that show a face: most of them do not.");
+      for (const { instead } of craftFor({ ...film, modelId: ONE_VIEW })!.inOneView!) { expect(text).not.toContain(instead); expect(storyboardSystem(ask({ source: "script", ...film })), JSON.stringify(film)).toContain(instead); }
+    }
+  });
+  it("is told how much of the film shows one", () => {
+    const all = [1, 2, 3, 4].map((n) => shot([angle(["Mara"])], { location: `Place ${n}` }));
+    expect(faceProblems(all, { most: 0.3 })[0]!.problem).toMatch(/^Somebody's face is seen for 100% of the time/);
+  });
+});
+
+describe("a film whose voices are made apart", () => {
+  it("starts each line of its example on the face of whoever says it, as it asks for", () => {
+    for (const genre of [null, "drama", "comedy", "thriller", "romance", "documentary", "sci-fi"]) {
+      const craft = craftFor({ genre, modelId: KLING, longestSec: 45, ownVoices: true })!, says = craft.example.angles.filter((row) => row.says);
+      if (!craft.example.dialogue?.length) continue;
+      expect(says.length, String(genre)).toBeGreaterThan(0); for (const row of says) expect(row.faces, `${genre}: ${row.says}`).toContain(craft.example.dialogue[0]!.who);
+      expect(says.map((row) => row.says).sort()).toEqual(craft.example.dialogue.map((row) => row.line).sort());
+    }
+  });
+});
+
+describe("a film that is of somebody's face", () => {
+  const film = (over: Parameters<typeof craftFor>[0]) => craftFor({ modelId: KLING, longestSec: 45, ...over })!;
+  it("keeps it in view where they talk to us, whatever kind of story it is", () => {
+    for (const genre of [null, "drama", "comedy", "documentary", "romance"]) {
+      const craft = film({ genre, toUs: true });
+      expect(craft.faces, String(genre)).toBeUndefined(); expect(craft.building.join(" ")).not.toContain("Let a face be rare"); expect(craft.checks).not.toContain(FACELESS_CHECK);
+      expect(craft.firstFrame.picture).toContain("whoever talks to us looking into the lens"); expect(shotCraft({ craft: craft.id, angles: [{}] })?.checks).toBe(craft.checks);
+      expect(film({ genre }).faces, String(genre)).toBeDefined();
+    }
+    expect(film({ format: "ugc-ad", toUs: true })).toEqual(film({ format: "ugc-ad" }));
+  });
+  it("keeps it where they are somebody's own people, in a fight too, and tells a fight without faces anywhere else", () => {
+    for (const format of ["photo-to-life", "photo-story", "clip-cut", "clips-and-photos"]) {
+      const craft = film({ format, genre: "action" });
+      expect(craft.id, format).toBe("own-fight"); expect(craft.faces).toBeUndefined(); expect(craft.building.join(" ")).not.toContain("Tell it without their faces"); expect(craft.firstFrame.ask).toContain("their faces seen");
+      expect(craft.fast).toBeDefined(); expect(shotCraft({ craft: craft.id, angles: [{}] })?.checks).not.toContain(FACELESS_CHECK);
+    }
+    for (const over of [{ genre: "action" }, { format: "music-video", genre: "action" }]) expect(film(over).faces).toEqual({ most: 0.3, each: 1 });
+    // It is a fight still, and is asked for as one.
+    expect(genreLine("action", film({ format: "photo-story", genre: "action" }))).toBe(genreLine("action", film({ genre: "action" })));
   });
 });
 

@@ -216,7 +216,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       const sent = (job.checkpoint as { referenceSnapshot?: import("@riff/core").ReferenceSnapshot } | null)?.referenceSnapshot?.prompt ?? applyStyle(prefixLooks(looks, withoutReferenceLegend(payload.prompt, candidateSnapshot?.legend)), styleText, cameraCap(model.caps.promptMax, IMAGE_PROMPT_MAX));
       preparedRefs.slots = need.identity;
       const hidden = await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: null, model, slots: need.identity, prompt: withoutReferenceLegend(withoutReferenceLegend(sent, candidateSnapshot?.legend), savedSnapshot?.legend) });
-      const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true, strictRoles: Boolean(payload.shotPicture || payload.check), changed: payload.check?.changed?.map((row) => row.label),
+      const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true, strictRoles: Boolean(payload.shotPicture || payload.check), changed: payload.check?.changed?.map((row) => row.label), use: { copies: payload.check?.copies, faceless: payload.check?.faceless, part: payload.check?.part },
         build: (slots, snapshot) => buildImageInput(model.schema, { ...payload, referenceSnapshot: undefined, prompt: withoutReferenceLegend(hidden, savedSnapshot?.legend) }, { slots, legend: snapshot.legend, splitStyle: snapshot.splitStyle, promptCap: cameraCap(model.caps.promptMax, IMAGE_PROMPT_MAX) }),
       });
       const referenceSnapshot = bound.snapshot;

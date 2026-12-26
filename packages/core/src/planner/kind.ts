@@ -143,9 +143,22 @@ export function readsAsAd(text: string): boolean {
   return !NOT_AN_AD.test(called) && ((AD.test(called) && !AD_IN_A_STORY.test(called)) || FOR_A_BRAND.test(called) || toldAs(text) === "commercial");
 }
 
+// ------------------------------------------------------------------ somebody who talks to us
+
+const CAMERA = String.raw`(?:the |my |our )?(?:camera|lens|viewers?|followers|subscribers)`;
+/** Said or shown to whoever is watching: "talks straight to the viewer", "looks into the camera and confesses". */
+const TO_CAMERA = new RegExp(String.raw`\b(?:talk|speak|explain|tell|say|address|look|star|gaz|smil|confess|read|present|answer|introduc|report|teach|chat|joke|sing)\w*\b[^.!?\n]{0,80}\b(?:to|into|at)\s+${CAMERA}\b|\b(?:talk|speak|explain|tell|joke)\w*\b[^.!?\n]{0,60}\bto (?:us|the audience)\b|\bto camera\b`, "i");
+/** A film that is somebody's face and what they say, by its own name for itself. "At a job interview" is where a story happens. */
+const OF_A_FACE = calls(String.raw`talking heads?|podcast|interview|news (?:bulletin|report)|stand-?up|video (?:message|letter|diary)|birthday (?:video|message)|message from|portrait|testimonial`);
+/** Whether a film is somebody who talks to whoever is watching, or a portrait of them: it is of their face, which stays in view. */
+export function talksToUs(words: string): boolean {
+  const said = title(words);
+  return TO_CAMERA.test(said) || OF_A_FACE.test(said);
+}
+
 // ------------------------------------------------------------------ the kind of a film
 
-export type FilmKind = { /** The format it is planned as: the person's, else the one its words are written for. */ format: string | null; /** The kind of story or footage it is, by a genre's id. */ genre: string | null };
+export type FilmKind = { /** The format it is planned as: the person's, else the one its words are written for. */ format: string | null; /** The kind of story or footage it is, by a genre's id. */ genre: string | null; /** Somebody in it talks to whoever is watching (`talksToUs`). */ toUs?: true };
 /** A film as any step has it: what the person chose, and the words it was planned from. */
 export type KindWords = { format?: string | null; genre?: string | null; logline?: string | null; script?: { text?: string | null } | null } | null | undefined;
 
@@ -154,7 +167,12 @@ export type KindWords = { format?: string | null; genre?: string | null; logline
  * film (an ad, a vlog, a demo) is not made into sport or a chase by what happens in it, and a story may be.
  */
 export function filmKind(film: KindWords): FilmKind {
-  const words = film?.script?.text?.trim() || film?.logline?.trim() || "";
+  const words = film?.script?.text?.trim() || film?.logline?.trim() || "", kind = kindOf(film, words);
+  // A fight, a chase or a match is what happens in it, whoever tells it.
+  return words && !["action", "chase", "sport"].includes(kind.genre ?? "") && talksToUs(words) ? { ...kind, toUs: true } : kind;
+}
+
+function kindOf(film: KindWords, words: string): FilmKind {
   const chosen = genreOf(film?.genre)?.id ?? null, picked = film?.format?.trim() || null;
   // Action is a fight or a chase, and each is shot its own way where the format leaves that open.
   const open = !picked || planTemplate(picked)?.anyKind === true;
