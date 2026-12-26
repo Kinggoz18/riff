@@ -15,7 +15,7 @@ export interface ScriptScene {
   endState: string;
   /** `hard` when the scene says `hard cut` or `cut to`; otherwise the planner decides. */
   cut: ShotCut | null;
-  /** Its heading says CONTINUOUS: no time passes between it and the scene before, so where its kind may carry on (`GenreCraft.carriesOn`) nothing makes the join a cut. */
+  /** Its heading says CONTINUOUS and names the place of the scene before: no time passes between the two, so where its kind may carry on (`GenreCraft.carriesOn`) nothing makes the join a cut. */
   goesOn?: true;
   /**
    * The writer already made this scene one shot: it is headed "Shot 3", or the script says how many shots it has and that is
@@ -120,7 +120,7 @@ const SHOT_HEADING = /^\s*(?:#{1,4}\s*)?(?:shot|take|clip|frame|panel)\s*\d+\b/i
 /** A scene that asks for several cuts inside it. */
 const ASKS_CUTS = /\b(?:fast|quick|rapid|jump|smash|sharp)[- ](?:cuts?|cutting)\b|\bmontage\b|\bintercut\w*\b|\bcut(?:s|ting)? (?:back and forth|between)\b/i;
 
-type Draft = { shot?: boolean; part?: string; lines: string[]; camera: string[]; end: string[]; startSec: number | null; endSec: number | null; lengthSec: number | null; title: string; hard: boolean; goesOn?: true };
+type Draft = { shot?: boolean; part?: string; lines: string[]; camera: string[]; end: string[]; startSec: number | null; endSec: number | null; lengthSec: number | null; title: string; hard: boolean; goesOn?: true; /** The place its heading names. */ place?: string };
 
 /**
  * A scene heading (`INT. KITCHEN - NIGHT`) in plain words a video model reads as a place and a time: `Interior, kitchen, night.`
@@ -128,6 +128,13 @@ type Draft = { shot?: boolean; part?: string; lines: string[]; camera: string[];
  */
 /** How a script says that a scene runs straight on from the one before. */
 const CONTINUOUS = /[-–—,(\[]\s*(?:MOMENTARILY\s+)?CONTINUOUS\b/i;
+
+/** What a scene heading says of time, and not of place. */
+const WHEN = /^(?:(?:early|late|mid|the next|next|same|later that|that)[\s-]+)?(?:day|night|dawn|dusk|morning|evening|afternoon|noon|midday|midnight|sunset|sunrise|twilight|golden hour|magic hour|later|moments? later|minutes later|hours later|same time|same|continuous|momentarily continuous)$/i;
+/** The place a scene heading names, to tell whether two are set in one: inside or out, and every part that is no time of day. */
+function placeNamed(line: string): string {
+  return line.replace(/\s+/g, " ").trim().replace(/[([][^()[\]]*[)\]]/g, " ").split(/\s+[-–—]+\s*|\s*[-–—]{2,}\s*|,\s*/).map((part) => part.trim().replace(/[.\s]+$/, "").replace(/\s+/g, " ").toLowerCase()).filter((part) => part && !WHEN.test(part)).join(", ");
+}
 
 export function slugWords(line: string): string {
   const m = /^\s*(INT\.?\s*\/\s*EXT|I\/E|INT|EXT)[.\s]+(.*)$/.exec(line.trim());
@@ -152,6 +159,8 @@ const opensAnyScene = (line: string): boolean => HEADING.test(line) || NUMBERED.
  * END. Each scene's wording is kept.
  */
 export function readScript(input: string): ScriptRead {
+  // Nobody writes forty spaces in a row: read at each of them, a page of nothing else took seconds.
+  input = input.replace(/[ \t]{40,}/g, " ");
   const lines = input.replace(/\r\n?/g, "\n").split("\n").map(plain).filter((line) => !INTERFACE.test(line));
   const parts = inAdSections(input), places = !parts && !lines.some(opensAnyScene) && lines.filter(opensPlace).length >= 2;
   const opensScene = (line: string) => (parts && adSection(line) !== null) || (places && opensPlace(line)) || opensAnyScene(line);
@@ -206,7 +215,13 @@ export function readScript(input: string): ScriptRead {
       const mark = TRAILING_CUT.exec(text);
       if (mark) { current.hard = true; text = tidy(text.slice(0, mark.index)); }
       // A new scene heading is a new place or time: the cut before it is hard, and its words are kept as the setting.
-      if (SLUG.test(text)) { const goesOn = CONTINUOUS.test(text) && !current.hard; text = slugWords(text); if (drafts.length > 1) { current.hard = true; if (goesOn) current.goesOn = true; } }
+      if (SLUG.test(text)) {
+        // Straight on into another place is still a cut: the last frame of the one shows nothing of the other, and often nobody.
+        current.place = placeNamed(text);
+        const goesOn = CONTINUOUS.test(text) && !current.hard && current.place === drafts.at(-2)?.place;
+        text = slugWords(text);
+        if (drafts.length > 1) { current.hard = true; if (goesOn) current.goesOn = true; }
+      }
       else if (isTitle(text) && !current.title) current.title = text;
     } else if (LONE_CUT.test(text)) { current.hard = true; continue; }
     if (!text) continue;

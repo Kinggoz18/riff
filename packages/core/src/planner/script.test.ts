@@ -248,6 +248,9 @@ describe("scripts people write for their own videos", () => {
     const quickest = (spaces: number) => Math.min(...[1, 2, 3, 4, 5].map(() => { const from = performance.now(); readScript(`Hook${" ".repeat(spaces)}x\n${" ".repeat(spaces)}CTA`); return performance.now() - from; }));
     expect(quickest(3_200) / Math.max(quickest(800), 0.05)).toBeLessThan(30);
   });
+  it("a heading full of spaces or of open brackets is read at once", () => {
+    for (const run of [" ".repeat(20_000), "(".repeat(20_000)]) { const from = performance.now(); expect(scenesOf(`EXT. PIER - DAY\nIvo runs at Mara.\n\nEXT. PIER ${run} - CONTINUOUS\nMara throws Ivo.`).scenes).toHaveLength(2); expect(performance.now() - from).toBeLessThan(500); }
+  });
   it("a place in capitals at the start of a line opens a scene, and stays its place", () => {
     const vlog = scenesOf("GRWM for my first day, talking to camera\n\nBEDROOM, MORNING. Zee props the camera on the dresser.\nZEE: I have changed my mind four times.\nSTREET. She walks fast.\nZEE: Wish me luck.");
     expect(vlog.scenes.map((scene) => scene.text)).toEqual(["Bedroom, morning. Zee props the camera on the dresser.\nZEE: I have changed my mind four times.", "Street. She walks fast.\nZEE: Wish me luck."]);
