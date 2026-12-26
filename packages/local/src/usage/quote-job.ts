@@ -2,6 +2,7 @@ import {
   askedSeconds, BRIDGE_SEC, combineEstimates, editUnits, remakeProblem, EDIT_OPS, EDIT_ROLE, encodeRolePick, invalidInput, isBlockedShot, parseModelOverride, parseRolePick, RECAST_TRIM_IN_EDITOR_HINT, recastLengthIssue, recastPick, withModelOverride,
   type Estimate, type EstimateJob, type ImagePayload, type Job, type JobQueue, type RecastPayload, type Repository, type Shot, type Storage, type VideoPayload, type VideoResult,
 } from "@riff/core";
+import { lastFrameNeeds } from "../vision/last-frame.js";
 import { CARRY_FIX, carryingPick, carryProblem, modelFromFrame, UNKNOWN_TAKE } from "../jobs/edit-api.js";
 import { readGenerateCaps } from "../jobs/generate-caps.js";
 import { takeMadeOn } from "../jobs/improve-api.js";
@@ -58,6 +59,7 @@ export type JobQuoteQuery = VideoInputReview & {
   /** A plan: how many times it looks at pictures it was given. A one-step recast: how many shots of its clip are looked at. */
   looks?: number;
   pictureCheck?: boolean;
+  lastFrameLook?: boolean;
   likeness?: boolean;
   op?: string;
   /** Seconds of a take (`jobId`) made again: whether they stop before its end or run to it. Priced on the model that made it. */
@@ -177,7 +179,7 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
     const unmakeable = new Set([...(routing?.problems.map(row => row.shotId) ?? []), ...[...elsewhere ?? []].flatMap(([id, row]) => (row.problem ? [id] : []))]);
     // Several drafts of a shot at once: each shot's price holds its own extra ones. A shot the next one carries on from gets none,
     // and nor does one asked for by itself: they are made for a run of the whole film, and where a chosen run ends.
-    const film = firstShot && query.takeShotsSec?.length ? await projectShots(env.repository, firstShot.projectId) : [];
+    const everyShot = firstShot ? await projectShots(env.repository, firstShot.projectId) : [], film = query.takeShotsSec?.length ? everyShot : [];
     const carriesOn = (shot: Shot | undefined) => Boolean(shot && shot.index > 0 && shot.cut === "continue"), inRun = (shot: Shot) => together.length === film.length || (carriesOn(shot) && together.includes(film[shot.index - 1]!.id));
     const extraSec = (shot: Shot, seconds: number) => (film.length && !carriesOn(film[shot.index + 1]) && inRun(shot) ? [seconds] : undefined);
     for (const id of query.shotIds) {
@@ -195,7 +197,9 @@ export async function quoteJob(env: QuoteEnv, query: JobQuoteQuery, verified?: A
       // A layout clip is billed for its cuts too, the whole of a run's where several shots are one clip.
       const leftOut = refusals ? leftOutFor(refusals, shot, project.world) : [];
       const layout = !drafts || !isBlockedShot(shot) ? undefined : runs.find((run) => run.shotIds[0] === id) ?? shot.spec!.scene!;
-      const quote = await quoteJob(asked, { ...query, shotIds: undefined, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
+      // A clip the next one of this run is made from has its last frame looked at first.
+      const after = drafts ? everyShot[shot.index + 1] : undefined, lastFrameLook = Boolean(after && together.includes(after.id) && await lastFrameNeeds(env, after, shot, project));
+      const quote = await quoteJob(asked, { ...query, shotIds: undefined, lastFrameLook, shots: 1, durationsSec: undefined, durationSec, takeShotsSec: extraSec(shot, durationSec), references: shot.references,
         ...(routed ? { modelOverride: { provider: routed.provider, id: routed.id } } : {}),
         startImageAssetId: shot.startImageAssetId ?? (routed && !isBlockedShot(shot) && !(query.asItIs && (shot.index === 0 || shot.cut !== "continue")) ? PLANNED_PICTURE : null), jobId: query.kind === "hd" ? generation?.jobId : undefined,
         ...(query.kind === "hd" && !isBlockedShot(shot) ? { fitLength: true } : {}),

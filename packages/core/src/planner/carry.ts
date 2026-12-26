@@ -29,11 +29,17 @@ function lastAngle(shot: Pick<Shot, "prompt" | "spec">): string | null {
 const ALL_OF_THEM = /\b(?:all|everyone) of them\b|\beveryone\b/i;
 const TWO_OF_THEM = new RegExp(`${ALL_OF_THEM.source}|\\b(?:the two|both|the pair) of them\\b|\\bthe two (?:men|women|fighters|people)\\b|\\b(?:each other|one another)\\b`, "i");
 
+type Ending = Pick<Shot, "prompt" | "spec"> & Partial<Pick<Shot, "latestGenerationId">>;
+/** Whether the take a shot has now was looked at and ends with somebody the next shot needs out of sight or too small to copy. A new take is looked at again. */
+export const endsUnclear = (shot: Pick<Ending, "spec" | "latestGenerationId">): boolean => Boolean(shot.latestGenerationId) && shot.spec?.endsUnclear === shot.latestGenerationId;
+
 /**
  * The people in a clip's last frame: those its last angle names, where it is cut between angles; else everyone the shot lists.
  * An angle that names nobody ("his head comes up") leaves it open, and then everyone is taken to be there, as before.
  */
-export function peopleAtEnd(shot: Pick<Shot, "prompt" | "spec">, isPerson: (castId: string | undefined) => boolean): string[] {
+export function peopleAtEnd(shot: Ending, isPerson: (castId: string | undefined) => boolean): string[] {
+  // What was seen in the clip itself comes before what its words say of it.
+  if (endsUnclear(shot)) return [];
   const all = peopleOf(shot, isPerson).map((row) => row.label), last = lastAngle(shot);
   if (last === null || (all.length === 2 ? TWO_OF_THEM : ALL_OF_THEM).test(unsaid(last))) return all;
   const seen = all.filter((name) => namesPerson(unsaid(last), name, all));
@@ -44,10 +50,14 @@ export function peopleAtEnd(shot: Pick<Shot, "prompt" | "spec">, isPerson: (cast
  * The people a shot shows who are not in the frame it starts from. Only where it carries on, and only those its own words put in
  * the picture: a voice heard over it is nobody missing, and neither is someone the plan already has coming in partway.
  */
-export function missingAtStart(shot: Pick<Shot, "prompt" | "spec" | "cut" | "index" | "startImageAssetId">, before: Pick<Shot, "prompt" | "spec"> | undefined, isPerson: (castId: string | undefined) => boolean): string[] {
+export function missingAtStart(shot: Pick<Shot, "prompt" | "spec" | "cut" | "index" | "startImageAssetId">, before: Ending | undefined, isPerson: (castId: string | undefined) => boolean): string[] {
   if (!before || shot.index === 0 || shot.cut !== "continue" || shot.startImageAssetId) return [];
   const here = peopleOf(shot, isPerson), names = here.map((row) => row.label);
   const there = new Set(peopleAtEnd(before, isPerson).map((name) => name.trim().toLowerCase()));
   const words = unsaid(shot.prompt.split(/\n(?=People in frame are limited to )/)[0]!);
   return here.filter((row) => !row.enters && !there.has(row.label.trim().toLowerCase()) && namesPerson(words, row.label, names)).map((row) => row.label);
 }
+
+/** Who a shot needs to see in the frame it starts from, where it is made from the last one of the shot before: nobody for any other shot. */
+export const neededAtStart = (shot: Parameters<typeof missingAtStart>[0], isPerson: (castId: string | undefined) => boolean): string[] =>
+  missingAtStart(shot, { prompt: "", spec: { endsUnclear: "seen" } as Shot["spec"], latestGenerationId: "seen" }, isPerson);

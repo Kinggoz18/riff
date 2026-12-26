@@ -1,6 +1,7 @@
 import { LATEST_LIBRARY } from "../../blocking/library.js";
 import { wordsToImprove } from "../../harness/improve.js";
 import { REVIEW_OPENING } from "../../planner/passes.js";
+import { LAST_FRAME_OPENING } from "../../planner/last-frame.js";
 import { PLANNER_OPENING } from "../../planner/storyboard.js";
 import type { Prediction, PredictionStatus } from "../models.js";
 
@@ -38,6 +39,8 @@ export function fakeTextOutput(scenario: FakeScenario, prompt: string): string {
   if (prompt.includes("[qa-unreadable]")) return "the identity looks fine";
   if (prompt.includes("\"adherence\"")) return prompt.includes("[qa-adherence-fail]") ? FAKE_CRITIC_FAIL_JSON : prompt.includes("[qa-gentle-motion]") ? FAKE_CRITIC_JSON.replace(/"motion":\s*\d+/, '"motion":60') : FAKE_CRITIC_JSON;
   if (prompt.includes("[tags]")) return FAKE_TAGS_JSON;
+  // The look at a clip's last frame: everybody can always be made out in it here.
+  if (prompt.startsWith(LAST_FRAME_OPENING)) return '{"characters":99}';
   // The look at a Planner still: clean unless the request carries "[check:duplicate,fused]" (those faults) or "[check-bad]".
   if (prompt.startsWith("You check one generated picture for faults")) {
     if (prompt.includes("[check-bad]")) return "I cannot say.";

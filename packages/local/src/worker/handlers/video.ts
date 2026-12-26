@@ -1,4 +1,5 @@
 import { bindQueuedVideoPieces } from "../../jobs/input-review.js";
+import { lastFrameNeeds, lastFrameUnclear } from "../../vision/last-frame.js";
 import { sendSavedVoices } from "../../voice/send-voices.js";
 import { renderVideoPieces, pieceTotals, type PieceCheckpoint } from "./video-pieces.js";
 import { crowdedPictures, framesHaveFaces } from "../../face-track/inputs.js";
@@ -795,12 +796,24 @@ export function createVideoHandler(getDeps: () => VideoHandlerDeps): JobHandler 
           groupId: job.groupId,
         });
       }
+      /** A last frame that does not show everyone the next shot is made from it with: said on this shot, for this take. */
+      const endsUnclearFor = async (nextId: string): Promise<boolean> => {
+        if (payload.quality !== "draft" || !payload.shotId || !lastAssetId) return false;
+        const [shot, next] = [await deps.repository.getShot(payload.shotId), await deps.repository.getShot(nextId)], project = shot && await deps.repository.getProject(shot.projectId);
+        const needed = shot && next && project ? await lastFrameNeeds(deps, next, shot, project) : 0;
+        if (!shot || !needed) return false;
+        const unclear = await lastFrameUnclear({ job, needed, framePath: lastPath, projectId: payload.projectId, startedAt, signal, ...deps, sleep: deps.sleep ?? sleep, heartbeat: (update) => ctx.heartbeat(update) as never });
+        if (unclear) await deps.repository.updateShot(shot.id, { specPart: { endsUnclear: generationId }, updatedAt: iso(deps.clock.now()) });
+        return unclear === true;
+      };
       // A run asked for long ago does not carry on by itself: its next shot waits for the person's Resume in Planner.
       if (payload.thenShotId && job.groupId && staleRun(job, deps.clock.now())) {
         deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: "This run was asked for over six hours ago, so it stops here. Choose Resume on the next shot in Planner to carry on.", shotId: payload.thenShotId } });
       } else if (payload.thenShotId && job.groupId && await stoppedRun(job, deps.repository)) {
         deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: "Stop was pressed while this clip was being made, so the run ends with it.", shotId: payload.thenShotId } });
-      } else if (payload.thenShotId && job.groupId) {
+      } else if (payload.thenShotId && job.groupId && await endsUnclearFor(payload.thenShotId)) {
+        deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "runner", action: "note", detail: { message: "This clip ends without a clear view of everyone in the next shot, so that one is not made from it. It starts on a cut, from a picture of its own.", shotId: payload.thenShotId } });
+      } else if (payload.thenShotId && job.groupId && !await stoppedRun(job, deps.repository)) { // Asked again: Stop may have been pressed while the frame was looked at.
         await enqueueChainedShot({ storage: deps.storage, dataDir: deps.dataDir,
           ownerId: job.ownerId,
           groupId: job.groupId,

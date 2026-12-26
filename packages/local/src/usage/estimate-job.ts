@@ -65,6 +65,8 @@ export type EstimateQuery = {
   looks?: number;
   /** Planner pictures, each looked at once after it is made unless the check is switched off. */
   pictureCheck?: boolean;
+  /** A clip the next shot is made from: its last frame is looked at once, for somebody in it. */
+  lastFrameLook?: boolean;
   /** Avatar sheet: one cheap check compares the sheet with the source photo. */
   likeness?: boolean;
   /** HD only: "upscale-draft" bills the upscale alone. */
@@ -260,6 +262,7 @@ export async function estimateFromQuery(opts: {
   if (job.kind === "image" && opts.query.pictureCheck === true) job.jobs = Math.max(1, opts.query.count);
   // One checking call per Planner picture (Settings, Quality). A remake after a fault is not known ahead and is not priced.
   if (job.kind === "image" && opts.query.pictureCheck === true && opts.settings.getQa().pictureCheck) job.prepare = [...job.prepare ?? [], { label: "Checking the pictures", model: roleId(roles, "qaVision"), calls: Math.max(1, opts.query.count) }];
+  if (job.kind === "video" && opts.query.lastFrameLook === true) job.prepare = [...job.prepare ?? [], { label: "Checking the last frame", model: roleId(roles, "qaVision"), calls: 1 }];
   if (job.kind === "image" && opts.query.likeness === true) job.prepare = [...job.prepare ?? [], { label: "Likeness", model: roleId(roles, "qaVision"), calls: 1 }];
   // What is sent decides what is unknown. A source clip or a guide clip may be billed by the second as input, and that
   // is not worked out here. Pictures sent with a request are unknown only when the model's own rates charge for them:

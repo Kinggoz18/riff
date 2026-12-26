@@ -60,6 +60,8 @@ export interface ShotSpec {
    * these people are not in the frame it would have started from and its video model takes no pictures of people.
    */
   join?: { kept?: true; missing?: string[] };
+  /** The take of this shot whose last frame was looked at and does not show everyone the next shot needs, so that one is not made from it. */
+  endsUnclear?: string;
   /** The shot's picture still has faults after its one remake: which picture, and what to look at, in plain words. */
   pictureNote?: { assetId: string; note: string };
   userText: string;
@@ -154,6 +156,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
     ...(rec.pictureFaces && typeof rec.pictureFaces === "object" && typeof (rec.pictureFaces as { assetId?: unknown }).assetId === "string" ? { pictureFaces: { assetId: (rec.pictureFaces as { assetId: string }).assetId.slice(0, 80), faces: (rec.pictureFaces as { faces?: unknown }).faces === true } } : {}),
     ...(rec.pictureNote && typeof rec.pictureNote === "object" && typeof (rec.pictureNote as { assetId?: unknown }).assetId === "string" && typeof (rec.pictureNote as { note?: unknown }).note === "string" ? { pictureNote: { assetId: (rec.pictureNote as { assetId: string }).assetId.slice(0, 80), note: (rec.pictureNote as { note: string }).note.slice(0, 400) } } : {}),
     ...(joinOf(rec.join) ? { join: joinOf(rec.join)! } : {}),
+    ...(typeof rec.endsUnclear === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(rec.endsUnclear) ? { endsUnclear: rec.endsUnclear } : {}),
     ...(typeof rec.purpose === "string" && rec.purpose.trim() ? { purpose: rec.purpose.trim().slice(0, 120) } : {}),
     userText: typeof rec.userText === "string" ? rec.userText : "",
   };

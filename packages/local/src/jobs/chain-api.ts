@@ -1,5 +1,5 @@
 import { framedLines } from "./framed-lines.js";
-import { looksShown, shotClipModel, arrivingOf,
+import { endsUnclear, conflict, looksShown, shotClipModel, arrivingOf,
   CAMERA_PRESETS,
   framedInputs,
   chainIdempotencyKey,
@@ -248,6 +248,8 @@ export async function enqueueResumeShot(opts: {
       queue: opts.queue, settings: opts.settings, secrets: opts.secrets, repository: opts.repository, gates: opts.gates, hash: opts.hash });
   }
   const prev = shots[idx - 1];
+  // A join the person set themselves is made as they ask.
+  if (prev && endsUnclear(prev) && !shot.spec?.join?.kept) throw conflict(`Shot ${prev.index + 1} ends without a clear view of everyone in shot ${shot.index + 1}.`, `Change shot ${shot.index + 1} to a cut, so a picture of its own shows who is in it.`);
   let lastAssetId: string | null = null;
   let previousGenerationId = "none";
   if (prev?.latestGenerationId) {
@@ -291,6 +293,8 @@ export async function cutShortChains(opts: { ownerId: string; queue: JobQueue; r
       const prev = shots[i - 1];
       const shot = shots[i];
       if (!prev?.latestGenerationId || !shot) continue;
+      // It was not cut short: it waits for a picture of its own.
+      if (endsUnclear(prev) && !shot.spec?.join?.kept) continue;
       const previousJob = jobs.find(job => job.result && (job.result as { generationId?: string }).generationId === prev.latestGenerationId);
       const previousPayload = previousJob?.payload as VideoPayload | undefined;
       if (previousPayload?.quality !== "final" && shot.cut !== "continue") continue;

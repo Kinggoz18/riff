@@ -773,6 +773,22 @@ describe("films from another app, in the online service", () => {
     expect((await ask("get_film", { filmId })).cut).toMatchObject({ state: "ready", hd: true });
   }, 90_000);
 
+  it("counts one look at a last frame for each shot carried on with people in it, and takes what it said", async () => {
+    const at = studio({ start: true, deployment: ONLINE, deps: { canSpend: () => true } }), { s, ask, settled } = at, KLING = "replicate:kwaivgi/kling-v4.5-preview";
+    s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: KLING });
+    const { filmId, ids } = await planned(at, [{ prompt: "Ivo runs at Mara." }, { prompt: "Ivo throws Mara.", cut: "continue" }, { prompt: "The gate swings shut.", cut: "continue" }]), people = ["Ivo", "Mara"].map((label) => ({ label, action: "" }));
+    for (const id of ids.slice(0, 2)) await s.repository.updateShot(id, { specPart: { subjects: people } });
+    const spent = async () => (await s.usage.total("local", {})) / MICRO_USD_PER_CREDIT, quoted = async () => { const quote = await ask("make_film", { filmId, step: "clips", maxCredits: 0, idempotencyKey: "ask" }); return { credits: quote.maxCredits, look: quote.estimate.lines.find((line: any) => line.label.startsWith("Checking the last frame")) }; };
+    await ask("make_film", { filmId, step: "pictures", maxCredits: stepOf(await ask("get_film", { filmId }), "pictures").upTo?.credits ?? 99, idempotencyKey: "pictures" }); await settled(filmId);
+    // Two shots carry on; only one of them has anybody in it.
+    const on = await quoted(); expect(on.look).toBeTruthy(); s.settings.set("qa", { ...s.settings.getQa(), pictureCheck: false }); const off = await quoted(); expect(off.look).toBeUndefined(); expect(on.credits).toBeGreaterThan(off.credits); s.settings.set("qa", { ...s.settings.getQa(), pictureCheck: true });
+    const next = stepOf(await ask("get_film", { filmId }), "clips"), before = await spent();
+    await ask("make_film", { filmId, step: "clips", maxCredits: next.upTo?.credits ?? next.price.credits, idempotencyKey: "clips" }); await settled(filmId);
+    await vi.waitFor(async () => expect((await s.jobQueue.list({ ownerId: "local", status: ["queued", "running"] }, { limit: 5 })).items).toHaveLength(0), { timeout: 20_000 });
+    expect((await spent()) - before).toBeCloseTo(next.price.credits, 1);
+    expect(shotsOf(await ask("get_film", { filmId })).map((shot: any) => shot.clip.state)).toEqual(["ready", "ready", "ready"]);
+  }, 90_000);
+
   it("counts a plan's looks at the pictures it is given, and says which small checks have no listed price", async () => {
     const at = await service(), { ask } = at, plan = { script: "A mug that never spills.", idempotencyKey: "p", maxCredits: 0 };
     for (const id of ["ast_mug", "ast_shop", "ast_hall", "ast_mara"]) await picture(at, id);

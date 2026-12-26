@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { LOCAL, ONLINE, isRiffError, parseWorld, picksForTier, resolveRole } from "@riff/core";
+import { LOCAL, ONLINE, isRiffError, parseWorld, type ProviderClient, picksForTier, resolveRole } from "@riff/core";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
 import { createVideoHandler } from "../worker/handlers/video.js";
@@ -11,6 +11,8 @@ import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
 import { cutShortChains, enqueueChainedShot, enqueueResumeShot } from "./chain-api.js";
 import { enqueueReshootShot } from "./plan-api.js";
+import { refreshShotRoutes } from "./shot-route.js";
+import { clientForRole as defaultClientForRole } from "../provider/for-role.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -701,3 +703,64 @@ describe("a restart queues no paid work", () => {
     }
   }, 30_000);
 });
+
+describe("a clip that ends without a clear view of who the next shot needs", () => {
+  const KLING = "replicate:kwaivgi/kling-v4.5-preview", OMNI = "replicate:kwaivgi/kling-v3-omni-video";
+  /** Two shots, the second carrying on from the first, with the first one's clip made and its last frame looked at. */
+  async function run(answer: string | Error, over: { model?: string; look?: boolean; words?: string; kept?: boolean } = {}) {
+    const dataDir = tmp(), s = openLocal({ dataDir, start: false }), model = over.model ?? KLING;
+    s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token")); s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: model });
+    if (over.look === false) s.settings.set("qa", { ...s.settings.getQa(), pictureCheck: false });
+    await twoShots(s);
+    const person = (id: string, name: string) => ({ id, name, kind: "person", pin: "named", sourceId: null, references: [], sheetAssetId: null, viewAssetIds: [], identityAssets: [], description: `${name} in an orange vest` }), project = (await s.repository.getProject("prj_chain"))!;
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: { ...parseWorld(project.world).memory!, cast: [person("cast_ivo", "Ivo"), person("cast_mara", "Mara")] as never } } });
+    const spec = { subjects: ["Ivo", "Mara"].map((label) => ({ castId: `cast_${label.toLowerCase()}`, label, action: "" })), beats: [], camera: { motion: "static" }, durationSec: 4, aspect: "16:9", userText: "" };
+    await s.repository.updateShot("sht_a", { prompt: "Mara throws Ivo at the pines.", spec: spec as never, updatedAt: NOW }); await s.repository.updateShot("sht_b", { prompt: over.words ?? "Ivo runs back at Mara.", spec: { ...spec, ...(over.kept ? { join: { kept: true } } : {}) } as never, updatedAt: NOW });
+    const asked: string[] = [];
+    const handler = createVideoHandler(() => ({ sleep: async () => undefined, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, usage: s.usage, gates: s.gates, ledger: s.ledger, log: s.log, dataDir, clock: { now: () => Date.now() }, hash: nodeSha256,
+      clientFor: (opts: Parameters<typeof defaultClientForRole>[0]): ReturnType<typeof defaultClientForRole> => {
+        const found = defaultClientForRole(opts); if (opts.role !== "qaVision") return found;
+        const client: ProviderClient = { ...found.client, submit: async (body, signal) => { asked.push(String((body.input as { prompt?: unknown }).prompt ?? "")); if (answer instanceof Error) throw answer; return found.client.submit(body, signal); }, getPrediction: async (...args) => { const got = await found.client.getPrediction(...args); return got.status === "succeeded" ? { ...got, output: answer as string } : got; } };
+        return { ...found, client };
+      } }) as never);
+    await s.jobQueue.enqueue({ ownerId: "local", kind: "video", groupId: "group_chain", payload: payload(model.split(":")[1]!, { prompt: "Mara throws Ivo at the pines." }) });
+    const claimed = (await s.jobQueue.claim({ kinds: ["video"] }))!, result = await handler(claimed, { queue: s.jobQueue, heartbeat: (update) => s.jobQueue.heartbeat(claimed.id, claimed.claimToken, update) }, new AbortController().signal);
+    await s.jobQueue.complete(claimed.id, claimed.claimToken, result);
+    const next = (await s.jobQueue.list({ ownerId: "local", kind: ["video"] }, { limit: 20 })).items.filter((job) => (job.payload as { shotId?: string }).shotId === "sht_b");
+    const deps = { ownerId: "local", groupId: "group_test", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256 };
+    const settle = () => refreshShotRoutes({ settleJoins: true, settings: s.settings, secrets: s.secrets, repository: s.repository, storage: s.getStorage(), dataDir, ownerId: "local", projectId: "prj_chain" });
+    return { s, asked, made: next.length, first: (await s.repository.getShot("sht_a"))!, deps, settle, resume: () => enqueueResumeShot({ ...deps, projectId: "prj_chain", shotId: "sht_b" }) };
+  }
+  it("is not carried on from: the next shot becomes a cut with a picture of its own, and says why", async () => {
+    const { s, asked, made, first, deps, settle, resume } = await run('{"characters":0}');
+    expect(asked).toHaveLength(1); expect(asked[0]).toContain("count the characters somebody could recognise"); expect(made).toBe(0); expect(first.spec?.endsUnclear).toBe(first.latestGenerationId);
+    // Its clip is there and is kept. What was not cut short is not offered to be carried on, and cannot be by mistake.
+    expect(first.latestGenerationId).toBeTruthy(); expect(await cutShortChains(deps)).toEqual([]); await expect(resume()).rejects.toMatchObject({ message: "Shot 1 ends without a clear view of everyone in shot 2." });
+    const after = (await settle()).shots[1]!;
+    expect(after).toMatchObject({ cut: "hard", startFrom: "blank", spec: { join: { missing: ["Ivo", "Mara"] } } }); expect(after.spec?.route?.note).toContain("Starts on a cut: Ivo and Mara cannot be made out in the last frame of shot 1, so this shot's own picture shows them.");
+    s.db.close();
+  }, 30_000);
+  it("leaves the choice with the person where they joined the two themselves", async () => {
+    const { s, made, deps, settle, resume } = await run('{"characters":0}', { kept: true });
+    expect(made).toBe(0); const after = (await settle()).shots[1]!; expect(after.cut).toBe("continue"); expect(after.spec?.route?.note).toContain("Change it to a cut so its picture can show them.");
+    expect(await cutShortChains(deps)).toMatchObject([{ shotId: "sht_b" }]); expect((await resume()).payload).toMatchObject({ shotId: "sht_b" });
+    s.db.close();
+  }, 30_000);
+  it("is not carried on from with one of the two in sight, and is with one where the next shot needs one", async () => {
+    const one = await run('{"characters":1}'); expect([one.made, one.first.spec?.endsUnclear]).toEqual([0, one.first.latestGenerationId]); one.s.db.close();
+    const alone = await run('{"characters":1}', { words: "Ivo runs back." }); expect([alone.asked.length, alone.made, alone.first.spec?.endsUnclear]).toEqual([1, 1, undefined]); alone.s.db.close();
+  }, 60_000);
+  it("is carried on from where everybody can be made out, and where the look fails or cannot be read", async () => {
+    for (const answer of ['{"characters":2}', "I cannot say.", new Error("The provider is busy.")]) {
+      const { s, asked, made, first } = await run(answer);
+      expect([asked.length > 0, made, first.spec?.endsUnclear], String(answer)).toEqual([true, 1, undefined]); s.db.close();
+    }
+  }, 60_000);
+  it("is not looked at, nor paid for, where it cannot matter or the picture check is off", async () => {
+    for (const over of [{ look: false }, { model: OMNI }, { words: "The gate swings shut." }]) {
+      const { s, asked, made } = await run('{"characters":0}', over);
+      expect([asked, made], JSON.stringify(over)).toEqual([[], 1]); s.db.close();
+    }
+  }, 60_000);
+});
+

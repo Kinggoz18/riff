@@ -52,6 +52,7 @@ The same code also runs Riff's paid online service. The free app and the online 
 | What kind of film a brief or a script is, where nobody chose | `packages/core/src/planner/kind.ts` (`filmKind`) |
 | Somebody who does not look as their own picture has them in a shot, and what they turn into while it runs | `packages/core/src/planner/changed.ts` (`Changed`) |
 | Whether a shot may start on the last frame of the one before, and how many in a row do | `carriesOn` in the genre record (`packages/core/src/planner/genres.ts`), `restedCuts` in `packages/core/src/planner/lint.ts` |
+| Whether a clip's last frame shows everyone the next shot needs, asked before that one is made from it | `packages/core/src/planner/last-frame.ts`, `packages/local/src/vision/last-frame.ts` |
 | What one clip of each video model holds, and how it is told its shots | `packages/core/src/harness/profiles/index.ts` (`ModelPlaybook`), written out in `packages/core/src/harness/shot-list.ts` and `packages/core/src/jobs/clip-shots.ts` |
 | Free app and online service settings | `packages/core/src/deployment.ts` (`LOCAL`, `ONLINE`, chosen by `RIFF_DEPLOYMENT`) |
 | Paid-call wrapper | `packages/core/src/paid/run.ts` (`runPaid`) |
