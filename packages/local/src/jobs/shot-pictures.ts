@@ -154,7 +154,7 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   // "Four tortoises, exactly alike" is what the words ask for: told that nobody is there twice, the picture lost three of them.
   const known = cast.filter((item) => PEOPLE.has(item.kind) && !gone.has(item.id) && (listed.has(item.id) || inPicture(said, item.name, false, everyone) === "full")).map(knownAs);
   // Read in the shot's own words: a place may be described with somebody of the cast in it.
-  const copies = showsCopies(said.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n"), known);
+  const copies = showsCopies(said.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n"), cast.filter((item) => PEOPLE.has(item.kind)).map(knownAs));
   // Whose faces the clip will show, which it can only learn here; or that it shows none, so nobody is turned round to be known.
   const faces = facesPictured(run ?? undefined, full);
   return {

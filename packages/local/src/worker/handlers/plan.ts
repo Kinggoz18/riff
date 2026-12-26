@@ -1267,7 +1267,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const besides = (shot: PlannedShot, lines: ReadonlyArray<{ line: string }>, castIds: readonly string[]) => {
       const shown = [shot.prompt, shot.openState ?? "", ...(shot.angles ?? []).map((angle) => angle.action)].map((text) => withoutSpokenLines(text, lines)).join("\n");
       const here = memory.cast.filter((item) => item.kind !== "product" && castIds.includes(item.id)).map(knownAs);
-      return bringsOthers(shown, here) || showsCopies(shown, here);
+      return bringsOthers(shown, here) || showsCopies(shown, memory.cast.filter((item) => item.kind !== "product").map(knownAs));
     };
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
