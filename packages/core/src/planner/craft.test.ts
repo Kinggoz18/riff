@@ -34,12 +34,12 @@ describe("how a kind of film is shot", () => {
     expect(craftFor({ format: "talking-head", modelId: KLING })).toBeNull();
   });
   it("stages what a style cannot throw about as that film's scenes are staged", () => {
-    for (const stylePackId of ["watercolor", "painterly", "clay", "pixel"]) for (const genre of ["action", "sport", "chase"]) {
+    for (const stylePackId of ["watercolor", "clay", "pixel"]) for (const genre of ["action", "sport", "chase"]) {
       expect(craftFor({ genre, stylePackId, modelId: KLING }), `${genre} ${stylePackId}`).toMatchObject({ id: "film", fast: null });
       expect(craftFor({ format: "short-story", genre, stylePackId, modelId: KLING })).toMatchObject({ id: "film" });
     }
     expect(craftFor({ format: "music-video", genre: "action", stylePackId: "clay", modelId: KLING })).toMatchObject({ id: "music-video" });
-    for (const genre of ["action", "sport", "chase"]) expect(craftFor({ genre, stylePackId: "cel", modelId: KLING })).toMatchObject({ id: genre });
+    for (const stylePackId of ["cel", "painterly"]) for (const genre of ["action", "sport", "chase"]) expect(craftFor({ genre, stylePackId, modelId: KLING })).toMatchObject({ id: genre });
   });
   it("is the format's before it is the genre's: a creator's ad for boxing gloves is a creator's ad", () => {
     for (const [format, id] of [["ugc-ad", "ugc-ad"], ["influencer", "influencer"], ["product-demo", "product-demo"]] as const) expect(craftFor({ format, genre: "action", stylePackId: null, modelId: KLING }), format).toMatchObject({ id });

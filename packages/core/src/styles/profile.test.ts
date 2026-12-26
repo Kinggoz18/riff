@@ -170,7 +170,7 @@ describe("each style moves the way that kind of animation moves", () => {
 });
 
 describe("a style in a fight", () => {
-  const fighting = ["cel", "anime", "comic", "caricature", "realistic-3d"], fight = genreCraft("action")!;
+  const fighting = ["cel", "anime", "comic", "caricature", "painterly", "realistic-3d"], fight = genreCraft("action")!;
   it("keeps its line and colour, and drops its held poses and its flat camera", () => {
     for (const id of fighting) {
       const still = styleProfile(id), fast = styleInAction(id, fight);
@@ -183,7 +183,7 @@ describe("a style in a fight", () => {
       expect(styleInAction(id, null), id).toEqual(still);
     }
     expect(styleInAction(null, fight).clipMotion).toMatch(/camera is in it/);
-    for (const id of ["watercolor", "painterly", "clay", "pixel"]) expect(takesFastAction(id), id).toBe(false);
+    for (const id of ["watercolor", "clay", "pixel"]) expect(takesFastAction(id), id).toBe(false);
   });
   it("is slowed only where the writer asks for it", () => {
     for (const id of [...fighting, null]) {
@@ -196,7 +196,7 @@ describe("a style in a fight", () => {
     for (const id of fighting) for (const genre of ["sport", "chase"]) {
       const { is, with: beside } = genreCraft(genre)!.fast!, { staging, clipMotion } = styleInAction(id, genreCraft(genre));
       expect(`${staging} ${clipMotion}`, `${id} ${genre}`).toContain(is);
-      if (id === "cel" || id === "anime" || id === "comic") expect(clipMotion, `${id} ${genre}`).toContain(beside);
+      if (["cel", "anime", "comic", "painterly"].includes(id)) expect(clipMotion, `${id} ${genre}`).toContain(beside);
       expect(`${staging} ${clipMotion}`, `${id} ${genre}`).not.toMatch(/blows?\b/);
       expect(clipMotion).toMatch(/ No slow motion\.$/);
     }

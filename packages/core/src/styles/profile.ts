@@ -194,6 +194,14 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     flatCamera: true, cameras: FLAT, beatSec: 2, drawings: 12, bigMoves: false, drawnFaces: false,
     staging: `The film is painted in oils, about twelve paintings a second, so brush strokes shift softly while shapes stay put. Plan it as paintings that come alive: strong light, large clear shapes, one readable action to a shot and time to look at it. It is good at wide views, a person by a window and slow changes of light. It is poor at quick cutting, fast action and small faces far away. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
     avoid: ["photographic skin", "plastic 3D render"],
+    // A painted film is slow to look at until something is at stake in it: then the paint itself goes with the blow.
+    inAction: (film) => ({
+      ...FREE_CAMERA,
+      staging: `The film is painted in thick oils, and it is ${film.is}: strong light against deep shadow, big clear shapes, and brush strokes dragged the way everything is going. ${film.bodies.feature} Broad strokes of dust, sparks and torn cloth fly off ${film.peak} of a shot, and one frame of it may be nothing but paint. Everybody is known by their shape and one strong colour. In all of it, ${NO_LENS}.`,
+      clipMotion: `A painted film at full speed, every frame of it an oil painting: ${film.bodies.clip} Brush strokes are dragged the way things go, and dust, light and debris are thick strokes that fly. Faces, clothes and colours stay the same in every angle. The camera whips, races, circles and shakes ${film.with}. No look of a photograph or a 3D render.`,
+      avoid: ["photographic skin", "plastic 3D render", "slow motion", "standing still"],
+      checks: "This take is painted: visible brush strokes, strokes that shift, smear and drag with the movement, and painted light are the style, not faults. Judge it against the style and the references, not against a photograph.",
+    }),
     inAngles: { rule: "Each angle is an oil painting of its own, with one thing in it that changes and time to look at it. The camera holds, or drifts across it or in towards it. Cut from painting to painting.", view: "It is one oil painting from its start to its end, with one thing in it that changes. The camera holds, or drifts across it or in towards it.", slow: true, leastSec: 2.8, lengths: "Most paintings are looked at for about three seconds, and the strongest for four or five; a hand or a flame may take two. Count them: a shot of ten seconds holds about three.", like: ["drifting in slowly", "held still", "drifting slowly to the left", "held still, from the other side"] }, stirs: 0.3,
     checks: `This take is painted: visible brush strokes, strokes that shift a little and painted light are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
   },
