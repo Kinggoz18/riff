@@ -1339,7 +1339,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
           "Open Settings, Connect apps, pick your app by its mark and copy what it shows. Most apps add Riff with a command or a few lines of settings; Claude adds it as a custom connector.",
           "The first time the app uses Riff, it asks you to sign in. Riff then asks whether the app may see your library and prices, and whether it may start jobs with your credit, up to a daily limit you set.",
           "Every job an app starts is held on your credit first, like one you start yourself. The app says the most it will spend on each job; Riff refuses a job above that, above the app's daily limit or above your own daily cap. A clip over 200 credits waits until you agree in the app.",
-          "Settings, Connect apps lists the apps you allowed and when each last used Riff. Disconnect one to stop it at once.",
+          "Settings, Connect apps lists the apps you allowed and when each last used Riff. Press Change limit to set how much one may spend in a day, or Disconnect to stop it at once.",
         ],
         related: [{ href: "/settings/connect", label: "Open Connect apps" }],
       },
@@ -1349,7 +1349,7 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         summary: "For a script or an app that cannot sign in.",
         body: [
           "Make a key in Settings, Connect apps, under Keys for scripts. Riff shows the key once, so copy it then. Send it with each request as Authorization: Bearer, then the key.",
-          "A key may only read, or read and start jobs up to its own daily limit. Revoke a key to stop it at once.",
+          "A key may only read, or read and start jobs up to its own daily limit, which you can change at any time. Revoke a key to stop it at once.",
           "The tools are list_assets, get_asset, estimate and job_status, and, where allowed, create_job, edit_clip, recast_video, remove_background, improve_take, reshoot and cancel_job. Prices are in credits; each job needs maxCredits and an idempotencyKey, and job_status says what a job has cost.",
         ],
         related: [{ href: "/settings/connect", label: "Open Connect apps" }],

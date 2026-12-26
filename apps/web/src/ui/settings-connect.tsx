@@ -2,7 +2,7 @@
 
 import { AppPicker } from "./app-picker";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getJson, sendJson } from "@/settings/api";
 import { ErrorLine, FieldLabel } from "./fields";
 import { useBusy } from "./use-busy";
@@ -102,13 +102,7 @@ export function SettingsConnect() {
           ) : (
             <ul className="grid gap-2">
               {data.apps.map((app) => (
-                <li key={app.id} className="flex items-center justify-between gap-3" data-app={app.id}>
-                  <div className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="text-sm">{app.name}</span>
-                    <span className="text-xs text-muted">{powers(app)} · {used(app.lastUsedAt)}</span>
-                  </div>
-                  <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" disabled={Boolean(removing)} aria-busy={removing === app.id || undefined} onClick={() => void act("revoke-app", { id: app.id })}>{removing === app.id ? "Disconnecting…" : "Disconnect"}</button>
-                </li>
+                <GrantRow key={app.id} grant={app} name={app.name} mark={{ "data-app": app.id }} end={{ label: "Disconnect", busy: "Disconnecting…", action: "revoke-app" }} removing={removing} onEnd={act} onChanged={load} onError={setError} />
               ))}
             </ul>
           )}
@@ -135,13 +129,7 @@ export function SettingsConnect() {
             {data?.keys.length ? (
               <ul className="panel grid gap-2 p-3" aria-label="Keys">
                 {data.keys.map((key) => (
-                  <li key={key.id} className="flex items-center justify-between gap-3" data-key={key.id}>
-                    <div className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="text-sm">{key.name} <span className="font-mono text-xs text-muted">{key.prefix}…</span></span>
-                      <span className="text-xs text-muted">{powers(key)} · {used(key.lastUsedAt)}</span>
-                    </div>
-                    <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" disabled={Boolean(removing)} aria-busy={removing === key.id || undefined} onClick={() => void act("revoke-key", { id: key.id })}>{removing === key.id ? "Revoking…" : "Revoke"}</button>
-                  </li>
+                  <GrantRow key={key.id} grant={key} name={<>{key.name} <span className="font-mono text-xs text-muted">{key.prefix}…</span></>} mark={{ "data-key": key.id }} end={{ label: "Revoke", busy: "Revoking…", action: "revoke-key" }} removing={removing} onEnd={act} onChanged={load} onError={setError} />
                 ))}
               </ul>
             ) : null}
@@ -151,6 +139,54 @@ export function SettingsConnect() {
       </section>
       <p className="text-sm text-muted">Jobs an app starts use your credit{data?.confirmAboveCredits ? `; a clip over ${data.confirmAboveCredits.toLocaleString()} credits waits for your OK in the app` : ""}.</p>
     </div>
+  );
+}
+
+type Problem = { message: string; hint: string } | null;
+
+/** One app or key: what it may do, its daily limit to change where it can start jobs, and the button that ends it. */
+function GrantRow({ grant, name, mark, end, removing, onEnd, onChanged, onError }: {
+  grant: Grant; name: ReactNode; mark: Record<string, string>; end: { label: string; busy: string; action: string }; removing: string | null | undefined;
+  onEnd: (action: string, body: { id: string }) => Promise<void>; onChanged: () => Promise<void>; onError: (problem: Problem) => void;
+}) {
+  const [daily, setDaily] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const field = `limit-${grant.id}`;
+  async function save() {
+    setSaving(true);
+    const got = await sendJson<{ ok: boolean }>("/api/mcp/set-cap", "POST", { id: grant.id, dailyCapCredits: Number(daily) });
+    if (!got.ok) onError({ message: got.message, hint: got.hint });
+    else if (!got.data.ok) onError({ message: "The limit was not changed.", hint: "Reload the page: this one may have been disconnected." });
+    else { onError(null); await onChanged(); setDaily(null); }
+    setSaving(false);
+  }
+  return (
+    <li className="grid gap-1" {...mark}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-sm">{name}</span>
+          <span className="text-xs text-muted">{powers(grant)} · {used(grant.lastUsedAt)}</span>
+        </div>
+        <button type="button" className="btn-outline cut-sm label min-h-11 shrink-0 px-3 text-xs" disabled={Boolean(removing) || saving} aria-busy={removing === grant.id || undefined} onClick={() => void onEnd(end.action, { id: grant.id })}>{removing === grant.id ? end.busy : end.label}</button>
+      </div>
+      {!grant.scopes.includes("riff.spend") ? null : daily === null ? (
+        <div><button type="button" className="btn-quiet -ml-3 min-h-11 px-3 text-xs" disabled={Boolean(removing)} onClick={() => setDaily(grant.dailyCapMicroUsd === null ? "" : String(credits(grant.dailyCapMicroUsd)))}>Change limit</button></div>
+      ) : (
+        <form className="grid gap-3 py-2" aria-label="Change limit" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <div>
+            <FieldLabel htmlFor={field}>Daily limit</FieldLabel>
+            <div className="flex items-center gap-3">
+              <input id={field} type="number" inputMode="numeric" min={1} step={1} autoFocus className="field cut-sm w-32 font-mono" value={daily} disabled={saving} onChange={(e) => setDaily(e.target.value.replace(/[^\d]/g, ""))} />
+              <span className="text-sm text-muted">credits a day</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary cut label min-h-11 px-4 text-xs" disabled={saving || !Number(daily)} aria-busy={saving || undefined}>{saving ? "Saving…" : "Save"}</button>
+            <button type="button" className="btn-outline cut label min-h-11 px-4 text-xs" disabled={saving} onClick={() => setDaily(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </li>
   );
 }
 
