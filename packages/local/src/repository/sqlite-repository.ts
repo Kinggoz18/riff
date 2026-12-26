@@ -359,7 +359,7 @@ export class SqliteRepository implements Repository {
         const ar = gen?.outputAssetId ? this.db.prepare("SELECT * FROM assets WHERE id = ?").get(gen.outputAssetId) as AssetRow | undefined : undefined;
         const asset = ar ? toAsset(ar) : null;
         const clip = sequenceClipForShot(shot, gen?.ownerId === project.owner_id ? gen : null, asset?.ownerId === project.owner_id ? asset : null);
-        const next = appendAuthoredClip(state, clip);
+        const next = appendAuthoredClip(state, clip, list.map((s) => s.id));
         if (next !== state) this.db.prepare("UPDATE project_sequences SET state_json = ?, revision = ? WHERE project_id = ?").run(JSON.stringify(next), next.revision, shot.projectId);
         this.sequenceCache.delete(shot.projectId);
       }

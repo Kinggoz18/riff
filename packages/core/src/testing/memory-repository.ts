@@ -76,7 +76,7 @@ export class MemoryRepository implements Repository {
       const gen = shot.latestGenerationId ? this.generations.get(shot.latestGenerationId) : null;
       const asset = gen?.outputAssetId ? this.assets.get(gen.outputAssetId) : null;
       const clip = sequenceClipForShot(shot, gen?.ownerId === owner ? gen : null, asset?.ownerId === owner ? asset : null);
-      this.sequences.set(shot.projectId, appendAuthoredClip(state, clip));
+      this.sequences.set(shot.projectId, appendAuthoredClip(state, clip, list.map((s) => s.id)));
     }
     return clone(this.shots.get(shot.id) as Shot);
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryRepository } from "../testing/memory-repository.js";
-import { applySequenceEdit, normalizeSequenceHistory, sequenceView, STILL_DEFAULT_MS, STILL_SOURCE_MS, validateSequenceLinks, type SequenceHistory } from "./sequence.js";
+import { appendAuthoredClip, applySequenceEdit, normalizeSequenceHistory, sequenceView, STILL_DEFAULT_MS, STILL_SOURCE_MS, validateSequenceLinks, type SequenceHistory } from "./sequence.js";
 
 const clip = { id: "clip", shotId: null, generationId: null, assetId: "asset", title: "Clip", sourceDurationMs: 2000, trimInMs: 0, trimOutMs: null };
 const initial = (): SequenceHistory => ({ revision: 0, clips: [clip], canvas: null, overlays: [], music: [], past: [], future: [] });
@@ -18,6 +18,41 @@ describe("replacing a clip's take", () => {
     const late = applySequenceEdit(initial(), 0, { action: "trim", clipId: "clip", trimInMs: 1200, trimOutMs: null });
     expect(applySequenceEdit(late, 1, { action: "replace", clipId: "clip", assetId: "cut", generationId: null, sourceDurationMs: 1000 }).clips[0])
       .toMatchObject({ trimInMs: 0, trimOutMs: null });
+  });
+});
+
+describe("a shot added to the film", () => {
+  const of = (shotId: string) => ({ ...clip, id: `clip-${shotId}`, shotId, title: shotId });
+  const film = (...ids: string[]): SequenceHistory => ({ ...initial(), clips: ids.map(of) });
+  const shots = (history: SequenceHistory) => history.clips.map((row) => row.shotId);
+
+  it("goes on the timeline where it is in the film", () => {
+    expect(shots(appendAuthoredClip(film("a", "b", "c"), of("new"), ["a", "b", "new", "c"]))).toEqual(["a", "b", "new", "c"]);
+    expect(shots(appendAuthoredClip(film("a", "b"), of("new"), ["new", "a", "b"]))).toEqual(["new", "a", "b"]);
+    expect(shots(appendAuthoredClip(film("a", "b"), of("new"), ["a", "b", "new"]))).toEqual(["a", "b", "new"]);
+    const first = appendAuthoredClip(film("a", "b"), of("x"), ["a", "x", "b"]);
+    expect(shots(appendAuthoredClip(first, of("y"), ["a", "x", "y", "b"]))).toEqual(["a", "x", "y", "b"]);
+  });
+  it("follows the nearest shot before it that is still there, else goes before the nearest after it, else last", () => {
+    expect(shots(appendAuthoredClip(film("a", "c"), of("new"), ["a", "b", "new", "c"]))).toEqual(["a", "new", "c"]);
+    expect(shots(appendAuthoredClip(film("c", "d"), of("new"), ["a", "b", "new", "c", "d"]))).toEqual(["new", "c", "d"]);
+    expect(shots(appendAuthoredClip(film(), of("new"), ["a", "new"]))).toEqual(["new"]);
+    // The last shot of the film ends the timeline, wherever the person has put the one before it.
+    expect(shots(appendAuthoredClip(film("b", "a"), of("new"), ["a", "b", "new"]))).toEqual(["b", "a", "new"]);
+    const library: SequenceHistory = { ...initial(), clips: [clip] };
+    expect(shots(appendAuthoredClip(library, of("new"), ["a", "new"]))).toEqual([null, "new"]);
+  });
+  it("comes after the last piece of a split shot, and leaves every clip that was there where the person put it", () => {
+    const split = applySequenceEdit(film("a", "b"), 0, { action: "split", clipId: "clip-a", newId: "piece", atMs: 1000 });
+    const added = appendAuthoredClip(split, of("new"), ["a", "new", "b"]);
+    expect(added.clips.map((row) => row.id)).toEqual(["clip-a", "piece", "clip-new", "clip-b"]);
+    expect(applySequenceEdit(added, added.revision, { action: "undo" }).clips).toEqual(split.clips);
+    expect(added.past.length).toBe(split.past.length + 1);
+    expect(shots(appendAuthoredClip(film("c", "a", "b"), of("new"), ["a", "new", "b", "c"]))).toEqual(["c", "a", "new", "b"]);
+  });
+  it("stays off the timeline once the person has taken it off", () => {
+    const removed = applySequenceEdit(film("a", "b"), 0, { action: "remove", clipId: "clip-b" });
+    expect(appendAuthoredClip(removed, of("b"), ["a", "b"])).toBe(removed);
   });
 });
 

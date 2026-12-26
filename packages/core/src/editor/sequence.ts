@@ -243,10 +243,17 @@ export function sequenceClipForShot(shot: import("../types.js").Shot, generation
     sourceDurationMs: duration, trimInMs: start, trimOutMs: out, ...(adjusted ? { legacyTrim: { trimInMs: shot.trimInMs, trimOutMs: shot.trimOutMs } } : {}) };
 }
 
-/** New authored shots receive one default use; history prevents a removed use from reappearing. */
-export function appendAuthoredClip(history: SequenceHistory, clip: SequenceClip): SequenceHistory {
+/**
+ * New authored shots receive one default use; history prevents a removed use from reappearing. `film` is every shot of the film in
+ * order, this one with them: the film's last shot goes last. Any other follows the nearest shot before it that is on the timeline
+ * (the last piece of a split one), else it goes before the nearest one after it, else last. Clips that are there stay where they are.
+ */
+export function appendAuthoredClip(history: SequenceHistory, clip: SequenceClip, film: readonly string[]): SequenceHistory {
   if ([...history.clips, ...history.past.flatMap(state => state.clips), ...history.future.flatMap(state => state.clips)].some(row => row.shotId === clip.shotId)) return history;
-  return applySequenceEdit(history, history.revision, { action: "add", clip });
+  const place = film.indexOf(clip.shotId ?? ""), there = (id: string) => history.clips.some((row) => row.shotId === id);
+  const before = place === film.length - 1 ? undefined : film.slice(0, Math.max(0, place)).findLast(there), after = film.slice(place + 1).find(there);
+  const at = before !== undefined ? history.clips.findLastIndex((row) => row.shotId === before) + 1 : after !== undefined ? history.clips.findIndex((row) => row.shotId === after) : history.clips.length;
+  return applySequenceEdit(history, history.revision, { action: "add", clip, at });
 }
 
 

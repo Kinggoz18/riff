@@ -411,6 +411,15 @@ export function repositoryContract(t: Runner, make: (ctx: ContractContext) => Pr
       assert((await r().getAsset("media")) !== null, "source asset kept");
       assertEqual((await r().listGenerations("u1")).items, [], "no generated takes created");
     });
+    t.it("puts a shot added to the film where it is in the film, not at the end", async () => {
+      const clip = await sequenceFixture();
+      await r().insertShot(shot("later", "sequence", 1));
+      await r().initializeSequence("u1", "sequence", [clip, { ...clip, id: "clip-later", shotId: "later" }]);
+      await r().insertShot(shot("between", "sequence", 1));
+      await r().insertShot(shot("opening", "sequence", 0));
+      assertEqual((await r().listShots("sequence")).items.map(row => row.id), ["opening", "authored", "between", "later"], "film order");
+      assertEqual((await r().getSequence("u1", "sequence"))?.clips.map(c => c.shotId), ["opening", "authored", "between", "later"], "timeline order");
+    });
     t.it("rejects stale and invalid sequence writes atomically and clears redo on a new edit", async () => {
       const clip = await sequenceFixture();
       await r().initializeSequence("u1", "sequence", [clip]);
