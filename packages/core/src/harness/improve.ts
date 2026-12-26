@@ -59,7 +59,7 @@ export function improvableWords(prompt: string, lines: ReadonlyArray<{ line: str
   return { words: prompt.slice(0, at).trim(), rejoin: (improved) => `${improved.trim()}${kept ? `${join}${kept}` : ""}` };
 }
 
-const named = (words: string, name: string) => new RegExp(`(^|[^\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(readForName(words, name));
+const named = (words: string, name: string, cast: readonly string[]) => new RegExp(`(^|[^\\p{L}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(readForName(words, name, cast));
 
 /**
  * Who and what is in a take, as plain sentences an Improve or an edit keeps true: each person's look, the product kept
@@ -67,7 +67,7 @@ const named = (words: string, name: string) => new RegExp(`(^|[^\\p{L}])${name.t
  * "said"` leaves out the order to keep looks and clothes: a storyboard's shot may dress someone for itself.
  */
 export function takeContext(opts: { cast: readonly CastItem[]; words: string; subjectIds?: readonly string[]; setting?: string | null; looks?: "kept" | "said"; /** Those who look different in it (`Changed`), and in a clip those whose looks change while it runs. */ changed?: readonly Changed[]; turning?: readonly string[] }): string {
-  const here = (item: CastItem) => (opts.subjectIds ?? []).includes(item.id) || named(opts.words, item.name) || (item.kind === "product" && /\bthe product\b/i.test(opts.words));
+  const everyone = opts.cast.map((item) => item.name), here = (item: CastItem) => (opts.subjectIds ?? []).includes(item.id) || named(opts.words, item.name, everyone) || (item.kind === "product" && /\bthe product\b/i.test(opts.words));
   const people = opts.cast.filter((item) => item.kind !== "product" && !item.missing && here(item)).slice(0, 4);
   const product = opts.cast.find((item) => item.kind === "product" && !item.missing && here(item));
   const is = (item: CastItem, name: string) => name.trim().toLowerCase() === item.name.trim().toLowerCase(), turns = (item: CastItem) => (opts.turning ?? []).some((name) => is(item, name));

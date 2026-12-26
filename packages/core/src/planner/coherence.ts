@@ -6,7 +6,7 @@ import { recipeById } from "../blocking/recipes/index.js";
 import { fitDurationToModel } from "./fit.js";
 import { speechSeconds } from "./templates.js";
 import { samePerson } from "./people.js";
-import { readForName } from "./everyday-names.js";
+import { readForName, withoutLonger } from "./everyday-names.js";
 import { scriptedLine, withoutSpokenLines } from "../harness/dialogue.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { sidesByShot, spatialFaults, spatialRepair, type PlannedLayout } from "./spatial.js";
@@ -103,9 +103,10 @@ export type Presence = "seen" | "off" | "target" | "none";
  * Where the words put a person. "seen": in the frame. "off": the words say off screen, unseen or only a voice. "target":
  * named only as what someone looks, points or walks at. "none": not named (the words may still show them as "she").
  * In a run of angles someone is seen in one and only heard in the next ("his voice carries across the roof"), and is there.
+ * `others` are the rest of the cast: where one of them is Young Emil, his name does not put Emil in the shot.
  */
-export function presence(shot: PlannedShot, name: string): Presence {
-  const text = allWords(shot);
+export function presence(shot: PlannedShot, name: string, others: readonly string[] = []): Presence {
+  const text = withoutLonger(allWords(shot), name, others);
   let seen = false, off = false, target = false;
   for (const m of text.matchAll(new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "gu"))) {
     const before = text.slice(Math.max(0, m.index! - 24), m.index!);
@@ -155,18 +156,18 @@ export function castByWords(shot: PlannedShot, names: readonly string[]): string
   const speaking = speakersOf(shot, names);
   const one = fillsFrame(shot);
   const empty = NOBODY.test(allWords(shot));
-  const out: string[] = [];
+  const out: string[] = [], everyone = [...names, ...castOf(shot)];
   const add = (name: string) => { if (!out.some((row) => same(row, name))) out.push(name); };
   for (const name of castOf(shot)) {
-    const where = presence(shot, name);
+    const where = presence(shot, name, everyone);
     const speaks = speaking.some((who) => same(who, name));
     if (where === "off") continue;
     if (where === "target" && one && !speaks) continue;
     if (where === "none" && empty && !speaks) continue;
     add(name);
   }
-  for (const name of names) if (presence(shot, name) === "seen") add(name);
-  for (const who of speaking) if (presence(shot, who) !== "off") add(names.find((name) => same(name, who)) ?? who);
+  for (const name of names) if (presence(shot, name, everyone) === "seen") add(name);
+  for (const who of speaking) if (presence(shot, who, everyone) !== "off") add(names.find((name) => same(name, who)) ?? who);
   return out;
 }
 
@@ -344,14 +345,14 @@ export function shotIncoherence(shots: readonly PlannedShot[], ctx: CoherenceCon
     const extra = listed.filter((name) => !cast.some((row) => same(row, name)));
     const missing = cast.filter((name) => !listed.some((row) => same(row, name)));
     if (extra.length) {
-      const one = fillsFrame(shot) && extra.some((name) => presence(shot, name) === "target");
+      const one = fillsFrame(shot) && extra.some((name) => presence(shot, name, names) === "target");
       flag(one ? "single" : "cast", `${extra.join(" and ")} ${extra.length > 1 ? "are" : "is"} in the cast but ${one ? "the words fill the frame with one face" : "the words keep them out of the frame"}.`);
     }
     if (missing.length) {
       const speaks = missing.filter((name) => speakersOf(shot, names).some((who) => same(who, name)));
       const shown = missing.filter((name) => !speaks.includes(name));
       if (speaks.length) flag("speaker", `${speaks.join(" and ")} ${speaks.length > 1 ? "speak" : "speaks"} in the shot but ${speaks.length > 1 ? "are" : "is"} not in its cast.`);
-      if (shown.length) flag(presence(shot, shown[0]!) === "seen" && unquoted(shot.endState ?? "").includes(shown[0]!) && !unquoted(`${shot.prompt} ${actionWords(shot)} ${shot.blocking ?? ""}`).includes(shown[0]!) ? "end" : "cast", `${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} in the shot's words but not in its cast.`);
+      if (shown.length) flag(presence(shot, shown[0]!, names) === "seen" && unquoted(shot.endState ?? "").includes(shown[0]!) && !unquoted(`${shot.prompt} ${actionWords(shot)} ${shot.blocking ?? ""}`).includes(shown[0]!) ? "end" : "cast", `${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} in the shot's words but not in its cast.`);
     }
     if (ctx.people) {
       const strangers = listed.filter((name) => !names.some((row) => same(row, name)) && !speakersOf(shot, names).some((who) => same(who, name)));

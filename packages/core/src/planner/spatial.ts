@@ -1,5 +1,5 @@
 import { clipText, NAME_MAX } from "./clip.js";
-import { readForName } from "./everyday-names.js";
+import { readForName, withoutLonger } from "./everyday-names.js";
 import type { PlannedShot } from "./parse.js";
 import { actionWords, pieceText, setPiece, wordPieces, type WordPiece } from "./words.js";
 
@@ -90,8 +90,8 @@ function propPattern(name: string): RegExp {
 const BELONGS = /\b(?:steps?|stepping|climbs?|climbing|jumps?|bursts?|emerges?|comes?|walks?)(?: \w+)? (?:down |out )?(?:from|of|out of)|\b(?:exits?|exiting|leaves|leaving)\b|\b(?:leans?|leaning)(?: \w+)? (?:out of|from|on|against|out from)|\b(?:stands?|standing|waits?|waiting|sits?|sitting|works?|working)(?: \w+)? (?:beside|by|next to|at|in front of|inside|in|behind)|\b(?:beside|next to|inside)\b|\bin the (?:\w+ )?(?:window|door|doorway|hatch|cab) of|\bat the (?:\w+ )?(?:window|door|counter|hatch|wheel) of|\bframed (?:\w+ ){0,4}?in\b/i;
 
 /** The prop a shot's words tie a person to ("steps down from the red taco truck"), or null. */
-function belongsTo(text: string, name: string, props: readonly { name: string; side: Side }[]): { name: string; side: Side } | null {
-  for (const clause of unquoted(text).split(/[.;]/)) {
+function belongsTo(text: string, name: string, names: readonly string[], props: readonly { name: string; side: Side }[]): { name: string; side: Side } | null {
+  for (const clause of withoutLonger(unquoted(text), name, names).split(/[.;]/)) {
     const at = new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "u").exec(clause);
     if (!at) continue;
     const after = clause.slice(at.index + name.length);
@@ -159,7 +159,7 @@ function placements(shot: PlannedShot, names: readonly string[], props: readonly
       const lead = text.slice(start, m.index!);
       let near: { name: string; at: number } | null = null;
       for (const name of names) {
-        const found = [...lead.matchAll(new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "gu"))].pop();
+        const found = [...withoutLonger(lead, name, names).matchAll(new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "gu"))].pop();
         if (found && (!near || found.index! > near.at)) near = { name, at: found.index! };
       }
       // The prop named nearest the side, when several are named.
@@ -170,7 +170,7 @@ function placements(shot: PlannedShot, names: readonly string[], props: readonly
         const between = lead.slice(near.at + near.name.length);
         const propAfter = prop ? propPattern(prop.name).exec(between) : null;
         // A side said of two people is neither's place: "Yuki and Shadow enter from frame-left" put Shadow on the wrong side.
-        const shared = names.some((name) => name !== near!.name && new RegExp(`(?<![\\p{L}])${escapeName(name)}\\s*(?:,\\s*)?and\\s+(?:the\\s+)?$`, "u").test(lead.slice(0, near!.at)));
+        const shared = names.some((name) => name !== near!.name && new RegExp(`(?<![\\p{L}])${escapeName(name)}\\s*(?:,\\s*)?and\\s+(?:the\\s+)?$`, "u").test(withoutLonger(lead.slice(0, near!.at), name, names)));
         // "Ada waits as the camera slides to frame-right" says nothing of where she is.
         if (/\bcamera\b(?![- ](?:left|right))/i.test(between)) continue;
         const way = wayOf(between);
@@ -249,7 +249,7 @@ export function spatialPlans(shots: readonly PlannedShot[], ctx: SpatialContext)
     }
     for (const name of ctx.names) {
       for (const shot of here) {
-        const prop = belongsTo([shot.prompt, shot.blocking ?? "", shot.openState ?? "", actionWords(shot)].join(" . "), name, props);
+        const prop = belongsTo([shot.prompt, shot.blocking ?? "", shot.openState ?? "", actionWords(shot)].join(" . "), name, ctx.names, props);
         if (prop) { set(name, prop.side, "prop"); break; }
       }
     }
@@ -284,7 +284,7 @@ export function sidesByShot(shots: readonly PlannedShot[], ctx: SpatialContext):
       if (said.length) for (const row of said) now.set(row.name, row.side);
       else {
         const words = unquoted([shot.prompt, actionWords(shot), shot.blocking ?? ""].join(" . "));
-        for (const name of ctx.names) if (before.has(name) && new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "u").test(words)) now.set(name, other(before.get(name)!));
+        for (const name of ctx.names) if (before.has(name) && new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "u").test(withoutLonger(words, name, ctx.names))) now.set(name, other(before.get(name)!));
       }
     } else {
       const start = placements(shot, ctx.names, plan.props, START);
@@ -333,7 +333,7 @@ function mentions(text: string, names: readonly string[]): Mention[] {
   for (const name of names) {
     const words = name.trim().split(/\s+/);
     const short = words.length > 1 && names.filter((row) => last(row) === last(name)).length === 1 ? `|(?<=\\b[Tt]he )${escapeName(last(name))}` : "";
-    for (const m of text.matchAll(new RegExp(`(?<![\\p{L}])(?:${escapeName(name)}${short})(?![\\p{L}])`, "gu"))) {
+    for (const m of withoutLonger(text, name, names).matchAll(new RegExp(`(?<![\\p{L}])(?:${escapeName(name)}${short})(?![\\p{L}])`, "gu"))) {
       const end = m.index! + m[0].length;
       if (!out.some((row) => row.at <= m.index! && row.end >= end)) out.push({ name, at: m.index!, end, aimed: TARGET.test(text.slice(0, m.index!)), near: NEAR.test(text.slice(0, m.index!)), owns: /^['’]s\b/.test(text.slice(end)) && !(LOOKS_WITH.test(text.slice(end)) && AT_START.test(text.slice(0, m.index!))) });
     }

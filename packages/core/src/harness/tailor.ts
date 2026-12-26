@@ -28,7 +28,7 @@ export function tailorSystem(opts: TailorOpts): string {
 export type TailorResult = { prompt: string; changed: boolean; error?: "unreadable" | "long" | "lost" | "invented" };
 
 const quoted = (text: string) => [...text.matchAll(/"([^"\n]{2,})"|“([^”\n]{2,})”/g)].map((m) => (m[1] ?? m[2])!.trim());
-const named = (text: string, name: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu").test(readForName(text, name));
+const named = (text: string, name: string, cast: readonly string[]) => new RegExp(`(^|[^\\p{L}\\p{N}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "iu").test(readForName(text, name, cast));
 
 /**
  * Read a Tailor answer. It is taken only when it is within the room and shorter than the direction, keeps every character
@@ -41,7 +41,7 @@ export function parseTailor(text: string, original: string, opts: Pick<TailorOpt
   const next = value && typeof value === "object" && typeof (value as { prompt?: unknown }).prompt === "string" ? (value as { prompt: string }).prompt.trim() : "";
   if (!next) return { prompt: original, changed: false, error: "unreadable" };
   if (next.length > opts.maxChars || next.length >= original.trim().length) return { prompt: original, changed: false, error: "long" };
-  if (opts.castNames.some((name) => named(original, name) && !named(next, name))) return { prompt: original, changed: false, error: "lost" };
+  if (opts.castNames.some((name) => named(original, name, opts.castNames) && !named(next, name, opts.castNames))) return { prompt: original, changed: false, error: "lost" };
   if (quoted(original).some((line) => !next.includes(line))) return { prompt: original, changed: false, error: "lost" };
   const known = new Set([...opts.castNames.flatMap((n) => n.toLowerCase().split(/\s+/)), ...(original.match(/\b[A-Z][a-z]+\b/g) ?? []).map((n) => n.toLowerCase())]);
   const added = (next.match(/\b[A-Z][a-z]+\b/g) ?? []).filter((w) => !known.has(w.toLowerCase()) && !/^(The|A|An|He|She|They|It|His|Her|Their|Then|As|With|In|On|At|Keep|Replace|Both|Each|Only|All|No|Do|Make|Use)$/.test(w));

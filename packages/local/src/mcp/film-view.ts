@@ -97,7 +97,8 @@ function looksOut(film: FilmRead, shot: Shot): Json | undefined {
 /** Who is in a shot. One that was added by hand lists nobody: it is made with whoever of the cast its words show, so they are who is said. */
 function peopleOf(film: FilmRead, shot: Shot): string[] {
   if (shot.spec?.subjects?.length) return shot.spec.subjects.map((row) => row.label);
-  return (film.project.world.memory?.cast ?? []).filter((item) => (item.kind === "person" || item.kind === "creature") && inPicture(shot.prompt, item.name, false) === "full").map((item) => item.name);
+  const cast = film.project.world.memory?.cast ?? [], everyone = cast.map((item) => item.name);
+  return cast.filter((item) => (item.kind === "person" || item.kind === "creature") && inPicture(shot.prompt, item.name, false, everyone) === "full").map((item) => item.name);
 }
 
 /** One shot. Without `words`, only how far it is. */

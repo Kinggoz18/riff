@@ -54,9 +54,22 @@ export function wordsIn(text: string, others: readonly string[] = []): (at: numb
   };
 }
 
-/** A text as whoever searches it for this person should read it: words that only look like their name are blanked, letter for letter, so nothing in it moves. */
-export function readForName(text: string, name: string, others: readonly string[] = []): string {
-  const words = name.trim().split(/\s+/).filter((word) => EVERYDAY.test(word) && word !== word.toLowerCase());
+const bare = (name: string): string => name.trim().replace(/^@/, "").replace(/^(?:the|an?)\s+/i, "").replace(/\s+/g, " ").toLowerCase();
+/**
+ * A text without the longer names of the cast that hold this one: "Young Emil" is not Emil, nor "Guard 2" Guard. Read as him too,
+ * the old man's picture went into every scene of his youth, and he was drawn there beside himself. Blanked letter for letter, so
+ * nothing in the text moves.
+ */
+export function withoutLonger(text: string, name: string, others: readonly string[] = []): string {
+  const own = bare(name), longer = own ? [...new Set(others.map(bare))].filter((other) => other.length > own.length && holdsName(other, own)) : [];
+  if (!longer.length) return text;
+  const any = longer.sort((a, b) => b.length - a.length).map((other) => escape(other).replace(/ /g, "\\s+")).join("|");
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "giu"), (found) => "·".repeat(found.length));
+}
+
+/** A text as whoever searches it for this person should read it: somebody else's longer name, and words that only look like theirs, are blanked, letter for letter, so nothing in it moves. */
+export function readForName(whole: string, name: string, others: readonly string[] = []): string {
+  const text = withoutLonger(whole, name, others), words = name.trim().split(/\s+/).filter((word) => EVERYDAY.test(word) && word !== word.toLowerCase());
   if (!words.length) return text;
   const onlyAWord = wordsIn(text, others);
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.map((word) => escape(word.toLowerCase())).join("|")})(?![\\p{L}\\p{N}_])`, "gu"), (found, at: number) => (onlyAWord(at, found, name) ? "·".repeat(found.length) : found));

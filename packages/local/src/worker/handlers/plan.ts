@@ -286,10 +286,10 @@ function shotSubjects(memory: import("@riff/core").ProjectMemory, uses: readonly
   const said = [...(planned.cast ?? []), ...(planned.dialogue ?? []).map((row) => row.who)];
   const named = { has: (name: string) => said.some((row) => samePerson(row, name)) };
   // What a shot cut between angles shows is told in them: its own words may only say what it opens on.
-  const words = [planned.prompt, ...(planned.angles ?? []).map((angle) => angle.action)].join(" ");
+  const words = [planned.prompt, ...(planned.angles ?? []).map((angle) => angle.action)].join(" "), everyone = memory.cast.map((item) => item.name);
   return memory.cast.filter((item) => item.kind === "product" ? showsProduct(words, item.name) : !onlyHeard(planned, item.name.trim())).filter((item) => {
     if (item.references.some((ref) => uses.some((use) => use.source.type === ref.source.type && use.source.id === ref.source.id))) return true;
-    const where = presence(planned, item.name.trim());
+    const where = presence(planned, item.name.trim(), everyone);
     if (item.kind === "product") return named.has(item.name) || where !== "none";
     // With no cast list to go by (a script the model left bare), a name the words aim at still counts, as it always did.
     return where === "seen" || (named.has(item.name) && where !== "off") || (where === "target" && planned.cast === undefined);
@@ -301,11 +301,11 @@ function shotSubjects(memory: import("@riff/core").ProjectMemory, uses: readonly
  * face fills. Any other mention keeps the picture, as before: "cut to Image 2" names a picture to use, not a person to look at.
  */
 function inFrameUses(planned: PlannedShot, uses: ReferenceUse[], cast: ReturnType<typeof castEntries>): ReferenceUse[] {
-  const one = fillsFrame(planned);
+  const one = fillsFrame(planned), everyone = cast.map((row) => row.label);
   return uses.filter((use) => {
     const entry = cast.find((row) => row.use.source.type === use.source.type && row.use.source.id === use.source.id);
     if (use.role === "identity" && entry?.names.some((name) => onlyHeard(planned, name))) return false;
-    const said = entry?.names.map((name) => presence(planned, name)).filter((where) => where !== "none") ?? [];
+    const said = entry?.names.map((name) => presence(planned, name, everyone)).filter((where) => where !== "none") ?? [];
     return !said.length || said.some((where) => where === "seen" || (where === "target" && !one));
   });
 }

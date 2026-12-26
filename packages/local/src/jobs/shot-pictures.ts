@@ -132,15 +132,16 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
     if (!hadCastLine && !inFrame.length) words = `${words}\n${NOBODY_YET_LINE}`;
   }
   let identity = uses.some((use) => use.role === "identity" || use.source.type === "avatar");
+  const everyone = cast.map((item) => item.name);
   for (const item of cast) {
     if (!PEOPLE.has(item.kind)) continue;
     if (entering.has(item.id)) { gone.add(item.id); continue; }
     // The clip meets its people in this one frame, so a back turned to the camera in a run is still a whole person in it.
-    const part = run && listed.has(item.id) ? "full" : inPicture(said, item.name, listed.has(item.id));
+    const part = run && listed.has(item.id) ? "full" : inPicture(said, item.name, listed.has(item.id), everyone);
     if (part === "full") { full += 1; identity = identity || item.references.length > 0; continue; }
     if (!part) continue;
     gone.add(item.id);
-    words = renamed(words, item.name, part === "back" ? BACK_PERSON : OUT_PERSON);
+    words = renamed(words, item.name, part === "back" ? BACK_PERSON : OUT_PERSON, everyone);
     if (part === "back") backs.push(item.description);
   }
   const products = cast.filter((item) => item.kind === "product" && item.references.length > 0 && (listed.has(item.id) || new RegExp(`(?<![\\p{L}])${item.name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(said)));
@@ -659,7 +660,7 @@ export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) 
   // By the end of a shot people come into, everyone it lists is there unless its ending says someone is off screen, so
   // they can be counted: uncounted, an end picture with a fourth figure nobody had asked for passed its check.
   const listedHere = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : [])));
-  const there = late.length ? cast.filter((item) => PEOPLE.has(item.kind) && listedHere.has(item.id) && inPicture(end, item.name, true) === "full").length : 0;
+  const there = late.length ? cast.filter((item) => PEOPLE.has(item.kind) && listedHere.has(item.id) && inPicture(end, item.name, true, cast.map((row) => row.name)) === "full").length : 0;
   // "the others", "the three" and "the rest" speak of the cast here, not of people the cast does not list.
   const people = late.length ? headCount(end.replace(/\bthe (?:others?|other (?:two|three|four|five)|two|three|four|five|rest)\b/gi, "them"), there, 0) : null;
   // Whoever has changed by the end is no longer as the picture this one is made from has them, or as their own picture does.

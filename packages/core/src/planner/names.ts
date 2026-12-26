@@ -216,8 +216,8 @@ export function framedNotes(uses: readonly ReferenceUse[], start: string | null 
 
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth"];
 
-/** A first word that only says which one is meant: nobody calls Black Bess "Black". */
-const A_COLOUR = /^(?:black|white|red|blue|green|gr[ae]y|gold(?:en)?|silver|dark)$/i;
+/** A first word that only says which one is meant: nobody calls Black Bess "Black", and "a young woman" is not Young Emil. */
+const ONLY_WHICH = /^(?:black|white|red|blue|green|gr[ae]y|gold(?:en)?|silver|dark|young(?:er|est)?|old(?:er|est)?|eld(?:er|est|erly)|little|big|small|tiny|giant|great|baby|evil|future|past|real|true|fake|other|another|first|second|third|last|poor|late)$/i;
 /**
  * A name as people write it: the whole name, and the first word of a longer one when that is long enough to stand for them. The last
  * word is told apart in `lastNames`.
@@ -225,7 +225,7 @@ const A_COLOUR = /^(?:black|white|red|blue|green|gr[ae]y|gold(?:en)?|silver|dark
 function spellings(name: string): string[] {
   const whole = name.trim().replace(/\s+/g, " ");
   const first = whole.split(" ")[0] ?? "";
-  return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 && !A_COLOUR.test(first) ? [first] : [])])].filter(Boolean);
+  return [...new Set([whole, ...(whole.includes(" ") && first.length >= 4 && !ONLY_WHICH.test(first) ? [first] : [])])].filter(Boolean);
 }
 
 /** The last word of each longer name, by that name: "Bess" of "Black Bess". Left out where it is short, or two of the cast share it. */

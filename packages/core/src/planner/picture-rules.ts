@@ -1,6 +1,6 @@
 import { changedStillLine, type Changed } from "./changed.js";
 import { presence } from "./coherence.js";
-import { asWrittenIn, readForName } from "./everyday-names.js";
+import { asWrittenIn, readForName, withoutLonger } from "./everyday-names.js";
 import { CAST_LINE } from "./names.js";
 import { bringsOthers } from "./others.js";
 import type { PlannedShot } from "./parse.js";
@@ -31,9 +31,10 @@ function backOnly(words: string, name: string): boolean {
 /**
  * Whether a cast member is in a shot's picture. "back": only their back or shoulder, at the frame edge. "out": the words
  * call them off screen, or name them only as what someone else looks at, and the shot does not list them. Anyone else the
- * words show or the shot lists is in it in full.
+ * words show or the shot lists is in it in full. `others` are the rest of the cast, one of whom may have this name in theirs.
  */
-export function inPicture(words: string, name: string, listed: boolean): InPicture | null {
+export function inPicture(said: string, name: string, listed: boolean, others: readonly string[] = []): InPicture | null {
+  const words = withoutLonger(said, name, others);
   if (backOnly(words, name)) return "back";
   const where = presence({ prompt: words } as PlannedShot, asWrittenIn(words, name));
   if (where === "off") return "out";
@@ -48,10 +49,11 @@ export const BACK_PERSON = "the person in the foreground";
 export const OUT_PERSON = "someone out of frame";
 
 /** A name taken out of a picture's words: a person who is not in it in full is never called by a name with a face. */
-export function renamed(words: string, name: string, to: string): string {
+export function renamed(words: string, name: string, to: string, others: readonly string[] = []): string {
   const n = escapeName(name);
   if (!n) return words;
-  return words.replace(new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, "giu"), to);
+  const theirs = withoutLonger(words, name, others);
+  return words.replace(new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, "giu"), (found, at: number) => (theirs.slice(at, at + found.length) === found ? to : found));
 }
 
 /** Said for each person seen over a shoulder: what of them shows, and that it is all of them that shows. */
