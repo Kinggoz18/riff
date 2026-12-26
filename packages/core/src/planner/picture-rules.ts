@@ -62,8 +62,8 @@ export function backOnlyLine(look: string): string {
   return `${BACK_PERSON[0]!.toUpperCase()}${BACK_PERSON.slice(1)} is seen only from behind: the back of the head and one shoulder at the edge of the frame, out of focus, face hidden, and nowhere else in the picture.${line ? ` From behind they match: ${line}.` : ""}`;
 }
 
-/** Words that there is nobody in it, whoever the shot lists. "Nobody else" is said of those who are. */
-const NOBODY_SEEN = /\b(?:no people|nobody|no one|no figures?|no person)\b(?!\s+else)(?!['’])/i;
+/** Words that there is nobody in it, whoever the shot lists. "Nobody else" and "nobody posed" are said of those who are. */
+const NOBODY_SEEN = /\b(?:no people|no figures?|no person)\b(?!\s+(?:else|posed?|posing|stand))|\b(?:nobody|no one)\s+(?:(?:is|can be|to be)\s+)?(?:visible|seen|in\s+(?:the\s+)?(?:frame|picture|shot|sight|view)|there|here|around)\b/i;
 
 /**
  * How many people the picture holds, when the words let it be counted: the listed cast in frame plus anyone seen from behind.

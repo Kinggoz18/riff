@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { pictureCheckPrompt, pictureQuestions } from "./picture-check.js";
+import { ACTION_CRAFT } from "./moving-crafts.js";
 import { castEntries, castSentence } from "./names.js";
 import { bringsOthers, showsCopies } from "./others.js";
 import { COPIES_LINE, headCount, pictureRuleLines } from "./picture-rules.js";
+import { FILM_CRAFT } from "./story-crafts.js";
 
 /** Somebody, with the look that says whether their name is what they are. */
 const as = (name: string, look = `a ${name.replace(/^the /i, "").toLowerCase()}`) => ({ name, look });
@@ -16,7 +18,8 @@ describe("whoever a shot shows besides its cast", () => {
     for (const words of ["Mara launches toward him with staff extended.", "Kai stands with his staff lowered.", "Mara charges with staff low.", "No other figure is visible in this framing.", "Kai alone, the other warriors out of frame.", "An empty street, no people, no crowd.", "A hall without any guests."]) expect(bringsOthers(words, [KAI, MARA]), words).toBe(false);
     for (const words of ["The kitchen staff look up.", "The staff applaud.", "Hotel staff run past."]) expect(bringsOthers(words, [KAI, MARA]), words).toBe(true);
     expect(["The other two men step back.", "The other man steps back."].map((words) => [bringsOthers(words, [KAI, MARA, as("Ren", "a short man")]), bringsOthers(words, [KAI])])).toEqual([[false, true], [false, true]]);
-    expect(headCount("A bare plain. No people are visible.", 2, 0)).toBeNull(); expect(headCount("Mara and Kai on the bridge, nobody else.", 2, 0, [KAI, MARA])).toBe(2);
+    expect(headCount("A bare plain. No people are visible.", 2, 0)).toBeNull(); expect(headCount("The hall, nobody in sight.", 1, 0)).toBeNull();
+    for (const own of ["Mara and Kai on the bridge, nobody else.", ACTION_CRAFT.firstFrame.picture, FILM_CRAFT.firstFrame.picture, "nobody posing and nobody looking into the lens"]) expect(headCount(`Mara drives at Kai. ${own}`, 2, 0, [KAI, MARA]), own).toBe(2);
     // The words that say what somebody is may say it of the cast. Of anybody else, they are somebody else.
     const guards = [as("Kai", "a palace guard in blue"), as("Ren", "a palace guard in red")];
     expect(["The guards draw their swords.", "Two guards draw their swords.", "Three guards draw their swords."].map((words) => [bringsOthers(words, guards), bringsOthers(words, [KAI, MARA])])).toEqual([[false, true], [false, true], [true, true]]);
