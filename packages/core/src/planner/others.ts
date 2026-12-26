@@ -32,7 +32,7 @@ const LEADS = /^(?:the|both|these|those|his|her|their|its|my|your|our|no|an?|ano
 const BREAKS = /^(?:to|at|in|on|with|and|or|but|by|for|from|into|onto|over|under|past|behind|beside|between|before|after|as|while|when|where|who|that|then|until|than|like|is|are|was|were|be)$/i;
 
 /** Said to be nowhere in it: "no other figure is visible", "the other warriors out of frame". */
-const NONE = /(?:^|[^\p{L}])(?:no|without|nor)\s+(?:(?:any|a|single|other|more|further)\s+){0,2}(?:[\p{L}-]+\s+){0,2}$/iu;
+const NONE = /(?:^|[^\p{L}])(?:no|without|nor|(?:empty|free|clear|bare|devoid) of)\s+(?:(?:any|a|single|other|more|further)\s+){0,2}(?:[\p{L}-]+\s+){0,2}$/iu;
 const AWAY = /^\s+(?:(?:are|is|stay|stays|remain|remains|kept|still)\s+)?(?:out of (?:the )?(?:frame|shot|view|sight|picture)|off[- ]?(?:screen|camera|frame)|unseen|not (?:seen|visible|shown|in (?:the )?(?:frame|shot|picture)))\b/i;
 
 /** What stands before a noun: how many, whose, which. */
