@@ -1,5 +1,6 @@
 import { parseSceneScore, parseScore, scoreObject } from "../qa/parse.js";
 import { changedIn } from "../planner/changed.js";
+import { facesChecked, saysFaces } from "../planner/faces.js";
 import type { ShotSpec } from "./spec.js";
 
 /** Spec fields the critic can check. Each failure maps to one edit of the spec's words. */
@@ -42,6 +43,8 @@ export function criticChecklist(spec: Partial<ShotSpec>, rules: readonly string[
   if (spec.angles?.length) {
     if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`, ...looksLines(spec));
     lines.push(`camera: ${spec.angles.length > 1 ? `the clip cuts between ${spec.angles.length} angles, in this order` : "one angle"}: ${spec.angles.map((angle, i) => `${i + 1}. ${[angle.size?.replace("-", " "), angle.camera, angle.action].filter(Boolean).join(", ")}`).join(" ")} One left out or in another order is no fault while the action still reads; set false only when most of it is missing`);
+    const faces = facesChecked(spec.angles);
+    if (faces) lines.push(faces);
     if (rules.length) lines.push(`rules: ${rules.join("; ")}`);
     return `The shot asked for:\n${lines.join("\n")}\nSet shotType and endState to null.`;
   }
@@ -87,7 +90,8 @@ export function fieldEdit(field: AdherenceField, spec: Partial<ShotSpec>, rules:
   if (spec.angles?.length && (field === "shotType" || field === "camera" || field === "endState")) return field !== "camera" ? null : spec.angles.length > 1 ? "Cut between the angles in the order they are listed." : "Keep to the one view, with no cut in it.";
   switch (field) {
     case "shotType": return spec.shotType ? `${spec.shotType.replace("-", " ").replace(/^./, (c) => c.toUpperCase())} shot, framed exactly so.` : null;
-    case "cast": return spec.subjects?.length ? `Keep ${spec.subjects.map((s) => s.label).join(" and ")} clearly visible.` : null;
+    // Told to keep somebody in sight, a shot that is filmed from behind them turns them round.
+    case "cast": return spec.subjects?.length ? `Keep ${spec.subjects.map((s) => s.label).join(" and ")} ${saysFaces(spec.angles) ? "easy to know by hair, build and clothes" : "clearly visible"}.` : null;
     case "camera": return spec.camera?.motion && spec.camera.motion !== "static" ? `Camera: ${spec.camera.motion}, steady.` : spec.camera ? "Camera stays still." : null;
     case "endState": { const e = spec.beats?.at(-1); return e ? `It ends with: ${e.replace(/[.\s]+$/, "")}.` : null; }
     case "rules": return rules.length ? `${rules.map((r) => r.replace(/[.\s]+$/, "")).join(". ")}.` : null;

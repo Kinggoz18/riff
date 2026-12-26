@@ -392,7 +392,7 @@ function withDirections(planned: Pick<PlannedShot, "prompt" | "lens" | "blocking
   // A shot cut between angles is told angle by angle, each with its second and the lines said in it. It ends on the move, so no last view is written.
   if (planned.angles?.length) {
     const words = withoutPlacedLines(planned.prompt, planned.dialogue ?? []);
-    return [words, planned.openState ? `Opens with: ${planned.openState.replace(/[.\s]+$/, "")}.` : "", `Motion: ${angleWords(planned.angles, planned.dialogue, planned.prompt, run.pace, run.craft ? { wide: run.craft.firstFrame.wide, people: run.craft.fast !== null || (run.craft.wideOfPeople === true && (planned.cast ?? [])) } : {})}`].filter(Boolean).join(" ");
+    return [words, planned.openState ? `Opens with: ${planned.openState.replace(/[.\s]+$/, "")}.` : "", `Motion: ${angleWords(planned.angles, planned.dialogue, planned.prompt, run.pace, run.craft ? { wide: run.craft.firstFrame.wide, people: run.craft.fast !== null || (run.craft.wideOfPeople === true && (planned.cast ?? [])), cast: planned.cast ?? [] } : {})}`].filter(Boolean).join(" ");
   }
   // The beats in order are the motion a clip is told.
   const motion = motionLine(planned.beats, planned.motion, motionRoom);

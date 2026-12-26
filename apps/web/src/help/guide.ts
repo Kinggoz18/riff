@@ -644,6 +644,19 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         related: [{ href: "/planner?view=board", label: "Open Board" }, toolLink("chaining")],
       },
       {
+        id: "keep-faces",
+        title: "Keep faces right",
+        summary: "Save each face for the moment that is about it.",
+        body: [
+          "A video model holds a face best when it is near, alone and nearly still. So in a fight, a chase, a match or a story, most of a shot is planned without one: a back, a pair of hands, a dark shape against the light, the thing that was thrown and what it hits. Then a face gets a view of its own, just as something changes in it.",
+          "In a shot's prompt those views say no face seen. Take the words out to let the face show.",
+          "A face that is seen anywhere in a shot is turned towards you in its start picture too, because that picture is where the video model learns it.",
+          "Give everyone one or two plain marks that are nothing like anybody else's: a white coat, a red scarf, a yellow umbrella. That is how each of them is known in every view without a face.",
+          "Someone who talks to the viewer, and the people in your own photos, keep their faces in view all the way through.",
+        ],
+        related: [{ href: "/planner?view=board", label: "Open Board" }],
+      },
+      {
         id: "formats",
         title: "Formats",
         summary: "Starting points that shape the shots, the cast, the voice and the music.",

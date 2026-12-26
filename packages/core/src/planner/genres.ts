@@ -101,6 +101,13 @@ export interface GenreCraft {
   motionAlone?: string;
   /** A wide angle is of the people in it, and is told as a full shot. Absent: it is of a place or a thing. Every fast kind's is. */
   wideOfPeople?: true;
+  /**
+   * How much of it is told without a face (`planner/faces.ts`), in a kind whose people are known by what they wear and do: `most` is
+   * the largest part of the time, after a shot's first angle, that somebody's face may be seen in, and `each` how many people's faces
+   * one shot may show. Its plans then say of every angle whose face is seen. Absent: a face is what the film is of (somebody who
+   * talks to whoever is watching, somebody's own photo), or hardly anybody is in it, and nothing is asked.
+   */
+  faces?: { most: number; each?: number };
   /** In footage its faces are played in one clear move at a time, as they are in any story: tears and trembling come out wrong. */
   plainFaces?: true;
   /** Its lines are the planner's best guess and may be written again when the plan is read over, as a story's are. */
@@ -167,7 +174,7 @@ export type CraftExample = {
   note: string;
   prompt: string; parts: readonly number[]; visual: string;
   openState: string; openPeople: readonly string[];
-  angles: ReadonlyArray<{ sec: number; size: string; camera: string; action: string; says?: string }>;
+  angles: ReadonlyArray<{ sec: number; size: string; camera: string; action: string; says?: string; faces?: readonly string[] }>;
   cast: readonly string[];
   dialogue?: ReadonlyArray<{ who: string; line: string; delivery: string }>;
   sound: string; purpose: string;

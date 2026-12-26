@@ -1,5 +1,6 @@
 import { hashJson, type IncrementalHash } from "../hash.js";
 import type { Json } from "../json.js";
+import { asFaces } from "../planner/faces.js";
 import type { PlannedShot } from "../planner/parse.js";
 import { isAspectRatio, type AspectRatio } from "../types.js";
 import { parseModelOverride } from "../router/override.js";
@@ -15,9 +16,10 @@ export type AssetRef = { assetId: string };
 
 /**
  * One camera angle of a shot whose clip cuts between several, as a fight or somebody's own video is edited. `sec` is how long it is on screen;
- * `says` holds the lines spoken in it, word for word.
+ * `says` holds the lines spoken in it, word for word. `faces` names those whose face is seen in it, and is empty where nobody's is;
+ * absent, the plan does not say (`planner/faces.ts`).
  */
-export type ShotAngle = { sec: number; size?: ShotType; camera?: string; action: string; says?: string[] };
+export type ShotAngle = { sec: number; size?: ShotType; camera?: string; action: string; says?: string[]; faces?: string[] };
 
 /** One schema for Create (one shot) and Planner (many). `userText` is the words as written and is never altered. */
 export interface ShotSpec {
@@ -86,11 +88,11 @@ export function parseAngles(raw: unknown): ShotAngle[] {
     const action = line(rec?.action);
     if (!rec || !action) return [];
     const sec = Number(rec.sec), size = line(rec.size).toLowerCase().replace(/[\s_]+/g, "-"), camera = line(rec.camera);
-    const says = (Array.isArray(rec.says) ? rec.says : [rec.says]).map(line).filter(Boolean);
+    const says = (Array.isArray(rec.says) ? rec.says : [rec.says]).map(line).filter(Boolean), faces = asFaces(rec.faces ?? rec.face);
     const type = SHOT_TYPES.find((t) => t === size);
     // A size Riff has no name for ("overhead") still says where the camera is.
     const view = [type ? "" : line(rec.size), camera].filter(Boolean).join(", ");
-    return [{ sec: Number.isFinite(sec) && sec > 0 ? sec : 1, ...(type ? { size: type } : {}), ...(view ? { camera: view } : {}), action, ...(says.length ? { says } : {}) }];
+    return [{ sec: Number.isFinite(sec) && sec > 0 ? sec : 1, ...(type ? { size: type } : {}), ...(view ? { camera: view } : {}), action, ...(says.length ? { says } : {}), ...(faces ? { faces } : {}) }];
   });
 }
 

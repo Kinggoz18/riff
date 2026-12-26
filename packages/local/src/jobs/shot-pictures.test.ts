@@ -452,6 +452,43 @@ describe("shot pictures", () => {
       expect(brief.words).toContain("People in frame are limited to Marella, Grim and Volt (at most three people).");
       expect(brief.people).toBe(3);
     });
+
+    describe("in a shot that says whose face is seen", () => {
+      type Seen = { faces?: string[]; size: string; action: string };
+      const run = (angles: Seen[], hidden = ", no face seen") => {
+        const words = angles.map((row, i) => `[${i * 2}-${i * 2 + 2}s] ${row.size} shot, low${row.faces?.length === 0 ? hidden : ""}: ${row.action}.`).join(" "), base = shot(`They fight. Opens with: Marella near us, Grim beyond her. Motion: ${words}\nPeople in frame are limited to Marella and Grim, each the same person in every angle.`, []);
+        return pictureBrief({ ...base, spec: { subjects: cast.slice(0, 2).map((item) => ({ castId: item.id, label: item.name, action: "" })), craft: "action", angles: angles.map((row) => ({ sec: 2, camera: "low", ...row })) } } as never, project);
+      };
+      const near = { size: "wide", action: "Marella drives at Grim" }, hands = { size: "close", action: "Her fist closes", faces: [] };
+      it("the ones the clip will show are turned to us, near enough to copy", () => {
+        const brief = run([{ ...near, faces: ["Marella"] }, hands]);
+        expect(brief.words).toMatch(/^Medium wide shot\. Marella near us/);
+        expect(brief.rules[0]).toBe("The face of Marella is turned to us, in clear light and near enough to make out every feature. Nobody else's face has to be seen.");
+        expect(brief.rules).toContain(LOOK_LOCK_LINE); expect(brief.people).toBe(2);
+        // Her face is only in a later angle: it is still this picture the clip learns it from.
+        expect(run([{ ...near, faces: [] }, { ...hands, faces: ["Marella"] }]).rules[0]).toMatch(/^The face of Marella is turned to us/);
+      });
+      it("nobody's is, where the clip shows none, and nobody is asked for by their face", () => {
+        const brief = run([{ ...near, faces: [] }, hands]);
+        expect(brief.rules[0]).toMatch(/^No face can be made out in this picture/); expect(brief.words).toMatch(/^Wide shot\./);
+        expect(brief.rules).not.toContain(LOOK_LOCK_LINE); expect(brief.rules.join(" ")).toContain("Everybody has exactly the hair, build, clothes and colours");
+        expect(brief.uses).toHaveLength(3); expect(brief.people).toBe(2);
+      });
+      it("a clip that is one near view of a hand starts on that view, and nobody is counted by it", () => {
+        const brief = run([hands]);
+        expect(brief.words).toMatch(/^Close-up\./); expect(brief.people).toBeNull(); expect(brief.rules.join(" ")).not.toMatch(/Exactly \d/);
+        // One that shows a face is drawn as wide as it always was, with everybody in it.
+        for (const faces of [["Marella"], undefined]) { const seen = run([{ size: "close", action: "Her fist closes", ...(faces ? { faces } : {}) }]); expect(seen.people).toBe(2); expect(seen.words).toMatch(/^(?:Medium wide|Wide) shot\./); }
+      });
+      it("a plan that does not say is pictured as it was", () => {
+        const brief = run([near, { size: "close", action: "Her fist closes" }]);
+        expect(brief.words).toMatch(/^Wide shot\./); expect(brief.rules[0]).toContain("Exactly 2 people are in this picture"); expect(brief.rules).toContain(LOOK_LOCK_LINE);
+      });
+      it("a face a person let back in is open again, whatever was planned", () => {
+        const brief = run([{ size: "wide", action: "She drives at Grim", faces: [] }, hands], "");
+        expect(brief.rules.join(" ")).not.toMatch(/No face can be made out|The face of/); expect(brief.rules).toContain(LOOK_LOCK_LINE);
+      });
+    });
   });
 
   describe("a picture keeps another picture's place only when both are known to be the same place", () => {

@@ -187,7 +187,7 @@ export function reviewPrompt(shots: readonly PlannedShot[], lints: readonly Plan
   const older = [...(shots.some((s) => s.motion) ? [`motion (under ${room.motion} characters)`] : []), ...(shots.some((s) => s.blocking) ? [`blocking (under ${room.blocking ?? 120} characters)`] : [])];
   const fields = [
     ...(opts.keepWords ? [] : [`prompt${room.words ? ` (under ${room.words} characters)` : ""}`, "durationSec (whole seconds)"]),
-    ...(craft ? [`openState (${craft.firstFrame.short})`, "angles (the shot's whole list again, in order: sec, size, camera, action, says)", "purpose (a few words: why the shot is in the film)"] : [
+    ...(craft ? [`openState (${craft.firstFrame.short})`, `angles (the shot's whole list again, in order: sec, size, camera, ${craft.faces ? "faces, " : ""}action, says)`, "purpose (a few words: why the shot is in the film)"] : [
     `shotType (one of: ${SHOT_TYPES.join(", ")})`, "cameraMotion", "viewpoint", `openState and endState (the first and the last frame, under ${room.blocking ?? 120} characters each)`,
     "beats (every action in the order it happens, one subject doing one thing in each)", ...older, "purpose (a few words: why the shot is in the film)",
     ]),
@@ -322,7 +322,9 @@ export function applyPlanEdits<T extends PlannedShot>(shots: readonly T[], edits
       // Given again beside a rewritten line, an angle may carry it in its old words or its new ones.
       const now = s.dialogue ?? [], same = (said: string, line?: string) => line !== undefined && said.trim().toLowerCase() === line.trim().toLowerCase();
       const asNow = (said: string) => now[was.findIndex((row, n) => same(said, row.line) || same(said, e.lines?.[n]?.line))]?.line ?? said;
-      s.angles = withLinesPlaced(e.angles.map((angle) => (angle.says ? { ...angle, says: angle.says.map(asNow) } : angle)), now); s.beats = s.angles.map((angle) => angle.action);
+      // One sent back without saying whose face is seen in it is still what the plan had there.
+      const had = s.angles, faces = (angle: ShotAngle, i: number) => angle.faces ?? (had.find((row) => row.action === angle.action) ?? (had.length === e.angles!.length ? had[i] : undefined))?.faces;
+      s.angles = withLinesPlaced(e.angles.map((angle, i) => { const seen = faces(angle, i); return { ...angle, ...(angle.says ? { says: angle.says.map(asNow) } : {}), ...(seen ? { faces: seen } : {}) }; }), now); s.beats = s.angles.map((angle) => angle.action);
     }
     else if (s.angles?.length) { /* a run has no other actions */ }
     else if (e.beats?.length && (!opts.keepWords || !s.beats?.length)) s.beats = e.beats.map((beat) => clipText(beat, opts.beat ?? BEAT_FLOOR));

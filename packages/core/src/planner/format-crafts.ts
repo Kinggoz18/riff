@@ -1,5 +1,5 @@
 import type { GenreCraft } from "./genres.js";
-import { FILM_CRAFT } from "./story-crafts.js";
+import { OWN_FILM_CRAFT } from "./story-crafts.js";
 
 /**
  * The formats that say for themselves how a film is shot (`GenreCraft`): an explainer, whose pictures do what the voice says; a
@@ -214,7 +214,7 @@ export const PHOTO_CRAFT: GenreCraft = {
 
 /** One new shot between somebody's own clips: a single take, as theirs are, that is already moving when the cut comes and still is when it goes. */
 export const BETWEEN_CLIPS_CRAFT: GenreCraft = {
-  ...FILM_CRAFT, id: "between-clips", oneView: true, angleSec: 4, runSec: 8,
+  ...OWN_FILM_CRAFT, id: "between-clips", oneView: true, angleSec: 4, runSec: 8,
   noun: ["take", "takes"],
   shot: {
     is: "", split: "", splitIf: [], first: "",

@@ -87,6 +87,7 @@ export function namedOnce<T extends PlannedShot>(shots: readonly T[], people: Pe
     }
     if (shot.dialogue) next.dialogue = shot.dialogue.map((row) => ({ ...row, who: people.resolve(row.who) ?? row.who }));
     if (shot.openPeople) next.openPeople = shot.openPeople.map((name) => people.resolve(name) ?? name);
+    if (shot.angles) next.angles = shot.angles.map((angle) => (angle.faces?.length ? { ...angle, faces: angle.faces.map((name) => people.resolve(name) ?? name) } : angle));
     if (shot.changed) next.changed = shot.changed.map((row) => ({ ...row, name: people.resolve(row.name) ?? row.name }));
     if (shot.turns) next.turns = shot.turns.map((row) => ({ ...row, name: people.resolve(row.name) ?? row.name }));
     // A script's own words stay as written; what the planner wrote beside them says each person's one name.

@@ -9,6 +9,7 @@ import { sidesByShot, spatialFaults, type PlannedLayout } from "./spatial.js";
 import { BEAT_SEC, beatSeconds } from "./beats.js";
 import { withCheckedActions } from "./angles.js";
 import type { Craft } from "./craft.js";
+import { faceProblems, withFacesFirst } from "./faces.js";
 import { styleCameras, styleProfile } from "../styles/profile.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { cameraMoves, castByWords, coherentShots, FALL, fillsFrame, KNEES, overShoulderLine, planPeople, presence, speakersOf, withoutOffScreen, withoutStillCamera } from "./coherence.js";
@@ -21,7 +22,7 @@ import { cameraMoves, castByWords, coherentShots, FALL, fillsFrame, KNEES, overS
  * Nothing here is a limit of a model: a length a check asks for is fitted to what the video model makes.
  */
 
-export type DirectionKind = "feeling" | "micro" | "portrait" | "alone" | "pace" | "slow" | "scene" | "sign" | "eyeline" | "touch" | "purpose" | "cast" | "twin" | "still" | "stunt" | "coherent" | "side" | "facing" | "look" | "clock" | "hook" | "delivery";
+export type DirectionKind = "feeling" | "micro" | "portrait" | "alone" | "pace" | "slow" | "scene" | "sign" | "eyeline" | "touch" | "purpose" | "cast" | "twin" | "still" | "stunt" | "coherent" | "side" | "facing" | "look" | "clock" | "hook" | "delivery" | "face";
 /** `shot` starts at 1; 0 is a note about the whole plan. */
 export type DirectionLint = { shot: number; problem: string; kind: DirectionKind };
 
@@ -53,7 +54,7 @@ export type DirectionContext = {
   craft?: CraftRules | null;
 };
 /** What the checks read of such a kind. */
-type CraftRules = Pick<Craft, "bigMoves" | "fast" | "delivery" | "plainFaces">;
+type CraftRules = Pick<Craft, "bigMoves" | "fast" | "delivery" | "plainFaces" | "faces">;
 
 /**
  * One line for each thing the checks below hold a plan to, with its reason, so a planner can judge the case in front of it. How
@@ -442,6 +443,8 @@ export function directionLints(shots: readonly PlannedShot[], ctx: DirectionCont
     }
     if (!ctx.keepWords && !ctx.keepLengths && pacedLength(shot, ctx) < shot.durationSec) out.push({ shot: n, kind: "pace", problem: `Runs ${shot.durationSec} seconds, longer than what happens in it: about ${pacedLength(shot, ctx)}.` });
   });
+  // Whose faces are seen, against what the film's kind and its video model hold.
+  if (ctx.craft?.faces) for (const row of faceProblems(shots, ctx.craft.faces)) out.push({ ...row, kind: "face" });
   // Where everyone stands, against the place's spatial plan: said to the review in its own words.
   for (const fault of spatialFaults(shots, { names, layout: ctx.layout, scene: ctx.scene })) out.push({ shot: fault.shot, kind: fault.kind === "facing" ? "facing" : "side", problem: fault.problem });
   // Who a script's shots show is the writer's to say.
@@ -655,6 +658,14 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
       note(i, "still", "Gave the camera one simple move that follows the action.");
     }
   }
+
+  // A face the shot shows later is in its first angle too, whose picture is the only one its clip is given.
+  if (ctx.craft?.faces) next.forEach((shot, i) => {
+    const angles = shot.angles?.length ? withFacesFirst(shot.angles) : null;
+    if (!angles || angles[0]!.faces?.length === shot.angles![0]!.faces?.length) return;
+    shot.angles = angles;
+    note(i, "face", "Turned every face the shot shows to us in its first frame.");
+  });
 
   next.forEach((shot, i) => {
     if (shot.purpose?.trim()) return;

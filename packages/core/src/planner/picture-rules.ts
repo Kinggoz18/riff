@@ -113,6 +113,9 @@ export const OTHERS_LOCK_LINE = "Everyone else looks exactly as in their attache
 /** Said when a person's own picture is attached: the same look in every shot. */
 export const LOOK_LOCK_LINE = "Every person looks exactly as in their attached picture and description, the same in every shot: the same face, hair and hairstyle, skin tone, build and clothes.";
 
+/** The same where nobody's face is seen: asked to keep a face, a picture model turns the head to show it. */
+export const LOOK_LOCK_FACELESS_LINE = "Everybody has exactly the hair, build, clothes and colours of their attached picture and description, the same in every shot.";
+
 /**
  * Said on every still made with other pictures attached. A cast picture is a two-panel sheet on white, and a model given one
  * (or a picture of the place) may copy its layout or its backdrop: two panels side by side, or a face on white.
@@ -144,6 +147,10 @@ export type PictureFacts = {
   identity: boolean;
   /** Those in frame in full who do not look as their own picture has them. */
   changed?: readonly Changed[];
+  /** Whose faces it shows, said in a line, and whether that is nobody's (`facesPictured`). Absent where the plan does not say. */
+  faces?: { line: string; none: boolean };
+  /** Only a part of somebody is in it (a hand, a boot), so nobody is counted. */
+  uncounted?: boolean;
   /** The words show more than one of somebody in the cast. */
   copies?: boolean;
 };
@@ -156,12 +163,13 @@ export function pictureRuleLines(facts: PictureFacts): string[] {
   const changed = facts.identity ? facts.changed ?? [] : [];
   // First of all: every line after it, and the attached picture itself, says the opposite.
   const lines: string[] = changed.map(changedStillLine);
+  if (facts.faces) lines.push(facts.faces.line);
   for (const look of facts.backs) lines.push(backOnlyLine(look));
-  if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
+  if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(facts.uncounted ? null : headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
   if (facts.full >= 2) lines.push(PEOPLE_APART_LINE);
   if (facts.object) lines.push(OBJECT_APART_LINE);
   lines.push(OBJECT_STRUCTURE_LINE);
-  if (facts.identity && !changed.length) lines.push(LOOK_LOCK_LINE);
+  if (facts.identity && !changed.length) lines.push(facts.faces?.none ? LOOK_LOCK_FACELESS_LINE : LOOK_LOCK_LINE);
   else if (facts.identity && facts.full > changed.length) lines.push(OTHERS_LOCK_LINE);
   lines.push(DISPLAY_LINE, NO_BRAND_LINE);
   return lines;
