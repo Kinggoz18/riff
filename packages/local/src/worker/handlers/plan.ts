@@ -79,6 +79,9 @@ import {
   parseSceneNote,
   sceneEntries,
   sceneForShot,
+  picturedPlaces,
+  bringsOthers,
+  showsCopies,
   sceneLine,
   settingLine,
   SCENE_DESCRIBE_PROMPT,
@@ -1252,11 +1255,14 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // The shots each scene planned again has, which its new ones take the place of in order.
     const standing = new Map([...(again ?? [])].map((scene) => [scene, existing.filter((shot) => sceneAt.get(shot.id) === scene)]));
     // Where a kind may carry on from shot to shot, only so many in a row do. An alternative keeps its plan's joins.
+    const placePictures = picturedPlaces(plannedShots, sceneSet);
     const rested = craft && carriesOver(craft) && !payload.baseShots?.length ? restedCuts(plannedShots) : plannedShots;
+    /** Whether a shot shows people its cast does not list, or more than one of somebody in it. */
+    const besides = (shot: PlannedShot) => { const said = [shot.prompt, shot.openState ?? "", ...(shot.angles ?? []).map((angle) => angle.action)].join(" "); return bringsOthers(said) || showsCopies(said, memory.cast.filter((item) => item.kind !== "product").map((item) => item.name)); };
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
       // Each shot is set in one scene picture, or none, and may show a place in it or leave the landmark out.
-      const at = sceneForShot(planned.prompt, planned, sceneSet, lastScene);
+      const at = sceneForShot(planned.prompt, planned, sceneSet, lastScene, placePictures);
       const place = at.index === null && planned.location ? planPlaces.find((row) => row.name.toLowerCase() === planned.location!.toLowerCase()) : undefined;
       if (at.index !== null) lastScene = at.index;
       const castUses = payload.baseShots?.length ? (own.length ? own : keepValidLinks(payload.references, valid)) : inFrameUses(planned, castForShot(planned.prompt, planned, cast), cast);
@@ -1325,7 +1331,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         index,
         title: `Shot ${index + 1}`,
         // The cast sentence takes its own line so a shot's "Ends with:" line, which the next shot continues from, stays clean.
-        prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, { craft, pace: inAngles.pace }), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run)].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
+        prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, { craft, pace: inAngles.pace }), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run, run && besides(planned))].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
         // A shot with lines lasts at least as long as they take to say, at a length the model makes.
         durationSec: madeSec,
         cameraPresetId: cameraPreset,

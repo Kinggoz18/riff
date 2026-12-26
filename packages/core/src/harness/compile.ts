@@ -13,7 +13,7 @@ import { namedCast, type ProjectMemory } from "./memory.js";
 import { layoutClause, layoutPerformance, playbookOf, resolveProfile, type LayoutCast, type ModelProfile, type SchemaFeatures } from "./profiles/index.js";
 import { SHOT_TYPES, type ShotSpec, type ShotType } from "./spec.js";
 import { changedClipLine, changedStillLine } from "../planner/changed.js";
-import { CAST_AVOID, CAST_LINE, HOLD_AVOID, HOLD_LOOK, HOLD_LOOK_BEFORE } from "../planner/names.js";
+import { CAST_AVOID, CAST_LINE, HOLD_AVOID, HOLD_LOOK, HOLD_LOOK_BEFORE, OTHERS_TOO } from "../planner/names.js";
 
 export const COMPILE_VERSION = 1;
 
@@ -453,7 +453,7 @@ export function compileShot(input: CompileInput): CompileResult {
   for (const d of base.dropped) base.notes.push(d.reason + ".");
 
   // The cast and hold-the-look lines say what is in frame; what they keep out goes here, never as "no ..." in the words.
-  const castAvoid = [...(CAST_LINE.test(text) ? CAST_AVOID : []), ...(text.includes(HOLD_LOOK) || text.includes(HOLD_LOOK_BEFORE) ? HOLD_AVOID : [])];
+  const castAvoid = [...(CAST_LINE.test(text) && !text.includes(OTHERS_TOO) ? CAST_AVOID : []), ...(text.includes(HOLD_LOOK) || text.includes(HOLD_LOOK_BEFORE) ? HOLD_AVOID : [])];
   const avoid = [...(spec.avoid ?? []), ...speechAvoid, ...castAvoid, ...(input.photoreal ? PHOTOREAL_NEGATIVE : []), ...(layoutGuide ? LAYOUT_AVOID.filter((term) => !styleAsksFor(input.styleWords, term)) : []), ...(input.style?.avoid ?? []).filter((term) => !styleAsksFor(input.styleWords, term))];
   if (avoid.length) {
     if (profile.negativeField) base.negative = [...new Set(avoid)].join(", ");

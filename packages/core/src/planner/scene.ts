@@ -58,12 +58,32 @@ const mentions = (text: string, name: string) => new RegExp(`(?:^|[^\\w])@?${esc
 
 export type ShotScene = { index: number | null; place: string | null };
 
+/** A place's name as it is compared: "The Pond" and "pond" are one. */
+const placeKey = (name: string | undefined): string => (name ?? "").trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
+/**
+ * Which of a plan's places each scene picture shows: the one the planner set in it, or one called by its name. Empty where the plan
+ * ties none of its places to a picture.
+ */
+export function picturedPlaces(shots: ReadonlyArray<{ scene?: string; location?: string }>, scenes: readonly SceneEntry[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const { scene, location } of shots) {
+    const own = placeKey(location), label = scene?.trim().toLowerCase();
+    if (!own || out.has(own)) continue;
+    const at = scenes.findIndex((row) => row.names.some((name) => (label ? name.toLowerCase() === label : placeKey(name) === own)));
+    if (at >= 0) out.set(own, at);
+  }
+  return out;
+}
+
 /**
  * Which scene picture, and which place in it, one shot is set in.
- * The shot's own words win (a scene or place it names), then the planner's choice, then the scene the shot before it was in.
- * An empty planner scene means the shot is set in none. With a single scene and no choice, the shot uses it.
+ * The shot's own words win (a scene or place it names), then the planner's choice, then the picture of the place it is in
+ * (`pictured`), then the scene the shot before it was in. An empty planner scene means the shot is set in none, and so does a place
+ * that no picture was given for, in a plan that has set others in theirs: the planner leaves out what does not apply, and a
+ * tale's dusty road at noon was drawn at the pond by night, whose picture was the only one there was. With a single scene and
+ * nothing to go by, the shot uses it.
  */
-export function sceneForShot(text: string, planned: { scene?: string; place?: string }, scenes: readonly SceneEntry[], previous: number | null): ShotScene {
+export function sceneForShot(text: string, planned: { scene?: string; place?: string; location?: string }, scenes: readonly SceneEntry[], previous: number | null, pictured: ReadonlyMap<string, number> = new Map()): ShotScene {
   if (!scenes.length) return { index: null, place: null };
   const placeIn = (i: number, wanted: string | undefined) => scenes[i]!.note?.places.find((p) => wanted && p.name.toLowerCase() === wanted.trim().toLowerCase())?.name ?? null;
   // The longest name the words hold is the one they mean: "the courtyard under a red moon" also holds "the courtyard".
@@ -80,6 +100,8 @@ export function sceneForShot(text: string, planned: { scene?: string; place?: st
     const i = scenes.findIndex((scene) => scene.names.some((name) => name.toLowerCase() === label));
     if (i >= 0) return { index: i, place: placeIn(i, planned.place) };
   }
+  const own = placeKey(planned.location);
+  if (own && pictured.size) return { index: pictured.get(own) ?? null, place: null };
   const i = scenes.length === 1 ? 0 : previous ?? 0;
   return { index: i, place: null };
 }

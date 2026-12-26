@@ -509,7 +509,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       }
       let checked: { faults: PictureFault[] | null; note?: string } | null = null;
       if (payload.check && firstOriginalPath && !split) {
-        checked = await checkPicture({ job, picturePath: firstOriginalPath, kind: payload.check.kind, people: payload.check.people, ...(payload.check.changed?.length ? { changed: payload.check.changed.map((row) => row.look) } : {}), slots: bound.slots, projectId: payload.projectId, deps, heartbeat: (update) => ctx.heartbeat(update), sleep: deps.sleep ?? sleep, startedAt, signal });
+        checked = await checkPicture({ job, picturePath: firstOriginalPath, kind: payload.check.kind, people: payload.check.people, ...(payload.check.changed?.length ? { changed: payload.check.changed.map((row) => row.look) } : {}), ...(payload.check.copies ? { copies: true } : {}), slots: bound.slots, projectId: payload.projectId, deps, heartbeat: (update) => ctx.heartbeat(update), sleep: deps.sleep ?? sleep, startedAt, signal });
       }
       const faults: PictureFault[] = [...(split ? [{ id: "split" as const, what: "" }] : []), ...(checked?.faults ?? [])];
       // A picture made in place of a faulty one is kept only when it is the better of the two.

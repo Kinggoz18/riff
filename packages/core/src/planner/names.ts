@@ -1,5 +1,5 @@
 import type { ReferenceUse } from "../types.js";
-import { scriptedLine } from "../harness/dialogue.js";
+import { scriptedLine, withoutSpokenLines } from "../harness/dialogue.js";
 import { stylePhrase } from "../styles/packs.js";
 import { readForName, wordsIn } from "./everyday-names.js";
 import { PICTURED_LOOK_RULE } from "./people.js";
@@ -101,14 +101,14 @@ const COUNT = ["no one", "one person", "two people", "three people", "four peopl
  * It limits people and never requires them, so an empty landscape stays empty. Without it a video model draws the names it
  * knows (a famous character) and fills the frame with extra people.
  */
-export function castSentence(text: string, uses: readonly ReferenceUse[], cast: readonly CastEntry[], /** A run of action: its shadows, clones and after-images are part of it, so nobody is counted. */ run = false): string {
+export function castSentence(text: string, uses: readonly ReferenceUse[], cast: readonly CastEntry[], /** A run of action: its shadows, clones and after-images are part of it, so nobody is counted. */ run = false, /** Its words show people besides them, or more than one of somebody. */ more = false): string {
   const here = cast.filter((entry) => uses.some((use) => use.source.type === entry.use.source.type && use.source.id === entry.use.source.id));
   if (!here.length) return "";
   const labels = here.map((entry) => entry.label);
   const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0]!;
   const most = `at most ${COUNT[here.length] ?? `${here.length} people`}`;
   const named = here.every((entry) => entry.names.some((name) => mentions(text, name, cast)));
-  if (run) return `People in frame are limited to ${list}, each the same person in every angle.`;
+  if (run) return `People in frame are limited to ${list}${more ? ` ${OTHERS_TOO}` : ""}, each the same person in every angle.`;
   // Said as what is in frame, not as "no one else": a video model reads "no one" next to "people" and often draws more of them.
   // The extra people go in the negative field instead (CAST_AVOID), where the model has one.
   return named
@@ -116,6 +116,8 @@ export function castSentence(text: string, uses: readonly ReferenceUse[], cast: 
     : `People in frame are limited to ${list} from the attached pictures (${most}), whatever the text calls them, each with the look in their picture rather than a known character's.`;
 }
 
+/** Said in it of whoever is not in the cast, where the words show somebody else. */
+export const OTHERS_TOO = "and whoever else the words show";
 /** The cast line as written now, and as earlier plans wrote it into their shots. */
 export const CAST_LINE = /^(?:People in frame are limited to|Any people shown are only)\b/m;
 /** What the cast line keeps out, for a model with a negative field. */
@@ -132,9 +134,12 @@ function groupOf(text: string): number | null {
   return GROUP_WORDS.find(([re]) => re.test(plain))?.[1] ?? null;
 }
 
-export function castForShot(text: string, planned: { cast?: readonly string[]; references?: readonly ReferenceUse[] }, cast: readonly CastEntry[]): ReferenceUse[] {
+export function castForShot(text: string, planned: { cast?: readonly string[]; references?: readonly ReferenceUse[]; dialogue?: ReadonlyArray<{ who: string; line: string }> }, cast: readonly CastEntry[]): ReferenceUse[] {
+  // Where the plan lists who is in the shot, somebody a line only speaks of ("the hare got the pool") is not: their picture went
+  // with it, and they were drawn beside whoever spoke of them.
+  const lines = planned.dialogue ?? [], shown = Array.isArray(planned.cast) && lines.length ? withoutSpokenLines(text, lines) : text;
   const picked = cast.filter((entry) =>
-    entry.names.some((name) => mentions(text, name, cast))
+    entry.names.some((name) => mentions(shown, name, cast) || (shown !== text && lines.some((row) => row.who.trim().toLowerCase() === name.toLowerCase())))
     || (planned.cast ?? []).some((label) => entry.names.some((name) => name.toLowerCase() === label.trim().toLowerCase()))
     || (planned.references ?? []).some((use) => use.source.type === entry.use.source.type && use.source.id === entry.use.source.id));
   // Words that name the whole group by its number ("the three leap", "all three", "the trio") mean everyone in the cast when

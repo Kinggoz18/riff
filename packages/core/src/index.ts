@@ -441,6 +441,7 @@ export { heldToShot, improveShotSystem, shotFacts, IMPROVE_SHOT_OPENING, type Im
 export { IDEA_PASSES, SCRIPT_PASSES, REVIEW_OPENING, treatmentPrompt, parseTreatment, beatsPrompt, parseBeats, shotsContext, planLints, reviewPrompt, parseReview, parseReviewScene, parseReviewCharacters, parseReviewLayout, applyPlanEdits, withTreatmentWorld, type ReviewOpts, type TreatmentWorld, type PlanPass, type Treatment, type Beat as PlanBeat, type PlanLint, type PlanEdit } from "./planner/passes.js";
 export { FIRST_MOMENT, stillWords } from "./planner/still.js";
 export { namesOwnPlace } from "./harness/place.js";
+export { bringsOthers, showsCopies } from "./planner/others.js";
 export { inPicture, renamed, backOnlyLine, headCount, headCountLine, pictureRuleLines, takeRuleLines, ONE_FRAME, FRAME_LINE, placeOnly, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, LOOK_LOCK_LINE, PEOPLE_APART_LINE, type InPicture, type PictureFacts } from "./planner/picture-rules.js";
 export { CLIP_PICTURE_RULES, pictureQuestions, pictureCheckPrompt, parsePictureCheck, remakeLine, pictureFaultNote, keepRemake, PICTURE_FAULT_LABEL, PICTURE_CHECK_SKIPPED, JSON_ONLY_LINE, refusedForNow, type PictureFault, type PictureFaultId, type PictureCheckKind, type PictureCheckAsk } from "./planner/picture-check.js";
 export { varietyLine, seededRandom, drawPerson } from "./planner/variety.js";
@@ -455,7 +456,7 @@ export { PLACE_LOOKS_MAX, planLooks } from "./planner/looks.js";
 export { angleTiming, carriesOver, craftFor, craftInStyle, inViews, plannedFormat, shotCraft, shotCraftOn, type Craft } from "./planner/craft.js";
 export { angleCuts, anglesAsWritten, anglesNeed, angleWords, hasAngles, openingOf, partedAngles, runFits, runToSend, timedAngles, inOneView, pauseBetween, sharedAngles, fewerAngles, hasSomebody, voicesAt, withLinesPlaced, withoutPlacedLines, type AngleTiming, withLinesChanged } from "./planner/angles.js";
 export type { PlanStyle } from "./planner/parse.js";
-export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
+export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, picturedPlaces, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
 export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";
 export type { ScriptScene, ScriptRead } from "./planner/script.js";
 export { scriptLineSeconds, CLIP_VOICE_PACE, type LineTiming } from "./planner/line-time.js";

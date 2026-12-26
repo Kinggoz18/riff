@@ -19,6 +19,8 @@ export type PictureCheckAsk = {
   castPictures: number;
   /** How those look who are meant to look different from their own pictures here (`Changed`). */
   changed?: readonly string[];
+  /** The words ask for more than one of somebody (`showsCopies`), so seeing them twice is no fault. */
+  copies?: boolean;
 };
 
 const QUESTIONS: Record<PictureFaultId, string> = {
@@ -34,7 +36,7 @@ const QUESTIONS: Record<PictureFaultId, string> = {
 
 /** The questions asked of each kind of still, in order. */
 export function pictureQuestions(ask: PictureCheckAsk): Array<{ id: PictureFaultId; question: string }> {
-  const ids: PictureFaultId[] = ask.kind === "sheet" ? ["people", "fused", "text"] : ask.kind === "set" ? ["people", "text", "split"] : ["duplicate", "people", "fused", "structure", "text", "display", ...(ask.castPictures > 0 ? ["identity" as const] : []), "split"];
+  const ids: PictureFaultId[] = ask.kind === "sheet" ? ["people", "fused", "text"] : ask.kind === "set" ? ["people", "text", "split"] : [...(ask.copies ? [] : ["duplicate" as const]), "people", "fused", "structure", "text", "display", ...(ask.castPictures > 0 ? ["identity" as const] : []), "split"];
   return ids.flatMap((id): Array<{ id: PictureFaultId; question: string }> => {
     if (id === "people") {
       if (ask.kind === "sheet" && ask.people === 0) return [{ id, question: "Is there a person in the picture, or a human body, arms, legs, hands or feet on the creature?" }];

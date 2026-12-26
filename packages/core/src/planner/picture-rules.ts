@@ -2,6 +2,7 @@ import { changedStillLine, type Changed } from "./changed.js";
 import { presence } from "./coherence.js";
 import { asWrittenIn, readForName } from "./everyday-names.js";
 import { CAST_LINE } from "./names.js";
+import { bringsOthers } from "./others.js";
 import type { PlannedShot } from "./parse.js";
 
 /**
@@ -59,9 +60,6 @@ export function backOnlyLine(look: string): string {
   return `${BACK_PERSON[0]!.toUpperCase()}${BACK_PERSON.slice(1)} is seen only from behind: the back of the head and one shoulder at the edge of the frame, out of focus, face hidden, and nowhere else in the picture.${line ? ` From behind they match: ${line}.` : ""}`;
 }
 
-/** Words that put people in a shot beyond its named cast, so an exact head count would be wrong. */
-const UNCOUNTED = /\b(?:crowds?|people|customers|passers-?by|onlookers|audience|guests|others|groups?|teams?|family|families|friends|couples?|pedestrians|strangers|shoppers|diners|fans|children|kids|staff|workers|dancers|band|everyone|commuters|soldiers|players)\b|\b(?:a|an|another|one|two|three|four|several|some|second|third)\s+(?:[\p{L}-]+\s+){0,2}(?:man|woman|person|boy|girl|child|baby|waiter|waitress|driver|customer|stranger|figure|guy|lady|passer-?by|worker|officer|vendor|cashier|friend|neighbou?r|teacher|doctor|nurse|guard|clerk|barista|chef|player|dancer|singer)\b/iu;
-
 /**
  * How many people the picture holds, when the words let it be counted: the listed cast in frame plus anyone seen from behind.
  * Null when the words bring in people the cast does not list (a crowd, a waiter), or when nobody is listed.
@@ -70,10 +68,13 @@ export function headCount(words: string, full: number, backs: number): number | 
   // Riff's own cast line ("People in frame are limited to ... (at most three people)") is not the shot bringing in a crowd:
   // read as one, it left every picture with attached cast uncounted, so the count was never said and never checked.
   const own = words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n");
-  if (UNCOUNTED.test(own)) return null;
+  if (bringsOthers(own)) return null;
   const total = full + backs;
   return total > 0 ? total : null;
 }
+
+/** Said in place of it where the words show more than one of somebody in the cast (`showsCopies`). */
+export const COPIES_LINE = "The words ask for more than one of somebody here: draw as many as they say, each whole and apart from the next, and nobody else twice.";
 
 /** Said on every Planner still with people: how many, and each once. */
 export function headCountLine(count: number | null, backs = 0): string {
@@ -143,6 +144,8 @@ export type PictureFacts = {
   identity: boolean;
   /** Those in frame in full who do not look as their own picture has them. */
   changed?: readonly Changed[];
+  /** The words show more than one of somebody in the cast. */
+  copies?: boolean;
 };
 
 /**
@@ -154,7 +157,7 @@ export function pictureRuleLines(facts: PictureFacts): string[] {
   // First of all: every line after it, and the attached picture itself, says the opposite.
   const lines: string[] = changed.map(changedStillLine);
   for (const look of facts.backs) lines.push(backOnlyLine(look));
-  if (facts.full + facts.backs.length > 0) lines.push(headCountLine(headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
+  if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
   if (facts.full >= 2) lines.push(PEOPLE_APART_LINE);
   if (facts.object) lines.push(OBJECT_APART_LINE);
   lines.push(OBJECT_STRUCTURE_LINE);

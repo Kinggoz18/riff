@@ -27,6 +27,8 @@ export async function checkPicture(opts: {
   people: number | null;
   /** How those look in it who are meant to look different from their own pictures. */
   changed?: readonly string[];
+  /** The words ask for more than one of somebody. */
+  copies?: boolean;
   /** The pictures this still was made from; each person's first picture is sent with it. */
   slots: readonly ImageSlot[];
   projectId: string | null;
@@ -45,7 +47,7 @@ export async function checkPicture(opts: {
     // The checking model's own picture limit; Riff's sample size only when it lists none. One place is the still itself.
     const info = await visionModelInfo({ role: "qaVision", settings: opts.deps.settings, secrets: opts.deps.secrets, clientFor: opts.deps.clientFor });
     const sent = faces.slice(0, Math.max(0, (info.pictureRoom ?? FRAME_SAMPLE_MAX) - 1));
-    const ask = { kind: opts.kind, people: opts.people, castPictures: sent.length, ...(opts.changed?.length ? { changed: opts.changed } : {}) };
+    const ask = { kind: opts.kind, people: opts.people, castPictures: sent.length, ...(opts.changed?.length ? { changed: opts.changed } : {}), ...(opts.copies ? { copies: true } : {}) };
     const look = (prompt: string, checkpointKey: string) => describeVision(
       {
         jobId: opts.job.id, ownerId: opts.job.ownerId, projectId: opts.projectId, role: "qaVision", prompt,

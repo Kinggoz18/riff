@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arenaLine, parseSceneNote, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
+import { arenaLine, parseSceneNote, picturedPlaces, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
 import type { ReferenceUse } from "../types.js";
 
 const use = (id: string): ReferenceUse => ({ source: { type: "asset", id }, role: "scene", strength: 0.8 });
@@ -45,6 +45,18 @@ describe("scene for a shot", () => {
     expect(sceneForShot("Rope.", {}, scenes, null)).toEqual({ index: 0, place: null });
     expect(sceneForShot("Rope.", {}, scenes.slice(0, 1), null)).toEqual({ index: 0, place: null });
     expect(sceneForShot("Rope.", {}, [], null)).toEqual({ index: null, place: null });
+  });
+  it("a place no picture was given for is in none, where the plan has set others in theirs", () => {
+    const pond = sceneEntries([{ use: use("a"), name: null, note: { summary: "A still pond at night.", places: [] } }]);
+    const plan = [{ location: "road" }, { scene: "Scene 1", location: "pond" }, { location: "bridge" }, { location: "The Pond" }], at = picturedPlaces(plan, pond);
+    expect(plan.map((row) => sceneForShot("Rope.", row, pond, 0, at).index)).toEqual([null, 0, null, 0]);
+    // Called by the place's own name, a picture is known for it with no label at all.
+    const named = sceneEntries([{ use: use("a"), name: "the avenue", note: null }]), film = [{ location: "Avenue" }, { location: "office tower" }];
+    expect(film.map((row) => sceneForShot("Rope.", row, named, null, picturedPlaces(film, named)).index)).toEqual([0, null]);
+    // A plan that ties no place to a picture, or names no place for a shot, is read as it was.
+    const untied = [{ location: "road" }, { location: "pond" }];
+    expect(untied.map((row) => sceneForShot("Rope.", row, pond, null, picturedPlaces(untied, pond)).index)).toEqual([0, 0]);
+    expect(sceneForShot("Rope.", {}, pond, null, at).index).toBe(0);
   });
   it("the setting line says what the place looks like, short, after the scene label", () => {
     const long = sceneEntries([{ use: { source: { type: "asset", id: "a" }, role: "scene", strength: 0.8 }, name: null, note: { summary: `A canyon at twilight. ${"Mist hangs over the water. ".repeat(12)}`, places: [{ name: "Statue Canyon", what: "two colossal statues flank a waterfall over a turquoise river" }] } }]);

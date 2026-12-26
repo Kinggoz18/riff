@@ -140,6 +140,13 @@ describe("empty cast and framed notes", () => {
     expect(castForShot("A river between cliffs.", {}, entries)).toHaveLength(2);
     expect(castForShot("Naruto runs.", { cast: [] }, entries).map((use) => use.source.id)).toEqual(["av_1"]);
   });
+  it("somebody a line only speaks of is not in the shot, where the plan says who is; whoever says it is", () => {
+    const inShot = (text: string, planned: Parameters<typeof castForShot>[1]) => castForShot(text, planned, entries).map((use) => use.source.id);
+    for (const text of ["Rain on the roof.\nNARUTO (low): Sasuke never came back.", 'Rain on the roof. NARUTO: "Sasuke never came back."']) expect(inShot(text, { cast: [], dialogue: [{ who: "Naruto", line: "Sasuke never came back." }] }), text).toEqual(["av_1"]);
+    // In the picture as well as in the line, or with no list to go by, he is there as he was.
+    expect(inShot("Sasuke turns.\nNARUTO: Sasuke never came back.", { cast: ["Naruto"], dialogue: [{ who: "Naruto", line: "Sasuke never came back." }] })).toEqual(["av_1", "av_2"]);
+    expect(inShot("Rain.\nNARUTO: Sasuke never came back.", { dialogue: [{ who: "Naruto", line: "Sasuke never came back." }] })).toEqual(["av_1", "av_2"]);
+  });
 
   const avatar = { source: { type: "avatar", id: "av_1" }, role: "identity", strength: 1 } as const;
   it("a clip from a frame without its avatars is told to hold the look", () => {

@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -88,7 +88,11 @@ export type PictureBrief = {
   uses: ReferenceUse[];
   /** Those in it who do not look as their own picture has them. */
   changed: Changed[];
+  /** Its words ask for more than one of somebody in the cast. */
+  copies: boolean;
 };
+/** What the look at a finished picture is told of it. */
+const checkOf = (brief: Pick<PictureBrief, "people" | "changed" | "copies">) => ({ kind: "shot" as const, people: brief.people, ...(brief.changed.length ? { changed: brief.changed } : {}), ...(brief.copies ? { copies: true as const } : {}) });
 
 /**
  * What one shot picture is asked for. Each cast member is in it in full, seen only from behind, or not in it; only the first
@@ -138,15 +142,18 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   const products = cast.filter((item) => item.kind === "product" && item.references.length > 0 && (listed.has(item.id) || new RegExp(`(?<![\\p{L}])${item.name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(said)));
   const object = products.length > 0 || shot.references.some((use) => use.role === "object");
   const subjects = (shot.spec?.subjects ?? []).filter((subject) => !subject.castId || !gone.has(subject.castId)), changed = changedIn({ subjects });
+  // "Four tortoises, exactly alike" is what the words ask for: told that nobody is there twice, the picture lost three of them.
+  const copies = showsCopies(words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n"), cast.filter((item) => PEOPLE.has(item.kind)).map((item) => item.name));
   return {
     words,
     // A self-filmed format's still reads as footage: a visible background, plain light, a lived-in place, a person mid-sentence.
-    rules: [...pictureRuleLines({ words, full, backs, object, identity, changed }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
+    rules: [...pictureRuleLines({ words, full, backs, object, identity, changed, ...(copies ? { copies } : {}) }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
     spec: { ...shot.spec, subjects, durationSec: shot.durationSec, aspect: project.aspectRatio },
     // A picture whose people all arrive later is checked for showing nobody.
-    people: full + backs.length > 0 ? headCount(words, full, backs.length) : late.length ? 0 : null,
+    people: copies ? null : full + backs.length > 0 ? headCount(words, full, backs.length) : late.length ? 0 : null,
     uses,
     changed,
+    copies,
   };
 }
 
@@ -371,7 +378,7 @@ async function productHeroJob(opts: PictureOpts & { shotId: string; replaces?: s
     body: {
       prompt: `${brief.words} ${PRODUCT_HERO_LINE} ${NO_TEXT_LINE}`,
       rules: [...(opts.priorFaults?.length ? [remakeLine(opts.priorFaults, brief.changed.length > 0)] : []), ...brief.rules],
-      check: { kind: "shot", people: brief.people, ...(brief.changed.length ? { changed: brief.changed } : {}) },
+      check: checkOf(brief),
       ...(opts.replaces ? { replaces: opts.replaces } : {}),
       ...(opts.priorFaults?.length ? { priorFaults: opts.priorFaults } : {}),
       useAs: "edit", shotPicture: "first", n: 1, aspectRatio: project.aspectRatio,
@@ -395,7 +402,7 @@ async function shotPictureJob(opts: PictureOpts & { shotId: string; modelOverrid
       prompt: [brief.words, ...(anchor ? [SAME_PEOPLE] : []), ...(place ? [SAME_PLACE] : []), ...(isClosePicture(shot) ? [selfFilmed(shot, project) ? CLOSE_BACKGROUND_SHARP : CLOSE_BACKGROUND] : []), uses.length ? ONE_FRAME : FRAME_LINE, ...(await framedLines(opts.repository, uses, null, (shot.stylePresetId ?? project.world.memory?.look.stylePackId ?? null))), NO_TEXT_LINE].join(" "),
       // What went wrong last time comes first, then this picture's own rules.
       rules: [...(opts.priorFaults?.length ? [remakeLine(opts.priorFaults, brief.changed.length > 0)] : []), ...brief.rules],
-      check: { kind: "shot", people: brief.people, ...(brief.changed.length ? { changed: brief.changed } : {}) },
+      check: checkOf(brief),
       ...(opts.priorFaults?.length ? { priorFaults: opts.priorFaults } : {}),
       useAs: "first",
       shotPicture: "first",
@@ -435,7 +442,7 @@ export async function enqueueShotAngle(opts: PictureOpts & { shotId: string; ang
     ownerId: opts.ownerId,
     body: {
       prompt: `${angleBrief.words} The same place as the attached picture. ${NO_TEXT_LINE}`,
-      rules: angleBrief.rules, check: { kind: "shot", people: angleBrief.people, ...(angleBrief.changed.length ? { changed: angleBrief.changed } : {}) }, ...looksSpec(angleBrief.changed),
+      rules: angleBrief.rules, check: checkOf(angleBrief), ...looksSpec(angleBrief.changed),
       useAs: "edit", shotPicture: "first", n: 1, aspectRatio: project.aspectRatio, projectId: project.id, shotId: shot.id,
       references: inputs.references, stylePresetId: inputs.stylePresetId, retry: true, groupId: opts.groupId,
     },
@@ -485,7 +492,7 @@ export async function enqueueShotPreview(opts: PictureOpts & { shotId: string })
     body: {
       prompt: `${previewBrief.words} This continues straight on from the attached frame. ${NO_TEXT_LINE}`,
       rules: previewBrief.rules,
-      check: { kind: "shot", people: previewBrief.people, ...(previewBrief.changed.length ? { changed: previewBrief.changed } : {}) },
+      check: checkOf(previewBrief),
       useAs: "edit",
       shotPicture: "preview",
       spec: previewBrief.spec,

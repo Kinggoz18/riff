@@ -15,6 +15,8 @@ const EVERYDAY = new RegExp(String.raw`^(?:${[
   "black|blue|bronze|brown|cobalt|copper|crimson|ebony|emeralds?|gold|gray|green|grey|indigo|ivory|onyx|orange|pink|purple|red|sable|scarlet|silver|white|yellow",
 ].join("|")})$`, "i");
 
+/** Whether a name is an everyday word as well. */
+export const isEverydayWord = (word: string): boolean => EVERYDAY.test(word.trim());
 /** What stands before a thing and never before somebody's name: "a mark", "the storm", "in pain". */
 const BEFORE_A_THING = /(?:^|[^\p{L}])(?:an?|the|his|her|its|their|my|your|our|no|some|any|this|that|each|every|in|with)\s+$/iu;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
