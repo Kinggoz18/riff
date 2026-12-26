@@ -59,7 +59,7 @@ const OWNS = /^['’]s?(?![\p{L}\p{N}])/u, OWNS_A_PART = new RegExp(String.raw`^
 const NOT_PEOPLE: ReadonlyArray<{ word: RegExp; before?: RegExp; after?: RegExp }> = [
   { word: /^(?:guards|nurses)$/i, after: /^\s+(?:his|her|its|their|my|your|our|the|an?|one|both|against)\b/i },
   { word: /^crowds$/i, after: /^\s+(?:him|her|them|me|us|it|the|in|into|against|round|around|out|close)\b/i },
-  { word: /^(?:guard|police)$/i, after: /^(?:\s+|-)(?:rails?|dogs?|posts?|towers?|house|booth|hut|mechs?|drones?|robots?|droids?|units?|ships?|boats?|duty|uniforms?|helmets?|cars?|vans?|stations?|tape|sirens?|lights?|radio|badge|box)\b/i },
+  { word: /^(?:guard|police)$/i, after: /^(?:\s+|-)(?:rails?|dogs?|posts?|towers?|house|booth|hut|ships?|boats?|duty|uniforms?|helmets?|cars?|vans?|stations?|tape|sirens?|lights?|radio|badge|box)\b/i },
   { word: /^(?:guest|customer|driver)$/i, after: /^\s+(?:books?|rooms?|lists?|house|bed|towels?|service|support|care|side|window|door)\b/i },
   { word: /^baby$/i, after: /^\s+(?:grand|blue|carriage|shower|steps?|tooth|teeth|photos?|clothes|bottles?|monitor|oil|powder|carrots?|corn|spinach)\b/i },
   { word: /^family$/i, after: /^\s+(?:photos?|pictures?|portraits?|albums?|home|house|car|van|table|dinner|business|recipe|name|tree|crest|heirloom|dog|cat|kitchen|shop|farm|room|bakery|restaurant|ring|bible|secret)\b/i },
@@ -91,6 +91,8 @@ const saidOfThem = (before: string, after: string): boolean => LIKE.test(before)
 /** Words for people that say nothing of who they are, so they may always be the cast. */
 const ANYBODY = /^(?:men|women|boys|girls|figures|silhouettes|fighters|warriors|gangs?|crews?|bands?|teams?|groups?|family|couple|others)$/i;
 const singular = (word: string): string => { const low = word.toLowerCase(); return low.endsWith("men") ? `${low.slice(0, -3)}man` : low.endsWith("ies") ? `${low.slice(0, -3)}y` : low.replace(/(?<=ch|sh|ss|x)es$|(?<!s)s$/, ""); };
+/** "The guard mech" is a machine that guards. Four of them may well look like people, so they are counted as others. */
+const MACHINE = /^(?:\s+|-)(?:mechs?|drones?|robots?|droids?|units?)(?!\p{L})/iu;
 const ANYONE = /^(?:man|woman|person|boy|girl|child|baby|stranger|figure|guy|lady|friend|customer|passer-?by|player|worker)$/i;
 /** Whether the cast could be meant by it: "the guards" where one of the two is a guard, and where nobody knows what they are. */
 function mayBeThem(word: string, cast: readonly Known[]): boolean {
@@ -144,7 +146,7 @@ export function bringsOthers(words: string, cast: readonly Known[] = [], size = 
     if (rest && lead === "the" && size > (count ?? 1) && !/^(?:crowds?|people|everyone|passengers|guests|customers|audience)$/i.test(word) && mayBeThem(word, cast)) continue;
     if (found[3]) {
       // "The guard" is somebody else where it is known what everybody in it looks like and none of them is one. "The man" may be any of them.
-      const theirs = !ANYONE.test(word) && cast.length > 0 && cast.every((row) => row.look?.trim()) && !mayBeThem(word, cast) && (lead === "the" || (size === 1 && /^(?:attacker|opponent|assailant)$/i.test(word)));
+      const theirs = !ANYONE.test(word) && !MACHINE.test(after) && cast.length > 0 && cast.every((row) => row.look?.trim()) && !mayBeThem(word, cast) && (lead === "the" || (size === 1 && /^(?:attacker|opponent|assailant)$/i.test(word)));
       if (!/^(?:an?|another|one|second|third)$/.test(lead) && count === null && !(rest && lead === "the") && !theirs) continue;
       // "An old man sits on a bench" is the Old Man himself. Another one is somebody else.
       if (nameless && /^(?:an?|one)$/.test(lead) && ANYONE.test(word) && couldBeOne(word, cast) && (told += 1) <= size) continue;
