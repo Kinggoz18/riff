@@ -489,6 +489,8 @@ export { stitchPlan } from "./stitch/plan.js";
 export type { StitchClip, StitchPlan } from "./stitch/plan.js";
 export { clampTrim, clipStartsMs, formatTrimTc, positionInSequence, nextPlayableShotId, SEQUENCE_FPS, shotSpanMs, snapToFrame, timelineDuration } from "./editor/timeline.js";
 export type { PlayableShot, TimelineShot } from "./editor/timeline.js";
+export { blendAt, blendLook, firstWholeMs, overlapMs, speckle } from "./editor/blend.js";
+export type { Blend, BlendClip, BlendLook } from "./editor/blend.js";
 export { emptyMarkup, markupAsJson, markupNote, parseMarkup } from "./editor/markup.js";
 export type { MarkupArrow, MarkupItem, MarkupNote } from "./editor/markup.js";
 export { assertStitchPayload, emptyStitchPayload, stitchIdempotencyKey, markContinueJoins, JOIN_JUMP_LIMIT } from "./jobs/stitch.js";
