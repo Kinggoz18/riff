@@ -1,10 +1,16 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { closeCreateInspector, createSection, createTakeMenu } from "./shot";
 import { expect, test } from "./test";
 import { recordedVideoBytes, recordedVideoUrl } from "../../../packages/core/src/provider/fake/recorded-video";
 
+const ffmpeg = [join(process.cwd(), "node_modules/ffmpeg-static/ffmpeg"), join(process.cwd(), "packages/local/node_modules/ffmpeg-static/ffmpeg")].find(existsSync) ?? "ffmpeg";
+
 test("a source within the model limit is quoted as one request and generates", async ({ page }) => {
   test.setTimeout(180_000);
-  await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, falKey: "fake-token", replicateKey: "fake-token", autoTagNewItems: false,
+  await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, falKey: "fake-token", replicateKey: "fake-token", autoTagNewItems: false, qa: { autoReshoot: false, floor: 70, checkEveryDraft: false },
     modelRoles: { videoPreview: "fal:alibaba/wan-3.0/reference-to-video" } } });
   await page.goto("/generate");
   await page.getByLabel(/^prompt$/i).fill("A quiet empty room");
@@ -27,15 +33,30 @@ test("a source within the model limit is quoted as one request and generates", a
   expect((await page.request.get((await clip.getAttribute("href"))!)).ok()).toBe(true);
 });
 
-test("a source longer than the model accepts is refused before any spend", async ({ page }) => {
+test("a source longer than the model accepts goes to one that takes it, and one too long for Riff says so and holds nothing up", async ({ page }) => {
   test.setTimeout(120_000);
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, falKey: "fake-token", replicateKey: "fake-token", autoTagNewItems: false,
     modelRoles: { videoPreview: "fal:alibaba/wan-3.0/reference-to-video" } } });
   await page.goto("/generate");
   await page.getByLabel(/^prompt$/i).fill("A quiet empty room");
   await createSection(page, "Frames"); await createSection(page, "Advanced"); await createSection(page, "Shot");
-  const quoted = page.waitForResponse(response => response.url().includes("/api/usage/estimate?") && Boolean(new URL(response.url()).searchParams.get("motionGuideAssetId")));
-  await page.locator('input[type="file"][accept^="video/"]').setInputFiles({ name: "long.mp4", mimeType: "video/mp4", buffer: Buffer.from(recordedVideoBytes(recordedVideoUrl(20, false))!) });
-  expect((await quoted).ok()).toBe(false);
-  await expect(page.getByRole("button", { name: /^let it rip$/i })).toBeDisabled();
+  const quoteOf = async (name: string, buffer: Buffer) => {
+    const quoted = page.waitForResponse(response => response.url().includes("/api/usage/estimate?") && Boolean(new URL(response.url()).searchParams.get("motionGuideAssetId")), { timeout: 20_000 });
+    await page.locator('input[type="file"][accept^="video/"]').setInputFiles({ name, mimeType: "video/mp4", buffer });
+    return quoted;
+  };
+  const moved = await (await quoteOf("long.mp4", Buffer.from(recordedVideoBytes(recordedVideoUrl(20, false))!))).json();
+  expect(moved.review.model).not.toContain("wan-3.0");
+  expect(moved.review.faceNote).toContain("this clip is 20 s");
+  await page.getByRole("button", { name: "Remove motion clip", exact: true }).click();
+  const scratch = mkdtempSync(join(tmpdir(), "riff-long-clip-"));
+  try {
+    const path = join(scratch, "far-too-long.mp4");
+    const made = spawnSync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=24:d=150", "-pix_fmt", "yuv420p", path]);
+    expect(made.status, String(made.stderr)).toBe(0);
+    await page.locator('input[type="file"][accept^="video/"]').setInputFiles({ name: "far-too-long.mp4", mimeType: "video/mp4", buffer: readFileSync(path) });
+    await expect(page.getByRole("alert").filter({ hasText: "Video clips are limited to 80 seconds. Trim the clip before uploading it." })).toBeVisible({ timeout: 20_000 });
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  // The clip was not kept, so the take can still be made without it.
+  await expect(page.getByRole("button", { name: /^let it rip$/i })).toBeEnabled();
 });

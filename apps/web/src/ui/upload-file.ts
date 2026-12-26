@@ -38,3 +38,13 @@ export async function postUpload(file: File, opts: UploadOptions = {}): Promise<
   }
   return fetch("/api/uploads/direct/complete", { ...json({ key: plan.key, name: file.name, reference: opts.reference === true, recastSource: opts.recastSource === true }), signal: opts.signal });
 }
+
+/** Why the app would not keep a file, in the words it answered with. */
+export class UploadRefused extends Error {}
+
+/** The asset an upload saved. A refusal throws the app's own reason, so the person learns what to change. */
+export async function uploadedAsset(response: Response): Promise<string> {
+  const body = (await response.json().catch(() => ({}))) as { assetId?: string; message?: string; hint?: string };
+  if (response.ok && body.assetId) return body.assetId;
+  throw body.message ? new UploadRefused([body.message, body.hint].filter(Boolean).join(" ")) : new Error("upload");
+}

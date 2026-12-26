@@ -77,7 +77,7 @@ import type { StylePackTile } from "@/ui/styles/style-row";
 import { isPlainKey } from "@/ui/hotkeys";
 import { getJson } from "@/settings/api";
 import { fetchAllPages } from "@/settings/fetch-pages";
-import { postUpload } from "@/ui/upload-file";
+import { postUpload, uploadedAsset, UploadRefused } from "@/ui/upload-file";
 import type { LibraryRow } from "@/ui/library/library-studio";
 import type { AvatarRow } from "@/ui/library/avatars-studio";
 import type { ImproveTarget } from "@/ui/improve/improve-take";
@@ -322,13 +322,10 @@ export function GenerateStudio({
     const controller = new AbortController();
     const file = startFile;
     setStartAsset(null);
-    setUploading(`Uploading start frame · ${file.name}`);
-    void postUpload(file, { signal: controller.signal }).then(async response => {
-      const result = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok || !result.assetId) throw new Error("upload");
-      setStartAsset({ file, id: result.assetId });
-    }).catch(() => { if (!controller.signal.aborted) setDropError("The start frame could not be saved. Choose it again."); })
+    setUploading(`Uploading start frame · ${file.name}`); setDropError(null);
+    void postUpload(file, { signal: controller.signal }).then(uploadedAsset).then(id => {
+      if (!controller.signal.aborted) setStartAsset({ file, id });
+    }).catch(cause => { if (!controller.signal.aborted) setDropError(cause instanceof UploadRefused ? cause.message : "The start frame could not be saved. Choose it again."); })
       .finally(() => { if (!controller.signal.aborted) setUploading(null); });
     return () => controller.abort();
   }, [startFile]);
@@ -341,13 +338,16 @@ export function GenerateStudio({
   useEffect(() => {
     if (!motionFile) { setUploading(current => current?.startsWith("Uploading motion clip") ? null : current); return; }
     const controller = new AbortController(), file = motionFile;
-    setUploading(`Uploading motion clip · ${file.name}`);
-    void postUpload(file, { signal: controller.signal }).then(async response => {
-      const result = await response.json();
+    setUploading(`Uploading motion clip · ${file.name}`); setDropError(null);
+    void postUpload(file, { signal: controller.signal }).then(uploadedAsset).then(assetId => {
       if (controller.signal.aborted) return;
-      if (!response.ok || !result.assetId) throw new Error("upload");
-      setMotionClip({ assetId: result.assetId, name: file.name }); setMotionFile(null);
-    }).catch(() => { if (!controller.signal.aborted) setDropError("The motion clip could not be saved."); })
+      setMotionClip({ assetId, name: file.name }); setMotionFile(null);
+    }).catch(cause => {
+      if (controller.signal.aborted) return;
+      setDropError(cause instanceof UploadRefused ? cause.message : "The motion clip could not be saved. Choose it again.");
+      // A clip that was not kept is let go: there is nothing on the screen to take it off with, and it would hold Let it rip locked.
+      setMotionFile(null);
+    })
       .finally(() => { if (!controller.signal.aborted) setUploading(current => current?.startsWith("Uploading motion clip") ? null : current); });
     return () => controller.abort();
   }, [motionFile]);
@@ -1279,9 +1279,9 @@ export function GenerateStudio({
   async function uploadEnd(file: File | null) {
     if (!file) { setEndFrame(null); return; }
     if (!isStartFrameType(file.type) || file.size > START_FRAME_MAX_BYTES) { setDropError("Use a PNG, JPEG, or WebP under 20 MB."); return; }
-    setUploading(`Uploading end frame · ${file.name}`);
-    try { const res = await postUpload(file); const body = await res.json(); if (!res.ok || !body.assetId) throw new Error(); setEndFrame({ id: body.assetId, name: file.name }); }
-    catch { setDropError("The end frame could not be saved. Choose it again."); }
+    setUploading(`Uploading end frame · ${file.name}`); setDropError(null);
+    try { setEndFrame({ id: await uploadedAsset(await postUpload(file)), name: file.name }); }
+    catch (cause) { setDropError(cause instanceof UploadRefused ? cause.message : "The end frame could not be saved. Choose it again."); }
     finally { setUploading(null); }
   }
   async function useProjectValue(kind: "cast" | "look" | "scene") {
