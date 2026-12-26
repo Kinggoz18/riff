@@ -629,6 +629,21 @@ const ALL_GUIDE_TOPICS: readonly SourceTopic[] = [
         image: { src: "/guide/planner-watch.webp", alt: "Planner, Watch with the player and the shot strip." },
       },
       {
+        id: "join-shots",
+        title: "Join two shots cleanly",
+        summary: "A short shot in between, so faces and places hold from one clip to the next.",
+        body: [
+          "A clip that carries on copies the last frame of the clip before it. When that frame does not show your people near and clear, the next clip has nobody to copy and makes up its own. A picture made for a cut shows them right, but not always from where the last clip ended. One short shot in between covers the gap, and there are two kinds.",
+          "The surest is to cut away. For 3 to 5 seconds, show something else that happens at the same moment: one person's face, their hands, or what they are about to do. The shots on either side are no longer next to each other, so nobody compares them.",
+          "On the earlier shot's menu, choose Add a shot after. Open Length & join and choose Hard cut. Write the shot, make its picture, then its clip.",
+          "It is also the place to show a change. When somebody looks one way in the earlier shot and another way in the later one, let them change in the short shot: open on the first look, and say how it becomes the second.",
+          "The other kind is one camera move. It suits two shots of the same place, in the same light, with the same people, seen from another side. Choose Add a shot after and leave it carrying on. In its prompt, say how the view gets from one side to the other as one move with no cuts. Open Fix this shot, then More pictures, and press Use shot 7's picture, whichever number the later shot has. The short shot then ends on the picture the later one starts from. The video model has to take a last frame, and a shot on one that does not says so before anything is spent.",
+          "When the two are too far apart for one move, the clip fades one into the other, or gets there early and stands still. Open the Editor, drag the end of the short shot back to before that, and it cuts straight to the later shot.",
+          "Write the later shot's opening to match its picture, so nobody jumps to another spot as it begins.",
+        ],
+        related: [{ href: "/planner?view=board", label: "Open Board" }, toolLink("chaining")],
+      },
+      {
         id: "formats",
         title: "Formats",
         summary: "Starting points that shape the shots, the cast, the voice and the music.",
