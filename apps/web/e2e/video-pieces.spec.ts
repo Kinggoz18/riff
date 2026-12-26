@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeCreateInspector, createSection, createTakeMenu } from "./shot";
+import { closeCreateInspector, createSection, createTakeMenu, shotDir, snap } from "./shot";
 import { expect, test } from "./test";
 import { recordedVideoBytes, recordedVideoUrl } from "../../../packages/core/src/provider/fake/recorded-video";
 
@@ -33,7 +33,7 @@ test("a source within the model limit is quoted as one request and generates", a
   expect((await page.request.get((await clip.getAttribute("href"))!)).ok()).toBe(true);
 });
 
-test("a source longer than the model accepts goes to one that takes it, and one too long for Riff says so and holds nothing up", async ({ page }) => {
+test("a source longer than the model accepts goes to one that takes it, and one too long for Riff says so and holds nothing up", async ({ page }, info) => {
   test.setTimeout(120_000);
   await page.request.put("/api/settings", { data: { onboarded: true, storage: { kind: "local", localDir: "files" }, falKey: "fake-token", replicateKey: "fake-token", autoTagNewItems: false,
     modelRoles: { videoPreview: "fal:alibaba/wan-3.0/reference-to-video" } } });
@@ -47,8 +47,14 @@ test("a source longer than the model accepts goes to one that takes it, and one 
   };
   const moved = await (await quoteOf("long.mp4", Buffer.from(recordedVideoBytes(recordedVideoUrl(20, false))!))).json();
   expect(moved.review.model).not.toContain("wan-3.0");
-  expect(moved.review.faceNote).toContain("this clip is 20 s");
+  // Said before Let it rip, in the line above the prompt, and gone with the clip.
+  const said = page.getByRole("status").filter({ hasText: /^Wan 3\.0 takes clips up to 15 s and this one is 20 s, so this take uses HappyWan\.$/ });
+  await expect(said).toHaveCount(1); await expect(page.getByRole("button", { name: /^let it rip$/i })).toBeEnabled();
+  await closeCreateInspector(page); await expect(said).toBeInViewport();
+  await snap(page, shotDir("video-pieces"), info, "another-model", false);
+  await createSection(page, "Frames");
   await page.getByRole("button", { name: "Remove motion clip", exact: true }).click();
+  await expect(said).toHaveCount(0);
   const scratch = mkdtempSync(join(tmpdir(), "riff-long-clip-"));
   try {
     const path = join(scratch, "far-too-long.mp4");

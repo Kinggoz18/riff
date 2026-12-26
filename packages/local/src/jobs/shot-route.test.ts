@@ -277,7 +277,7 @@ describe("the send follows the route", () => {
     expect(payload.model).toBe(START_LIST.slice(4));
     expect(payload.durationSec).toBe(3);
     expect(payload.routeReason).toMatch(/does not accept a start frame$/);
-    expect(payload.faceNote).toMatch(/does not accept a start frame; using /);
+    expect(payload.faceNote).toMatch(/does not accept a start frame, so this take uses /);
     // The shot keeps the length it was planned at; the Editor trims the clip to it.
     expect((await t.s.repository.getShot(a.id))!.durationSec).toBe(2);
     t.s.db.close();

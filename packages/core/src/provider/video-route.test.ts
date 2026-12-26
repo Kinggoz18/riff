@@ -59,12 +59,12 @@ describe("video input routing", () => {
   it("swaps Recast off Kling O3 onto Wan 3.0 when a motion guide is required", async () => {
     const value = await route(recastGuideNeed, kling);
     expect(value.pick.id).toBe(wan);
-    expect(value.note).toMatch(/Kling O3 does not accept a motion guide; using Wan 3.0/);
+    expect(value.note).toMatch(/Kling O3 does not accept a motion guide, so this take uses Wan 3.0/);
   });
   it("swaps Recast off Veo 3.1 onto Kling Omni when a motion guide is required", async () => {
     const value = await route(recastGuideNeed, veo, "replicate");
     expect(value.pick.id).toBe(omni);
-    expect(value.note).toMatch(/Veo 3\.1 does not accept a motion guide; using Kling Omni/);
+    expect(value.note).toMatch(/Veo 3\.1 does not accept a motion guide, so this take uses Kling Omni/);
   });
   it("keeps Kling Omni when it is the Recast preview pick", async () => {
     const value = await route(recastGuideNeed, omni, "replicate");
@@ -74,7 +74,7 @@ describe("video input routing", () => {
   it("still skips element-only schemas when a source clip must be sent", async () => {
     const value = await route({ ...need, sources: [{ durationSec: 10, fps: 24 }], visual: { ...need.visual, sourceUrl: "https://files.example/source.mp4" } });
     expect(value.pick.id).toBe(wan);
-    expect(value.note).toMatch(/Kling O3 [a-z ]+; using Wan 3.0|Seedance can't take real faces; using Wan 3.0/);
+    expect(value.note).toMatch(/Kling O3 [a-z ]+, so this take uses Wan 3.0|Seedance can't take real faces, so this take uses Wan 3.0/);
   });
   it("reports actual source bounds, independently of output duration", async () => {
     await expect(route({ ...need, sources: [{ durationSec: 60 }], visual: { ...need.visual, sourceUrl: "source" } })).rejects.toThrow(/15 s.*60 s/);
@@ -103,7 +103,7 @@ describe("video input routing", () => {
   it("swaps a long Recast split off Kling O3 onto Wan 3.0 when a motion guide is required", async () => {
     const value = await route({ ...recastGuideNeed, allowSplit: true, requireSeed: false, durationSec: 21, sources: [{ durationSec: 21 }] }, kling);
     expect(value.pick.id).toBe(wan);
-    expect(value.note).toMatch(/Kling O3 does not accept a motion guide; using Wan 3.0/);
+    expect(value.note).toMatch(/Kling O3 does not accept a motion guide, so this take uses Wan 3.0/);
   });
   it("checks size, dimensions, count, total duration and fps from parsed limits", async () => {
     const client = createFakeProvider({ kind: "fal" });
@@ -130,8 +130,11 @@ describe("a step after the clip is checked against its own model", () => {
     const withClip = (sourceClip: Partial<typeof base.caps.sourceClip>) => ({ ...base, caps: { ...base.caps, sourceClip: { ...base.caps.sourceClip, min: null, max: null, totalMax: null, sizeMb: null, pxRange: null, minFps: null, ...sourceClip } } });
     const clip = { durationSec: 12, bytes: 40_000_000, width: 1280, height: 720, fps: 24 };
     expect(stepInputProblem(withClip({}), { clip })).toBeNull();
-    expect(stepInputProblem(withClip({ max: 10 }), { clip })).toBe("takes clips up to 10 s; this clip is 12 s");
-    expect(stepInputProblem(withClip({ min: 15 }), { clip })).toBe("needs clips of at least 15 s; this clip is 12 s");
+    expect(stepInputProblem(withClip({ max: 10 }), { clip })).toBe("takes clips up to 10 s and this one is 12 s");
+    expect(stepInputProblem(withClip({ min: 15 }), { clip })).toBe("needs clips of at least 15 s and this one is 12 s");
+    // A real clip is rarely a round length: it is said short, and never as the limit it is over.
+    expect(stepInputProblem(withClip({ max: 10 }), { clip: { ...clip, durationSec: 23.4371 } })).toBe("takes clips up to 10 s and this one is 23.4 s");
+    expect(stepInputProblem(withClip({ max: 10 }), { clip: { ...clip, durationSec: 10.04 } })).toBe("takes clips up to 10 s and this one is 10.04 s");
     expect(stepInputProblem(withClip({ sizeMb: 25 }), { clip })).toBe("takes clips under 25 MB; this clip is 40.0 MB");
     expect(stepInputProblem(withClip({ minFps: 30 }), { clip })).toBe("needs at least 30 fps; this clip is 24 fps");
     expect(stepInputProblem(withClip({ pxRange: [256, 1024] }), { clip })).toBe("takes clips within 256–1024 px; this clip is 1280×720 px");

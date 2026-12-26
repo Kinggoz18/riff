@@ -67,7 +67,7 @@ it.each(["startImageAssetId", "lastImageAssetId", "sourceAssetId"] as const)("re
   const review = await reviewVideoInputs({ ...opts, input: { [field]: "person-photo" } });
   if (field === "sourceAssetId") expect(review.model).toBe("alibaba/wan-3.0/reference-to-video");
   else expect(review.model).toMatch(/kling-video\/o3/);
-  expect(review.faceNote).toBe(field === "sourceAssetId" ? "Seedance can't take real faces; using Wan 3.0" : "Seedance can't take real faces; using Kling O3");
+  expect(review.faceNote).toBe(field === "sourceAssetId" ? "Seedance can't take real faces, so this take uses Wan 3.0" : "Seedance can't take real faces, so this take uses Kling O3");
   expect(mediaHaveFaces).toHaveBeenLastCalledWith(expect.objectContaining({ ownerId: "local", assetIds: expect.arrayContaining(["person-photo"]) }));
 });
 
@@ -107,7 +107,7 @@ it.each(["startImageAssetId", "lastImageAssetId"] as const)("the video enqueue p
   vi.mocked(mediaHaveFaces).mockResolvedValue(true);
   const enqueue = vi.fn(async (request: object) => request);
   await enqueueVideoJob({ ownerId: "local", body: { groupId: "review", prompt: "Walk", [field]: "person-photo" }, queue: { enqueue, list: async () => ({ items: [], nextCursor: null }), get: async () => null } as unknown as import("@riff/core").JobQueue, settings: settingsFor(), secrets: { getText: () => "fake-token" } as unknown as SecretBox, gates: {} as GateStore, repository, storage, dataDir: "/tmp/fixture", hash: nodeSha256 });
-  expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ model: expect.stringMatching(/kling-video\/o3/), resolution: "model default", faceNote: "Seedance can't take real faces; using Kling O3" }) }));
+  expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ model: expect.stringMatching(/kling-video\/o3/), resolution: "model default", faceNote: "Seedance can't take real faces, so this take uses Kling O3" }) }));
 });
 
 it("the Recast enqueue path checks its source and stores the route notice", async () => {
@@ -178,7 +178,7 @@ it("rejects a Recast source over its own 30 second rule before paid work", async
 
 it("rejects a reference clip past the model's own documented window before paid work", async () => {
   const assets = { ...repository, getAsset: async () => ({ id: "long", ownerId: "local", kind: "video", storageKey: "long", durationSec: 50, bytes: 1000, width: 1280, height: 720 }) } as unknown as Repository;
-  await expect(reviewVideoInputs({ ...opts, repository: assets, allowSplit: false, input: { recast: false, sourceAssetId: "long", durationSec: 4 } })).rejects.toThrow(/accepts source clips up to/);
+  await expect(reviewVideoInputs({ ...opts, repository: assets, allowSplit: false, input: { recast: false, sourceAssetId: "long", durationSec: 4 } })).rejects.toThrow(/takes clips up to/);
 });
 
 it("keeps a Generate motion reference independent from its native output length", async () => {

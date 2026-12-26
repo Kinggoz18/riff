@@ -711,7 +711,7 @@ describe("real-face enqueue", () => {
     });
     const payload = job.payload as VideoPayload;
     expect(payload.model).toBe("alibaba/wan-3.0/reference-to-video");
-    expect(payload.faceNote).toBe("Seedance can't take real faces; using Wan 3.0");
+    expect(payload.faceNote).toBe("Seedance can't take real faces, so this take uses Wan 3.0");
     expect(payload.requestedModel).toContain("seedance");
     s.db.close();
   });

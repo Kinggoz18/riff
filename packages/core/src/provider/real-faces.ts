@@ -159,7 +159,7 @@ export function noFaceModelCopy(): { message: string; hint: string } {
 }
 
 export function faceSwapMessage(fromId: string, toId: string): string {
-  return `${shortModelName(fromId)} can't take real faces; using ${shortModelName(toId)}`;
+  return `${shortModelName(fromId)} can't take real faces, so this take uses ${shortModelName(toId)}`;
 }
 
 function videoRoles(role: ModelRole): ModelRole[] {

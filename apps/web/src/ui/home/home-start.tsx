@@ -412,6 +412,8 @@ export function HomeStart({ video: baseVideo, image: baseImage, settingsPicks = 
                 <p role="status">{blocked.text} {blocked.href ? <Link href={blocked.href} className="home-text-link">{blocked.link}</Link> : null}</p>
               ) : !sequence && estimate?.reviewError ? (
                 <p role="status">{estimate.reviewError}</p>
+              ) : !sequence && !blocking && output === "video" && estimate?.review?.faceNote ? (
+                <p role="status">{estimate.review.faceNote}.</p>
               ) : sequence ? (
                 <p>Opens Planner with your brief.</p>
               ) : blocking ? (

@@ -70,6 +70,9 @@ export function referencesWithEndFrame(model: CatalogModel): number | null {
   return learnedEndFrameRoom(model.id) ?? model.caps.output.referenceSettings?.maxWithEndFrame ?? null;
 }
 
+/** A clip's length as people read it: one decimal, or two where one would make it look the same as the limit it missed. */
+const lasts = (sec: number, limit: number) => { const short = Number(sec.toFixed(1)); return short === limit ? Number(sec.toFixed(2)) : short; };
+
 /** Validate the inputs that will be sent, independently from output duration. */
 export function videoModelProblem(model: CatalogModel, need: VideoNeed): string | null {
   // A model's own documented lengths decide (checked below). Riff's 30 s applies only where the model publishes none.
@@ -103,8 +106,8 @@ export function videoModelProblem(model: CatalogModel, need: VideoNeed): string 
   const excluded = model.caps.output.referenceSettings?.excludedResolutions ?? [];
   if (clips.length && need.resolution && excluded.includes(need.resolution)) return `does not accept source clips at ${need.resolution}`;
   for (const clip of clips) {
-    if (source.min !== null && clip.durationSec < source.min) return `needs source clips of at least ${source.min} s; this clip is ${clip.durationSec} s`;
-    if (!need.allowSplit && source.max !== null && clip.durationSec > source.max) return `accepts source clips up to ${source.max} s; this clip is ${clip.durationSec} s`;
+    if (source.min !== null && clip.durationSec < source.min) return `needs clips of at least ${source.min} s and this one is ${lasts(clip.durationSec, source.min)} s`;
+    if (!need.allowSplit && source.max !== null && clip.durationSec > source.max) return `takes clips up to ${source.max} s and this one is ${lasts(clip.durationSec, source.max)} s`;
     if (!need.allowSplit && source.sizeMb !== null && clip.bytes !== undefined && clip.bytes >= source.sizeMb * 1_000_000) return `needs source clips under ${source.sizeMb} MB; this clip is ${(clip.bytes / 1_000_000).toFixed(1)} MB`;
     if (source.minFps !== null && clip.fps !== null && clip.fps !== undefined && clip.fps < source.minFps) return `needs at least ${source.minFps} fps; this clip is ${clip.fps} fps`;
     if (source.pxArea && clip.width && clip.height) {
@@ -139,9 +142,9 @@ export function stepInputProblem(model: CatalogModel, input: { clip?: VideoSourc
   const source = model.caps.sourceClip;
   const clip = input.clip;
   if (clip) {
-    if (source.min !== null && clip.durationSec < source.min) return `needs clips of at least ${source.min} s; this clip is ${clip.durationSec} s`;
+    if (source.min !== null && clip.durationSec < source.min) return `needs clips of at least ${source.min} s and this one is ${lasts(clip.durationSec, source.min)} s`;
     const longest = source.max ?? source.totalMax;
-    if (longest !== null && clip.durationSec > longest) return `takes clips up to ${longest} s; this clip is ${clip.durationSec} s`;
+    if (longest !== null && clip.durationSec > longest) return `takes clips up to ${longest} s and this one is ${lasts(clip.durationSec, longest)} s`;
     if (source.sizeMb !== null && clip.bytes !== undefined && clip.bytes >= source.sizeMb * 1_000_000) return `takes clips under ${source.sizeMb} MB; this clip is ${(clip.bytes / 1_000_000).toFixed(1)} MB`;
     if (source.minFps !== null && clip.fps !== null && clip.fps !== undefined && clip.fps < source.minFps) return `needs at least ${source.minFps} fps; this clip is ${clip.fps} fps`;
     if (source.pxArea && clip.width && clip.height && (clip.width * clip.height < source.pxArea[0] || clip.width * clip.height > source.pxArea[1])) return `takes clips of ${source.pxArea.map(a => a.toLocaleString("en-US")).join("–")} pixels in area; this clip is ${clip.width}×${clip.height} px (${(clip.width * clip.height).toLocaleString("en-US")})`;
@@ -256,6 +259,6 @@ export async function resolveVideoModel(opts: { client: ProviderClient; pick: Ro
   // Why the selected model was left, in the words of what it cannot do, so the move is never just "cannot take these inputs".
   const from = shortModelName(opts.pick.id);
   const reason = faces && currentFaces === "no" ? `${from} can't take real faces` : currentProblem ? `${from} ${currentProblem}` : rejected.has(opts.pick.id) ? `${from} refused ${faces ? "these faces" : "this shot"}` : `${from} cannot take these inputs`;
-  const note = faces && currentFaces === "no" ? faceSwapMessage(opts.pick.id, hit.pick.id) : `${reason}; using ${shortModelName(hit.pick.id)}`;
+  const note = faces && currentFaces === "no" ? faceSwapMessage(opts.pick.id, hit.pick.id) : `${reason}, so this take uses ${shortModelName(hit.pick.id)}`;
   return { pick: hit.pick, model: hit.model, note, reason, durationSec: lengthOn(hit.model) };
 }

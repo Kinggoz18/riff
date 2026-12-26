@@ -121,7 +121,7 @@ describe("face routing", () => {
     });
     expect(routed.pick.id).toBe("alibaba/wan-3.0/reference-to-video");
     expect(realFacesOf("fal", routed.pick.id).value).not.toBe("no");
-    expect(routed.note).toBe("Seedance can't take real faces; using Wan 3.0");
+    expect(routed.note).toBe("Seedance can't take real faces, so this take uses Wan 3.0");
   });
 
   it("maps a character identity to Kling elements instead of a bare image", () => {
