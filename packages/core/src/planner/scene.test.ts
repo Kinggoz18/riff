@@ -29,6 +29,11 @@ describe("scene for a shot", () => {
     expect(sceneForShot("Wide on the lighthouse as the lamp turns.", { scene: "Scene 2" }, scenes, null)).toEqual({ index: 0, place: "lighthouse" });
     expect(sceneForShot("Cut to Scene 2, the empty road.", { scene: "harbour" }, scenes, 0)).toEqual({ index: 1, place: null });
   });
+  it("the longest name the words hold is the one they mean", () => {
+    const yards = sceneEntries(["COURTYARD", "COURTYARD UNDER A RED MOON"].map((name, i) => ({ use: { source: { type: "asset" as const, id: `ast_${i}` }, role: "scene" as const, strength: 1 }, name, note: null })));
+    expect(sceneForShot("Exterior, courtyard, night. Two men circle a well.", {}, yards, null).index).toBe(0);
+    expect(sceneForShot("Exterior, courtyard under a red moon, moments later. They circle again.", { scene: "COURTYARD" }, yards, 0).index).toBe(1);
+  });
   it("a shot may leave the landmark out, and may be set in no scene at all", () => {
     expect(sceneForShot("A close shot of a rope.", { scene: "harbour", place: "market square" }, scenes, null)).toEqual({ index: 0, place: "market square" });
     expect(sceneForShot("A close shot of a rope.", { scene: "harbour", place: "" }, scenes, null)).toEqual({ index: 0, place: null });

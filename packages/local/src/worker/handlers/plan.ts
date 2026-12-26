@@ -617,7 +617,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       }
     })();
     await removeDir(tmp);
-    const sceneSet = sceneEntries(sceneAttached.map((item) => ({ ...item, note: sceneNotes[item.use.source.id] ?? null })));
+    const sceneSet = sceneEntries(sceneAttached.map((item) => ({ ...item, name: payload.placeNames?.[item.use.source.id] ?? item.name, note: sceneNotes[item.use.source.id] ?? null })));
     const trackSec = payload.baseShots?.length ? 0 : await trackSeconds(deps.repository, project.world, payload.format);
     const extras = planExtras(payload, {
       cast: castLine(cast),

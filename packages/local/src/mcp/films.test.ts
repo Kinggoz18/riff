@@ -227,6 +227,19 @@ describe("planning a film from another app", () => {
     expect((await ask("get_film")).films).toEqual([expect.objectContaining({ id: project.id, title: "Steady", shots: 0 })]);
   });
 
+  it("sets each scene in the place the script names, by the name the app gave its picture", async () => {
+    const at = studio({ start: true }), { s, ask, settled } = at;
+    for (const id of ["ast_white", "ast_red"]) await picture(at, id);
+    const script = ["Two men and a well. About 9 seconds.", "EXT. COURTYARD - NIGHT\n\nMara and Sol walk round the well.", "EXT. COURTYARD UNDER A RED MOON - NIGHT\n\nMara and Sol stand in black water.", "EXT. COURTYARD - NIGHT\n\nMara and Sol stand on dry stones."].join("\n\n");
+    const { film: { id: filmId } } = await ask("plan_film", { script, cast: [{ id: "ast_white", as: "place", name: "COURTYARD" }, { id: "ast_red", as: "place", name: "COURTYARD UNDER A RED MOON" }], maxUsd: 5, idempotencyKey: "yards" });
+    await settled(filmId);
+    const shots = (await s.repository.listShots(filmId, { limit: 20 })).items, places = (rows: typeof shots) => new Set(rows.flatMap((shot) => shot.references.filter((use) => use.role === "scene").map((use) => use.source.id)));
+    const red = shots.filter((shot) => /red moon/i.test(shot.prompt.replace(/Setting:.*$/s, ""))), white = shots.filter((shot) => !red.includes(shot));
+    expect(red.length).toBeGreaterThan(0); expect(white.length).toBeGreaterThan(0);
+    expect(places(red)).toEqual(new Set(["ast_red"])); expect(places(white)).toEqual(new Set(["ast_white"]));
+    for (const shot of red) expect(shot.prompt).toContain("Setting: COURTYARD UNDER A RED MOON");
+  }, 60_000);
+
   it("starts a photo's film from that photo, and says what a kind of film needs before anything is made", async () => {
     const at = studio(), { ask, jobs } = at;
     await picture(at, "ast_photo"); await picture(at, "ast_theirs", "u2"); await picture(at, "ast_clip", "local", "video");

@@ -228,6 +228,8 @@ export async function enqueuePlanJob(opts: {
     references?: PlanPayload["references"];
     /** Brought pictures for the shots to start from, where the format starts from a picture. */
     starts?: PlanPayload["starts"];
+    /** What the script calls the attached places (`PlanPayload.placeNames`). */
+    placeNames?: PlanPayload["placeNames"];
     groupId?: string;
   };
   queue: JobQueue;
@@ -293,6 +295,7 @@ export async function enqueuePlanJob(opts: {
     // Only what is attached counts: the request's own list, else the project cast chosen on Idea or Shots.
     references: await ownUses({ repository: opts.repository, ownerId: opts.ownerId, uses: opts.body.references ?? film.world.defaults?.references ?? [] }),
     ...(starts.length ? { starts } : {}),
+    ...(opts.body.placeNames ? { placeNames: opts.body.placeNames } : {}),
   });
   const keyHash = opts.hash();
   const baseKey = planIdempotencyKey(payload, keyHash);

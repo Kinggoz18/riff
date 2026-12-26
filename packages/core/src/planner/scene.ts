@@ -66,10 +66,14 @@ export type ShotScene = { index: number | null; place: string | null };
 export function sceneForShot(text: string, planned: { scene?: string; place?: string }, scenes: readonly SceneEntry[], previous: number | null): ShotScene {
   if (!scenes.length) return { index: null, place: null };
   const placeIn = (i: number, wanted: string | undefined) => scenes[i]!.note?.places.find((p) => wanted && p.name.toLowerCase() === wanted.trim().toLowerCase())?.name ?? null;
+  // The longest name the words hold is the one they mean: "the courtyard under a red moon" also holds "the courtyard".
+  let said: (ShotScene & { length: number }) | null = null;
   for (const [i, scene] of scenes.entries()) {
     const place = scene.note?.places.find((p) => mentions(text, p.name))?.name ?? null;
-    if (place || scene.names.some((name) => mentions(text, name))) return { index: i, place };
+    const length = Math.max(place?.length ?? 0, ...scene.names.filter((name) => mentions(text, name)).map((name) => name.length));
+    if (length > (said?.length ?? 0)) said = { index: i, place, length };
   }
+  if (said) return { index: said.index, place: said.place };
   if (planned.scene !== undefined) {
     const label = planned.scene.trim().toLowerCase();
     if (!label) return { index: null, place: null };

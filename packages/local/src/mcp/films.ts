@@ -118,13 +118,13 @@ function filmModels(deps: FilmDeps, args: Record<string, unknown>, now: FilmMode
 
 /* plan_film */
 
-type Cast = { uses: ReferenceUse[]; starts: ReferenceUse[]; product: boolean };
+type Cast = { uses: ReferenceUse[]; starts: ReferenceUse[]; product: boolean; /** What the script calls each place, by its picture. */ placeNames: Record<string, string> };
 const AS = ["person", "product", "place", "start"] as const;
 
 /** The people, things and places the film is made with, from the person's Library: a cast member, a saved set of pictures, or one picture. `was` holds who is in the film already, by the names it knows them by. */
 async function castFrom(deps: McpDeps, raw: unknown, kind: string | null, was: readonly CastItem[] = []): Promise<Cast> {
   if (!Array.isArray(raw)) throw bad("cast must be a list.");
-  const out: Cast = { uses: [], starts: [], product: false };
+  const out: Cast = { uses: [], starts: [], product: false, placeNames: {} };
   for (const [i, row] of raw.entries()) {
     const item = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
     const id = str(item.id), as = str(item.as);
@@ -142,6 +142,7 @@ async function castFrom(deps: McpDeps, raw: unknown, kind: string | null, was: r
     if (role === "style") throw bad(`cast[${i}] is a style. Give its id as style.`);
     const use: ReferenceUse = { source, role: start ? "scene" : role, strength: 1, ...(name && !start && role !== "scene" ? { character: name } : {}) };
     if (role === "object") out.product = true;
+    if (role === "scene" && name) out.placeNames[id] = name;
     if (start) out.starts.push(use); else out.uses.push(use);
   }
   return out;
@@ -273,7 +274,7 @@ function planTool(deps: McpDeps): Tool {
                 return enqueuePlanJob({
                   ownerId, projectId: project.id, queue: queueFor(deps.queue, run), settings, secrets: deps.spend.secrets, repository, hash: deps.spend.hash,
                   // The picture the film opens on goes into the plan as well as onto its first shot, so the plan is about what it shows.
-                  body: { projectId: project.id, short: script, format: kindId, genre, ...(film && paper ? { newIdea: newIdeaOf(film, paper.film()) } : {}), ...(starts.length ? { starts, references: [...(cast?.uses ?? []), ...starts] } : {}), groupId: run },
+                  body: { projectId: project.id, short: script, format: kindId, genre, ...(cast && Object.keys(cast.placeNames).length ? { placeNames: cast.placeNames } : {}), ...(film && paper ? { newIdea: newIdeaOf(film, paper.film()) } : {}), ...(starts.length ? { starts, references: [...(cast?.uses ?? []), ...starts] } : {}), groupId: run },
                 });
               }, project.id);
               stray = false;
