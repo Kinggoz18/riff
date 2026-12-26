@@ -29,9 +29,23 @@ export function matchShift(clip: RgbMean, gains: RgbMean): number {
   return Math.hypot(a.l - b.l, a.a - b.a, a.b - b.b);
 }
 
+/** Two colours further apart than this once both are equally bright (Lab units) are two lights: a white moon and a red one. */
+export const MAX_LIGHT_APART = 20;
+
+/** How far apart two colours are in tint alone. In the dark every colour is close to every other, so both are read as if equally bright. */
+export function lightApart(one: RgbMean, other: RgbMean): number {
+  const tint = (c: RgbMean) => { const lab = rgbToLab(c.r, c.g, c.b), even = 66 / (lab.l + 16); return { a: lab.a * even, b: lab.b * even }; };
+  const x = tint(one), y = tint(other);
+  return Math.hypot(x.a - y.a, x.b - y.b);
+}
+
+const tooDark = (c: RgbMean) => rgbToLab(c.r, c.g, c.b).l < DARK_L;
+/** Whether every frame that can be read is in the reference's light. A clip whose light turns on the way is in two, and its average in neither. */
+const inOneLight = (frames: readonly RgbMean[], ref: RgbMean) => frames.every((frame) => tooDark(frame) || lightApart(frame, ref) <= MAX_LIGHT_APART);
+
 /** Per-channel gains that move a clip's average colour onto the reference's. Null when the clip should be left alone. */
 export function matchGains(clip: RgbMean, ref: RgbMean): RgbMean | null {
-  if (rgbToLab(clip.r, clip.g, clip.b).l < DARK_L || rgbToLab(ref.r, ref.g, ref.b).l < DARK_L) return null;
+  if (tooDark(clip) || tooDark(ref) || lightApart(clip, ref) > MAX_LIGHT_APART) return null;
   // Judged on the whole way to the reference, before the gains are held in: held first, a night beside a day moved no further
   // than the most a gain may do, so it always passed, and was brightened toward a scene it is not in.
   if (matchShift(clip, { r: ref.r / Math.max(1, clip.r), g: ref.g / Math.max(1, clip.g), b: ref.b / Math.max(1, clip.b) }) > MAX_MATCH_SHIFT) return null;
@@ -46,13 +60,14 @@ export function gainFilter(gains: RgbMean | null): string | null {
   return `colorchannelmixer=rr=${f(gains.r)}:gg=${f(gains.g)}:bb=${f(gains.b)}`;
 }
 
-/** One filter (or null) per clip that moves its colour toward the reference clip. The reference itself gets null. */
+/** One filter (or null) per clip that moves its colour toward the reference clip. The reference itself gets null, and so does a clip in another light. */
 export async function colourMatchFilters(paths: readonly string[], referenceIndex = 0, signal?: AbortSignal): Promise<Array<string | null>> {
   if (paths.length < 2) return paths.map(() => null);
-  const means = await inTurns(paths, async (path) => {
+  const seen = await inTurns(paths, async (path) => {
     const frames = await sampleFrames(path, { count: 5, width: 64, signal });
-    return frames.length ? rgbMeans(frames) : null;
+    return frames.length ? { mean: rgbMeans(frames), frames: frames.map((frame) => rgbMeans([frame])) } : null;
   });
-  const ref = means[Math.min(Math.max(0, referenceIndex), means.length - 1)] ?? null;
-  return means.map((mean, i) => (i === referenceIndex || !mean || !ref ? null : gainFilter(matchGains(mean, ref))));
+  const ref = seen[Math.min(Math.max(0, referenceIndex), seen.length - 1)] ?? null;
+  if (!ref || !inOneLight(ref.frames, ref.mean)) return paths.map(() => null);
+  return seen.map((clip, i) => (i === referenceIndex || !clip || !inOneLight(clip.frames, ref.mean) ? null : gainFilter(matchGains(clip.mean, ref.mean))));
 }

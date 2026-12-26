@@ -36,6 +36,13 @@ describe("matchGains", () => {
     expect(matchGains({ r: 112, g: 126, b: 138 }, day)).not.toBeNull();
   });
 
+  it("leaves a dark scene in another light alone, where the two are close only because both are dark", () => {
+    // A courtyard under a white moon, then the same courtyard under a red one, by a fire, and at the end white again.
+    const moon = { r: 33, g: 45, b: 67 };
+    for (const red of [{ r: 55, g: 30, b: 37 }, { r: 47, g: 25, b: 31 }, { r: 51, g: 26, b: 32 }, { r: 80, g: 49, b: 54 }]) expect(matchGains(red, moon)).toBeNull();
+    expect(matchGains({ r: 36, g: 43, b: 64 }, moon)).not.toBeNull();
+  });
+
   it("leaves matching, dark and missing clips alone", () => {
     expect(matchGains({ r: 100, g: 100, b: 100 }, { r: 101, g: 100, b: 100 })).toBeNull();
     expect(matchGains({ r: 2, g: 2, b: 2 }, { r: 120, g: 100, b: 90 })).toBeNull();
@@ -63,6 +70,19 @@ describe("colour match on a real join", () => {
     expect(before).toBeGreaterThan(6);
     expect(after).toBeLessThan(3);
   }, 90_000);
+
+  it("leaves a clip alone whose own light changes on the way, though its average is close", async () => {
+    const d = dir();
+    solid(join(d, "moon.mp4"), "0x212d43"); solid(join(d, "same.mp4"), "0x283044");
+    // Blue for most of it, then red: the gains its average asks for would drain the red half.
+    const turns = join(d, "turns.mp4");
+    const r = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "color=c=0x212d43:s=128x72:d=1.4:r=24", "-f", "lavfi", "-i", "color=c=0x37191f:s=128x72:d=0.6:r=24", "-filter_complex", "[0][1]concat=n=2:v=1[v]", "-map", "[v]", "-pix_fmt", "yuv420p", turns], { encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+    const [first, same, turned] = await colourMatchFilters([join(d, "moon.mp4"), join(d, "same.mp4"), turns]);
+    expect(first).toBeNull(); expect(same).not.toBeNull(); expect(turned).toBeNull();
+    // Nothing is matched to a clip that is in two lights itself.
+    expect(await colourMatchFilters([turns, join(d, "moon.mp4")])).toEqual([null, null]);
+  }, 30_000);
 
   it("skips with a reason when there is nothing to match or the filter is missing", async () => {
     const d = dir();
