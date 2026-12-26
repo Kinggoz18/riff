@@ -10,7 +10,7 @@ import { nodeSha256 } from "../hash.js";
 import { resetWorkerForTests } from "../worker/loop.js";
 import { clearHandlers } from "../worker/registry.js";
 import { addPlannerShot } from "./shot-authoring.js";
-import { SPLIT_LEAD_MS, enqueuePlannerMusic, MADE_MUSIC_VOLUME, musicStatus, ensureProjectVoices, enqueuePlannerLipSync, enqueuePlannerVoices, fitShotsToVoices, forgetSpeechChoices, plannerMix, plannerTracks, projectVoicePace, readSpeechChoices, voiceLines, voiceStatus, withPlannerText } from "./planner-sound.js";
+import { SPLIT_LEAD_MS, enqueuePlannerMusic, MADE_MUSIC_VOLUME, musicStatus, ensureProjectVoices, enqueuePlannerLipSync, enqueuePlannerVoices, fitShotsToVoices, forgetSpeechChoices, plannerMix, plannerTracks, projectVoicePace, readSpeechChoices, voiceLines, voiceStatus, withPlannerText, talksToCamera } from "./planner-sound.js";
 import { setPlannerSound } from "./plan-api.js";
 import { enqueueStitchJob } from "./stitch-api.js";
 import { forgetRoutes, refreshShotRoutes } from "./shot-route.js";
@@ -460,4 +460,16 @@ describe("a music bed made for the short, when it is turned on", () => {
     expect(await video.status()).toMatchObject({ on: false, due: false });
     u.s.db.close();
   }, 30_000);
+});
+
+describe("whose lips are matched to a voice", () => {
+  const angles = (faces: Array<string[] | undefined>) => faces.map((row, i) => ({ sec: 3, size: "medium", action: `Vera turns the glass ${i + 1}`, ...(row ? { faces: row } : {}) }));
+  const shot = (faces: Array<string[] | undefined>, who = "Vera") => { const rows = angles(faces); return { id: "s", index: 0, prompt: `Vera waits. Motion: ${rows.map((row, i) => `[${i * 3}-${i * 3 + 3}s] Medium shot${row.faces?.length === 0 ? ", no face seen" : ""}: ${row.action}.`).join(" ")} ${who.toUpperCase()}: "Is that seat taken?"`, spec: { angles: rows, subjects: [{ label: "Vera", action: "" }, { label: "Emil", action: "" }], sound: { dialogue: [{ who, line: "Is that seat taken?" }] } } } as never; };
+  const line = (who = "Vera") => [{ shotId: "s", shotIndex: 0, line: 0, who, text: "Is that seat taken?", voiceId: "", delivery: "", voiceNote: "", before: "" }] as never;
+  it("is nobody's where no face is seen, or only somebody else's: there are no lips to match, and nothing to pay for", () => {
+    expect(talksToCamera(line(), shot([["Vera"], []]))).toMatchObject({ who: "Vera" });
+    expect(talksToCamera(line(), shot([[], []]))).toBeNull(); expect(talksToCamera(line(), shot([["Emil"], []]))).toBeNull();
+    // A plan that does not say, as every one before did not, is matched as it was.
+    expect(talksToCamera(line(), shot([undefined, undefined]))).toMatchObject({ who: "Vera" }); expect(talksToCamera(line("Narrator"), shot([["Vera"]], "Narrator"))).toBeNull();
+  });
 });
