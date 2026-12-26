@@ -38,14 +38,14 @@ export async function readFilm(env: FilmEnv, opened: Project, projects: readonly
   let shots = await projectShots(repository, project.id);
   // Every read of the plan routes its shots again, so a change of Settings model, keys, blocking, a length or a picture shows
   // on the shot (and in what the next run will be asked to confirm) before anything is sent.
-  let routing: { routes: Array<{ model: string; name: string; shots: number[]; reason: string | null }>; problems: RouteSummary["problems"]; lines: string[] } = { routes: [], problems: [], lines: [] };
+  let routing: { routes: Array<{ model: string; name: string; shots: number[]; reason: string | null }>; problems: RouteSummary["problems"]; lines: string[]; rooms: RouteSummary["rooms"] } = { routes: [], problems: [], lines: [], rooms: {} };
   try {
     // Length follows the voice: a talking shot with its voice and no clip yet shows the length it will be made at.
     shots = await fitShotsToVoices({ ownerId, project, shots, queue, repository });
     const making = all.some((job) => (job.kind === "plan" || job.kind === "video") && (job.status === "queued" || job.status === "running") && plannerProjectOf(job.payload) === project.id);
     const routed = await refreshShotRoutes({ settleJoins: !making, settings, secrets, repository, storage: env.getStorage(), dataDir: env.dataDir, ownerId, projectId: project.id, runs: await routedRuns(repository, project.id, env.dataDir) });
     if (routed.shots.length === shots.length) shots = routed.shots;
-    routing = { routes: routed.routes, problems: routed.problems, lines: routeLines(routed) };
+    routing = { routes: routed.routes, problems: routed.problems, lines: routeLines(routed), rooms: routed.rooms };
   } catch { /* the plan still opens; the send routes each shot again */ }
   // One speech route for the whole film, from its video model; kept once a clip exists. Decided here so the voices, the
   // lip sync and the cut all read the same answer.

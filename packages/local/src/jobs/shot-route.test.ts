@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { angleWords, picksForTier, withinHd, type ReferenceUse, type VideoPayload } from "@riff/core";
+import { angleWords, picksForTier, shotPromptRoom, withinHd, type ReferenceUse, type VideoPayload } from "@riff/core";
 import { fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -178,6 +178,38 @@ describe("the route is saved on each shot and made again on change", () => {
     expect(routeRefusal(summary)).toEqual({ message: expect.stringMatching(/^Shot 1 cannot be made: .+ makes clips up to 8 s; this shot is 12 s\.$/), fix: "Make it 8 s, or split it into two shots." });
     expect((await t.s.repository.getShot(a.id))!.spec!.route).toMatchObject({ problem: true, note: expect.stringContaining("Make it 8 s") });
     t.s.db.close();
+  }, 30_000);
+});
+
+describe("how much of a shot's words its model is sent", () => {
+  const words = (count: number) => `${"The boat turns slowly past the grey harbour wall. ".repeat(Math.ceil(count / 50)).slice(0, count - 1)}.`;
+
+  it("is said for each shot by the model it goes to, and changes with that model", async () => {
+    const t = setup();
+    const a = await t.shot("A boat leaves the harbour", 5), own = await t.shot("The boat meets a storm", 5, a.projectId);
+    const [provider, id] = RANGE.split(":") as ["replicate", string];
+    await patchPlannerShot({ ownerId: "local", shotId: own.id, patch: { spec: { model: { provider, id } } }, repository: t.s.repository });
+    const rooms = async () => (await refreshShotRoutes({ ...t.env, projectId: a.projectId })).rooms;
+    // The Settings model takes no start frame, so the first shot goes to another, whose schema lists 2,500 characters.
+    expect(await rooms()).toEqual({ [a.id]: shotPromptRoom(2_500, START_LIST.slice("fal:".length)), [own.id]: shotPromptRoom(null, id) });
+    t.useModel(START_FROM_4);
+    expect((await rooms())[a.id]).toBe(shotPromptRoom(null, START_FROM_4.slice("fal:".length)));
+    // A shot no model can make is sent to none.
+    t.s.secrets.delete("fal"); t.s.secrets.delete("replicate"); forgetRoutes();
+    expect(await rooms()).toEqual({});
+    t.s.db.close();
+  }, 30_000);
+
+  it("is the very number its clip is fitted to: that many characters are sent whole, and one more is not", async () => {
+    for (const over of [0, 1]) {
+      const t = setup(), shot = await t.shot("A boat leaves the harbour", 5);
+      const room = (await refreshShotRoutes({ ...t.env, projectId: shot.projectId })).rooms[shot.id]!, told = words(room + over);
+      expect(told).toHaveLength(room + over);
+      await t.s.repository.updateShot(shot.id, { prompt: told });
+      const { payload } = await enqueueShotOne({ ...t.send, projectId: shot.projectId });
+      expect((payload as VideoPayload).prompt.includes(told), `${over} over`).toBe(over === 0);
+      t.s.db.close();
+    }
   }, 30_000);
 });
 

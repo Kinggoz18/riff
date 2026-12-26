@@ -17,7 +17,7 @@ import { clientForRole } from "../provider/for-role.js";
 import { modelsLine, ownPick, pickModel, standingModel } from "../settings/model-choices.js";
 import { quoteJob } from "../usage/quote-job.js";
 import { newIdeaOf, onPaper, withoutLastPlan } from "../jobs/last-plan.js";
-import { filmOut, isFilmStep, shotOut, stepsOut } from "./film-view.js";
+import { filmOut, isFilmStep, shotOut, stepsOut, wordsNote } from "./film-view.js";
 import {
   bad, confirmWords, hasFilms, limitName, limitProps, maySpend, offMessage, ownAsset, ownFilm, pageLimit, plain, qualityOf, quoteEnv, runOf, said, secondsSaid, soon, startGuarded, str, toolError,
   type Json, type McpDeps, type Started, type Tool,
@@ -451,7 +451,7 @@ function editTool(deps: McpDeps): Tool {
       "Change a film's plan, for nothing: what a shot says and shows, its length, model or cut, shots added or taken out, and the film's own quality, models, captions, end card and music. Nothing is made: a clip that is there stays as it is until its shot is made again. All of the changes are saved, or none where one of them is wrong.",
       "Name shots by their numbers in get_film. After shots are added or taken out the rest are numbered again, so read the film again before the next change.",
       "Give lines alone to change what is said, and words alone to change what happens. words takes the place of all of the shot's words, Riff's directions in them included, so keep the parts that still hold; lines written in them are then all that is said, and with none what is said stays. How somebody looks who has changed is in looks, and stays when the words change.",
-      "While something of the film is being made its shots and models stay as they are; its title, captions, end card and music can change. The answer has each changed shot as it is now, with what Riff says about its length and model, and the new prices.",
+      "While something of the film is being made its shots and models stay as they are; its title, captions, end card and music can change. The answer has each changed shot as it is now, with what Riff says about its length and model, and the new prices. Where a note says a shot has more words than fit on its model, send shorter ones, or Riff shortens them itself.",
     ].join(" "),
     inputSchema: {
       type: "object",
@@ -569,6 +569,8 @@ function editTool(deps: McpDeps): Tool {
       const again = now.shots.filter((shot) => stale.some((row) => row.id === shot.id));
       // A shot that carries on starts on the last frame of the one before it, which is another shot now.
       const shotBefore = (list: readonly Shot[], id: string) => list[list.findIndex((shot) => shot.id === id) - 1]?.id;
+      // The film's model reaches shots nobody named. They are not listed as changed, so what that does to their words is said here.
+      const unnamed = now.shots.filter((shot) => !touched.has(shot.id) && now.routing.rooms[shot.id] !== film.routing.rooms[shot.id]);
       const loose = now.shots.filter((shot) => shot.index > 0 && shot.cut === "continue" && film.shots.some((row) => row.id === shot.id && row.cut === "continue") && shotBefore(film.shots, shot.id) !== shotBefore(now.shots, shot.id));
       return plain({
         film: { id: projectId, title: now.project.title, shots: now.shots.length, seconds: now.shots.reduce((sum, shot) => sum + shot.durationSec, 0) },
@@ -577,6 +579,7 @@ function editTool(deps: McpDeps): Tool {
           musicGone ? "The music this film had is not in the library any more, so its cut has none now." : "",
           ...modelsGone.map((what) => `The model this film's ${what} were made on is not offered any more, so they follow Settings now.`),
           again.length ? `${shotsSaid(again)} ${again.length === 1 ? "has a clip" : "have clips"} from before this change. Make ${again.length === 1 ? "it" : "them"} again with make_film: step clips, shots [${again.map((shot) => shot.index + 1).join(", ")}] and again: true.` : "",
+          ...unnamed.map((shot) => wordsNote(now, shot)),
           loose.length ? `${shotsSaid(loose)} carried on from a shot that is not before ${loose.length === 1 ? "it" : "them"} now. Send cut: hard to start ${loose.length === 1 ? "it" : "them"} afresh.` : "",
         ].filter(Boolean).join(" ") || undefined,
         steps: await stepsOut(deps, now),

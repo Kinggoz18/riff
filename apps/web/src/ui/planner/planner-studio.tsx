@@ -192,7 +192,7 @@ type PlannerData = {
   /** What this project has cost so far (reported where the provider said, else the listed-rate estimate). */
   spent?: { microUsd: number; estimated: boolean };
   /** Where each shot's draft goes, made again on every read: shots no model can make, with the fix. */
-  routing?: { problems: Array<{ shotId: string; shot: number; message: string; fix: string; parts?: number }>; lines: string[] };
+  routing?: { problems: Array<{ shotId: string; shot: number; message: string; fix: string; parts?: number }>; lines: string[]; /** How many characters of each shot's words its own model is sent, by shot. */ rooms?: Record<string, number> };
   lastAssetId: Record<string, string>;
   /** The approval gate (Plan options): pictures and drafts wait until the film as it is now is approved. */
   film?: { gate: boolean; approved: boolean };
@@ -714,9 +714,10 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const nativeAudio = data?.caps.nativeAudio === true;
   const videoOutput = data?.caps.outputs?.video;
   const durationChoices = videoOutput?.status === "ready" && videoOutput.duration?.kind === "choices" ? videoOutput.duration.values : null;
-  // A shot may hold a whole scene, so it is never capped. The clip gets the same model-sized room the planner was told; a model
-  // that lists no limit gets the planner's fallback, not the Create one.
-  const shotRoom = videoOutput?.status === "ready" ? shotPromptRoom(videoOutput.promptFrom === "model" ? videoOutput.promptMax : null, videoOutput.model.id) : null;
+  // A shot may hold a whole scene, so it is never capped. The clip gets the room of the model this shot goes to, the number AI apps
+  // are told too; until it has words, and so a model, the standing model's. One that lists no limit gets the planner's fallback, not
+  // the Create one.
+  const shotRoom = data?.routing?.rooms?.[selected?.id ?? ""] ?? (videoOutput?.status === "ready" ? shotPromptRoom(videoOutput.promptFrom === "model" ? videoOutput.promptMax : null, videoOutput.model.id) : null);
   // A typed length follows the render model's own range; Riff's 30 s only when the model publishes no longest length.
   const durationRange = videoOutput?.status === "ready" && videoOutput.duration?.kind === "range" ? { min: videoOutput.duration.min, max: videoOutput.duration.max } : { min: 1, max: FALLBACK_MAX_SEC };
   const canPlan = data?.canPlan === true;

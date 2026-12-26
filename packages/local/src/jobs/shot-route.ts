@@ -1,4 +1,4 @@
-import { endsUnclear, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { endsUnclear, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -278,6 +278,8 @@ export type RouteSummary = {
   routes: Array<{ model: string; name: string; shots: number[]; reason: string | null; via: ShotRoute["via"] }>;
   /** Shots no model can make as they are. */
   problems: Array<{ shotId: string; shot: number; message: string; fix: string; /** It is too long for its model, and Riff can part it where it cuts (`splitPlannerShot`). */ parts?: number }>;
+  /** How many characters of a shot's words the model it goes to is sent (`shotPromptRoom`), by the shot's id. None for a shot that goes nowhere, or in one clip with others. */
+  rooms: Record<string, number>;
 };
 
 /**
@@ -288,10 +290,10 @@ export type RouteSummary = {
 export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clock?: Clock; only?: readonly string[]; /** The clips are about to be made or priced, so only pictures that exist count. */ sending?: boolean; /** Nothing of the film is being made, so a shot may be made to start on a cut (`unseenAtStart`). */ settleJoins?: boolean; /** Runs of blocked shots that are sent as one clip, in shot order (see `groupedRuns`). */ runs?: ReadonlyArray<{ shotIds: readonly string[]; durationSec: number; cuts: readonly number[] }> }): Promise<RouteSummary & { shots: Shot[] }> {
   const project = await env.repository.getProject(env.projectId);
   const shots: Shot[] = [];
-  if (!project || project.ownerId !== env.ownerId) return { routes: [], problems: [], shots };
+  if (!project || project.ownerId !== env.ownerId) return { routes: [], problems: [], rooms: {}, shots };
   let cursor: string | undefined;
   do { const page = await env.repository.listShots(project.id, { limit: 200, cursor }); shots.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor);
-  const summary: RouteSummary = { routes: [], problems: [] };
+  const summary: RouteSummary = { routes: [], problems: [], rooms: {} };
   const now = () => iso((env.clock ?? systemClock).now());
   // Asking the models takes a moment, and the person may have changed the shot meanwhile: what was worked out is added to the
   // shot as it is now, never to the copy read at the start.
@@ -349,6 +351,7 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
         routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "")].filter(Boolean).join(" ");
     const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
     if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { route: next });
+    if (!run && route.limits) summary.rooms[shot.id] = shotPromptRoom(route.limits.promptMax, route.limits.modelId);
     if (route.problem) {
       const parts = !run && route.limits && !shot.latestGenerationId ? partsOf(shot, route.limits)?.length : undefined;
       summary.problems.push({ shotId: shot.id, shot: shot.index + 1, ...route.problem, ...(parts ? { parts, fix: route.problem.fix.replace(/split it into .+ shots\.$/, `split it into ${parts === 2 ? "two" : parts} shots.`) } : {}) }); continue;

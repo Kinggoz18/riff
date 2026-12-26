@@ -76,10 +76,16 @@ function clipOut(film: FilmRead, shot: Shot, coming: ReturnType<typeof comingSho
   return plain({ state: "ready", jobId: used?.id, assetId: used ? resultOf(used).assetId : undefined, hd: hd(used), check: checkOut(used), newTake: next ?? failed ?? undefined, others: others.length ? others : undefined });
 }
 
-/** What Riff says about one shot: how it was fitted to its model or its script, and what stops it. */
+/** What is said of a shot with more words than its model is sent, by the number the Planner gives beside its Prompt box. Empty for one sent whole. */
+export function wordsNote(film: FilmRead, shot: Shot): string {
+  const room = film.routing.rooms[shot.id], count = shot.prompt.length, figure = (n: number) => n.toLocaleString("en-US");
+  return room === undefined || count <= room ? "" : `Shot ${shot.index + 1}: about ${figure(room)} characters fit on its model and its words are ${figure(count)}, so Riff will shorten them. Take out about ${figure(count - room)} to keep every word.`;
+}
+
+/** What Riff says about one shot: how it was fitted to its model or its script, what stops it, and whether its words are sent whole. */
 function shotNote(film: FilmRead, shot: Shot): string | undefined {
   const problem = film.routing.problems.find((row) => row.shotId === shot.id);
-  return [film.project.world.script?.notes[shot.id], problem ? `${problem.message} ${problem.fix}` : shot.spec?.route?.note].filter(Boolean).join(" ") || undefined;
+  return [film.project.world.script?.notes[shot.id], problem ? `${problem.message} ${problem.fix}` : shot.spec?.route?.note, wordsNote(film, shot)].filter(Boolean).join(" ") || undefined;
 }
 
 /** Who does not look as usual in a shot: how in its first frame, and what they are by its last where they change while it runs. */

@@ -251,6 +251,21 @@ it("shows the same model-sized room for a long shot that the planner and the cli
   expect(text(view.root)).toContain(`Riff shortens this to ${shotPromptRoom(null, "acme/plain-video").toLocaleString()} characters`);
 });
 
+it("goes by the model each shot is made on, as AI apps are told, and by the standing one until a shot has a model", async () => {
+  const { shotPromptRoom } = await import("@riff/core");
+  (data.caps as Record<string, unknown>).outputs = { video: { status: "ready", model: { provider: "replicate", id: "acme/plain-video" }, promptMax: 2000, promptFrom: "model", aspect: { kind: "model" }, resolutions: [], defaultResolution: "", duration: null, referenceSettings: null } };
+  const standing = shotPromptRoom(2000, "acme/plain-video"), rooms: Record<string, number> = { "shot-1": 300 };
+  Object.assign(data, { routing: { problems: [], lines: [], rooms } });
+  data.shots[0]!.prompt = "A boat drifts. ".repeat(21).trim();
+  await mount(); await selectedShot(); expect(text(view.root)).toContain("Riff shortens this to 300 characters");
+  await act(async () => view.unmount());
+  rooms["shot-1"] = 5_000; data.shots[0]!.prompt = "x".repeat(standing + 1);
+  await mount(); await selectedShot(); expect(text(view.root)).not.toContain("Riff shortens this to");
+  await act(async () => view.unmount());
+  delete rooms["shot-1"];
+  await mount(); await selectedShot(); expect(text(view.root)).toContain(`Riff shortens this to ${standing.toLocaleString()} characters`);
+});
+
 it("offers to save a take under the number its shot has now, not the one it was made with", async () => {
   const { MediaActions } = await import("@/ui/media-actions");
   data.shots[0]!.title = "Shot 4 copy"; data.jobs[0]!.result = { assetId: "ast_take" } as never;

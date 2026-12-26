@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { angleWords, clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
+import { angleWords, clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, shotPromptRoom, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject } from "../jobs/plan-api.js";
@@ -423,6 +423,25 @@ describe("reading and changing a film from another app", () => {
     expect((answer.changed as Array<{ people: string[] }>).map((shot) => shot.people)).toEqual([["MARA", "IVO"], []]);
   });
 
+  it("says by how much a shot's words are too long for its model, and saves them whole", async () => {
+    const at = studio(), { ask, shots } = at, { filmId } = await planned(at, FILM), O3 = "Kling O3 Standard";
+    const room = shotPromptRoom(2_500, "fal-ai/kling-video/o3/standard/reference-to-video"), said = (n: number) => n.toLocaleString("en-US");
+    const words = `${"Sol turns the black loaf over in his hands. ".repeat(80).slice(0, room + 194)}.`;
+    const note = `Shot 3: about ${said(room)} characters fit on its model and its words are ${said(room + 195)}, so Riff will shorten them. Take out about 195 to keep every word.`;
+    const read = async () => shotsOf(await ask("get_film", { filmId })).map((shot) => /Shot \d+: about .+? to keep every word\./.exec(shot.note ?? "")?.[0]);
+    expect(await read()).toEqual([undefined, undefined, undefined]);
+    const long = await ask("edit_plan", { filmId, shots: [{ shot: 3, words, model: O3 }] });
+    expect(long.failed).toBeUndefined(); expect(long.changed[0].note).toContain(note); expect(JSON.stringify(long).split(note)).toHaveLength(2);
+    expect((await shots(filmId))[2]!.prompt).toBe(words); expect(await read()).toEqual([undefined, undefined, note]);
+    // With that much taken out nothing is said, and nor is it on a model with room for them all.
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 3, words: words.slice(0, room) }] })).changed[0].note ?? "").not.toContain("keep every word");
+    expect(JSON.stringify(await ask("edit_plan", { filmId, model: "Kling 4.5", shots: [{ shot: 3, words, model: "film" }] }))).not.toContain("keep every word");
+    // A film put on a model with less room says so of the shots nobody asked about, and only then.
+    const moved = await ask("edit_plan", { filmId, model: O3 });
+    expect(moved.changed).toEqual([]); expect(moved.note).toBe(note);
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, seconds: 6 }] })).note ?? "").not.toContain("keep every word");
+  });
+
   it("saves nothing when one part of a change is wrong", async () => {
     const at = studio(), { s, ask, shots } = at;
     await picture(at, "ast_theirs", "u2");
@@ -706,6 +725,13 @@ describe("films from another app, in the online service", () => {
     expect(answers[4].jobs).toHaveLength(2); expect(answers[4].estimate.lines[0].price.credits).toBeGreaterThan(0); expect(answers[4].estimate.lines[0]).not.toHaveProperty("model");
     // Models are named by the names people pick them by.
     expect(answers[1].film.model).toBe("Wan 3.0");
+  });
+
+  it("says that words are too long for a shot's model, and not whose model it is", async () => {
+    const at = await service(), { ask } = at, { filmId } = await planned(at, FILM);
+    const answer = await ask("edit_plan", { filmId, shots: [{ shot: 1, words: "Mara waits. ".repeat(6_000).trim() }] });
+    expect(answer.changed[0].note).toMatch(/Shot 1: about [\d,]+ characters fit on its model and its words are 71,999, so Riff will shorten them\. Take out about [\d,]+ to keep every word\.$/);
+    for (const told of [answer, await ask("get_film", { filmId })]) expect(JSON.stringify(told)).not.toMatch(/\bfal\b|fal-ai|replicate/i);
   });
 
   it("waits for the person above the set price, for that very request, and for no other", async () => {
