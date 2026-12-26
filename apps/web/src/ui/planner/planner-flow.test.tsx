@@ -251,6 +251,13 @@ it("shows the same model-sized room for a long shot that the planner and the cli
   expect(text(view.root)).toContain(`Riff shortens this to ${shotPromptRoom(null, "acme/plain-video").toLocaleString()} characters`);
 });
 
+it("offers to save a take under the number its shot has now, not the one it was made with", async () => {
+  const { MediaActions } = await import("@/ui/media-actions");
+  data.shots[0]!.title = "Shot 4 copy"; data.jobs[0]!.result = { assetId: "ast_take" } as never;
+  await mount(); await selectedShot(); await click("Review");
+  expect(view.root.findByType(MediaActions).props.initialName).toBe("Shot 1");
+});
+
 it("says when a still end was cut from a shot, and Undo puts the whole clip back", async () => {
   const line = "Cut 1.9 s at the end where the picture stands still.";
   (data.shots[0] as Record<string, unknown>).trimOutMs = 2100;

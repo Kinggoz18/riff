@@ -10,6 +10,7 @@ import {
   markupAsJson,
   newId,
   parseMarkup,
+  shotName,
   systemClock,
   trimIdempotencyKey,
   type Asset,
@@ -26,6 +27,7 @@ import {
   type MarkupItem,
   type Project,
   type Repository,
+  type SequenceClip,
   type Shot,
   type StitchFrozenClip,
   type TrimPayload,
@@ -145,6 +147,8 @@ export async function readEditor(opts: {
   const shots = project ? await allShots(opts.repository, project.id) : [];
   const sequence = project ? await ensureEditorSequence({ ...opts, projectId: project.id }) : null;
   const shotIds = new Set(shots.map(shot => shot.id));
+  // A saved name is worked out again on every read, so a clip is always called what the Planner calls its shot.
+  const shotOf = (id: string | null | undefined) => shots.find(shot => shot.id === id);
   // A clip may show a take its shot does not (a picked take, an HD or improved one): its job is listed too.
   const generations = new Set([...shots.map(shot => shot.latestGenerationId), ...(sequence?.clips ?? []).map(clip => clip.generationId)].filter(Boolean));
   const owned = project ? await allJobs(opts.queue, opts.ownerId) : [];
@@ -203,7 +207,7 @@ export async function readEditor(opts: {
     if (!generation || generation.ownerId !== opts.ownerId || generation.kind !== "video" || !generation.outputAssetId || media.has(generation.outputAssetId)) continue;
     const asset = await opts.repository.getAsset(generation.outputAssetId);
     if (asset?.ownerId !== opts.ownerId || asset.kind !== "video" || !asset.durationSec) continue;
-    media.set(asset.id, { hasPoster: Boolean(asset.posterKey), assetId: asset.id, generationId: generation.id, shotId: candidate.shotId ?? null, title: asset.name || candidate.title || generation.prompt || "Clip", durationMs: Math.round(asset.durationSec * 1000) });
+    media.set(asset.id, { hasPoster: Boolean(asset.posterKey), assetId: asset.id, generationId: generation.id, shotId: candidate.shotId ?? null, title: shotName(asset.name || candidate.title || generation.prompt || "Clip", shotOf(candidate.shotId)), durationMs: Math.round(asset.durationSec * 1000) });
   }
   for (const row of owned) {
     if (row.kind !== "cutout" || row.status !== "succeeded") continue;
@@ -214,11 +218,11 @@ export async function readEditor(opts: {
   }
   const enriched: EditorShot[] = [];
   for (const clip of sequence?.clips ?? []) {
-    const source = shots.find(shot => shot.id === clip.shotId);
+    const source = shotOf(clip.shotId);
     const gen = clip.generationId ? await opts.repository.getGeneration(clip.generationId) : null;
     const candidate = clip.assetId ? await opts.repository.getAsset(clip.assetId) : null;
     const asset = candidate?.ownerId === opts.ownerId ? candidate : null;
-    const shot: Shot = { id: clip.id, projectId: project.id, index: enriched.length, title: clip.title,
+    const shot: Shot = { id: clip.id, projectId: project.id, index: enriched.length, title: shotName(clip.title, source),
       prompt: source?.prompt ?? gen?.prompt ?? "Clip", durationSec: clip.sourceDurationMs / 1000,
       cameraPresetId: source?.cameraPresetId ?? null, stylePresetId: source?.stylePresetId ?? null,
       startFrom: source?.startFrom ?? "blank", startImageAssetId: source?.startImageAssetId ?? null,
@@ -270,9 +274,11 @@ export async function readEditor(opts: {
       ...(clip.media === "still" ? { media: "still" as const } : {}),
     });
   }
+  // A clip on the other tracks knows its file alone, and the media list knows whose take that is.
+  const named = <T extends { assetId: string; title: string }>(rows: readonly T[]) => rows.map(row => ({ ...row, title: shotName(row.title, shotOf(media.get(row.assetId)?.shotId)) }));
   return {
     canvas: sequence?.canvas ?? (project.aspectSource === "user" ? defaultCanvasFor(project.aspectRatio) : null),
-    overlays: sequence?.overlays ?? [], music: sequence?.music ?? [],
+    overlays: named(sequence?.overlays ?? []), music: named(sequence?.music ?? []),
     sequenceRevision: sequence?.revision ?? 0, canUndo: sequence?.canUndo ?? false, canRedo: sequence?.canRedo ?? false,
     project,
     media: [...media.values()],
@@ -502,15 +508,17 @@ export async function enqueueEditorExport(opts: {
     throw conflict("The edit changed in another window.", "Reload the sequence before exporting.");
   }
   if (sequence.clips.length === 0) throw invalidInput("Shot 1 has no clip yet.", "Plan a short, or let one rip.");
+  // Called what the timeline calls it: its place there is not always its number in the film.
+  const unmade = async (clip: SequenceClip) => invalidInput(`${shotName(clip.title, clip.shotId ? await opts.repository.getShot(clip.shotId) : null)} has no clip yet.`, "Let that shot finish, then stitch.");
   const frozen: StitchFrozenClip[] = [];
   for (let i = 0; i < sequence.clips.length; i++) {
     const clip = sequence.clips[i]!;
     if (clip.legacyTrim) throw invalidInput(`Review clip ${i + 1} before exporting.`, "Set In and Out inside its source.");
-    if (!clip.assetId) throw invalidInput(`Shot ${i + 1} has no clip yet.`, "Let that shot finish, then stitch.");
+    if (!clip.assetId) throw await unmade(clip);
     const asset = await opts.repository.getAsset(clip.assetId);
     const still = clip.media === "still";
     if (!asset || asset.ownerId !== opts.ownerId || asset.kind !== (still ? "image" : "video")) {
-      throw invalidInput(still ? `The photo in place ${i + 1} is missing.` : `Shot ${i + 1} has no clip yet.`, still ? "Remove it or add it again." : "Let that shot finish, then stitch.");
+      throw still ? invalidInput(`The photo in place ${i + 1} is missing.`, "Remove it or add it again.") : await unmade(clip);
     }
     if (still) {
       // A photo holds for as long as it is trimmed to; it is made into exactly that much video, so it needs no trim.

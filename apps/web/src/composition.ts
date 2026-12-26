@@ -1,5 +1,5 @@
 import type { AccountService, Asset, BillingMeta, BrowserEvent, EmailChoices, EmailClick, EngagementService, QuestionAnswer, Unsubscribed, BillingService, LoadAmount, BillingSummary, CreditWorth, PlanOffer, Identity, Job, JobQueue, MemoryPatch, OutcomeStatus, ProviderKind, RequestMeta, SessionGrant, SignInResult, SignUpChoices, StorageTestResult, BotCheckWidget, BotPass, AccountProof, User, FailureReport } from "@riff/core";
-import { readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, RiffError, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, type QaMode, type QualityTier } from "@riff/core";
+import { readSignUpChoices, MAX_ANSWER_TEXT, MAX_EVENT_BATCH, QUESTION_KEYS, TIP_KEYS, parseBrowserEvent, OUTCOME_LABELS, compareKeys, jobNeedsYou, outcomeOf, pageSorted, workLine, parseWorld, markMissing, themeCss, type Appearance, APPEARANCE_THEME_IDS, SYSTEM_THEME, appearanceChoice, appearanceOf, isAppearance, systemThemeCss, RiffError, parseRolePick, invalidInput, isProviderKind, isRecastSourceType, isRiffError, paidWorkNeedsBucket, suggestMotionGuide, recastSent, plannerActionRefusal, paidAmount, settledAmount, incomingUploadKey, isOwnIncomingUpload, isQaMode, isQualityTier, shotName, type QaMode, type QualityTier } from "@riff/core";
 import { LocalIdentity } from "@riff/local";
 import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_MAX_BYTES } from "@/uploads";
 import { startScreenAt, type StartScreen } from "@riff/core";
@@ -599,7 +599,7 @@ export async function readAssetUses(ids: string[]) {
     const usedShots = links.filter(shot => shot !== null);
     const inSequence = [...(sequence?.clips ?? []), ...(sequence?.overlays ?? []), ...(sequence?.music ?? [])].some(clip => wanted.has(clip.assetId ?? ""));
     if (!inMemory && !inSequence && !usedShots.length) return null;
-    return { id: project.id, title: project.title, shots: usedShots.map(shot => ({ id: shot.id, title: shot.title })), inMemory, inSequence };
+    return { id: project.id, title: project.title, shots: usedShots.map(shot => ({ id: shot.id, title: shotName(shot.title, shot) })), inMemory, inSequence };
   }))).filter(row => row !== null);
 }
 

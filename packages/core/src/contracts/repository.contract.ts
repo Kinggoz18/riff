@@ -420,6 +420,25 @@ export function repositoryContract(t: Runner, make: (ctx: ContractContext) => Pr
       assertEqual((await r().listShots("sequence")).items.map(row => row.id), ["opening", "authored", "between", "later"], "film order");
       assertEqual((await r().getSequence("u1", "sequence"))?.clips.map(c => c.shotId), ["opening", "authored", "between", "later"], "timeline order");
     });
+    t.it("moves a shot's clips on the timeline with it, as one change, while the timeline plays in the film's order", async () => {
+      const clip = await sequenceFixture();
+      for (const id of ["second", "third"]) await r().insertShot(shot(id, "sequence", 9));
+      const of = (id: string, shotId: string | null) => ({ ...clip, id, shotId });
+      const placed = await r().initializeSequence("u1", "sequence", [of("intro", null), of("a", "authored"), of("a2", "authored"), of("cutaway", null), of("b", "second"), of("c", "third")]);
+      const timeline = async () => (await r().getSequence("u1", "sequence"))!;
+      assertEqual((await r().moveShot("authored", 1)).map(row => row.id), ["second", "authored", "third"], "film order");
+      assertEqual((await timeline()).clips.map(c => c.id), ["intro", "cutaway", "b", "a", "a2", "c"], "both pieces go, what has no shot stays");
+      assertEqual([(await timeline()).revision, (await timeline()).canUndo], [placed.revision + 1, true], "one change");
+      await r().moveShot("authored", 1);
+      assertEqual((await timeline()).revision, placed.revision + 1, "a shot put where it is changes nothing");
+      const undone = await r().changeSequence("u1", "sequence", placed.revision + 1, { action: "undo" });
+      assertEqual(undone.clips, placed.clips, "undone in one step");
+      assertEqual((await r().listShots("sequence")).items.map(row => row.id), ["second", "authored", "third"], "the film keeps its order");
+      await r().moveShot("third", 0);
+      assertEqual(await timeline(), undone, "a timeline in another order than the film stays as it is");
+      await assertRejects(r().moveShot("missing", 0), "not_found", "move unknown shot");
+      assertEqual(await timeline(), undone, "a refused move changes nothing");
+    });
     t.it("rejects stale and invalid sequence writes atomically and clears redo on a new edit", async () => {
       const clip = await sequenceFixture();
       await r().initializeSequence("u1", "sequence", [clip]);

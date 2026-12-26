@@ -8,7 +8,8 @@ import { nodeSha256 } from "../hash.js";
 import { ensureEditorSequence, editEditorSequence } from "./sequence-api.js";
 import { enqueueVideoJob } from "./video-api.js";
 import { openLocal } from "../runtime.js";
-import { addEditorClip, reorderEditorShot, pickEditorTake, saveEditorMarkup, enqueueEditorReshoot } from "./editor-api.js";
+import { addEditorClip, reorderEditorShot, pickEditorTake, saveEditorMarkup, enqueueEditorExport, enqueueEditorReshoot, readEditor } from "./editor-api.js";
+import { addPlannerShot, duplicatePlannerShot, movePlannerShot, removePlannerShot } from "./shot-authoring.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -266,4 +267,77 @@ it("binds mark-up, reshoot and HD to the selected instance without changing auth
   expect((hd.payload as VideoPayload).sequenceClip).toEqual({ id: "clp_other", generationId: "gen_new" });
   expect((hd.payload as VideoPayload).prompt).toBe((draft.payload as VideoPayload).prompt);
   s.db.close();
+});
+
+
+describe("the names and the order the Editor shows", () => {
+  /** A film of two shots whose Editor has been opened, so its timeline is there before anything else happens in the Planner. */
+  async function opened() {
+    const s = openLocal({ dataDir: tmp(), start: false }), scope = { ownerId: "local", repository: s.repository };
+    const first = await addPlannerShot({ ...scope, prompt: "one" }), projectId = first.projectId;
+    const second = await addPlannerShot({ ...scope, projectId, prompt: "two" });
+    const read = () => readEditor({ ...scope, projectId, queue: s.jobQueue, settings: s.settings, secrets: s.secrets, qa: s.qa });
+    await read();
+    const sequence = () => ensureEditorSequence({ ...scope, projectId });
+    const edit = async (change: Parameters<typeof editEditorSequence>[0]["edit"]) => editEditorSequence({ ...scope, projectId, expectedRevision: (await sequence()).revision, edit: change });
+    /** Every clip on the timeline as [its shot, the name it is shown with]. */
+    const names = async () => (await read()).shots.map((clip) => [clip.sourceShotId, clip.title]);
+    return { s, scope, projectId, first, second, read, sequence, edit, names };
+  }
+
+  it("calls a clip what the Planner calls its shot now, whatever was added, copied, moved or taken out since", async () => {
+    const { s, scope, projectId, first, second, names } = await opened();
+    const opening = await addPlannerShot({ ...scope, projectId, atIndex: 0, prompt: "before one" });
+    const copy = await duplicatePlannerShot({ ...scope, shotId: first.id });
+    expect(await names()).toEqual([[opening.id, "Shot 1"], [first.id, "Shot 2"], [copy.id, "Shot 3"], [second.id, "Shot 4"]]);
+    await movePlannerShot({ ...scope, shotId: second.id, toIndex: 0 });
+    expect(await names()).toEqual([[second.id, "Shot 1"], [opening.id, "Shot 2"], [first.id, "Shot 3"], [copy.id, "Shot 4"]]);
+    // A clip whose shot is gone keeps the name it was saved with; the rest go by the numbers there are now.
+    await removePlannerShot({ ...scope, shotId: opening.id });
+    expect(await names()).toEqual([[second.id, "Shot 1"], [opening.id, "Shot 1"], [first.id, "Shot 2"], [copy.id, "Shot 3"]]);
+    s.db.close();
+  });
+
+  it("keeps a name somebody typed, and shows a film saved with old names right without changing what is saved", async () => {
+    const { s, scope, projectId, first, second, sequence, edit, names } = await opened();
+    await seedClip(s, { id: "cutaway", prompt: "gulls" });
+    const typed = await addEditorClip({ ...scope, projectId, assetId: "ast_cutaway", name: "Gulls over the pier" });
+    await edit({ action: "duplicate", clipId: first.id, newId: "clp_again" });
+    await movePlannerShot({ ...scope, shotId: first.id, toIndex: 1 });
+    expect((await names()).map((row) => row[1])).toEqual(["Shot 1", "Shot 2", "Shot 2", "Gulls over the pier"]);
+    expect((await sequence()).clips.map((clip) => [clip.id, clip.title])).toEqual([[second.id, "Shot 2"], [first.id, "Shot 1"], ["clp_again", "Shot 1"], [typed.shotId, "Gulls over the pier"]]);
+    s.db.close();
+  });
+
+  it("goes by the same names in the media list, on the other tracks and in what stops an export", async () => {
+    const { s, scope, projectId, second, read, edit } = await opened();
+    await seedClip(s, { id: "two", prompt: "two" });
+    await s.repository.updateShot(second.id, { latestGenerationId: "gen_two" });
+    const placed = { assetId: "ast_two", title: "Shot 2", sourceDurationMs: 1000, trimInMs: 0, trimOutMs: null, startMs: 0, volume: 1 };
+    await edit({ action: "overlayAdd", overlay: { ...placed, id: "ov", x: 0.8, y: 0.8, scale: 0.3, opacity: 1 } });
+    await edit({ action: "musicAdd", music: { ...placed, id: "snd" } });
+    await edit({ action: "musicAdd", music: { ...placed, id: "own", title: "Her humming" } });
+    await addPlannerShot({ ...scope, projectId, atIndex: 0, prompt: "before one" });
+    await edit({ action: "move", clipId: second.id, toIndex: 0 });
+    const view = await read();
+    expect(view.media.map((row) => [row.assetId, row.title])).toEqual([["ast_two", "Shot 3"]]);
+    expect([view.overlays, view.music].flat().map((row) => [row.id, row.title])).toEqual([["ov", "Shot 3"], ["snd", "Shot 3"], ["own", "Her humming"]]);
+    expect(view.shots.map((clip) => clip.title)).toEqual(["Shot 3", "Shot 1", "Shot 2"]);
+    // The second place on the timeline is shot 1's, and that is the shot to finish.
+    await expect(enqueueEditorExport({ ...scope, projectId, groupId: "export", queue: s.jobQueue, hash: nodeSha256 })).rejects.toMatchObject({ message: "Shot 1 has no clip yet." });
+    s.db.close();
+  });
+
+  it("moves a shot's clips when it moves in the Planner, once, and lets the Editor undo that", async () => {
+    const { s, scope, projectId, first, second, sequence, edit } = await opened();
+    const third = await addPlannerShot({ ...scope, projectId, prompt: "three" }), before = await sequence();
+    const ids = async () => (await sequence()).clips.map((clip) => clip.id);
+    await reorderEditorShot({ ...scope, shotId: third.id, toIndex: 0 });
+    expect(await ids()).toEqual([third.id, first.id, second.id]); expect((await sequence()).revision).toBe(before.revision + 1);
+    await edit({ action: "undo" }); expect(await ids()).toEqual([first.id, second.id, third.id]);
+    // The timeline is in another order than the film now, so it is the person's own and moves no more.
+    await movePlannerShot({ ...scope, shotId: second.id, toIndex: 0 });
+    expect(await ids()).toEqual([first.id, second.id, third.id]);
+    s.db.close();
+  });
 });

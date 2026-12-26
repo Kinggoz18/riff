@@ -40,7 +40,8 @@ export function patchedShot(stored: Shot, patch: ShotPatch): Shot {
  * - Shot order invariant: the indices of a project's shots are always exactly 0..n-1.
  *   insertShot puts the shot at `shot.index` (clamped to 0..n) and shifts later shots up.
  *   Inserting an id that already exists rejects with "conflict" and changes nothing.
- *   moveShot and deleteShot keep the indices dense.
+ *   moveShot and deleteShot keep the indices dense. moveShot takes the shot's clips on the timeline with it, as one change to undo,
+ *   while the timeline still plays in the film's order (`moveAuthoredClips`); one put in another order by hand stays as it is.
  * - Invalid input (empty title, durationSec <= 0, strength outside 0..1, unsafe storage key) rejects with
  *   RiffError "invalid_input". Implementations call the `validate*` functions before writing.
  */

@@ -232,6 +232,17 @@ export function refreshSequenceTake(history: SequenceHistory, shotId: string, pr
   return changed ? { ...history, revision: history.revision + 1, clips: copy(clips), past: [...history.past, snapshot(history)], future: [] } : history;
 }
 
+/** The names Riff gives a shot itself: its number when it was made, "Shot 3", and "Shot 3 copy" for a copy of that one. */
+const OWN_NAME = /^Shot \d+(?: copy)*$/;
+
+/**
+ * What a shot, or a clip of it, is called now. A name Riff gave follows the shot's place in the film, as the Planner numbers it: shots
+ * are added, moved and copied after it is saved. One somebody typed stays, and so does any whose shot is gone.
+ */
+export function shotName(name: string, shot: { index: number } | null | undefined): string {
+  return shot && OWN_NAME.test(name) ? `Shot ${shot.index + 1}` : name;
+}
+
 /** Backwards mapping retains the original range when it needs an explicit review. */
 export function sequenceClipForShot(shot: import("../types.js").Shot, generation: import("../types.js").Generation | null, asset: import("../types.js").Asset | null): SequenceClip {
   const video = generation?.kind === "video" ? generation : null;
@@ -244,18 +255,41 @@ export function sequenceClipForShot(shot: import("../types.js").Shot, generation
 }
 
 /**
+ * Where a shot's clips go among those of the other shots, so they play where the shot is in `film`: after the nearest shot before it
+ * that is on the timeline (the last piece of a split one), else before the nearest one after it, else last.
+ */
+function placeInFilm(clips: readonly SequenceClip[], shotId: string | null, film: readonly string[]): number {
+  const place = film.indexOf(shotId ?? ""), there = (id: string) => clips.some((row) => row.shotId === id);
+  const before = film.slice(0, Math.max(0, place)).findLast(there), after = film.slice(place + 1).find(there);
+  return before !== undefined ? clips.findLastIndex((row) => row.shotId === before) + 1 : after !== undefined ? clips.findIndex((row) => row.shotId === after) : clips.length;
+}
+
+/**
  * New authored shots receive one default use; history prevents a removed use from reappearing. `film` is every shot of the film in
- * order, this one with them: the film's last shot goes last. Any other follows the nearest shot before it that is on the timeline
- * (the last piece of a split one), else it goes before the nearest one after it, else last. Clips that are there stay where they are.
+ * order, this one with them: the film's last shot goes last, any other where it is in the film (`placeInFilm`). Clips that are there
+ * stay where they are.
  */
 export function appendAuthoredClip(history: SequenceHistory, clip: SequenceClip, film: readonly string[]): SequenceHistory {
   if ([...history.clips, ...history.past.flatMap(state => state.clips), ...history.future.flatMap(state => state.clips)].some(row => row.shotId === clip.shotId)) return history;
-  const place = film.indexOf(clip.shotId ?? ""), there = (id: string) => history.clips.some((row) => row.shotId === id);
-  const before = place === film.length - 1 ? undefined : film.slice(0, Math.max(0, place)).findLast(there), after = film.slice(place + 1).find(there);
-  const at = before !== undefined ? history.clips.findLastIndex((row) => row.shotId === before) + 1 : after !== undefined ? history.clips.findIndex((row) => row.shotId === after) : history.clips.length;
+  const at = clip.shotId === film.at(-1) ? history.clips.length : placeInFilm(history.clips, clip.shotId, film);
   return applySequenceEdit(history, history.revision, { action: "add", clip, at });
 }
 
+/**
+ * A shot moved in the film takes its clips on the timeline with it, as one change to undo. `before` and `after` are the film's shots in
+ * order, before the move and after it. Only a timeline that still played in the film's order follows it: one somebody put in an order
+ * of their own stays as it is. Clips of no shot in the film (uploads, photos) stay beside their neighbours, and one put between two
+ * pieces of the shot goes with them.
+ */
+export function moveAuthoredClips(history: SequenceHistory, shotId: string, before: readonly string[], after: readonly string[]): SequenceHistory {
+  const playsAs = (film: readonly string[]) => history.clips.map((row) => film.indexOf(row.shotId ?? "")).filter((place) => place >= 0).every((place, i, all) => i === 0 || all[i - 1]! <= place);
+  const from = history.clips.findIndex((row) => row.shotId === shotId), to = history.clips.findLastIndex((row) => row.shotId === shotId) + 1;
+  if (from < 0 || !playsAs(before) || playsAs(after)) return history;
+  const rest = [...history.clips.slice(0, from), ...history.clips.slice(to)], at = placeInFilm(rest, shotId, after);
+  const clips = settleClipEffects(copy([...rest.slice(0, at), ...history.clips.slice(from, to), ...rest.slice(at)]));
+  validateSequenceClips(clips);
+  return { ...history, revision: history.revision + 1, clips, past: [...history.past, snapshot(history)], future: [] };
+}
 
 /** Terminal callbacks are applied once even if completion is replayed after an undo/restart. */
 export function completeSequenceTake(history: SequenceHistory, applicationId: string, clipId: string, previousGenerationId: string | null, take: { generationId: string; assetId: string; sourceDurationMs: number }): SequenceHistory {

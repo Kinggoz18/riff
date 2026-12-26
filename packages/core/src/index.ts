@@ -583,7 +583,7 @@ export { downloadExtension } from "./download-name.js";
 export { DEFAULT_RECAST_MODEL, RECAST_MODELS, isRecastModelKey, recastModelLabel, recastModelName, recastUsesLine, recastModelOf, recastModesOf, recastPick, type RecastModel, type RecastModelKey } from "./jobs/recast-models.js";
 export { recastTimingLine } from "./jobs/recast-prompt.js";
 
-export { applySequenceEdit, sequenceView, validateSequenceClips, validateTrackLinks, validateSequenceLinks, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip } from "./editor/sequence.js";
+export { applySequenceEdit, sequenceView, validateSequenceClips, validateTrackLinks, validateSequenceLinks, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip, moveAuthoredClips, shotName } from "./editor/sequence.js";
 export type { Sequence, SequenceClip, SequenceEdit, SequenceHistory } from "./editor/sequence.js";
 
 export { ASPECT_RATIOS, isAspectRatio } from "./types.js";

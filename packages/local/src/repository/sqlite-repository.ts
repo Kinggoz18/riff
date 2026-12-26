@@ -1,5 +1,5 @@
 import {
-  normalizeSequenceHistory, validateTrackLinks, applySequenceEdit, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip, sequenceView, validateSequenceClips, validateSequenceLinks,
+  normalizeSequenceHistory, validateTrackLinks, applySequenceEdit, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip, moveAuthoredClips, sequenceView, validateSequenceClips, validateSequenceLinks,
   type SequenceClip, type SequenceEdit, type SequenceHistory, type OverlayClip, type MusicClip,
   compareKeys,
   decodeCursor,
@@ -395,9 +395,15 @@ export class SqliteRepository implements Repository {
     const cur = await this.getShot(id);
     if (!cur) throw notFound("The shot");
     const run = this.db.transaction(() => {
-      const list = this.ordered(cur.projectId).filter((s) => s.id !== id);
+      const film = this.ordered(cur.projectId), list = film.filter((s) => s.id !== id);
       list.splice(Math.max(0, Math.min(toIndex, list.length)), 0, cur);
       this.writeShots(cur.projectId, list);
+      const state = this.sequenceHistory(cur.projectId);
+      if (state) {
+        const next = moveAuthoredClips(state, id, film.map((s) => s.id), list.map((s) => s.id));
+        if (next !== state) this.db.prepare("UPDATE project_sequences SET state_json = ?, revision = ? WHERE project_id = ?").run(JSON.stringify(next), next.revision, cur.projectId);
+        this.sequenceCache.delete(cur.projectId);
+      }
     });
     run();
     return this.ordered(cur.projectId);

@@ -1,4 +1,4 @@
-import { applySequenceEdit, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip, sequenceView, validateSequenceClips, validateSequenceLinks, validateTrackLinks, type SequenceClip, type SequenceEdit, type SequenceHistory } from "../editor/sequence.js";
+import { applySequenceEdit, refreshSequenceTake, completeSequenceTake, sequenceClipForShot, appendAuthoredClip, moveAuthoredClips, sequenceView, validateSequenceClips, validateSequenceLinks, validateTrackLinks, type SequenceClip, type SequenceEdit, type SequenceHistory } from "../editor/sequence.js";
 import { conflict, notFound } from "../errors.js";
 import { parseWorld, worldToJson } from "../planner/world.js";
 import { applyMemoryPatch, type MemoryPatch } from "../harness/memory.js";
@@ -98,9 +98,11 @@ export class MemoryRepository implements Repository {
   async moveShot(id: Id, toIndex: number) {
     const cur = this.shots.get(id);
     if (!cur) throw notFound("The shot");
-    const list = this.ordered(cur.projectId).filter((s) => s.id !== id);
+    const film = this.ordered(cur.projectId), list = film.filter((s) => s.id !== id);
     list.splice(Math.max(0, Math.min(toIndex, list.length)), 0, cur);
     this.reindex(list);
+    const state = this.sequences.get(cur.projectId);
+    if (state) this.sequences.set(cur.projectId, moveAuthoredClips(state, id, film.map((s) => s.id), list.map((s) => s.id)));
     return clone(this.ordered(cur.projectId));
   }
   async deleteShot(id: Id) {

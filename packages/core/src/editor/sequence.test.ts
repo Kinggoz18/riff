@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryRepository } from "../testing/memory-repository.js";
-import { appendAuthoredClip, applySequenceEdit, normalizeSequenceHistory, sequenceView, STILL_DEFAULT_MS, STILL_SOURCE_MS, validateSequenceLinks, type SequenceHistory } from "./sequence.js";
+import { appendAuthoredClip, applySequenceEdit, moveAuthoredClips, normalizeSequenceHistory, sequenceView, shotName, STILL_DEFAULT_MS, STILL_SOURCE_MS, validateSequenceLinks, type SequenceClip, type SequenceHistory } from "./sequence.js";
 
 const clip = { id: "clip", shotId: null, generationId: null, assetId: "asset", title: "Clip", sourceDurationMs: 2000, trimInMs: 0, trimOutMs: null };
 const initial = (): SequenceHistory => ({ revision: 0, clips: [clip], canvas: null, overlays: [], music: [], past: [], future: [] });
@@ -53,6 +53,55 @@ describe("a shot added to the film", () => {
   it("stays off the timeline once the person has taken it off", () => {
     const removed = applySequenceEdit(film("a", "b"), 0, { action: "remove", clipId: "clip-b" });
     expect(appendAuthoredClip(removed, of("b"), ["a", "b"])).toBe(removed);
+  });
+});
+
+describe("a shot moved in the film", () => {
+  const of = (id: string, shotId: string | null): SequenceClip => ({ ...clip, id, shotId, title: id });
+  /** A timeline written as its clips: "a" is shot a's, "a2" another piece of it, "+up" one with no shot. */
+  const line = (...ids: string[]): SequenceHistory => ({ ...initial(), clips: ids.map((id) => of(id, id.startsWith("+") ? null : id[0]!)) });
+  const ids = (history: SequenceHistory) => history.clips.map((row) => row.id);
+  const move = (history: SequenceHistory, shot: string, from: string, to: string) => moveAuthoredClips(history, shot, [...from], [...to]);
+
+  it("takes its clips on the timeline with it, as one change to undo", () => {
+    const film = line("a", "b", "c", "c2", "d"), moved = move(film, "c", "abcd", "cabd");
+    expect(ids(moved)).toEqual(["c", "c2", "a", "b", "d"]);
+    expect([moved.revision, moved.past.length, moved.future]).toEqual([1, 1, []]);
+    expect(applySequenceEdit(moved, 1, { action: "undo" }).clips).toEqual(film.clips);
+    expect(ids(move(film, "a", "abcd", "bcad"))).toEqual(["b", "c", "c2", "a", "d"]);
+    expect(ids(move(film, "a", "abcd", "bcda"))).toEqual(["b", "c", "c2", "d", "a"]);
+    // One off the timeline is passed over, as it is when a shot is added.
+    expect(ids(move(line("a", "c", "d"), "d", "abcd", "abdc"))).toEqual(["a", "d", "c"]);
+  });
+  it("leaves clips with no shot in the film beside their neighbours, and takes along one put inside the shot", () => {
+    expect(ids(move(line("+intro", "a", "+cut", "b", "c", "+end"), "c", "abc", "cab"))).toEqual(["+intro", "c", "a", "+cut", "b", "+end"]);
+    expect(ids(move(line("+intro", "a", "+cut", "b", "c", "+end"), "c", "abc", "acb"))).toEqual(["+intro", "a", "c", "+cut", "b", "+end"]);
+    expect(ids(move(line("+intro", "a", "b", "c", "+end"), "a", "abc", "bca"))).toEqual(["+intro", "b", "c", "a", "+end"]);
+    expect(ids(move(line("a", "+cut", "a2", "b"), "a", "ab", "ba"))).toEqual(["b", "a", "+cut", "a2"]);
+    // A clip whose shot was taken out of the film has no place in it either.
+    expect(ids(move(line("a", "x", "b"), "b", "ab", "ba"))).toEqual(["b", "a", "x"]);
+  });
+  it("moves nothing on a timeline somebody put in an order of their own, or one that plays in the new order already", () => {
+    for (const [film, shot, from, to] of [
+      [line("b", "a", "c"), "c", "abc", "cab"], [line("a", "b", "a2", "c"), "c", "abc", "cab"],
+      [line("a", "+cut", "c"), "a", "abc", "bac"], [line("a", "b"), "c", "abc", "cab"], [line("a", "b"), "a", "ab", "ab"], [line("+up"), "a", "ab", "ba"], [line("a"), "a", "ab", "ba"],
+    ] as const) expect(move(film, shot, from, to), ids(film).join(" ")).toBe(film);
+  });
+  it("lets go of a transition the first clip has nothing to blend from", () => {
+    const film = applySequenceEdit(line("a", "b"), 0, { action: "effects", clipId: "b", effects: { transitionIn: { kind: "fade", durationMs: 400 } } });
+    const moved = move(film, "b", "ab", "ba");
+    expect(ids(moved)).toEqual(["b", "a"]); expect(moved.clips[0]!.transitionIn).toBeUndefined();
+    expect(film.clips[1]!.transitionIn).toEqual({ kind: "fade", durationMs: 400 });
+  });
+});
+
+describe("the name of a shot and of its clips", () => {
+  it("is the number the shot has now where Riff named it, a copy of one included", () => {
+    for (const name of ["Shot 3", "Shot 12", "Shot 3 copy", "Shot 3 copy copy"]) expect(shotName(name, { index: 4 })).toBe("Shot 5");
+  });
+  it("stays as it is where somebody typed it, and where its shot is gone", () => {
+    for (const name of ["The chase", "Shot 3 voice", "Shot of the pier", "The chase copy", "shot 3", "Clip"]) expect(shotName(name, { index: 4 })).toBe(name);
+    expect([shotName("Shot 3", null), shotName("Shot 3", undefined)]).toEqual(["Shot 3", "Shot 3"]);
   });
 });
 
