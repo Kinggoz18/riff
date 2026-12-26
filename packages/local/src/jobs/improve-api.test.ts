@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { LOCAL, ONLINE, picksForTier, type Deployment, type EditPayload, type ImagePayload, type PlanPayload } from "@riff/core";
+import { LOCAL, ONLINE, picksForTier, type Deployment, type EditPayload, type ImagePayload, type PlanPayload, shotPromptRoom } from "@riff/core";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
 import { enqueueImproveTake, enqueuePromptImprove, withImprovedTakes } from "./improve-api.js";
@@ -224,6 +224,19 @@ describe("improve a prompt", () => {
     // Create has no storyboard: its prompt is improved as it was.
     const create = (await enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt: "Maya in a park", modelId: null, media: "video" })).payload as PlanPayload;
     expect(create.improve!.shot).toBeUndefined();
+  });
+  it("a Planner shot is given the room of the model it goes to, whatever model is in Settings", async () => {
+    const { s, deps } = await setup();
+    const O3 = "fal-ai/kling-video/o3/standard/reference-to-video";
+    const room = async (route: object | null, prompt: string) => {
+      if (route) await s.repository.updateShot("sht_a", { specPart: { route } } as never);
+      return ((await enqueuePromptImprove({ ...deps, ownerId: "local", projectId: "prj_a", groupId: "group_create", prompt, modelId: null, media: "video", shotId: "sht_a" })).payload as PlanPayload).improve!.maxChars;
+    };
+    const standing = await room(null, "Maya holds up the phone.");
+    expect(await room({ model: `fal:${O3}`, name: "Kling O3 Standard", madeSec: 4 }, "Maya lifts the phone.")).toBe(shotPromptRoom(2_500, O3));
+    expect(shotPromptRoom(2_500, O3)).not.toBe(standing);
+    // One no model can make is written for the model in Settings, which is what it will be tried on.
+    expect(await room({ model: "", name: "", madeSec: 4, problem: true }, "Maya turns the phone.")).toBe(standing);
   });
   it("a Create picture prompt is improved as a picture", async () => {
     const { deps } = await setup();

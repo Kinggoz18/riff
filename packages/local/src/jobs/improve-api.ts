@@ -27,10 +27,10 @@ async function promptMaxFor(deps: Deps, role: ModelRole): Promise<number | null>
   return (await promptModelFor(deps, role)).promptMax;
 }
 
-/** The role's model and the most prompt characters it lists; both null when it cannot be read. */
-async function promptModelFor(deps: Deps, role: ModelRole): Promise<{ id: string | null; promptMax: number | null }> {
+/** The role's model, or the one a shot goes to (`sentTo`), and the most prompt characters it lists; both null when it cannot be read. */
+async function promptModelFor(deps: Deps, role: ModelRole, sentTo?: string): Promise<{ id: string | null; promptMax: number | null }> {
   try {
-    const { client, pick } = clientForRole({ roles: roles(deps.settings), role, getKey: (kind) => deps.secrets.getText(kind) });
+    const { client, pick } = clientForRole({ roles: { ...roles(deps.settings), ...(sentTo ? { [role]: sentTo } : {}) }, role, getKey: (kind) => deps.secrets.getText(kind) });
     const model = await loadRoleModel(client, pick);
     return { id: pick.id, promptMax: model.caps.promptMax ?? null };
   } catch {
@@ -65,7 +65,9 @@ export async function enqueuePromptImprove(opts: Deps & {
 }): Promise<Job> {
   const known = await projectContext(opts, opts.ownerId, opts.projectId, opts.shotId ?? null, opts.prompt, opts.media === "video" ? "said" : "kept", opts.media);
   const planner = Boolean(known.shot);
-  const target = await promptModelFor(opts, opts.media === "image" ? "image" : "videoPreview");
+  // A shot may go to another model than the one in Settings, with less room or more: its words are written to fit where it goes.
+  const route = opts.media === "video" ? known.shot?.spec?.route : undefined, sentTo = route && !route.problem && route.model ? route.model : undefined;
+  const target = await promptModelFor(opts, opts.media === "image" ? "image" : "videoPreview", sentTo);
   const max = target.promptMax;
   // A Planner shot gets the app's scene, cast and look lines after it, in the same room the planner and the screen use; a Create prompt gets camera, look and style.
   const maxChars = planner ? shotPromptRoom(max, target.id) : max ? Math.max(200, max - 300) : null;
