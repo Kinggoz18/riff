@@ -1258,7 +1258,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     const placePictures = picturedPlaces(plannedShots, sceneSet);
     const rested = craft && carriesOver(craft) && !payload.baseShots?.length ? restedCuts(plannedShots) : plannedShots;
     /** Whether a shot shows people its cast does not list, or more than one of somebody in it. */
-    const besides = (shot: PlannedShot) => { const said = [shot.prompt, shot.openState ?? "", ...(shot.angles ?? []).map((angle) => angle.action)].join(" "); return bringsOthers(said) || showsCopies(said, memory.cast.filter((item) => item.kind !== "product").map((item) => item.name)); };
+    const besides = (shot: PlannedShot) => { const said = [shot.prompt, shot.openState ?? "", ...(shot.angles ?? []).map((angle) => angle.action)].join(" "); return bringsOthers(said, shot.cast?.length) || showsCopies(said, memory.cast.filter((item) => item.kind !== "product").map((item) => item.name)); };
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
       // Each shot is set in one scene picture, or none, and may show a place in it or leave the landmark out.

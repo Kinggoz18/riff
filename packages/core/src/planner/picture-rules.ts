@@ -70,7 +70,7 @@ export function headCount(words: string, full: number, backs: number): number | 
   // Riff's own cast line ("People in frame are limited to ... (at most three people)") is not the shot bringing in a crowd:
   // read as one, it left every picture with attached cast uncounted, so the count was never said and never checked.
   const own = words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n");
-  if (bringsOthers(own)) return null;
+  if (bringsOthers(own, full + backs)) return null;
   const total = full + backs;
   return total > 0 ? total : null;
 }
