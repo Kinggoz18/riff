@@ -76,6 +76,20 @@ describe("script reading", () => {
     expect(secs.scenes.map((scene) => scene.durationSec)).toEqual([4, 6]);
   });
 
+  it("a film that never leaves its place is a script of one scene, with what stands above it as its note", () => {
+    const TRAIN = "THE NIGHT TRAIN. Realistic, 30 seconds.\nEMIL is seventy-four, in a green coat.\n\nINT. NIGHT TRAIN CARRIAGE - NIGHT (30s)\nRainwater runs down the aisle, and a pair of black boots leaves no print.\nVERA (politely): Is that seat taken?\nEmil lifts the cello case on to his knees.\nEMIL: He was just leaving.\nEvery lamp goes out.";
+    const read = readScript(TRAIN);
+    if (read.kind !== "script") throw new Error("not read as a script");
+    expect(read.scenes).toHaveLength(1); expect(read.scriptSec).toBe(30);
+    expect(read.scenes[0]).toMatchObject({ durationSec: 30, cut: null }); expect(read.scenes[0]).not.toHaveProperty("single");
+    expect(read.scenes[0]!.text).toBe("Interior, night train carriage, night.\nRainwater runs down the aisle, and a pair of black boots leaves no print.\nVERA (politely): Is that seat taken?\nEmil lifts the cello case on to his knees.\nEMIL: He was just leaving.\nEvery lamp goes out.");
+    expect(read.note).toBe("THE NIGHT TRAIN. Realistic, 30 seconds.\nEMIL is seventy-four, in a green coat.");
+    expect(scriptLines(read.scenes[0]!.text).map((row) => [row.who, row.line])).toEqual([["VERA", "Is that seat taken?"], ["EMIL", "He was just leaving."]]);
+    for (const heading of ["EXT. ROOFTOP - NIGHT", "INT./EXT. CAR - DAWN (12s)", "**INT. KITCHEN - DAY [8 sec]**"]) expect(readScript(`${heading}\nTwo women carry a sofa up the stairs and drop it.`).kind, heading).toBe("script");
+  });
+  it("a heading with no scene under it, or one inside a sentence, makes no script", () => {
+    for (const text of ["INT. KITCHEN - DAY", "INT. KITCHEN - DAY\nToast.", "A film set INT. KITCHEN - DAY\nabout a woman who bakes bread and burns every loaf of it.", "INT. a small kitchen where a woman bakes\nbread and burns every loaf of it, again and again."]) expect(readScript(text).kind, text).toBe("brief");
+  });
   it("a brief is not treated as a script", () => {
     expect(readScript("A paper boat crosses a rainy city, then a close shot of the boat.")).toEqual({ kind: "brief" });
     expect(readScript("Make a 30s ad for running shoes. Three scenes, upbeat.\nShow a sunrise run.")).toEqual({ kind: "brief" });

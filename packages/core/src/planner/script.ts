@@ -153,10 +153,21 @@ const isTitle = (text: string): boolean => text.length > 0 && text.split(/\s+/).
 
 const opensAnyScene = (line: string): boolean => HEADING.test(line) || NUMBERED.test(line) || SLUG.test(line) || TIME_START.test(line);
 
+/** A scene heading on a line of its own, in capitals: "INT. NIGHT TRAIN - NIGHT (30s)". */
+const SLUG_ALONE = /^\s*(?:INT|EXT|INT\.?\s*\/\s*EXT)[.\s]+\p{Lu}[^\p{Ll}\n]{2,100}(?:[\[(]\s*[\d.:\s–—-]{1,12}\s*s?(?:ec(?:onds?)?)?\s*[\])])?\s*$/u;
+/**
+ * Whether a text is a script of one scene: one such heading, and what happens under it. A film that never leaves its place has
+ * no second one, and read as an idea its lines were written again.
+ */
+const oneScene = (lines: readonly string[]): boolean => {
+  const at = lines.findIndex((line) => SLUG_ALONE.test(line));
+  return at >= 0 && lines.slice(at + 1).some((line) => line.trim().split(/\s+/).length >= 6);
+};
+
 /**
  * Reads pasted text as either a brief or a script. A script has at least two scene openings (numbered scenes,
- * scene headings, timestamps, the parts of an ad, or places in capitals), or labelled parts such as OPEN / ACTION / CAMERA /
- * END. Each scene's wording is kept.
+ * scene headings, timestamps, the parts of an ad, or places in capitals), one scene heading on a line of its own with its scene
+ * under it, or labelled parts such as OPEN / ACTION / CAMERA / END. Each scene's wording is kept.
  */
 export function readScript(input: string): ScriptRead {
   // Nobody writes forty spaces in a row: read at each of them, a page of nothing else took seconds.
@@ -164,10 +175,10 @@ export function readScript(input: string): ScriptRead {
   const lines = input.replace(/\r\n?/g, "\n").split("\n").map(plain).filter((line) => !INTERFACE.test(line));
   const parts = inAdSections(input), places = !parts && !lines.some(opensAnyScene) && lines.filter(opensPlace).length >= 2;
   const opensScene = (line: string) => (parts && adSection(line) !== null) || (places && opensPlace(line)) || opensAnyScene(line);
-  const openings = lines.filter(opensScene).length;
+  const openings = lines.filter(opensScene).length, single = openings === 1 && oneScene(lines);
   const labelled = lines.filter((line) => LABEL.test(line)).length;
   const opens = lines.filter((line) => /^\s*(?:\*\*)?\s*(OPEN|OPENING)\s*(?:\*\*)?\s*:/i.test(line)).length;
-  if (openings < 2 && labelled < 2) return readBlocks(input);
+  if (openings < 2 && labelled < 2 && !single) return readBlocks(input);
 
   const drafts: Draft[] = [];
   const said: string[] = [];
@@ -188,7 +199,7 @@ export function readScript(input: string): ScriptRead {
     const newOpen: boolean = Boolean(!heading && openings < 2 && opens >= 2 && label && /^OPEN/i.test(label[1]!));
     // Text before the first scene (a title, who the film is about, how it should feel) is no scene's own, and is the writer's
     // note on the whole film: dropped, a film whose opening line says "Grim the dog-man" was cast with a man.
-    if (!current && !heading && !newOpen && openings >= 2) { if (tidy(line)) said.push(tidy(line)); continue; }
+    if (!current && !heading && !newOpen && (openings >= 2 || single)) { if (tidy(line)) said.push(tidy(line)); continue; }
     if (heading || newOpen || !current) current = heading || newOpen ? start() : current ?? start();
     if (heading && SHOT_HEADING.test(raw)) current.shot = true;
     const part: ReturnType<typeof adSection> = heading && parts ? adSection(line) : null;
@@ -264,7 +275,7 @@ export function readScript(input: string): ScriptRead {
     .filter((scene) => scene.text || scene.endState);
   const counted = statedLength(note)?.shots === read.length;
   const scenes = read.map((scene) => ((scene.single || counted) && !ASKS_CUTS.test(scene.text) ? { ...scene, single: true } : (({ single: _single, view: _view, ...open }) => open)(scene)));
-  if (scenes.length < 2) return readBlocks(input);
+  if (scenes.length < (single ? 1 : 2)) return readBlocks(input);
   const timed = scenes.filter((scene) => scene.durationSec !== null);
   const lastEnd = scenes.reduce<number | null>((max, scene) => (scene.endSec !== null && (max === null || scene.endSec > max) ? scene.endSec : max), null);
   const scriptSec = lastEnd ?? (timed.length === scenes.length ? timed.reduce((sum, scene) => sum + (scene.durationSec ?? 0), 0) : null);
