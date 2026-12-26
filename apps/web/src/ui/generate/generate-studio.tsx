@@ -28,7 +28,7 @@ import {
   isLookPresetId,
   isStartFrameType,
   modelIdKey,
-  namedCast,
+  shownIn, namedCast,
   overrideRoleValue,
   packPhraseFromNotes,
   parseRolePick,
@@ -1033,7 +1033,7 @@ export function GenerateStudio({
   const reviewWords = async (): Promise<{ issue: string } | { reviewKey?: string }> => {
     const fit = fitIssue();
     if (fit) return { issue: fit };
-    const named = new Set(namedCast(prompt, projectData.memory));
+    const named = new Set(namedCast(shownIn(prompt), projectData.memory));
     if (editing && !hasReferences && !projectData.cast.some(item => named.has(item.name) && item.references.length > 0)) return { issue: "Add a reference in Cast & references." };
     if (!projectData.project) return { reviewKey: reviewEstimate?.reviewKey };
     const reviewed = await reviewEstimateNow({ ...projectEstimateQuery, prompt });

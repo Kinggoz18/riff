@@ -17,6 +17,35 @@ export function withoutSpeech(text: string): string {
   return text.replace(/"[^"]*"|“[^”]*”/g, " ").replace(SPOKEN_ROW, (row: string, name: string) => (NOT_A_SPEAKER.test(name.replace(/\s*\d+$/, "").trim()) || ABOUT_THE_FILM.test(name) ? row : " "));
 }
 
+/** Who says the next words, as a script sets it anywhere in a row: "HERON (V.O.): ...", "VERA (politely): ...". */
+const SPEAKS = /(^|[.!?…;"”]\s{1,3}|\]\s{0,2})([ \t]{0,8}\p{Lu}[\p{Lu}\d'’-]+\.?(?: [\p{Lu}\d][\p{Lu}\d'’-]*\.?){0,3})[ \t]{0,3}(?:\(([^()\n]{0,160})\))?[ \t]{0,3}:(?=\s)/gu;
+const HEARD_ONLY = /(?:^|[^\p{L}])(?:v\.? ?o|o\.? ?s|o\.? ?c)\.?(?![\p{L}])|\bvoice[- ]?over\b|\boff[- ]?(?:screen|camera)\b/iu;
+/** Riff's own directions, which follow a scene's last line in the same row. */
+const DIRECTIONS = /(?:^|\s)(?:Lens|Opens with|Motion|Blocking|Ends with|Setting|Scene|Scene lighting|Scene camera|Props|Colours|Sound|Mood|Lighting|Camera): |People in frame are limited to /;
+/**
+ * The words as they show somebody: without what is said, and without whoever is only heard saying it. "The hare got the pool" shows
+ * no hare, and "HERON (V.O.): ..." no heron: sent his picture, or told what he looks like, a model draws him. Whoever speaks in the
+ * picture keeps their name. Somebody left out who is there is worse than one too many, so where a line's end cannot be told it stays:
+ * a quoted one ends with its quotation, and any other with its row, where it has one to itself or closes an angle. A text that is a
+ * quotation from end to end is what somebody typed, and is read as it is.
+ */
+export function shownIn(text: string): string {
+  const masked = covered(text);
+  if (!/\p{L}{2}/u.test(masked)) return text;
+  return masked.split(/(\n|(?=\[\d))/).map((piece) => {
+    const lines = [...piece.matchAll(SPEAKS)].filter((found) => { const name = found[2]!.trim(); return !NOT_A_SPEAKER.test(name.replace(/\s*\d+$/, "").trim()) && !ABOUT_THE_FILM.test(name); });
+    if (!lines.length) return piece;
+    const starts = lines.map((found) => found.index + found[1]!.length), scripted = /^\[\d/.test(piece) || !piece.slice(0, starts[0]).trim();
+    let out = "", at = 0;
+    lines.forEach((found, i) => {
+      const said = found.index + found[0].length, next = starts[i + 1] ?? piece.length, quoted = /^\s*\u0001+/.exec(piece.slice(said));
+      out += `${piece.slice(at, starts[i])}${HEARD_ONLY.test(found[3] ?? "") ? "" : `${found[2]!.trim()}.`}`;
+      at = quoted ? said + quoted[0].length : scripted ? said + (DIRECTIONS.exec(piece.slice(said, next))?.index ?? next - said) : said;
+    });
+    return `${out}${piece.slice(at)}`;
+  }).join("").replace(/\u0001+/g, " ");
+}
+
 /** Where a script sets a line in its own way, and what it says beside the name. */
 export type ScriptedLine = { at: number; length: number; /** `JUNO (V.O.)`: heard, not seen. */ offScreen: boolean; /** `JUNO (quietly)`: the writer's own word on how it is said. */ manner: string; /** Who says it, as the script has the name. */ name: string };
 

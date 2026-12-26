@@ -1,4 +1,4 @@
-import { invalidInput, namedCast, namesOwnPlace, noRoomHint, noRoomLine, parseWorld, type ProjectMemory, type ReferenceUse, type Repository } from "@riff/core";
+import { invalidInput, shownIn, namedCast, namesOwnPlace, noRoomHint, noRoomLine, parseWorld, type ProjectMemory, type ReferenceUse, type Repository } from "@riff/core";
 import { freezeReferenceUses } from "./library-api.js";
 
 /**
@@ -40,7 +40,7 @@ const key = (use: ReferenceUse) => `${use.source.type}:${use.source.id}:${use.ro
 export function attachProjectCast(memory: ProjectMemory | null, text: string, oneOff: ReferenceUse[], cap: number, selectedIds: readonly string[] = [], /** Cast pinned to every shot goes too. False for a take on its own. */ pinned = true): { references: ReferenceUse[]; excluded: string[]; blocked?: string } {
   if (!memory) return { references: oneOff, excluded: [] };
   const explicit = memory.cast.filter(item => selectedIds.includes(item.id) || item.references.some(ref => oneOff.some(use => key(use) === key(ref)))).map(item => item.name);
-  const named = new Set([...namedCast(text, memory), ...explicit]);
+  const named = new Set([...namedCast(shownIn(text), memory), ...explicit]);
   const ordered = [...memory.cast.filter(c => named.has(c.name)), ...(pinned ? memory.cast.filter(c => !named.has(c.name) && c.pin === "always") : [])];
   const references: ReferenceUse[] = [];
   const sent = new Set<string>();

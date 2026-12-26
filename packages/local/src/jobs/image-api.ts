@@ -17,7 +17,7 @@ import { filmPictureModel, noRoomHint, referenceRoomLine,
   assertImagePayload,
   headCount,
   knownAs,
-  namedCast,
+  shownIn, namedCast,
   takeRuleLines,
   remakeLine,
   cameraCap,
@@ -213,7 +213,7 @@ export async function enqueueImageJob(opts: {
   const ownTake = !opts.body.rules && !opts.body.shotPicture && !opts.body.castSheet && !opts.body.avatarId && !opts.body.stylePackId && !editSource && !opts.body.reshoot && !opts.body.panelShotIds?.length && opts.body.useAs !== "sheet" && opts.body.mode !== "style";
   const takeUses = parseReferenceUses(opts.body.references ?? []);
   const pickedIds = new Set(parseShotSpec(opts.body.spec ?? {}).subjects.flatMap((subject) => (subject.castId ? [subject.castId] : [])));
-  const takeCast = (projectData.memory?.cast ?? []).filter((item) => pickedIds.has(item.id) || namedCast(prompt, projectData.memory).includes(item.name));
+  const takeCast = (projectData.memory?.cast ?? []).filter((item) => pickedIds.has(item.id) || namedCast(shownIn(prompt), projectData.memory).includes(item.name));
   const takeKnown = takeCast.filter((item) => item.kind === "person" || item.kind === "creature").map(knownAs), takePeople = takeKnown.length;
   const takeFacts = { words: prompt, full: takePeople, backs: [] as string[], cast: takeKnown, object: takeUses.some((use) => use.role === "object") || takeCast.some((item) => item.kind === "product" && item.references.length > 0), identity: takeUses.some((use) => use.role === "identity" || use.source.type === "avatar") || takeCast.some((item) => item.kind !== "product" && item.references.length > 0) };
   const takeRules = ownTake ? takeRuleLines({ ...takeFacts, still: true, attached: takeUses.length > 0 || takeCast.some((item) => item.references.length > 0) }) : [];

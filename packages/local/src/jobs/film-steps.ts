@@ -1,4 +1,4 @@
-import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, hasSetPicture, invalidInput, isBlockedShot, layoutCastLooks, lipSyncsQuote, LOCAL_FIX, musicQuote, namedCast, picturesQuote, planHd, planTemplate, inParagraphs, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload, type VideoResult } from "@riff/core";
+import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, hasSetPicture, invalidInput, isBlockedShot, layoutCastLooks, lipSyncsQuote, LOCAL_FIX, musicQuote, shownIn, namedCast, picturesQuote, planHd, planTemplate, inParagraphs, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload, type VideoResult } from "@riff/core";
 import type { AgentLog } from "../ledger/agent-log.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
@@ -208,7 +208,7 @@ export function planFilmStep(film: FilmRead, ask: FilmStepAsk, checks: Pick<Retu
       ];
       // Who is in a shot is shown by their own picture, or by the shot pictured before it. So one is made from words alone where
       // nobody in it has a picture and the film has none yet, and the rest follow from that one.
-      const shows = (shot: Shot) => shot.references.length > 0 || (memory ? namedCast(shot.prompt, memory).length > 0 : false) || (shot.spec?.subjects ?? []).some((row) => cast.some((item) => item.id === row.castId));
+      const shows = (shot: Shot) => shot.references.length > 0 || (memory ? namedCast(shownIn(shot.prompt), memory).length > 0 : false) || (shot.spec?.subjects ?? []).some((row) => cast.some((item) => item.id === row.castId));
       const pictured = Boolean(memory?.sceneReferences.length) || shots.some((shot) => shot.startImageAssetId);
       const priced = (own: readonly Shot[], sheets = { drawn: 0, pictured: 0 }): Pick<FilmStepPlan, "quotes" | "most"> => {
         const product = (shot: Shot) => !isBlockedShot(shot) && isProductHero(shot, cast);

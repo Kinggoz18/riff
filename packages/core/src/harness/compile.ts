@@ -1,7 +1,7 @@
 import { namesOwnPlace } from "./place.js";
 import type { StyleProfile } from "../styles/profile.js";
 import { mannerOf, safeDelivery } from "./delivery.js";
-import { quotedIn, scriptedLine } from "./dialogue.js";
+import { quotedIn, scriptedLine, shownIn } from "./dialogue.js";
 import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
@@ -333,8 +333,8 @@ export function compileShot(input: CompileInput): CompileResult {
   if (input.photoreal) candidates.push({ id: "photoreal", text: input.still ? PHOTOREAL_STILL_PHRASE : PHOTOREAL_PHRASE, reason: "Photoreal look is on" });
   const memory = input.memory;
   if (memory) {
-    // Whoever is only spoken of is not in the picture: "The hare got the pool" sent the hare's picture and his look with it.
-    const shownWords = (spec.sound?.dialogue ?? []).reduce((words, row) => (row.line.trim() ? words.split(row.line.trim()).join(" ") : words), input.userText.replace(/["“][^"”\n]*["”]/g, " "));
+    // Whoever is only spoken of, or only heard, is not in the picture, and nothing is said of how they look.
+    const shownWords = shownIn(input.userText);
     const namedNow = [...new Set([...(input.named ?? []), ...(spec.subjects ?? []).flatMap(subject => { const item = memory.cast.find(item => item.id === subject.castId); return item ? [item.name] : []; }), ...namedCast(shownWords, memory)])];
     const named = new Set(namedNow.map((n) => n.toLowerCase()));
     // Cast: named people first, then pinned ones. Past the model's picture limit the rest are listed as left out.
@@ -425,7 +425,9 @@ export function compileShot(input: CompileInput): CompileResult {
   // A layout's timeline goes first (the clip itself shows the timing), then how people move; who each stand-in is stays longest.
   const dropOrder = additionRank;
   let kept = [...candidates];
-  const size = (list: Addition[]) => list.reduce((n, a) => n + a.text.length + 1, 0);
+  // What is added starts a sentence of its own: "washes on paper" and "baby tortoises: ..." were read as paper tortoises.
+  const stop = text.trim() && candidates.some((a) => a.id !== "one-take") && !/[.!?…:;,"”'’)\]]\s*$/.test(text) ? "." : "";
+  const size = (list: Addition[]) => list.reduce((n, a) => n + a.text.length + 1, stop.length);
   while (kept.length && size(kept) > Math.max(0, input.room - longer)) {
     const idx = kept.reduce((best, a, i) => (dropOrder(a) < dropOrder(kept[best]!) || (dropOrder(a) === dropOrder(kept[best]!) && i > best) ? i : best), 0);
     const [gone] = kept.splice(idx, 1);
@@ -448,7 +450,7 @@ export function compileShot(input: CompileInput): CompileResult {
   base.additions = kept;
   // What a clip is comes before what is in it: a maker asks for it on the first line.
   const isOne = (a: Addition) => a.id === "one-take";
-  base.prompt = [prefix, ...kept.filter(isOne).map((a) => a.text), text, ...kept.filter((a) => !isOne(a)).map((a) => a.text)].filter(Boolean).join(" ");
+  base.prompt = [prefix, ...kept.filter(isOne).map((a) => a.text), kept.some((a) => !isOne(a)) ? `${text.trimEnd()}${stop}` : text, ...kept.filter((a) => !isOne(a)).map((a) => a.text)].filter(Boolean).join(" ");
   if (prefix) base.additions = [{ id: "look-prefix", text: prefix, reason: "Avatar look" }, ...base.additions];
   for (const a of kept) base.notes.push(`${a.reason}.`);
   for (const r of base.removed) base.notes.push(`Removed "${r.text}": ${r.reason.toLowerCase()}.`);
