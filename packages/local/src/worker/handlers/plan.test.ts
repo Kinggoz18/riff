@@ -1365,9 +1365,12 @@ About 30 seconds, 6 shots.`;
       expect(prompts[0]).toContain('"things":[{"name":"","look":""}]');
       const entering = shots.map((shot) => (shot.spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label).sort());
       const listed = shots.map((shot) => (shot.spec?.subjects ?? []).map((row) => row.label).sort());
-      // Shot 1: the hull is empty, all three drop in. Shot 2: Volt is spoken to, not in frame. The rest open with everyone they list.
+      // Shot 1: the hull is empty, all three drop in. The rest open with everyone they list.
       expect(listed[0]).toEqual(["Grim", "Marella", "Volt"]);
-      expect(entering).toEqual([["Grim", "Marella", "Volt"], ["Volt"], [], [], [], []]);
+      expect(entering).toEqual([["Grim", "Marella", "Volt"], [], [], [], [], []]);
+      // Shot 2: Volt is only spoken to ("Volt. The door is yours."), so he is not in it, he does not walk into it, and his picture stays out.
+      expect(listed[1]).toEqual(["Grim", "Marella"]);
+      expect(shots[1]!.references.filter((use) => use.source.type === "avatar").map((use) => use.source.id).sort()).toEqual(["avt_grim", "avt_marella"]);
       // The clip is still sent everyone the shot lists: its picture is what holds only the first frame.
       expect(shots[0]!.references.filter((use) => use.source.type === "avatar")).toHaveLength(3);
       expect(shots[4]!.prompt).toContain("Volt frame-right, all looking up, Grim and Marella side by side with clear space between them.");
