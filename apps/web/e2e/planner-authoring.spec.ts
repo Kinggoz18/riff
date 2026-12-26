@@ -36,6 +36,8 @@ test("a three-shot short is authored by hand with shared style and no paid plann
   await expect(page.getByRole("button", { name: /^Shot 1: A fox wakes in the snow/ })).toBeVisible();
   await page.getByRole("button", { name: /^Shot 3:/ }).click();
   await (await shotMenu(page, 3)).getByRole("menuitem", { name: "Move earlier", exact: true }).click();
+  // Seen in its new place first, as a person would: a menu opened while the board still moves closes with it.
+  await expect(page.locator(".kit-card[data-selected=true]").getByRole("button", { name: /^Shot 2:/ })).toBeVisible();
   await (await shotMenu(page, 2)).getByRole("menuitem", { name: "Duplicate", exact: true }).click();
   await expect(page.getByRole("list", { name: "Shot board", exact: true }).getByRole("button", { name: /^Shot 4:/ })).toBeVisible();
   // Panes start closed: the copy is selected, and the inspector opens on it.
