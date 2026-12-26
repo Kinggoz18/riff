@@ -216,7 +216,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       const sent = (job.checkpoint as { referenceSnapshot?: import("@riff/core").ReferenceSnapshot } | null)?.referenceSnapshot?.prompt ?? applyStyle(prefixLooks(looks, withoutReferenceLegend(payload.prompt, candidateSnapshot?.legend)), styleText, cameraCap(model.caps.promptMax, IMAGE_PROMPT_MAX));
       preparedRefs.slots = need.identity;
       const hidden = await hideNamesIn({ repository: deps.repository, uses: preparedRefs.references, shotId: null, model, slots: need.identity, prompt: withoutReferenceLegend(withoutReferenceLegend(sent, candidateSnapshot?.legend), savedSnapshot?.legend) });
-      const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true, strictRoles: Boolean(payload.shotPicture || payload.check),
+      const bound = await bindPreparedReferences({ prepared: preparedRefs, repository: deps.repository, storage: deps.storage, model, need, prompt: hidden, hideNames: true, strictRoles: Boolean(payload.shotPicture || payload.check), changed: payload.check?.changed?.map((row) => row.label),
         build: (slots, snapshot) => buildImageInput(model.schema, { ...payload, referenceSnapshot: undefined, prompt: withoutReferenceLegend(hidden, savedSnapshot?.legend) }, { slots, legend: snapshot.legend, splitStyle: snapshot.splitStyle, promptCap: cameraCap(model.caps.promptMax, IMAGE_PROMPT_MAX) }),
       });
       const referenceSnapshot = bound.snapshot;
@@ -509,7 +509,7 @@ export function createImageHandler(getDeps: () => ImageHandlerDeps): JobHandler 
       }
       let checked: { faults: PictureFault[] | null; note?: string } | null = null;
       if (payload.check && firstOriginalPath && !split) {
-        checked = await checkPicture({ job, picturePath: firstOriginalPath, kind: payload.check.kind, people: payload.check.people, slots: bound.slots, projectId: payload.projectId, deps, heartbeat: (update) => ctx.heartbeat(update), sleep: deps.sleep ?? sleep, startedAt, signal });
+        checked = await checkPicture({ job, picturePath: firstOriginalPath, kind: payload.check.kind, people: payload.check.people, ...(payload.check.changed?.length ? { changed: payload.check.changed.map((row) => row.look) } : {}), slots: bound.slots, projectId: payload.projectId, deps, heartbeat: (update) => ctx.heartbeat(update), sleep: deps.sleep ?? sleep, startedAt, signal });
       }
       const faults: PictureFault[] = [...(split ? [{ id: "split" as const, what: "" }] : []), ...(checked?.faults ?? [])];
       // A picture made in place of a faulty one is kept only when it is the better of the two.

@@ -1,5 +1,5 @@
 import { framedLines } from "./framed-lines.js";
-import { shotClipModel, arrivingOf,
+import { carriedLooks, shotClipModel, arrivingOf,
   CAMERA_PRESETS,
   framedInputs,
   chainIdempotencyKey,
@@ -19,6 +19,7 @@ import { shotClipModel, arrivingOf,
   type Storage,
   type Repository,
   type Shot,
+  turnsIn,
 } from "@riff/core";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -148,11 +149,12 @@ export async function enqueueChainedShot(opts: {
       body: {
         ...(quality !== "final" && shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
         // A shot that picks up from the last frame also carries on the motion: where the shot before ended and how its camera moved.
-        prompt: [start?.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" "),
+        prompt: [start?.startFrom === "previous" && previousShot ? `${continuityLine(previousShot, CAMERA_PRESETS)} ${shotWithContext(shot, sequence, project.world.format)}` : shotWithContext(shot, sequence, project.world.format), ...(await framedLines(opts.repository, references, start?.startImageAssetId ?? null, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects), turnsIn(shot.spec)))].join(" "),
         shotCut: shot.cut,
         // The shot's own spec (speakers, setting, camera, what the critic checks), as for the first shot of a run. Its cast list
         // stays out: the frame already carries the people, and naming them would attach their pictures beside the frame.
-        spec: { ...sentSpec(shot, project.aspectRatio), subjects: [] },
+        // Only how somebody looks who has changed is told, by name alone: their picture shows them as they no longer are.
+        spec: { ...sentSpec(shot, project.aspectRatio), subjects: carriedLooks(shot.spec?.subjects ?? [], start?.startFrom === "previous" ? previousShot?.spec?.subjects : undefined).filter((row) => row.changed || row.turns).map(({ castId: _picture, ...row }) => row) },
         durationSec: shot.durationSec,
         aspectRatio: project.aspectRatio,
         ...(project.aspectSource === "user" ? { strictOutput: true } : {}),

@@ -1,4 +1,4 @@
-import { missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -433,10 +433,11 @@ export async function splitPlannerShots(env: RouteEnv & { projectId?: string; sh
     ready.push({ shot, parts });
   }
   const now = iso((env.clock ?? systemClock).now()), added: string[] = [], changed: Shot[] = [];
-  const specOf = (shot: Shot, part: (typeof ready)[number]["parts"][number]) => {
-    const { route: _route, pictureFaces: _faces, pictureNote: _note, join: _join, angles: _angles, sound, ...rest } = shot.spec!;
+  const specOf = (shot: Shot, part: (typeof ready)[number]["parts"][number], from: number) => {
+    const { route: _route, pictureFaces: _faces, pictureNote: _note, join: _join, angles, subjects, sound, ...rest } = shot.spec!;
     const { dialogue: _lines, ...heard } = sound ?? {};
-    return { ...rest, beats: part.angles.map((angle) => angle.action), angles: part.angles, durationSec: part.durationSec, ...(part.dialogue.length || Object.keys(heard).length ? { sound: { ...heard, ...(part.dialogue.length ? { dialogue: part.dialogue } : {}) } } : {}) };
+    // Whoever changed in an earlier part is as they became in the picture this one starts from.
+    return { ...rest, subjects: (subjects ?? []).map((row) => looksInPart(row, angles ?? [], from, from + part.angles.length)), beats: part.angles.map((angle) => angle.action), angles: part.angles, durationSec: part.durationSec, ...(part.dialogue.length || Object.keys(heard).length ? { sound: { ...heard, ...(part.dialogue.length ? { dialogue: part.dialogue } : {}) } } : {}) };
   };
   try {
     // From the last to the first, so no place counted from the start moves under the next.
@@ -444,14 +445,14 @@ export async function splitPlannerShots(env: RouteEnv & { projectId?: string; sh
       const [head, ...others] = parts;
       for (const [n, part] of [...others.entries()].reverse()) {
         const made = await env.repository.insertShot({
-          ...shot, id: newId("shot", env.clock ?? systemClock), index: shot.index + 1, title: `Shot ${shot.index + n + 2}`, prompt: part.prompt, durationSec: part.durationSec, spec: specOf(shot, part),
+          ...shot, id: newId("shot", env.clock ?? systemClock), index: shot.index + 1, title: `Shot ${shot.index + n + 2}`, prompt: part.prompt, durationSec: part.durationSec, spec: specOf(shot, part, parts.slice(0, n + 1).reduce((sum, row) => sum + row.angles.length, 0)),
           cut: "hard", startFrom: "blank", startImageAssetId: null, endImageAssetId: n === others.length - 1 ? shot.endImageAssetId ?? null : null,
           references: shot.references.map((row) => ({ ...row })), latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now,
         });
         added.push(made.id);
       }
       changed.push(shot);
-      await env.repository.updateShot(shot.id, { prompt: head!.prompt, durationSec: head!.durationSec, spec: { ...specOf(shot, head!), ...(shot.spec!.pictureFaces ? { pictureFaces: shot.spec!.pictureFaces } : {}), ...(shot.spec!.join ? { join: shot.spec!.join } : {}) }, endImageAssetId: null, trimInMs: 0, trimOutMs: null, updatedAt: now });
+      await env.repository.updateShot(shot.id, { prompt: head!.prompt, durationSec: head!.durationSec, spec: { ...specOf(shot, head!, 0), ...(shot.spec!.pictureFaces ? { pictureFaces: shot.spec!.pictureFaces } : {}), ...(shot.spec!.join ? { join: shot.spec!.join } : {}) }, endImageAssetId: null, trimInMs: 0, trimOutMs: null, updatedAt: now });
     }
   } catch (error) {
     for (const id of added) await env.repository.deleteShot(id).catch(() => undefined);

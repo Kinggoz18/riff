@@ -50,6 +50,12 @@ export interface GenreCraft {
    * better, whatever the model can do. A fight has spent its bodies by then, and a song or an ad is cut quicker than that.
    */
   runsOn?: true;
+  /**
+   * What goes straight on from one shot into the next in it, as examples in the middle of a sentence. Such a shot starts on the last
+   * frame of the one before, so a body in the air, or a form somebody has just taken, is there as it was. Absent: every shot of it is
+   * a view of its own, from a picture of its own, as in anything cut to a track, sold or explained.
+   */
+  carriesOn?: string;
   /** What its genre is in a line where it is shot this way, in place of the genre's own (`Genre.rules`), which a style that cannot carry it keeps. */
   line?: string;
   /** One shot of it, and several, as they are spoken of: "run of action", "runs of action". */

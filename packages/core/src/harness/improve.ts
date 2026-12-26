@@ -3,6 +3,7 @@ import type { CastItem } from "./memory.js";
 import { fitPromptLength } from "../planner/lint.js";
 import { CAST_LINE } from "../planner/names.js";
 import { readForName } from "../planner/everyday-names.js";
+import type { Changed } from "../planner/changed.js";
 import { ownOutfitSaid } from "../planner/outfit.js";
 import { scriptedLine } from "./dialogue.js";
 
@@ -65,12 +66,16 @@ const named = (words: string, name: string) => new RegExp(`(^|[^\\p{L}])${name.t
  * exactly as it is, and the place. People and products come from the shot's own cast and the names its words use. `looks:
  * "said"` leaves out the order to keep looks and clothes: a storyboard's shot may dress someone for itself.
  */
-export function takeContext(opts: { cast: readonly CastItem[]; words: string; subjectIds?: readonly string[]; setting?: string | null; looks?: "kept" | "said" }): string {
+export function takeContext(opts: { cast: readonly CastItem[]; words: string; subjectIds?: readonly string[]; setting?: string | null; looks?: "kept" | "said"; /** Those who look different in it (`Changed`), and in a clip those whose looks change while it runs. */ changed?: readonly Changed[]; turning?: readonly string[] }): string {
   const here = (item: CastItem) => (opts.subjectIds ?? []).includes(item.id) || named(opts.words, item.name) || (item.kind === "product" && /\bthe product\b/i.test(opts.words));
   const people = opts.cast.filter((item) => item.kind !== "product" && !item.missing && here(item)).slice(0, 4);
   const product = opts.cast.find((item) => item.kind === "product" && !item.missing && here(item));
-  const lines = people.map((item) => (item.description.trim() ? `${item.name}: ${item.description.trim().replace(/[.\s]+$/, "")}.` : ""));
-  if (people.length && opts.looks !== "said") lines.push(`Keep ${people.map((item) => item.name).join(" and ")} looking exactly the same: face, hair, skin tone and clothes.`);
+  const is = (item: CastItem, name: string) => name.trim().toLowerCase() === item.name.trim().toLowerCase(), turns = (item: CastItem) => (opts.turning ?? []).some((name) => is(item, name));
+  // Somebody who has changed is said as they are in this take. One who changes while it runs looks two ways, and the take shows both.
+  const looks = (item: CastItem) => (opts.changed?.find((row) => is(item, row.label))?.look ?? item.description).trim().replace(/[.\s]+$/, ""), steady = people.filter((item) => !turns(item));
+  const lines = people.map((item) => (looks(item) && (opts.looks === "said" || !turns(item)) ? `${item.name}: ${looks(item)}.` : ""));
+  if (steady.length && opts.looks !== "said") lines.push(`Keep ${steady.map((item) => item.name).join(" and ")} looking exactly the same: face, hair, skin tone and clothes.`);
+  if (opts.looks !== "said") lines.push(...people.filter(turns).map((item) => `Keep ${item.name} changing exactly as in the take, with the same face throughout.`));
   if (product) lines.push(`Keep ${product.name.replace(/^The\b/, "the")} exactly as it is${product.description.trim() ? ` (${product.description.trim().replace(/[.\s]+$/, "")})` : ""}.`);
   if (opts.setting?.trim()) lines.push(`Setting: ${opts.setting.trim().replace(/[.\s]+$/, "")}.`);
   return lines.filter(Boolean).join(" ");

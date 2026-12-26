@@ -1,4 +1,4 @@
-import {
+import { changedIn,
   plannedFormat,
   shotCraftOn,
   FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseModelOverride, parseRolePick, picksForTier, providerPresets, regionWords, shotFacts, shotPromptRoom, shownRules, takeContext, withContext,
@@ -42,7 +42,7 @@ async function promptModelFor(deps: Deps, role: ModelRole): Promise<{ id: string
  * Who and what a shot or take holds, from its project: the cast looks, the product and the place, and the cast names Improve
  * may use. A take outside a project has none.
  */
-async function projectContext(deps: Deps, ownerId: string, projectId: string | null, shotId: string | null, words: string, looks: "kept" | "said" = "kept") {
+async function projectContext(deps: Deps, ownerId: string, projectId: string | null, shotId: string | null, words: string, looks: "kept" | "said" = "kept", media: "image" | "video" = "video") {
   const project = projectId ? await deps.repository.getProject(projectId) : null;
   if (!project || project.ownerId !== ownerId) return { context: "", castNames: [] as string[], shot: null, world: null };
   const shot = shotId ? await deps.repository.getShot(shotId) : null;
@@ -51,7 +51,7 @@ async function projectContext(deps: Deps, ownerId: string, projectId: string | n
   const subjectIds = (own?.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : []));
   // The project's place is the plan's: a shot of the plan is improved knowing it, a take made in Create is not.
   const setting = own?.spec?.setting ?? /Setting: ([^\n]+?)\.?$/m.exec(words)?.[1] ?? (own ? project.world.memory?.scene?.setting : null) ?? null;
-  return { context: takeContext({ cast, words, subjectIds, setting, looks: own ? looks : "kept" }), castNames: cast.filter((item) => !item.missing).map((item) => item.name), shot: own, world: project.world };
+  return { context: takeContext({ cast, words, subjectIds, setting, looks: own ? looks : "kept", changed: changedIn(own?.spec), ...(media === "video" ? { turning: (own?.spec?.subjects ?? []).filter((row) => row.turns).map((row) => row.label) } : {}) }), castNames: cast.filter((item) => !item.missing).map((item) => item.name), shot: own, world: project.world };
 }
 
 /**
@@ -63,7 +63,7 @@ export async function enqueuePromptImprove(opts: Deps & {
   ownerId: string; projectId: string; groupId: string; prompt: string; modelId: string | null; media: "video" | "image";
   shotId?: string | null; imageToVideo?: boolean; castNames?: string[];
 }): Promise<Job> {
-  const known = await projectContext(opts, opts.ownerId, opts.projectId, opts.shotId ?? null, opts.prompt, opts.media === "video" ? "said" : "kept");
+  const known = await projectContext(opts, opts.ownerId, opts.projectId, opts.shotId ?? null, opts.prompt, opts.media === "video" ? "said" : "kept", opts.media);
   const planner = Boolean(known.shot);
   const target = await promptModelFor(opts, opts.media === "image" ? "image" : "videoPreview");
   const max = target.promptMax;
@@ -142,7 +142,7 @@ export async function enqueueImproveTake(opts: Deps & {
   const region: EditRegion | null = parseEditRegion(opts.region);
   if (opts.region && !region) throw invalidInput("Mark a bigger area.", "Drag a box over the part to change.");
   const take = await readTake(opts, opts.ownerId, opts.jobId, typeof opts.assetId === "string" ? { assetId: opts.assetId, ...(typeof opts.shotId === "string" ? { shotId: opts.shotId } : {}) } : undefined);
-  const known = await projectContext(opts, opts.ownerId, take.projectId, take.shotId, take.words);
+  const known = await projectContext(opts, opts.ownerId, take.projectId, take.shotId, take.words, "kept", take.media);
   if (take.media === "image") {
     if (opts.aspectRatio !== undefined && opts.aspectRatio !== null && !isAspectRatio(opts.aspectRatio)) throw invalidInput("That shape is not offered.", "Pick a listed shape, or leave it out to keep the picture's own.");
     const cap = await promptMaxFor(opts, "imageEdit");

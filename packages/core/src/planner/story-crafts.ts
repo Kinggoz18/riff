@@ -39,7 +39,7 @@ const TALK_APART = "The voices of this film are made apart, and only one person'
 /** A scene of a story, whatever kind it is, with what its kind says for itself. */
 function scene(kind: Scene): GenreCraft {
   return {
-    id: kind.id, ...(kind.line ? { line: kind.line } : {}), sharesTime: true, angleSec: kind.angleSec, angleLeastSec: 0.8, linePace: SAID_PACE, runSec: 15, runsOn: true, leastTravel: SCENE_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: false, fast: null,
+    id: kind.id, ...(kind.line ? { line: kind.line } : {}), sharesTime: true, angleSec: kind.angleSec, angleLeastSec: 0.8, linePace: SAID_PACE, runSec: 15, runsOn: true, carriesOn: "a door still opening, a hand still reaching, somebody in the middle of a step", leastTravel: SCENE_TRAVEL, motionFloor: HARDLY_MOVES, fullSpeed: false, fast: null,
     wideOfPeople: true, plainFaces: true, linesReviewed: true,
     ownVoices: { instead: TALK, rule: TALK_APART, splitIf: "one where somebody else speaks" },
     noun: ["scene", "scenes"],

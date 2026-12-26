@@ -17,6 +17,8 @@ export type PictureCheckAsk = {
   people: number | null;
   /** How many of the pictures after the first are the cast's own pictures, to compare faces against. */
   castPictures: number;
+  /** How those look who are meant to look different from their own pictures here (`Changed`). */
+  changed?: readonly string[];
 };
 
 const QUESTIONS: Record<PictureFaultId, string> = {
@@ -42,7 +44,7 @@ export function pictureQuestions(ask: PictureCheckAsk): Array<{ id: PictureFault
       if (ask.people === 0) return [{ id, question: "Is any person in the picture (it must show no people)?" }];
       return [{ id, question: `Does the picture hold more or fewer than ${ask.people} ${ask.people === 1 ? "person" : "people"}, counting anyone seen from behind?` }];
     }
-    if (id === "identity") return [{ id, question: `The first picture is the one being checked; the ${ask.castPictures === 1 ? "picture" : `${ask.castPictures} pictures`} after it ${ask.castPictures === 1 ? "shows" : "show"} who each person should be. Does any person whose face is visible in the first picture clearly not match their picture (a different face, hair, body or clothes), or carry something that belongs to another person's picture (their tail, ears, fins, goggles, coat, armour or weapon)?` }];
+    if (id === "identity") return [{ id, question: `The first picture is the one being checked; the ${ask.castPictures === 1 ? "picture" : `${ask.castPictures} pictures`} after it ${ask.castPictures === 1 ? "shows" : "show"} who each person should be. Does any person whose face is visible in the first picture clearly not match their picture (a different face, hair, body or clothes), or carry something that belongs to another person's picture (their tail, ears, fins, goggles, coat, armour or weapon)?${ask.changed?.length ? ` ${ask.changed.length === 1 ? "One person is" : `${ask.changed.length} people are`} meant to look different here (${ask.changed.join("; ")}): compare only the face of ${ask.changed.length === 1 ? "that one" : "those"}, and answer yes if they are NOT shown that way.` : ""}` }];
     return [{ id, question: QUESTIONS[id] }];
   });
 }
@@ -104,11 +106,14 @@ const REMAKE_FIX: Record<PictureFaultId, string> = {
   split: "the picture came back as panels or shown on a screen or inside a device; make one single full-frame picture, the camera's own view",
 };
 
+/** The same of a person where somebody is meant to look different: told to match all of a picture, the remake drew them as they no longer are. */
+const REMAKE_CHANGED = "a person did not look as asked; take only the face from the attached picture for whoever has changed, and all the rest from the words that say how they look now, and match everyone else to their own picture exactly";
+
 /** The line a remake carries: what went wrong last time, so the same picture is not made again. */
-export function remakeLine(faults: readonly PictureFault[]): string {
+export function remakeLine(faults: readonly PictureFault[], /** Somebody in it does not look as their own picture has them (`Changed`). */ changed = false): string {
   const ids = [...new Set(faults.map((fault) => fault.id))];
   if (!ids.length) return "";
-  return `The last attempt at this picture went wrong: ${ids.map((id) => REMAKE_FIX[id]).join("; ")}.`;
+  return `The last attempt at this picture went wrong: ${ids.map((id) => (id === "identity" && changed ? REMAKE_CHANGED : REMAKE_FIX[id])).join("; ")}.`;
 }
 
 /** The note for a shot whose picture still has faults after its one remake. */

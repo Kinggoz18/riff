@@ -1483,4 +1483,30 @@ About 30 seconds, 6 shots.`;
       expect(project.world.memory!.cast.find((row) => row.name === "The presenter")).toMatchObject({ wardrobe: "rumpled shirt", wardrobeBy: "plan" });
     });
   });
+
+  describe("a fight whose scenes run straight on", () => {
+    const FIGHT = ["EXT. RIVERBED - DAY (6s)\nIvo runs at Mara and swings.", "EXT. RIVERBED - CONTINUOUS (6s)\nMara throws Ivo. He turns to glass.", "EXT. RIVERBED - CONTINUOUS (6s)\nIvo lands and swings at Mara."].join("\n\n"), GLASS = "all of him clear green glass";
+    const run = (scene: number, over: object = {}) => ({ from: { scene, parts: [1, 2] }, durationSec: 6, openState: "Ivo frame-left and Mara frame-right in mid-stride.", openPeople: ["Ivo", "Mara"], cast: ["Ivo", "Mara"], cut: "continue", angles: [{ sec: 3, size: "wide", camera: "low", action: "Ivo swings at Mara" }, { sec: 3, size: "medium", camera: "circling", action: "Mara throws Ivo over her hip" }], ...over });
+    const reply = JSON.stringify({ characters: [{ name: "Ivo", look: "tall man, orange vest" }, { name: "Mara", look: "woman, grey coat" }], shots: [run(1, { cut: "hard" }), run(2, { turns: [{ name: "Ivo", look: GLASS }] }), run(3)] });
+    const answer = (prompt: string) => (prompt.startsWith(REVIEW_OPENING) ? '{"edits":[]}' : reply);
+    const ivo = (shot: { spec?: { subjects?: Array<{ label: string }> } | null | undefined }) => shot.spec!.subjects!.find((row) => row.label === "Ivo");
+    const onKling = (s: ReturnType<typeof openLocal>) => s.settings.set("modelRoles", { ...s.settings.getModelRoles(), videoPreview: "replicate:kwaivgi/kling-v4.5-preview" });
+
+    it("carries on, and keeps what somebody turned into in a shot that does not say it again", async () => {
+      const { shots } = await runPlan(FIGHT, async (s) => { onKling(s); return { genre: "action" } as never; }, answer);
+      expect(shots.map((shot) => shot.cut)).toEqual(["hard", "continue", "continue"]);
+      expect(ivo(shots[1]!)).toMatchObject({ turns: GLASS }); expect(ivo(shots[1]!)).not.toHaveProperty("changed"); expect(ivo(shots[2]!)).toMatchObject({ changed: GLASS });
+    });
+
+    it("opens a scene planned again by itself on a cut, as the shot before it is an older one that ends some other way", async () => {
+      const { shots } = await runPlan(FIGHT, async (s) => {
+        onKling(s); const now = "2026-01-01T00:00:00.000Z", blocks = FIGHT.split("\n\n");
+        await s.repository.saveProject({ id: "prj_again", ownerId: "local", title: "Fight", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: null, shots: [], script: { text: blocks.join("\n\n"), madeFrom: { old_0: 0, old_1: 1, old_2: 2 } } } as never, createdAt: now, updatedAt: now });
+        for (const i of [0, 1, 2]) await s.repository.insertShot({ id: `old_${i}`, projectId: "prj_again", index: i, title: `Shot ${i + 1}`, prompt: `Old ${i}.`, durationSec: 6, cameraPresetId: null, stylePresetId: null, startFrom: "blank", startImageAssetId: null, mood: "", lighting: "", framing: "", cut: i ? "continue" : "hard", references: [], latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now });
+        return { projectId: "prj_again", genre: "action", replanIndices: [1, 2] } as never;
+      }, answer);
+      expect(shots.map((shot) => shot.id)).toEqual(["old_0", "old_1", "old_2"]); expect(shots[0]!.prompt).toBe("Old 0.");
+      expect(shots.map((shot) => shot.cut)).toEqual(["hard", "hard", "continue"]);
+    });
+  });
 });

@@ -369,7 +369,7 @@ export async function remakeFaultyStill(opts: { job: Job; queue: JobQueue; hash:
   const made = result?.assetIds?.[0];
   if (opts.job.kind !== "image" || opts.job.status !== "succeeded" || payload.shotPicture || payload.castSheet || !payload.check || payload.replaces || !result?.check?.faults?.length || !made) return false;
   try {
-    const fix = remakeLine(result.check.faults);
+    const fix = remakeLine(result.check.faults, Boolean(payload.check.changed?.length));
     // The fault line goes first among Riff's lines: it is the last to be dropped if the legend needs room.
     const again = assertImagePayload({ ...payload, prompt: `${payload.prompt} ${fix}`.slice(0, 20_000), ruleLines: [fix, ...(payload.ruleLines ?? [])], replaces: made, priorFaults: result.check.faults, referenceSnapshot: undefined, reshoot: null });
     await opts.queue.enqueue<ImagePayload>({ ownerId: opts.job.ownerId, kind: "image", payload: again, groupId: opts.job.groupId ?? "", idempotencyKey: `${imageIdempotencyKey(again, opts.hash())}:remake:${opts.job.id}`, freshIfDead: true, timeoutMs: IMAGE_JOB_TIMEOUT_MS, maxAttempts: 3 });

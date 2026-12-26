@@ -12,6 +12,7 @@ import { placeOnly } from "../planner/picture-rules.js";
 import { namedCast, type ProjectMemory } from "./memory.js";
 import { layoutClause, layoutPerformance, playbookOf, resolveProfile, type LayoutCast, type ModelProfile, type SchemaFeatures } from "./profiles/index.js";
 import { SHOT_TYPES, type ShotSpec, type ShotType } from "./spec.js";
+import { changedClipLine, changedStillLine } from "../planner/changed.js";
 import { CAST_AVOID, CAST_LINE, HOLD_AVOID, HOLD_LOOK, HOLD_LOOK_BEFORE } from "../planner/names.js";
 
 export const COMPILE_VERSION = 1;
@@ -202,10 +203,12 @@ export const withoutLight = (text: string) => text.replace(/\b(?:Scene lighting|
  * ends in the same word. A film says "the sky-fortress" once and "the fortress" after; matched by the whole name only, its
  * look was left out of every later shot and the fortress was drawn as a stone castle.
  */
+/** Parts of a body: "the black hand" is not every hand in the film, and "nobody has an arm or a hand too many" names no thing. */
+const OF_A_BODY = /^(?:arms?|backs?|beards?|bod(?:y|ies)|brows?|chests?|claws?|ears?|elbows?|eyes?|faces?|feet|fingers?|fists?|foot|hair|hands?|heads?|heels?|horns?|jaws?|knees?|legs?|manes?|mouths?|necks?|noses?|palms?|paws?|shoulders?|skin|tails?|teeth|tongues?|tooth|wings?|wrists?)$/i;
 export function namesThing(text: string, prop: { name: string }, props: ReadonlyArray<{ name: string }>): boolean {
   if (wordIn(text, prop.name)) return true;
   const short = shortName(prop.name);
-  if (!short || props.some((other) => other !== prop && other.name !== prop.name && shortName(other.name).toLowerCase() === short.toLowerCase())) return false;
+  if (!short || OF_A_BODY.test(short) || props.some((other) => other !== prop && other.name !== prop.name && shortName(other.name).toLowerCase() === short.toLowerCase())) return false;
   return wordIn(text, short) || (/s$/i.test(short) ? wordIn(text, short.replace(/s$/i, "")) : wordIn(text, `${short}s`));
 }
 
@@ -357,9 +360,12 @@ export function compileShot(input: CompileInput): CompileResult {
     for (const c of used) {
       if (c.missing || (withPicture.includes(c) && !kept.has(c.id))) continue;
       if (!withPicture.includes(c)) base.notes.push(`No picture for ${c.name}, so the model only reads the description.`);
+      // Whoever does not look as their picture has them here is told as they look now, and nothing of how they look elsewhere.
+      const subject = spec.subjects?.find((row) => (row.castId ? row.castId === c.id : row.label.trim().toLowerCase() === c.name.trim().toLowerCase())), changed = subject?.changed?.trim() ? { label: c.name, look: subject.changed } : null;
+      if (changed) { const line = input.still ? changedStillLine(changed) : changedClipLine(changed, subject?.turns); if (!has(text, line) && !has(text, changed.look)) candidates.push({ id: `cast-${c.id}`, text: line, reason: "How they look in this shot" }); continue; }
       // A clip cut between angles meets its people in one frame only, so it is told what their pictures show.
       const line = (spec.angles?.length && !input.still && c.seen ? c.seen.look : c.description).trim().replace(/\.$/, "");
-      if (line && !has(text, line)) candidates.push({ id: `cast-${c.id}`, text: `${c.name}: ${line}.`, reason: chosen.has(c.name.toLowerCase()) || c.pin !== "always" ? "This project's cast: named or picked in this take" : "This project's cast: pinned to every shot" });
+      if (line && !has(text, line)) candidates.push({ id: `cast-${c.id}`, text: subject?.turns && !input.still ? changedClipLine({ label: c.name, look: line }, subject.turns) : `${c.name}: ${line}.`, reason: chosen.has(c.name.toLowerCase()) || c.pin !== "always" ? "This project's cast: named or picked in this take" : "This project's cast: pinned to every shot" });
       // The saved outfit is the default, not an override: someone who swims, washes, sleeps, trains or is at a formal occasion
       // wears what that calls for, named by the shot or, failing that, here. Whoever stands by keeps their own clothes.
       // Swimwear, sleepwear and the like are a person's: a robot, a creature or an animal keeps its own look in the pool.

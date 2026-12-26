@@ -451,7 +451,7 @@ export { readsAsFight } from "./planner/fight.js";
 export { filmKind, readFormat, readsAsAd, readsAsChase, readsAsSport, type FilmKind } from "./planner/kind.js";
 export { CAST_SEEN_PROMPT, parseSeen, seenLabels, seenLine, type Seen } from "./planner/seen.js";
 export { PLACE_LOOKS_MAX, planLooks } from "./planner/looks.js";
-export { angleTiming, craftFor, craftInStyle, inViews, plannedFormat, shotCraft, shotCraftOn, type Craft } from "./planner/craft.js";
+export { angleTiming, carriesOver, craftFor, craftInStyle, inViews, plannedFormat, shotCraft, shotCraftOn, type Craft } from "./planner/craft.js";
 export { angleCuts, anglesAsWritten, anglesNeed, angleWords, hasAngles, openingOf, partedAngles, runFits, runToSend, timedAngles, inOneView, pauseBetween, sharedAngles, fewerAngles, hasSomebody, voicesAt, withLinesPlaced, withoutPlacedLines, type AngleTiming, withLinesChanged } from "./planner/angles.js";
 export type { PlanStyle } from "./planner/parse.js";
 export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
@@ -475,7 +475,8 @@ export { resolveAtNames, mergeReferences, keepValidLinks, castEntries, castLine,
 export type { NameLookup, CastEntry } from "./planner/names.js";
 export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, withoutPicturedLooks, PICTURED_LOOK_RULE } from "./planner/people.js";
 export type { People, PlanPerson, Person } from "./planner/people.js";
-export { lintCuts, plannedRuntimeSec, fitPromptLength } from "./planner/lint.js";
+export { lintCuts, plannedRuntimeSec, fitPromptLength, restedCuts, CARRY_MOST } from "./planner/lint.js";
+export { carriedLooks, changedIn, changedClipLine, changedStillLine, looksAfterWords, looksInPart, turnedIn, turnsIn, type Changed } from "./planner/changed.js";
 export { shotInParts, type ShotPart } from "./planner/part-shot.js";
 export { fitPrompt, fitDurationToModel, withinHd } from "./planner/fit.js";
 export { heldAngles, heldDrawings, photorealWithStyle, styleProfile, styleInAction, takesFastAction, styleCamera, styleCameras, type Medium, type StyleProfile } from "./styles/profile.js";

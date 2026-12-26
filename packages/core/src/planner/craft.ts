@@ -39,7 +39,11 @@ export function craftFor(film: { format?: string | null; genre?: string | null; 
   const craft = fight ? genre : template?.craft ?? (own ? genre ?? FILM_CRAFT : null);
   if (!craft) return null;
   const shotAs = carries(film.stylePackId, craft) ? craft : template?.craft ?? FILM_CRAFT;
-  return onModel(film.ownVoices ? withOwnVoices(shotAs) : shotAs, film);
+  const made = onModel(film.ownVoices ? withOwnVoices(shotAs) : shotAs, film);
+  // A fight in a film that is cut to a track, explains, or is made of brought photos is still cut the way that film is.
+  if (!fight || !template?.craft) return made;
+  const { carriesOn: _carriesOn, ...cut } = made;
+  return cut;
 }
 
 /** The craft a plan is asked for by. */
@@ -133,6 +137,9 @@ export function shotCraftOn(spec: Parameters<typeof shotCraft>[0], film: { style
   // A shot that is cut already is spoken of as one, whichever model is asked about or none.
   return { ...made, angles: Math.max(made.angles, spec?.angles?.length ?? 1) };
 }
+
+/** Whether a shot of it may start on the last frame of the one before. One view to a clip is cut from the next anyway. */
+export const carriesOver = (craft: Pick<Craft, "carriesOn" | "angles">): boolean => Boolean(craft.carriesOn) && craft.angles > 1;
 
 /** The shortest an angle is asked to be where the film's kind says nothing: an eye or a hit still reads in it. */
 const ANGLE_LEAST_SEC = 0.8;

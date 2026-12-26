@@ -8,6 +8,7 @@ import { cameraStays, shotIncoherence } from "./coherence.js";
 import { directShots, type DirectionContext } from "./direct.js";
 import type { PlannedShot } from "./parse.js";
 import { ownOutfitSaid } from "./outfit.js";
+import { changedIn, turnedIn } from "./changed.js";
 import { samePerson } from "./people.js";
 import { sidesAgainst } from "./spatial.js";
 import { shotCraft, type Craft } from "./craft.js";
@@ -39,6 +40,7 @@ export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): st
   const holds = Math.max(1, Math.floor(shot.durationSec / styleProfile(stylePackId).beatSec));
   const camera = cameraStays(shot.cameraPresetId, spec?.camera?.motion) ? "still" : spec?.camera?.motion?.trim() || CAMERA_PRESETS.find((row) => row.id === shot.cameraPresetId)?.phrase || "still";
   const comingIn = (spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label);
+  const other = [...changedIn(spec).map(({ label, look }) => `${label} does not look as usual in it: ${look}`), ...turnedIn(spec).map(({ label, look }) => `${label} changes while it runs, and by its end looks like this: ${look}`)];
   const said = (spec?.sound?.dialogue ?? []).map((row) => `${row.who}: "${row.line}"`);
   const run = spec?.angles?.length ?? 0, noun = shotCraft(spec)?.noun[0];
   const [opens, acts, blocking, ends] = ["Opens with", "Motion", "Blocking", "Ends with"].map((label) => part(shot.prompt, label)) as [string, string, string, string];
@@ -52,6 +54,7 @@ export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): st
     blocking ? `Where everyone stands: ${blocking}` : "",
     ends ? `Last frame: ${ends}` : "",
     ownOutfitSaid(shot.prompt)?.line ?? "",
+    ...other,
     said.length ? `Said in it, by a voice of its own: ${said.join(" ")}` : "",
     shot.mood ? `Mood: ${shot.mood}` : "",
     shot.lighting ? `Light: ${shot.lighting.replace(/-/g, " ")}` : "",
@@ -91,6 +94,8 @@ function asPlanned(shot: ImprovableShot, words: string, people: readonly string[
     ...text("openState", "Opens with"), ...text("motion", "Motion"), ...text("blocking", "Blocking"), ...text("endState", "Ends with"),
     ...(spec?.sound?.dialogue?.length ? { dialogue: spec.sound.dialogue } : {}),
     ...(spec?.angles?.length ? { angles: spec.angles, beats: spec.angles.map((angle) => angle.action) } : {}),
+    // Whoever has changed is described in the words themselves, and that is no stray outfit to take out.
+    changed: changedIn(spec).map(({ label, look }) => ({ name: label, look })), turns: (spec?.subjects ?? []).filter((row) => row.turns).map((row) => ({ name: row.label, look: typeof row.turns === "string" ? row.turns : "" })),
   };
 }
 

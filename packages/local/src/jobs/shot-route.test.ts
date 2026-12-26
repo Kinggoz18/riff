@@ -389,6 +389,15 @@ describe("a shot longer than its model's clips", () => {
     t.s.db.close();
   }, 30_000);
 
+  it("opens each part on people as the parts before it left them", async () => {
+    const t = setup(FEW), first = await longScene(t), GLASS = `all of her clear glass, ${THINGS[3]} glowing inside her`;
+    await t.s.repository.updateShot(first.id, { spec: { ...first.spec!, subjects: [{ label: "Mara", action: "", turns: GLASS }] } });
+    const { shots } = await splitPlannerShots({ ...t.env, shotIds: [first.id] }), mara = shots.map((shot) => shot.spec!.subjects![0]!);
+    // She turns in the fourth of eight angles, two to a part.
+    expect(mara).toEqual([{ label: "Mara", action: "" }, { label: "Mara", action: "", turns: GLASS }, { label: "Mara", action: "", changed: GLASS }, { label: "Mara", action: "", changed: GLASS }]);
+    t.s.db.close();
+  }, 30_000);
+
   it("parts several at once, each in its own place", async () => {
     const t = setup(FEW), first = await longScene(t), between = await t.shot("Rain on a window.", 4, first.projectId), last = await longScene(t, first.projectId);
     const { shots } = await splitPlannerShots({ ...t.env, shotIds: [last.id, first.id] });

@@ -22,6 +22,12 @@ describe("who is in a clip's last frame", () => {
     expect(peopleAtEnd(shot({ people: ["Mara", "Orlo"], prompt: "[0-3s] Wide: they meet. [3-6s] Close-up: his head comes up." }), person)).toEqual(["Mara", "Orlo"]);
     expect(peopleAtEnd(shot({ people: ["Mara", "Orlo"], prompt: "Mara pours the tea while Orlo reads." }), person)).toEqual(["Mara", "Orlo"]);
   });
+  it("is both where the last angle says the two of them, and no third person", () => {
+    const end = (words: string, people = ["Mara", "Orlo"]) => peopleAtEnd(shot({ people, prompt: `[0-3s] Wide: they meet. [3-6s] Wide: ${words}` }), person);
+    expect(end("steam bursts out of Orlo and hurls the two of them apart.")).toEqual(["Mara", "Orlo"]); expect(end("Orlo and the wall slam into each other.")).toEqual(["Mara", "Orlo"]);
+    expect(end("Orlo swings both hands.")).toEqual(["Orlo"]); expect(end("Orlo hurls the two of them apart.", ["Mara", "Orlo", "Tess"])).toEqual(["Orlo"]);
+    expect(end("Orlo throws all of them back.", ["Mara", "Orlo", "Tess"])).toEqual(["Mara", "Orlo", "Tess"]);
+  });
 });
 
 describe("who is missing from the frame a shot starts from", () => {

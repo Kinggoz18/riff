@@ -37,6 +37,10 @@ export interface PlannedShot {
   openPeople?: string[];
   /** Optional: labels from the attached cast list of who appears in this shot. */
   cast?: string[];
+  /** Optional: who does not look as their own picture has them in the first frame, and how they look then (`Changed`). */
+  changed?: Array<{ name: string; look: string }>;
+  /** Optional: whose looks change like that while the shot runs. */
+  turns?: Array<{ name: string; look: string }>;
   /** Optional: a label from the Scenes list. Empty means the shot is set in none of them; absent means no choice was made. */
   scene?: string;
   /** Optional: a place named in that scene. */
@@ -214,13 +218,16 @@ function asShot(row: unknown, cameras: Set<string>, fields: PlanFieldRoom): Plan
   };
 }
 
+/** How long a changed look may be: a form is told whole each time, since nothing else carries it from shot to shot. */
+const CHANGED_LOOK_MAX = 400;
+
 /** Optional keys. An id the app does not know is dropped; a plan without them parses as before. */
 /** A short line as it is written, cut at a word when it runs on. */
 const asLabel = (value: unknown, max: number): string => (typeof value === "string" ? clipText(value.replace(/\s+/g, " "), max) : "");
 /** Every name in a list, however many people the shot has. */
 const asNames = (value: unknown): string[] => (Array.isArray(value) ? value.map((row) => asLabel(row, NAME_MAX)).filter(Boolean) : []);
 
-function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<PlannedShot, "framing" | "lens" | "blocking" | "motion" | "endState" | "openState" | "openPeople" | "cast" | "scene" | "place" | "paragraph" | "from" | "shotType" | "cameraMotion" | "viewpoint" | "beats" | "angles" | "dialogue" | "location" | "sound" | "visual" | "recipe" | "purpose"> {
+function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<PlannedShot, "framing" | "changed" | "turns" | "lens" | "blocking" | "motion" | "endState" | "openState" | "openPeople" | "cast" | "scene" | "place" | "paragraph" | "from" | "shotType" | "cameraMotion" | "viewpoint" | "beats" | "angles" | "dialogue" | "location" | "sound" | "visual" | "recipe" | "purpose"> {
   const out: ReturnType<typeof asExtras> = {};
   const start = asCount(rec.start ?? rec.paragraph);
   if (start !== null) out.paragraph = start;
@@ -231,6 +238,11 @@ function asExtras(rec: Record<string, unknown>, fields: PlanFieldRoom): Pick<Pla
   const cast = asNames(rec.cast);
   // An empty list is kept: it says nobody is in the shot.
   if (cast.length || Array.isArray(rec.cast)) out.cast = cast;
+  // A turn may come as a name alone: that somebody changes is known then, and not into what.
+  const looks = (value: unknown) => (Array.isArray(value) ? value : []).flatMap((row) => { const r = (typeof row === "string" ? { name: row } : row) as { name?: unknown; look?: unknown } | null, name = asLabel(r?.name, NAME_MAX); return name ? [{ name, look: asLabel(r?.look, CHANGED_LOOK_MAX) }] : []; });
+  const changed = looks(rec.changed).filter((row) => row.look), turns = looks(rec.turns);
+  if (changed.length) out.changed = changed;
+  if (turns.length) out.turns = turns;
   const framing = typeof rec.framing === "string" ? rec.framing.trim() : "";
   if (FRAMING_IDS.includes(framing)) out.framing = framing;
   const lens = typeof rec.lens === "string" ? rec.lens.trim().toLowerCase() : "";

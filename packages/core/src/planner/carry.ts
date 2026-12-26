@@ -25,13 +25,17 @@ function lastAngle(shot: Pick<Shot, "prompt" | "spec">): string | null {
   return angle ? `${angle.camera ?? ""} ${angle.action}` : null;
 }
 
+/** Said of everyone at once, with no name: "hurls the two of them apart" shows both. */
+const ALL_OF_THEM = /\b(?:all|everyone) of them\b|\beveryone\b/i;
+const TWO_OF_THEM = new RegExp(`${ALL_OF_THEM.source}|\\b(?:the two|both|the pair) of them\\b|\\bthe two (?:men|women|fighters|people)\\b|\\b(?:each other|one another)\\b`, "i");
+
 /**
  * The people in a clip's last frame: those its last angle names, where it is cut between angles; else everyone the shot lists.
  * An angle that names nobody ("his head comes up") leaves it open, and then everyone is taken to be there, as before.
  */
 export function peopleAtEnd(shot: Pick<Shot, "prompt" | "spec">, isPerson: (castId: string | undefined) => boolean): string[] {
   const all = peopleOf(shot, isPerson).map((row) => row.label), last = lastAngle(shot);
-  if (last === null) return all;
+  if (last === null || (all.length === 2 ? TWO_OF_THEM : ALL_OF_THEM).test(unsaid(last))) return all;
   const seen = all.filter((name) => namesPerson(unsaid(last), name, all));
   return seen.length ? seen : all;
 }

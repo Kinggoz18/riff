@@ -55,6 +55,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLedgerChange } from "@/ui/usage/usage-events";
 import { changedPieces, firstFrameOf, piecesToReplan, scriptPieces, scriptRows as rowsOfScript, shotPromptRoom } from "@riff/core";
 import { ShotScene, isSceneUse } from "./scene-stills";
+import { castTicked } from "./shot-cast";
 import { ShotPicture, takesPicture } from "./shot-picture";
 import { playedLengths } from "./film-time";
 import { FramesSwitch, ShotBoard, boardLength, boardScenes, type BoardFrames } from "./shot-board";
@@ -1309,7 +1310,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
             const chosen = projectContext.cast.filter(member => selected.spec?.subjects?.some(subject => subject.castId === member.id) || member.references.some(ref => selected.references.some(use => use.source.id === ref.source.id)));
             return <label key={item.id} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={item.pin === "always" || chosen.some(member => member.id === item.id)} disabled={item.pin === "always"} onChange={event => {
               const ids = new Set(chosen.map(member => member.id)); if (event.target.checked) ids.add(item.id); else ids.delete(item.id);
-              patchShot({ spec: { ...selected.spec, subjects: [...(selected.spec?.subjects ?? []).filter(subject => !subject.castId), ...projectContext.cast.filter(member => ids.has(member.id)).map(member => ({ castId: member.id, label: member.name, action: "" }))] }, references: selected.references.filter(use => !projectContext.cast.some(member => member.references.some(ref => ref.source.type === use.source.type && ref.source.id === use.source.id))) });
+              patchShot({ spec: { ...selected.spec, subjects: castTicked(selected.spec?.subjects, projectContext.cast.filter(member => ids.has(member.id))) }, references: selected.references.filter(use => !projectContext.cast.some(member => member.references.some(ref => ref.source.type === use.source.type && ref.source.id === use.source.id))) });
             }} />{item.name}{item.pin === "always" ? " · Always" : ""}</label>;
           }) : <p className="text-muted">Add people or products in the project pane.</p>}
           <button type="button" className="btn-quiet" onClick={() => setPickCast(true)}>Just this shot</button>

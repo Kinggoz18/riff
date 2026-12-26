@@ -1,3 +1,4 @@
+import { changedStillLine, type Changed } from "./changed.js";
 import { presence } from "./coherence.js";
 import { readForName } from "./everyday-names.js";
 import { CAST_LINE } from "./names.js";
@@ -105,6 +106,9 @@ export const NO_BRAND_LINE = "No lettering, brands or logos anywhere, unless an 
  */
 export const PEOPLE_APART_LINE = "Each person is their own whole figure with space between them and the next: nobody shares a body, a head, a tail, clothes or a weapon with anyone else, and nothing that belongs to one person is drawn on another.";
 
+/** Said of everyone else where somebody in the picture has changed (`changedStillLine`). */
+export const OTHERS_LOCK_LINE = "Everyone else looks exactly as in their attached picture and description: the same face, hair and hairstyle, skin tone, build and clothes.";
+
 /** Said when a person's own picture is attached: the same look in every shot. */
 export const LOOK_LOCK_LINE = "Every person looks exactly as in their attached picture and description, the same in every shot: the same face, hair and hairstyle, skin tone, build and clothes.";
 
@@ -137,6 +141,8 @@ export type PictureFacts = {
   object: boolean;
   /** A person's own picture is attached. */
   identity: boolean;
+  /** Those in frame in full who do not look as their own picture has them. */
+  changed?: readonly Changed[];
 };
 
 /**
@@ -144,13 +150,16 @@ export type PictureFacts = {
  * and surface holds to. They go in while the model's own prompt limit has room (`withRules`).
  */
 export function pictureRuleLines(facts: PictureFacts): string[] {
-  const lines: string[] = [];
+  const changed = facts.identity ? facts.changed ?? [] : [];
+  // First of all: every line after it, and the attached picture itself, says the opposite.
+  const lines: string[] = changed.map(changedStillLine);
   for (const look of facts.backs) lines.push(backOnlyLine(look));
   if (facts.full + facts.backs.length > 0) lines.push(headCountLine(headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
   if (facts.full >= 2) lines.push(PEOPLE_APART_LINE);
   if (facts.object) lines.push(OBJECT_APART_LINE);
   lines.push(OBJECT_STRUCTURE_LINE);
-  if (facts.identity) lines.push(LOOK_LOCK_LINE);
+  if (facts.identity && !changed.length) lines.push(LOOK_LOCK_LINE);
+  else if (facts.identity && facts.full > changed.length) lines.push(OTHERS_LOCK_LINE);
   lines.push(DISPLAY_LINE, NO_BRAND_LINE);
   return lines;
 }

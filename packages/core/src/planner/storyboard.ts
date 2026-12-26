@@ -4,10 +4,11 @@ import { SHOT_TYPES } from "../harness/spec.js";
 import { styleCameras, styleInAction, styleProfile } from "../styles/profile.js";
 import { timedAngles } from "./angles.js";
 import { BEAT_SEC } from "./beats.js";
-import { craftOfPlan, inViews, type Craft } from "./craft.js";
+import { carriesOver, craftOfPlan, inViews, type Craft } from "./craft.js";
 import { directionLines, filmableFields } from "./direct.js";
 import { lengthLine, scriptLengthLine, trackLength } from "./film-length.js";
 import { fitDurationToModel } from "./fit.js";
+import { CARRY_MOST } from "./lint.js";
 import { genreLine, genreOf, SHOT_ITS_WAY } from "./genres.js";
 import { LIGHTING_OPTIONS, MOOD_OPTIONS } from "./mood-lighting.js";
 import { OUTFIT_RULE } from "./outfit.js";
@@ -64,7 +65,7 @@ export function runMaking(craft: Craft): string {
   return `HOW A SHOT IS MADE
 1. A picture of the shot's first frame is drawn from openState and openPeople. It is the only picture the video model is given, so it is where the model learns what everyone looks like.
 2. A video model brings that picture to life as one clip of durationSec seconds${many ? ", and cuts inside it from one camera angle to the next, as the list in angles says and at the second each one starts" : ", seen from the one camera angle in angles"}. It is told only this shot's words. It never sees the story or any other shot.
-3. The clips play one after another, each on a hard cut.
+3. The clips play one after another${carriesOver(craft) ? `. With cut "hard" a clip starts from a picture of its own. With "continue" it starts on the very last frame of the clip before it, as if the camera had never stopped` : ", each on a hard cut"}.
 ${many
     ? `So a shot here is not one view. It is ${craft.shot.is}: up to ${craft.angles} angles, ${filled(craft.shot.lengths ?? "each about {sec} seconds", craft)}. A scene of up to about ${craft.runSec} seconds is one shot, and a longer one is two. ${filled(craft.shot.split, craft)}${longScenes(craft)} ${craft.shot.first}`
     : `So a shot here is ${craft.shot.alone}`}`;
@@ -223,7 +224,7 @@ const LIGHTING_IDS = LIGHTING_OPTIONS.map((row) => row.id).join(", ");
 export const PLANNER_LENSES = ["24mm", "35mm", "50mm", "85mm"] as const;
 
 const FILM_SHAPE = '"story":"","scene":{"setting":"","lighting":"","props":""},"characters":[{"name":"","look":"","voice":""}],"places":[{"name":"","setting":"","lighting":""}],"layout":[{"place":"","people":[{"name":"","side":"left","by":""}],"props":[{"name":"","side":"right"}]}],"things":[{"name":"","look":""}]';
-const SHOT_SHAPE = '"durationSec":4,"shotType":"","viewpoint":"","cameraPreset":"static","cameraMotion":"","openState":"","openPeople":[""],"beats":[""],"endState":"","cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
+const SHOT_SHAPE = '"durationSec":4,"shotType":"","viewpoint":"","cameraPreset":"static","cameraMotion":"","openState":"","openPeople":[""],"changed":[{"name":"","look":""}],"turns":[{"name":"","look":""}],"beats":[""],"endState":"","cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
 /** What a shot's own words are for, whoever writes them: the planner, or Improve writing them again. `order` is the model's. */
 export const describedLine = (order: string) => `what is seen, in one to three sentences, in this order: ${order} It stands alone, so name who is in it and where they are. Be concrete: name clothing, objects and actions. Never contradict yourself (bright sun with a dark storm).`;
 /** The order a model reads a shot best in, as the planner is told it. */
@@ -232,7 +233,7 @@ export const describedOrder = (modelId: string | null | undefined) => blockOrder
 /** How a shot says which of the writer's words it shows, by source. */
 const FROM_SHAPE = { idea: '"prompt":""', script: '"from":{"scene":1,"parts":[1]},"visual":""', text: '"start":1,"visual":""' } as const;
 
-const RUN_SHAPE = '"durationSec":12,"openState":"","openPeople":[""],"angles":[{"sec":1.5,"size":"","camera":"","action":"","says":""}],"cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
+const RUN_SHAPE = '"durationSec":12,"openState":"","openPeople":[""],"changed":[{"name":"","look":""}],"turns":[{"name":"","look":""}],"angles":[{"sec":1.5,"size":"","camera":"","action":"","says":""}],"cast":[""],"location":"","dialogue":[{"who":"","line":"","delivery":""}],"sound":"","cut":"hard","purpose":""';
 /** What such a shot is asked for, field by field, in place of one view's size, camera move, actions and last frame. */
 function runFields(ask: StoryboardAsk, craft: Craft): string[] {
   return [
@@ -240,6 +241,7 @@ function runFields(ask: StoryboardAsk, craft: Craft): string[] {
     "- openPeople: the names of everyone in the shot.",
     `- angles: the ${craft.noun[0]}, in order${craft.angles > 1 ? `, about one for every ${craft.angleSec} seconds of durationSec and at most ${craft.angles}` : ": exactly one"}. sec: how long it is on screen${craft.wholeSeconds ? ", in whole seconds" : ""}; together they fill durationSec. size: one of ${SHOT_TYPES.join(", ")}. camera: where it is and what it does (${craft.cameraLike}). action: ${craft.actionAsk ?? "what happens in it, in one or two sentences"}${under(ask.fields.beat, "line")}. says: a line spoken in it, word for word as it is in dialogue; leave it out where nobody speaks.`,
     "- cast: the name of everyone in the shot, as the Cast list or characters write it; an empty array when nobody is.",
+    ...(carriesOver(craft) ? [`- cut: "continue" wherever this shot goes straight on from the last moment of the one before it, in the same place, with everyone it needs still there and no time left out: ${craft.carriesOn}. That is the usual join inside one stretch of action, above all where the script says it runs straight on. Its openState is then that same moment, its first angle goes on from it, and the last angle of the shot before is wide enough to show everyone who is in this one, and says so by name. "hard" for the first shot, for a new place, for a jump in time, where somebody is there who was not, or where the last picture of the shot before shows nobody (a white flash, a wall of dust). No more than ${CARRY_MOST} shots in a row go on like this: the one after them is "hard", from another side, and starts from a picture of its own that is sharp again.`] : []),
   ];
 }
 
@@ -278,6 +280,8 @@ function returns(ask: StoryboardAsk): string {
     `- endState${under(fields.blocking, "state")}: the last frame, in the same view as the first: where everyone and everything has ended up.`,
     "- cast: the name of everyone in the shot, as the Cast list or characters write it; an empty array when nobody is.",
     ]),
+    "- changed: only for somebody who does not look in the first frame as their own picture or look has them: in another form, another size or colour, glowing, in disguise or other clothes. Blood, dirt, wet and torn cloth are no such change: say them in openState. look: all of how they look then, as a camera sees it (build, skin, hair, clothes, and what glows on them or pours off them), in the same words each time they are in that form. Leave it out for everybody who looks as they always do.",
+    "- turns: only for somebody whose looks change like that while the shot runs, back to their own included. look: all of how they look by its last frame, written out the same way. Every later shot has them in changed with that look, until they change back. Leave it out when nobody's do.",
     ...(ask.source === "idea" ? ['- dialogue: each spoken line exactly as it is said, and in delivery how the whole line is said (its energy, its pace, at most one pause), never quoting a word of it. Lines sound said, not written.'] : ["- dialogue: only for a spoken line in the parts this shot shows, word for word, with how it is said in delivery."]),
     `- sound${under(fields.sound, "line")}: what is heard besides speech, such as rain on glass.`,
     "- purpose: why the shot is in the film, in a few words. Leave out a shot that has none.",

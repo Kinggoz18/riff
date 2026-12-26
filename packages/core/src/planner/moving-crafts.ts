@@ -14,7 +14,7 @@ const LINE_COUNT = "A line takes about a second for every four words, or every s
  * posed to talk moved under 2.
  */
 export const ACTION_CRAFT: GenreCraft = {
-  id: "action", angleSec: 1.7, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: { run: 4, alone: 2 }, fullSpeed: true,
+  id: "action", angleSec: 1.7, angleLeastSec: 0.8, linePace: 4, runSec: 15, carriesOn: "a body still in the air, a blow about to land, a form somebody has just taken", leastTravel: { run: 4, alone: 2 }, fullSpeed: true,
   fast: { is: "a fight", with: "with the blows", peak: "the heaviest blow or two", bodies: { feature: "Bodies wind up, drive through each other and are thrown, and hair, cloth and debris follow.", clip: "bodies wind up, hit through and are thrown; hair, cloth and debris follow a moment later." } },
   noun: ["run of action", "runs of action"],
   shot: {
@@ -41,7 +41,7 @@ export const ACTION_CRAFT: GenreCraft = {
     "Climb: each exchange costs more than the last (a block, then a broken guard, then a body through a wall), and what breaks stays broken.",
     "Breathe once or twice in the film, for a second or two, just before the heaviest blow or just after it: an eye, a hand closing, dust coming down. A breath has fight on both sides of it. Only the end of the film may stay quiet for longer.",
     `Lines are thrown over the action: said while they circle, clash or fly. No line stops the fight, and none gets an angle of someone standing and talking. A line starts on its speaker in the middle of a move, seen from the side, from behind or from far off, and within a second or so the picture cuts away while the voice carries on: to the face that hears it, a hand closing, a boot digging in, the two of them from above. So a line of more than two seconds has one or two silent angles after it. Where a shot has several angles, no line starts in its first one or its last: it opens on a move, and it ends on one with the end of the voice over it. The voice is done a second before the shot is. ${LINE_COUNT}`,
-    "Join the shots as well: where the next one carries on in the same place, this one ends in the middle of a move and the next opens on that move a moment later, from another side. Never begin in one shot what only happens in a later one.",
+    "Join the shots as well: where the next one carries on in the same place, this one ends in the middle of a move, and the next goes on with that move: from the very same frame, or a moment later from another side. Never begin in one shot what only happens in a later one.",
     "Give every move its force and its direction (drives a shoulder through the guard; is torn off his feet and skips across the stone). In a close angle, say whose eye, hand or boot it is by what is seen of them (black hair across the eyes, a white sleeve): the video model knows them only from the first picture.",
   ],
   firstFrame: {
@@ -81,7 +81,7 @@ export const ACTION_CRAFT: GenreCraft = {
 
 /** A chase, an escape or a rescue: somebody has to get somewhere before something gets them. */
 export const CHASE_CRAFT: GenreCraft = {
-  id: "chase", sharesTime: true, angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: { run: 4, alone: 2 }, fullSpeed: true,
+  id: "chase", sharesTime: true, angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, carriesOn: "a leap still in the air, a fall, a door somebody has just gone through", leastTravel: { run: 4, alone: 2 }, fullSpeed: true,
   fast: { is: "a chase", with: "with them", peak: "the nearest miss", bodies: { feature: "Bodies run, slip, leap and catch themselves, and hair, cloth and whatever breaks fly behind.", clip: "bodies run, slip, leap and catch themselves; hair, cloth and whatever breaks follow a moment later." } },
   noun: ["run of action", "runs of action"],
   shot: {
@@ -105,7 +105,7 @@ export const CHASE_CRAFT: GenreCraft = {
     "Whoever runs and whatever follows go the same way across the frame from angle to angle. They turn only where an angle shows the corner.",
     "Breathe once, for a second or two: pressed to a wall, a hand over a mouth, listening. Then it is found, and it is worse.",
     `Lines are gasped, shouted back or shouted ahead while they run. No line stops the chase. A line starts in one angle and carries on over the next, and the last line of a shot is over a second before the shot is. ${LINE_COUNT}`,
-    "Join the shots as well: this one ends in the middle of a stride, a fall or a swerve, and the next opens on it a moment later, from another side.",
+    "Join the shots as well: this one ends in the middle of a stride, a fall or a swerve, and the next goes on with it: from the very same frame, or a moment later from another side.",
     "In a close angle, say whose hand, boot or eye it is by what is seen of them (a torn orange sleeve, grey hair over one eye): the video model knows them only from the first picture.",
   ],
   inLife: [
@@ -146,7 +146,7 @@ export const CHASE_CRAFT: GenreCraft = {
 
 /** Sport, or any body put to the test the way sport does: the wait, the burst, the contact and what it did. */
 export const SPORT_CRAFT: GenreCraft = {
-  id: "sport", sharesTime: true, angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, leastTravel: { run: 4, alone: 2 }, fullSpeed: true,
+  id: "sport", sharesTime: true, angleSec: 1.5, angleLeastSec: 0.8, linePace: 4, runSec: 15, carriesOn: "a ball in the air, a run at goal, a throw that has just left the hand", leastTravel: { run: 4, alone: 2 }, fullSpeed: true,
   fast: { is: "sport at full speed", with: "with the play", peak: "the contact that settles it", bodies: { feature: "Bodies load, drive off the ground, hit and land, and hair, cloth, turf and spray follow.", clip: "bodies load, drive off the ground, hit and land; hair, cloth, turf and spray follow a moment later." } },
   noun: ["run of play", "runs of play"],
   shot: {
@@ -171,7 +171,7 @@ export const SPORT_CRAFT: GenreCraft = {
     "The reaction is quick and earned: whoever did it, then whoever it was done to, then the noise round them, each already moving on to the next thing.",
     "Where it is one athlete alone, the other side is the bar, the clock, the drop or the distance. Show it, and let it win once before it loses.",
     `Words are shouted over the play, or said while a body gets ready (strapping a wrist, pulling a boot tight). Nobody stops the play to talk, and a narrator is heard over it. A line starts in one angle and carries on over the next, and the last line of a shot is over a second before the shot is. ${LINE_COUNT}`,
-    "Join the shots as well: this one ends in the middle of a stride, a swing or a flight, and the next opens on it a moment later, from another side.",
+    "Join the shots as well: this one ends in the middle of a stride, a swing or a flight, and the next goes on with it: from the very same frame, or a moment later from another side.",
     "Each side wears one plain colour. In a close angle, say whose boot, hand or eye it is by what is seen of them (a red sleeve, a strapped wrist): the video model knows them only from the first picture.",
   ],
   firstFrame: {

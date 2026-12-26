@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { LOCAL, ONLINE, isRiffError, picksForTier, resolveRole } from "@riff/core";
+import { LOCAL, ONLINE, isRiffError, parseWorld, picksForTier, resolveRole } from "@riff/core";
 import { nodeSha256 } from "../hash.js";
 import { openLocal } from "../runtime.js";
 import { createVideoHandler } from "../worker/handlers/video.js";
@@ -527,6 +527,24 @@ describe("manual reshoot", () => {
     expect(job.payload.mode).toBe("image");
     // Before it only what keeps a model that cuts by itself to one view.
     expect(job.payload.prompt).toMatch(/^(?:One continuous shot[^.]*\. )?Continues directly from the previous shot: the boat tips over\./);
+    s.db.close();
+  });
+
+  it("a shot that carries on is told how the one before left its people, when it is made and when it is made again", async () => {
+    const dataDir = tmp(), s = openLocal({ dataDir, start: false });
+    s.secrets.set("fal", Buffer.from("fake-token")); s.secrets.set("replicate", Buffer.from("fake-token")); s.settings.set("modelRoles", picksForTier("medium"));
+    await twoShots(s);
+    const GLASS = "all of him clear green glass", subject = { castId: "cast_ivo", label: "Ivo", action: "" }, spec = { beats: [], camera: { motion: "static" }, durationSec: 4, aspect: "16:9", userText: "" };
+    await s.getStorage().put("assets/local/ast_last/original.png", (async function* () { yield new Uint8Array([1, 2, 3]); })(), { contentType: "image/png" });
+    await s.repository.saveAsset({ id: "ast_last", ownerId: "local", kind: "image", source: "upload", storageKey: "assets/local/ast_last/original.png", contentType: "image/png", bytes: 3, width: null, height: null, durationSec: null, posterKey: null, createdAt: NOW });
+    await s.repository.saveGeneration({ id: "gen_a", ownerId: "local", kind: "video", prompt: "walk", model: "fake", params: { lastAssetId: "ast_last" }, references: [], jobId: null, outputAssetId: null, seed: null, createdAt: NOW });
+    await s.repository.updateShot("sht_a", { spec: { ...spec, subjects: [{ ...subject, turns: GLASS }] } as never, latestGenerationId: "gen_a", updatedAt: NOW });
+    await s.repository.updateShot("sht_b", { prompt: "Ivo runs at Mara.", spec: { ...spec, subjects: [subject, { castId: "cast_mara", label: "Mara", action: "" }] } as never, updatedAt: NOW });
+    const person = (id: string, name: string) => ({ id, name, kind: "person", pin: "named", sourceId: null, references: [], sheetAssetId: null, viewAssetIds: [], identityAssets: [], description: `${name} in an orange vest` }), project = (await s.repository.getProject("prj_chain"))!;
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: { ...parseWorld(project.world).memory!, cast: [person("cast_ivo", "Ivo"), person("cast_mara", "Mara")] as never } } });
+    const deps = { ownerId: "local", groupId: "group_test", queue: s.jobQueue, settings: s.settings, secrets: s.secrets, repository: s.repository, gates: s.gates, hash: nodeSha256 };
+    const again = (await enqueueReshootShot({ ...deps, shotId: "sht_b" })).payload, chained = (await enqueueChainedShot({ ...deps, nextShotId: "sht_b", previousGenerationId: "gen_a", lastAssetId: "ast_last" }))!.payload as import("@riff/core").VideoPayload;
+    for (const sent of [again, chained]) { expect(sent.prompt).toContain(`Ivo, as the clip begins: ${GLASS}.`); expect(sent.prompt).not.toContain("Ivo in an orange vest"); expect(sent.prompt).toContain("Mara in an orange vest"); }
     s.db.close();
   });
 

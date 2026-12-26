@@ -87,6 +87,8 @@ export function namedOnce<T extends PlannedShot>(shots: readonly T[], people: Pe
     }
     if (shot.dialogue) next.dialogue = shot.dialogue.map((row) => ({ ...row, who: people.resolve(row.who) ?? row.who }));
     if (shot.openPeople) next.openPeople = shot.openPeople.map((name) => people.resolve(name) ?? name);
+    if (shot.changed) next.changed = shot.changed.map((row) => ({ ...row, name: people.resolve(row.name) ?? row.name }));
+    if (shot.turns) next.turns = shot.turns.map((row) => ({ ...row, name: people.resolve(row.name) ?? row.name }));
     // A script's own words stay as written; what the planner wrote beside them says each person's one name.
     for (const piece of wordPieces(next)) if (pieceText(next, piece) && (piece !== "prompt" || !opts.keepWords)) setPiece(next, piece, sayNames(pieceText(next, piece), people));
     return next;
@@ -130,8 +132,10 @@ const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/\s+([.,;
 export function withoutPicturedLooks<T extends PlannedShot>(shot: T, people: People): T | null {
   if (!people.list.some((person) => person.pictured)) return null;
   const shown = (shot.cast ?? []).map((name) => people.resolve(name) ?? name);
+  // What says how somebody has changed is the only thing that does: it stays.
+  const other = new Set([...(shot.changed ?? []), ...(shot.turns ?? [])].map((row) => people.resolve(row.name) ?? row.name)), itself = (word: string) => { const name = people.resolve(word) ?? people.resolve(`the ${word}`); return name !== null && name !== undefined && other.has(name); };
   const pronounPictured = shown.length > 0 ? shown.every((name) => people.isPictured(name)) : people.list.every((person) => person.pictured);
-  const pictured = (word: string) => (new RegExp(`^(?:${PRONOUN})$`, "i").test(word) ? pronounPictured : people.isPictured(word) || people.isPictured(`the ${word}`));
+  const pictured = (word: string) => (new RegExp(`^(?:${PRONOUN})$`, "i").test(word) ? pronounPictured && !other.size : itself(word) ? false : people.isPictured(word) || people.isPictured(`the ${word}`));
   const mention = mentionPattern(people);
   const opens = new RegExp(`^\\s*(?:(?:the|a|an)\\s+)?(${spellings(people)})\\s+${LOOK_VERB}`, "iu");
   let changed = false;

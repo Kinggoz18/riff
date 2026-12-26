@@ -25,6 +25,9 @@ import {
   fitDurationToModel,
   withinHd,
   lintCuts,
+  restedCuts,
+  carriesOver,
+  carriedLooks,
   fitPromptLength,
   planFieldRoom,
   scriptFieldRoom,
@@ -970,22 +973,23 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     if ("error" in reply && !scenes && !blocks) {
       throw new RiffError("provider_rejected", "The plan could not be read.", "Plan again.");
     }
-    const lineTiming = { pace, beatSec, held: untimedScript, angles: inAngles };
+    const carry = craft !== null && carriesOver(craft);
+    const lineTiming = { pace, beatSec, held: untimedScript, angles: inAngles, carry };
     const fromScript = scenes ? mergeScriptPlan(scenes, "error" in reply ? [] : reply.shots, limits, lineTiming) : null;
     const fromText = blocks ? mergeTextPlan(blocks, "error" in reply ? [] : reply.shots) : null;
     // A script or long text keeps its words, but like an idea a continue join the camera cannot carry is made a hard cut,
     // and long text is made at lengths the video model takes (a script's written lengths are fitted with a note).
     let parsed = fromScript
-      ? { shots: lintCuts(fromScript.shots), story: "" }
+      ? { shots: lintCuts(fromScript.shots, carry), story: "" }
       : fromText
-      ? { shots: lintCuts(limits ? fromText.shots.map((shot) => ({ ...shot, durationSec: fitDurationToModel(shot.durationSec, limits) })) : fromText.shots), story: "" }
+      ? { shots: lintCuts(limits ? fromText.shots.map((shot) => ({ ...shot, durationSec: fitDurationToModel(shot.durationSec, limits) })) : fromText.shots, carry), story: "" }
       : (() => {
           const idea = reply as Exclude<typeof reply, { error: "unreadable" }>;
           // A shot is planned at a length the model can make, so the list shows what will be rendered and nothing needs trimming.
           const room = planFieldRoom(shotRoom).words ?? Number.MAX_SAFE_INTEGER;
           const fitted = (limits ? idea.shots.map((shot) => ({ ...shot, durationSec: fitDurationToModel(shot.durationSec, limits) })) : idea.shots).map((shot) => ({ ...shot, prompt: fitPromptLength(shot.prompt, room) }));
           // A continue join the camera cannot carry is made a hard cut here, so no shot starts from a frame it does not match.
-          return { ...idea, shots: lintCuts(fitted.map((shot) => runTimed(shot, inAngles))) };
+          return { ...idea, shots: lintCuts(fitted.map((shot) => runTimed(shot, inAngles)), carry) };
         })();
     // A kind that is one view to a clip stays one, however many the planner wrote for it.
     if (craft?.oneView) parsed = { ...parsed, shots: parsed.shots.map(inOneView) };
@@ -1001,7 +1005,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const fitted = fitToLength(parsed.shots, held, { shortest, toTime });
       if (!fitted.cut) return;
       deps.log.append({ jobId: job.id, projectId: payload.projectId, actor: "planner", action: "length_cut", detail: { planned: parsed.shots.length, kept: fitted.shots.length, held } });
-      parsed = { ...parsed, shots: lintCuts(fitted.shots) };
+      parsed = { ...parsed, shots: lintCuts(fitted.shots, carry) };
     };
     cutTo(false);
     // A plan is held to the rules of what it came back as. One made of single views, whatever it was asked for, is checked, read
@@ -1060,7 +1064,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const named = fixed.shots.map((shot) => (shot.location ?? shot.place ?? "").trim().toLowerCase());
       const onePlace = named.every(Boolean) && new Set(named).size === 1;
       const scene = "scene" in parsed && parsed.scene ? parsed.scene : !direction.hasScene && onePlace ? sceneFromShots(fixed.shots) : null;
-      parsed = { ...parsed, ...(scene ? { scene } : {}), shots: lintCuts(fixed.shots) };
+      parsed = { ...parsed, ...(scene ? { scene } : {}), shots: lintCuts(fixed.shots, carry) };
     }
 
     // The film's time holds like its shot count: each shot comes down to what its lines need; a film still over
@@ -1213,6 +1217,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     }
     // The shots each scene planned again has, which its new ones take the place of in order.
     const standing = new Map([...(again ?? [])].map((scene) => [scene, existing.filter((shot) => sceneAt.get(shot.id) === scene)]));
+    // Where a kind may carry on from shot to shot, only so many in a row do. An alternative keeps its plan's joins.
+    const rested = craft && carriesOver(craft) && !payload.baseShots?.length ? restedCuts(plannedShots) : plannedShots;
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
       // Each shot is set in one scene picture, or none, and may show a place in it or leave the landmark out.
@@ -1222,10 +1228,12 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const castUses = payload.baseShots?.length ? (own.length ? own : keepValidLinks(payload.references, valid)) : inFrameUses(planned, castForShot(planned.prompt, planned, cast), cast);
       const uses = at.index === null ? castUses : mergeReferences(castUses, [sceneSet[at.index]!.use]);
       // A shot trimmed to a beat ends earlier than its last frame, so a continue from it would start from a frame the cut never shows.
-      const cut = (i === 0 && planned.cut !== "hard") || (planned.cut === "continue" && typeof cuts?.[i - 1]?.trimOutMs === "number") ? "hard" : planned.cut;
       const from = shared[i];
-      const source = written && from ? written.sceneOf[from.at] : undefined;
+      const sourceOf = (row: (typeof shared)[number] | undefined) => (written && row ? written.sceneOf[row.at] : undefined), source = sourceOf(from);
       const scene = byScene ? source : i;
+      // Where only some scenes are planned again, the shot before one of theirs may be an older one, which ends some other way.
+      const afterOlder = Boolean(again && i > 0 && !again.has((byScene ? sourceOf(shared[i - 1]) : i - 1)!));
+      const cut = (i === 0 && planned.cut !== "hard") || afterOlder || (planned.cut === "continue" && typeof cuts?.[i - 1]?.trimOutMs === "number") ? "hard" : rested[i]!.cut;
       if (again && (scene === undefined || !again.has(scene))) continue;
       const prior = again ? standing.get(scene!)?.shift() : undefined;
       const shotId = prior?.id ?? newId("shot", deps.clock);
@@ -1250,7 +1258,12 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const peopleHere = listedHere.filter((row) => memory.cast.find((item) => item.id === row.castId)?.kind !== "product");
       // A run's first frame is where the video model learns what everyone looks like, so everyone in the run is in it.
       const inFirstFrame = run ? null : openingCast(planned, peopleHere.map((row) => row.label));
-      const subjects = inFirstFrame === null ? listedHere : listedHere.map((row) => (peopleHere.includes(row) && !inFirstFrame.includes(row.label) ? { ...row, enters: true } : row));
+      // Who looks different here than in their own picture, and whose looks change while it runs, as the plan names them.
+      const named = (name: string) => (row: { label: string }) => samePerson(name, row.label) || known.resolve(name) === row.label;
+      const lookingOther = peopleHere.length ? listedHere.map((row) => { const look = planned.changed?.find((one) => named(one.name)(row))?.look, turn = planned.turns?.find((one) => named(one.name)(row)); return peopleHere.includes(row) && (look || turn) ? { ...row, ...(look ? { changed: look } : {}), ...(turn ? { turns: turn.look || true } : {}) } : row; }) : listedHere;
+      // One that carries on opens on them as the shot before left them, said here or not.
+      const lookingNow = cut === "continue" ? carriedLooks(lookingOther, ready.at(-1)?.spec?.subjects) : lookingOther;
+      const subjects = inFirstFrame === null ? lookingNow : lookingNow.map((row, k) => (peopleHere.includes(listedHere[k]!) && !inFirstFrame.includes(row.label) ? { ...row, enters: true } : row));
       if (planned.openState) planned.openState = withSpotsApart(planned.openState, inFirstFrame ?? peopleHere.map((row) => row.label));
       // A first frame the plan lists nobody for shows nobody: any clause of the opening that still puts figures in it goes.
       if (planned.openState && inFirstFrame !== null && !inFirstFrame.length && peopleHere.length) planned.openState = withoutFigures(planned.openState);

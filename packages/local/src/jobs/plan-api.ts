@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { type ShotPatch, SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, withEmptyOpening,
+import { carriedLooks, looksAfterWords, type ShotPatch, SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, turnsIn, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -490,7 +490,7 @@ async function enqueueShotAt(opts: ShotRunOpts, index: number, inherited?: impor
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir, log: opts.log, ...(opts.ledger ? { ledger: opts.ledger } : {}),
     ownerId: opts.ownerId,
     body: {
-      prompt: [words, ...(await framedLines(opts.repository, uses, start, sequence.stylePresetId, group ? null : shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" "),
+      prompt: [words, ...(await framedLines(opts.repository, uses, start, sequence.stylePresetId, group ? null : shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects), turnsIn(shot.spec)))].join(" "),
       shotCut: shot.cut,
       // The model the person chose for this shot, when they chose one: it stands, and nothing is routed in its place.
       ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
@@ -940,12 +940,12 @@ export async function enqueueReshootShot(opts: {
   let startImageAssetId = opts.startImageAssetId ?? previousStart;
   // A shot that continues picks up from the last frame of the shot before it, also when it is made again. Without this a reshoot of a
   // failed continue shot started from text alone and did not continue at all.
-  let continuity = "";
+  let continuity = "", carriedFrom: Shot | undefined;
   if (!startImageAssetId && shot.index > 0 && previousCut !== "hard" && shot.cut !== "hard") {
     const prev = (await allShots(opts.repository, project.id)).find((row) => row.index === shot.index - 1);
     const gen = prev?.latestGenerationId ? await opts.repository.getGeneration(prev.latestGenerationId) : null;
     const last = (gen?.params as { lastAssetId?: unknown } | undefined)?.lastAssetId;
-    if (prev && typeof last === "string") { startImageAssetId = last; continuity = `${continuityLine(prev, CAMERA_PRESETS)} `; }
+    if (prev && typeof last === "string") { startImageAssetId = last; continuity = `${continuityLine(prev, CAMERA_PRESETS)} `; carriedFrom = prev; }
   }
   // A blocked shot sends only its set picture, on a reshoot too.
   if (isBlockedShot(shot) && startImageAssetId && startImageAssetId !== sentStartPicture(shot)) startImageAssetId = null;
@@ -953,14 +953,14 @@ export async function enqueueReshootShot(opts: {
   const rejectedFaceModels = leftOutFor(await shotRefusals(opts.queue, opts.ownerId), shot, project.world);
   const note = typeof opts.note === "string" ? opts.note.trim() : "";
   const base = shotWithContext(arrivingOf(shot.spec?.subjects) === "all" ? { ...shot, prompt: withEmptyOpening(shot.prompt) } : shot, sequence, project.world.format);
-  const prompt = [`${continuity}${note ? `${base}. ${note}` : base}`, ...(await framedLines(opts.repository, references, startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects)))].join(" ");
+  const prompt = [`${continuity}${note ? `${base}. ${note}` : base}`, ...(await framedLines(opts.repository, references, startImageAssetId, shot.stylePresetId ?? sequence.stylePresetId, shot.spec?.angles?.length ? "in-angles" : arrivingOf(shot.spec?.subjects), turnsIn(shot.spec)))].join(" ");
   return enqueueVideoJob({ storage: opts.storage, dataDir: opts.dataDir, log: opts.log, ...(opts.ledger ? { ledger: opts.ledger } : {}),
     ownerId: opts.ownerId,
     body: {
       prompt,
       shotCut: previousCut,
       ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
-      spec: sentSpec(shot, project.aspectRatio),
+      spec: { ...sentSpec(shot, project.aspectRatio), ...(carriedFrom && shot.spec?.subjects ? { subjects: carriedLooks(shot.spec.subjects, carriedFrom.spec?.subjects) } : {}) },
       // A blocked shot sends its saved scene as the layout; the scene sets length, shape and camera.
       ...(shot.spec?.blocking ? { layout: { presetId: shot.cameraPresetId } } : {}),
       durationSec: shot.durationSec,
@@ -1020,6 +1020,11 @@ export async function patchPlannerShot(opts: {
   if (said.length && patch.prompt !== undefined && patch.prompt !== shot.prompt && patch.spec === undefined) {
     const lines = linesAfterWords({ before: shot.prompt, after: patch.prompt }, said, ["Narrator", ...(project.world.memory?.cast ?? []).map((item) => item.name)]);
     if (JSON.stringify(lines) !== JSON.stringify(said)) patch.spec = specWithLines(shot.spec, said, lines);
+  }
+  // So does how somebody looks who has changed: words that no longer say it are not drawn against.
+  if (patch.prompt !== undefined && patch.prompt !== shot.prompt && opts.patch.spec === undefined) {
+    const cast = project.world.memory?.cast ?? [], subjects = looksAfterWords(shot.spec?.subjects ?? [], { before: shot.prompt, after: patch.prompt }, (row) => { const item = cast.find((one) => one.id === row.castId); return [item?.description, item?.wardrobe, item?.seen?.look].filter(Boolean).join(" "); });
+    if (subjects) { if (patch.spec) patch.spec = { ...patch.spec, subjects }; else patch.specPart = { ...patch.specPart, subjects }; }
   }
   return opts.repository.updateShot(shot.id, { ...patch, updatedAt: iso(clock.now()) });
 }

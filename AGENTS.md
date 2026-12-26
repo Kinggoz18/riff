@@ -50,6 +50,8 @@ The same code also runs Riff's paid online service. The free app and the online 
 | How a style shows a kind of film cut inside its clips | `packages/core/src/styles/profile.ts`: `inAngles` for any scene, `inAction` for a fight, a chase and sport; told by `craftInStyle` in `packages/core/src/planner/craft.ts` |
 | How a kind of film is shot, cut, spoken and checked | `packages/core/src/planner/genres.ts` (`GenreCraft`): a scene of any story, and of each genre of story, in `story-crafts.ts`; a fight, a chase and sport in `moving-crafts.ts`; a creator's ad, a vlog, a product ad and a demo in `selling-crafts.ts`; an explainer, a music video and films from photos in `format-crafts.ts` |
 | What kind of film a brief or a script is, where nobody chose | `packages/core/src/planner/kind.ts` (`filmKind`) |
+| Somebody who does not look as their own picture has them in a shot, and what they turn into while it runs | `packages/core/src/planner/changed.ts` (`Changed`) |
+| Whether a shot may start on the last frame of the one before, and how many in a row do | `carriesOn` in the genre record (`packages/core/src/planner/genres.ts`), `restedCuts` in `packages/core/src/planner/lint.ts` |
 | What one clip of each video model holds, and how it is told its shots | `packages/core/src/harness/profiles/index.ts` (`ModelPlaybook`), written out in `packages/core/src/harness/shot-list.ts` and `packages/core/src/jobs/clip-shots.ts` |
 | Free app and online service settings | `packages/core/src/deployment.ts` (`LOCAL`, `ONLINE`, chosen by `RIFF_DEPLOYMENT`) |
 | Paid-call wrapper | `packages/core/src/paid/run.ts` (`runPaid`) |

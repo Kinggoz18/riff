@@ -187,6 +187,9 @@ export function arrivingOf(subjects: ReadonlyArray<{ enters?: boolean }> | undef
   return !late ? null : late === (subjects ?? []).length ? "all" : "some";
 }
 
+/** Said in place of any of them where somebody's looks change while the clip runs: held to the first frame, nobody could turn into anything. */
+export const HOLD_FACE = "Everyone keeps the same face from start to end, and looks as in the first frame until the words say how they change.";
+
 /** The wording earlier takes used, still found in saved shots. */
 export const HOLD_LOOK_BEFORE = "Keep every person exactly as in the first frame: same outfit, hair and colours; add no cloak, mask or new clothing.";
 /** What holding the look keeps out, for a model with a negative field. */
@@ -196,8 +199,9 @@ export const HOLD_AVOID = ["costume change", "new clothing", "added accessories"
  * Prompt lines for what `framedInputs` leaves out. A clip that starts from a frame loses its avatars, so it is told to hold the look;
  * a shot that sends avatars alone loses its style preset, so the style's own phrase goes in the prompt instead.
  */
-export function framedNotes(uses: readonly ReferenceUse[], start: string | null | undefined, style: string | null, arriving: "all" | "some" | "in-angles" | null = null): string[] {
+export function framedNotes(uses: readonly ReferenceUse[], start: string | null | undefined, style: string | null, arriving: "all" | "some" | "in-angles" | null = null, turns = false): string[] {
   if (!usesAvatar(uses)) return [];
+  if (start && turns) return arriving === "all" || arriving === "some" ? [HOLD_FACE, LATER_LOOK] : [HOLD_FACE];
   if (start && arriving === "in-angles") return [HOLD_LOOK_IN_ANGLES];
   // People who come into frame during the shot are not in its first frame, so "as in the first frame" says nothing of them.
   if (start) return arriving === "all" ? [ARRIVE_LOOK] : arriving === "some" ? [HOLD_LOOK, LATER_LOOK] : [HOLD_LOOK];

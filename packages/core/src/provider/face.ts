@@ -525,11 +525,13 @@ export function imageReferenceLabel(schema: OpenApiSchema | null | undefined, n:
  * drawn twice.
  */
 export const STILL_IDENTITY_USE = (who: string) => `only who ${who} is: the face, hair, skin tone, build and clothes. Draw them once, in this shot's own pose and place`;
+/** The same where they do not look as in it here (`Changed`): the picture gives the face alone, or it wins over the words. */
+export const STILL_CHANGED_USE = (who: string) => `only whose face ${who} has: take the face from it and nothing else. The body, size, colours, hair and clothes here are as the words say. Draw them once, in this shot's own pose and place`;
 export const STILL_OBJECT_USE = "only this object: copy its shape, colour, material and parts as they are, and draw it once, as a separate object; never merge it with another object";
 
 /** `before`: pictures this request sends that the model counts ahead of these (`picturesBeforeReferences`), such as a start frame. */
-export function referenceLegend(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, hideNames = false, strict = false, before = 0): string {
-  return legendParts(schema, slots, description, splitStyle, modelId, hideNames, strict, before).legend;
+export function referenceLegend(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description = "", splitStyle?: boolean, modelId?: string, hideNames = false, strict = false, before = 0, /** Names of those who look different here. */ changed: readonly string[] = []): string {
+  return legendParts(schema, slots, description, splitStyle, modelId, hideNames, strict, before, changed).legend;
 }
 
 /**
@@ -540,13 +542,14 @@ export function referenceHandles(schema: OpenApiSchema | null | undefined, slots
   return legendParts(schema, slots, description, splitStyle, modelId, true, false, before).named;
 }
 
-function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description: string, splitStyle: boolean | undefined, modelId: string | undefined, hideNames: boolean, strict = false, before = 0): { legend: string; named: Map<string, string> } {
+function legendParts(schema: OpenApiSchema | null | undefined, slots: ImageSlot[], description: string, splitStyle: boolean | undefined, modelId: string | undefined, hideNames: boolean, strict = false, before = 0, changed: readonly string[] = []): { legend: string; named: Map<string, string> } {
   slots = orderReferenceSlots(slots);
   const handles = new Map<string, string>();
   const things = new Map<string, string>();
   const thing = (slot: ImageSlot, label: string) => { const name = slot.role === "object" ? slot.character?.trim().toLowerCase() : ""; if (name && !things.has(name)) things.set(name, label); };
   const who = (key: string) => hideNames ? "this character" : characters.get(key);
-  const identityUse = (key: string) => strict ? STILL_IDENTITY_USE(who(key) ?? "this character") : `identity of ${who(key)}, keep face and features`;
+  const looksOther = (key: string) => { const name = slots.find((slot) => slot.role === "identity" && (slot.characterSource ?? slot.url) === key)?.character?.trim().toLowerCase(); return Boolean(name) && changed.some((row) => row.trim().toLowerCase() === name); };
+  const identityUse = (key: string) => strict ? (looksOther(key) ? STILL_CHANGED_USE : STILL_IDENTITY_USE)(who(key) ?? "this character") : `identity of ${who(key)}, keep face and features`;
   const otherUse = (role: string) => strict && role === "object" ? STILL_OBJECT_USE : `${role} only`;
   const finish = (legend: string) => {
     const named = new Map<string, string>();

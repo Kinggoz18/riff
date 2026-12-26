@@ -19,7 +19,8 @@ export type ShotAngle = { sec: number; size?: ShotType; camera?: string; action:
 /** One schema for Create (one shot) and Planner (many). `userText` is the words as written and is never altered. */
 export interface ShotSpec {
   /** `enters`: in the shot but not in its first frame, so not in the picture the clip starts from. */
-  subjects: Array<{ castId?: string; label: string; action: string; enters?: boolean }>;
+  /** `changed`: how they look in its first frame, where that is not as in their own picture. `turns`: their looks change while it runs, and how they look by its last frame where the plan says. */
+  subjects: Array<{ castId?: string; label: string; action: string; enters?: boolean; changed?: string; turns?: boolean | string }>;
   beats: string[];
   /** The angles its clip cuts between, in order. Only a kind of film that is shot this way has them (`GenreCraft`); absent, the shot is one view. */
   angles?: ShotAngle[];
@@ -120,7 +121,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
       ? (rec.subjects as unknown[]).flatMap((s) => {
           const row = s as Record<string, unknown> | null;
           if (!row || typeof row.label !== "string" || !row.label.trim()) return [];
-          return [{ ...(typeof row.castId === "string" ? { castId: row.castId } : {}), label: row.label, action: typeof row.action === "string" ? row.action : "", ...(row.enters === true ? { enters: true } : {}) }];
+          return [{ ...(typeof row.castId === "string" ? { castId: row.castId } : {}), label: row.label, action: typeof row.action === "string" ? row.action : "", ...(row.enters === true ? { enters: true } : {}), ...(typeof row.changed === "string" && row.changed.trim() ? { changed: row.changed.trim().slice(0, 600) } : {}), ...(row.turns === true ? { turns: true } : typeof row.turns === "string" && row.turns.trim() ? { turns: row.turns.trim().slice(0, 600) } : {}) }];
         })
       : [],
     beats: strList(rec.beats),

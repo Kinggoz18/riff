@@ -25,6 +25,8 @@ export type LineTiming = {
   beatSec?: number;
   /** The writer gave the whole film a length: a line then waits for one action, and the others play under it. */
   held?: boolean;
+  /** Shots of this film may start on the last frame of the one before (`GenreCraft.carriesOn`), so a scene that runs straight on is no cut. */
+  carry?: boolean;
 };
 
 /** Whether a line is said by someone the shot shows. A narrator, a `(V.O.)` and a person the shot does not list are only heard. */

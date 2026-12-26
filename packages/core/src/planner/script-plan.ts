@@ -1,5 +1,6 @@
+import { samePerson } from "./people.js";
 import { fewerAngles, anglesNeed, saySeconds, timedAngles, withLinesPlaced, type AngleTiming } from "./angles.js";
-import { angleTiming, craftOfPlan, inViews } from "./craft.js";
+import { carriesOver, angleTiming, craftOfPlan, inViews } from "./craft.js";
 import { plannerCameraIds, type PlanLimits, type PlannedShot, type PlanStyle } from "./parse.js";
 import { planFieldRoom, type PlanFieldRoom } from "./room.js";
 import { fitDurationToModel } from "./fit.js";
@@ -60,13 +61,13 @@ const numbered = (parts: readonly ScriptPart[], from = 0, timing: AngleTiming | 
   return `  [${from + i + 1}] ${say ? `(${say.toFixed(1)} s to say${over ? `: starts in one angle and runs on over the next ${over > 1 ? over : "one"}` : ""}) ` : ""}${part.text}`;
 }).join("\n");
 
-function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null, timing: AngleTiming | null, /** About how long an angle is, where a scene is one run of them. */ angleSec: number | null = null): string {
+function sceneBlock(scene: ScriptScene, i: number, limits: DurationLimits | null, timing: AngleTiming | null, /** About how long an angle is, where a scene is one run of them. */ angleSec: number | null = null, /** Its film's shots may carry on from one another. */ carry = false): string {
   const most = mostShots(scene, limits);
   const rules = [
     angleSec ? "" : most === 1 ? "one shot, as the writer made it: one view that holds all of it, as close as that allows" : Number.isFinite(most) ? `at most ${most} shots` : "",
     angleSec && scene.view && !timing?.fast ? "one angle for all of it, as its writer made it one shot" : "",
     scene.durationSec !== null ? `${scene.durationSec} seconds in all${angleSec ? (scene.view && !timing?.fast ? "" : `, room for ${roomFor(Math.round(scene.durationSec / angleSec), timing?.fast === true)}`) : most === 1 ? "" : ", which its shots add up to"}` : "",
-    scene.cut ? "starts on a hard cut" : "",
+    carry && scene.goesOn ? "runs straight on from the scene before, with no time between" : scene.cut ? "starts on a hard cut" : "",
   ].filter(Boolean);
   return [`Scene ${i + 1}${scene.part ? `, the ${scene.part}` : ""}${rules.length ? ` (${rules.join("; ")})` : ""}`, numbered(scriptParts(scene.text), 0, timing, angleSec), scene.endState ? `  Its last shot ends with: ${scene.endState}` : ""].filter(Boolean).join("\n");
 }
@@ -101,7 +102,7 @@ export function scriptPlanPrompt(scenes: readonly ScriptScene[], extras: readonl
         : "Shoot the scenes in order. A scene with one moment is one shot. A scene where several things happen, several people act or two people talk is several shots, each with its own part of it. Show every part in at least one shot. Keep any time, cut and ending a scene gives.",
       ...(scenes.some((scene) => namesNobody(scene.text)) ? [WHO_SAYS] : []),
       ...(ask.limits?.film || scenes.some((scene) => scene.durationSec !== null) ? [] : [usualLengthLine(ask.format)].filter(Boolean)),
-      ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), craft && craft.angles > 1 ? craft.angleSec : null)),
+      ...scenes.map((scene, i) => sceneBlock(scene, i, limits, craft && angleTiming(craft, ask.pace), craft && craft.angles > 1 ? craft.angleSec : null, craft !== null && carriesOver(craft))),
     ].join("\n"),
   ].join("\n\n");
 }
@@ -120,9 +121,13 @@ const onlySpoken = (part: ScriptPart | undefined): boolean => {
 /** Two rows the planner wrote as one shot: it opens as the first does, ends as the last does, and everything between happens. */
 function folded(first: Row, second: Row): Row {
   const a = first.model, b = second.model;
+  // Whoever turns in either, or is already another way where the second would have opened, turns while the one shot runs, into
+  // what the later of the two leaves them as.
+  const opened = (b?.changed ?? []).filter((row) => a?.changed?.find((was) => samePerson(was.name, row.name))?.look !== row.look);
+  const turns = [...(a?.turns ?? []), ...opened, ...(b?.turns ?? [])].filter((row, i, all) => !all.slice(i + 1).some((later) => samePerson(later.name, row.name)));
   const model = a && b ? {
     ...a, durationSec: a.durationSec + b.durationSec, beats: [...(a.beats ?? []), ...(b.beats ?? [])], ...(a.angles || b.angles ? { angles: [...(a.angles ?? []), ...(b.angles ?? [])] } : {}), cast: [...new Set([...(a.cast ?? []), ...(b.cast ?? [])])],
-    ...(b.endState ? { endState: b.endState } : {}), ...(a.dialogue || b.dialogue ? { dialogue: [...(a.dialogue ?? []), ...(b.dialogue ?? [])] } : {}),
+    ...(b.endState ? { endState: b.endState } : {}), ...(a.dialogue || b.dialogue ? { dialogue: [...(a.dialogue ?? []), ...(b.dialogue ?? [])] } : {}), ...(turns.length ? { turns } : {}),
   } : a ?? b;
   return { parts: [...new Set([...first.parts, ...second.parts])].sort((x, y) => x - y), ...(model ? { model } : {}) };
 }
@@ -199,7 +204,7 @@ function spokenBy(lines: ReadonlyArray<{ who: string; line: string }>, model: Pl
 /** What the planner fills in beside a shot's words, whichever text the words came from. */
 function filled(model: PlannedShot | undefined): Partial<PlannedShot> {
   if (!model) return {};
-  const { framing, shotType, lens, blocking, motion, openState, openPeople, beats, angles, cast, scene, place, location, cameraMotion, viewpoint, sound, purpose, recipe } = model;
+  const { framing, shotType, lens, blocking, motion, openState, openPeople, beats, angles, cast, scene, place, location, cameraMotion, viewpoint, sound, purpose, recipe, changed, turns } = model;
   return {
     ...(framing ? { framing } : {}), ...(shotType ? { shotType } : {}), ...(lens ? { lens } : {}), ...(blocking ? { blocking } : {}), ...(motion ? { motion } : {}),
     ...(openState ? { openState } : {}), ...(openPeople ? { openPeople } : {}), ...(beats?.length ? { beats } : {}), ...(angles?.length ? { angles } : {}), ...(cast?.length ? { cast } : {}),
@@ -207,6 +212,7 @@ function filled(model: PlannedShot | undefined): Partial<PlannedShot> {
     // Which of the plan's places the scene is set in, so only scenes of one place are pictured as one place.
     ...(location ? { location } : {}),
     ...(cameraMotion ? { cameraMotion } : {}), ...(viewpoint ? { viewpoint } : {}), ...(sound ? { sound } : {}), ...(purpose ? { purpose } : {}), ...(recipe ? { recipe } : {}),
+    ...(changed?.length ? { changed } : {}), ...(turns?.length ? { turns } : {}),
   };
 }
 
@@ -272,7 +278,7 @@ export function mergeScriptPlan(scenes: readonly ScriptScene[], reply: readonly 
         lighting: model?.lighting ?? "",
         // With no answer for a scene the join is a hard cut: a continue starts from the last frame of the scene before, which only
         // works when the camera carries straight on, and nothing says it does.
-        cut: (i === 0 ? scene.cut : null) ?? model?.cut ?? "hard",
+        cut: (i === 0 && !(timing.carry && scene.goesOn) ? scene.cut : null) ?? model?.cut ?? "hard",
         references: model?.references ?? [],
         ...filled(model),
         ...(endState && !model?.angles?.length ? { endState } : {}),

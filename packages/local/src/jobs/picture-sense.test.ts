@@ -13,7 +13,7 @@ import { CHECK_RETRY_WAITS_MS } from "../vision/picture-check.js";
 import { createImageHandler } from "../worker/handlers/image.js";
 import { addPlannerShot } from "./shot-authoring.js";
 import { patchPlannerShot } from "./plan-api.js";
-import { continueAfterPlaceLeads, enqueueEndPicture, enqueueMissingPictures, enqueueShotPicture, enqueueShotPreview, pictureBrief, remakeFaultyPicture, SAME_PEOPLE } from "./shot-pictures.js";
+import { continueAfterPlaceLeads, enqueueEndPicture, enqueueShotAngle, enqueueMissingPictures, enqueueShotPicture, enqueueShotPreview, pictureBrief, remakeFaultyPicture, SAME_PEOPLE } from "./shot-pictures.js";
 import { bindCastSheet, enqueueCastSheets, remakeFaultySheet } from "./cast-sheets.js";
 import { estimateFromQuery } from "../usage/estimate-job.js";
 
@@ -496,6 +496,45 @@ describe("a picture is looked at before it is used", () => {
     expect(text(off)).not.toContain("Checking the pictures");
     t.s.settings.set("qa", { ...t.s.settings.getQa(), pictureCheck: false });
     expect(text(await ask(true))).not.toContain("Checking the pictures");
+    t.s.db.close();
+  }, 30_000);
+});
+
+describe("somebody who does not look as their own picture has them", () => {
+  const WHITE = "chalk white from hair to shoes, steam trailing from the shoulders", GLASS = "all of him clear green glass";
+  const WORDS = "Marcus, chalk white, runs at Diane across the parking lot. Ends with: Marcus and Diane face each other.";
+  async function changed(t: ReturnType<typeof setup>, over: Record<string, unknown> = { changed: WHITE }) {
+    const shot = await foodTruck(t, WORDS, ["cast_marcus", "cast_diane"]), spec = (await t.s.repository.getShot(shot.id))!.spec!;
+    await t.s.repository.updateShot(shot.id, { spec: { ...spec, subjects: spec.subjects!.map((row) => (row.label === "Marcus" ? { ...row, ...over } : row)) } as never });
+    return shot;
+  }
+  it("is drawn, checked and made again as the shot has them, by the face alone", async () => {
+    const t = setup(); const shot = await changed(t); t.script.push("check:identity");
+    const payload = (await enqueueShotPicture({ ...t.opts, shotId: shot.id })).payload as ImagePayload;
+    expect(payload.check?.changed).toEqual([{ label: "Marcus", look: WHITE }]); expect(payload.prompt).toContain(`This is how Marcus looks now: ${WHITE}.`);
+    expect(payload.prompt).not.toContain(MARCUS_LOOK); expect(payload.prompt).toContain(`Diane: ${DIANE_LOOK}`); expect(payload.prompt).not.toContain(LOOK_LOCK_LINE);
+    const first = await t.runImage(), made = t.sent.find((row) => !row.prompt.startsWith(CHECK))!.prompt, asked = t.sent.find((row) => row.prompt.startsWith(CHECK))!.prompt;
+    expect(made).toContain("only whose face this character has"); expect(asked).toContain(`meant to look different here (${WHITE}): compare only the face`);
+    // The one remake is told the same: matched to all of his picture, he was drawn as he no longer is.
+    expect(await remakeFaultyPicture({ ...t.opts, job: first })).toBe(true);
+    const again = ((await t.queued())[0]!.payload as ImagePayload).prompt;
+    expect(again).toContain("take only the face from the attached picture for whoever has changed"); expect(again).not.toContain("match their face, hair and clothes exactly");
+    t.s.db.close();
+  }, 30_000);
+  it("is so from another angle, and by the end of a shot they turn in", async () => {
+    const t = setup(); const before = await addPlannerShot({ ownerId: "local", repository: t.s.repository, prompt: "An empty lot." }); await t.s.repository.updateShot(before.id, { startFrom: "image", startImageAssetId: await t.picture("ast_lot") });
+    const shot = await changed(t, { changed: WHITE, turns: GLASS }); await t.s.repository.updateShot(shot.id, { cut: "hard" });
+    const angle = (await enqueueShotAngle({ ...t.opts, shotId: shot.id, angle: { azimuth: "side-left", elevation: "eye", zoom: "same" } })).payload as ImagePayload;
+    expect(angle.prompt).toContain(`This is how Marcus looks now: ${WHITE}.`); expect(angle.prompt).not.toContain(MARCUS_LOOK);
+    await t.s.repository.updateShot(shot.id, { startFrom: "image", startImageAssetId: await t.picture("ast_start") });
+    const end = (await enqueueEndPicture({ ...t.opts, shotId: shot.id })).payload as ImagePayload;
+    expect(end.prompt).toContain(`Only Marcus has changed by then, all but the face: ${GLASS}.`); expect(end.prompt).not.toContain(MARCUS_LOOK); expect(end.prompt).not.toContain(WHITE);
+    t.s.db.close();
+  }, 30_000);
+  it("goes when the person takes it out of the shot's words, and stays when they rewrite anything else", async () => {
+    const t = setup(); const shot = await changed(t), save = (prompt: string) => patchPlannerShot({ ownerId: "local", shotId: shot.id, patch: { prompt }, repository: t.s.repository }), marcus = async () => (await t.s.repository.getShot(shot.id))!.spec!.subjects!.find((row) => row.label === "Marcus")!;
+    await save(WORDS.replace("runs", "walks")); expect((await marcus()).changed).toBe(WHITE);
+    await save("Marcus walks up to Diane across the parking lot."); expect(await marcus()).toEqual({ castId: "cast_marcus", label: "Marcus", action: "" });
     t.s.db.close();
   }, 30_000);
 });

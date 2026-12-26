@@ -56,7 +56,7 @@ export type ImagePayload = {
   /** A shot picture made again because the one before came back as split panels: it takes that picture's place on the shot. */
   replaces?: string;
   /** Planner stills: look at the finished picture once with the vision model. `people` is how many it should hold, when countable. */
-  check?: { kind: import("../planner/picture-check.js").PictureCheckKind; people: number | null };
+  check?: { kind: import("../planner/picture-check.js").PictureCheckKind; people: number | null; /** Those in it who do not look as their own picture has them. */ changed?: import("../planner/changed.js").Changed[] };
   /** A picture made once more after its check found faults: the faults of the picture it is made after (`replaces`). */
   priorFaults?: import("../planner/picture-check.js").PictureFault[];
   /**
@@ -316,7 +316,8 @@ function asCheck(raw: unknown): ImagePayload["check"] | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   if (rec.kind !== "shot" && rec.kind !== "sheet" && rec.kind !== "set") return null;
-  return { kind: rec.kind, people: typeof rec.people === "number" && Number.isFinite(rec.people) && rec.people >= 0 ? Math.floor(rec.people) : null };
+  const changed = (Array.isArray(rec.changed) ? rec.changed : []).flatMap((row) => { const r = row as { label?: unknown; look?: unknown } | null; return typeof r?.label === "string" && typeof r.look === "string" && r.label.trim() && r.look.trim() ? [{ label: r.label.slice(0, 80), look: r.look.slice(0, 600) }] : []; });
+  return { ...(changed.length ? { changed } : {}), kind: rec.kind, people: typeof rec.people === "number" && Number.isFinite(rec.people) && rec.people >= 0 ? Math.floor(rec.people) : null };
 }
 
 const FAULT_IDS = ["duplicate", "people", "fused", "structure", "text", "display", "identity", "split"] as const;

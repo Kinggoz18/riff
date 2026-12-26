@@ -1,4 +1,5 @@
 import { parseSceneScore, parseScore, scoreObject } from "../qa/parse.js";
+import { changedIn } from "../planner/changed.js";
 import type { ShotSpec } from "./spec.js";
 
 /** Spec fields the critic can check. Each failure maps to one edit of the spec's words. */
@@ -27,19 +28,25 @@ export const NO_PICTURES_LINE = "No character or style images are attached: set 
 /** Added when the whole take is attached as a video instead of frames. */
 export const WHOLE_CLIP_LINE = "The take is attached as a video: judge it across its whole length, including how people and the camera move, not single frames.";
 
+/** Who is meant to look different from the character images, so a form somebody has taken is not scored as a stranger. */
+const looksLines = (spec: Partial<ShotSpec>): string[] => [
+  ...changedIn(spec).map(({ label, look }) => `identity of ${label}: they are meant to look different from the character images here (${look}). Compare only the face, and take what is left as right.`),
+  ...(spec.subjects ?? []).filter((row) => row.turns).map((row) => `identity of ${row.label}: their looks are meant to change during the take, as the actions say${typeof row.turns === "string" ? ` (by its end: ${row.turns})` : ""}. Compare only the face.`),
+];
+
 /** The checklist the model is asked about, as plain lines for the prompt. Only fields the shot actually set. */
 export function criticChecklist(spec: Partial<ShotSpec>, rules: readonly string[] = [], product?: string): string {
   const lines: string[] = [];
   if (product) lines.push(`product: ${product}, exactly as in its picture`);
   // A shot cut between angles has no one size, move or last view: its camera is its cutting, and its actions are what is asked.
   if (spec.angles?.length) {
-    if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`);
+    if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`, ...looksLines(spec));
     lines.push(`camera: ${spec.angles.length > 1 ? `the clip cuts between ${spec.angles.length} angles, in this order` : "one angle"}: ${spec.angles.map((angle, i) => `${i + 1}. ${[angle.size?.replace("-", " "), angle.camera, angle.action].filter(Boolean).join(", ")}`).join(" ")} One left out or in another order is no fault while the action still reads; set false only when most of it is missing`);
     if (rules.length) lines.push(`rules: ${rules.join("; ")}`);
     return `The shot asked for:\n${lines.join("\n")}\nSet shotType and endState to null.`;
   }
   if (spec.shotType) lines.push(`shotType: ${spec.shotType.replace("-", " ")}`);
-  if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`);
+  if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`, ...looksLines(spec));
   if (spec.camera?.motion) lines.push(`camera: ${spec.camera.motion}`);
   const end = spec.beats?.at(-1);
   if (end) lines.push(`endState: ${end}`);
