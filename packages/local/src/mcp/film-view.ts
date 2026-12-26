@@ -122,10 +122,18 @@ export async function stepsOut(deps: McpDeps, film: FilmRead): Promise<Json> {
     let stuck: string | null = null;
     const priced = plan.quotes.length || plan.step === "cut" ? await quoteFilmStep(env, plan).catch((error) => { stuck = said(error); return null; }) : null;
     // Its price is with its checks and without its later steps; the most is what it may come to where part of it is made again.
-    const price = priced && onceThrough(priced.quote), most = priced && mostOf(priced), waits = plan.waits ?? priced?.quote.reviewError ?? stuck;
+    const asked = (row: typeof priced) => {
+      const price = row && onceThrough(row.quote), most = row && mostOf(row);
+      return price === null || most === null ? null : { price: priceOut(deps, price), ...(most > price ? { upTo: priceOut(deps, most) } : {}) };
+    };
+    const price = asked(priced), waits = plan.waits ?? priced?.quote.reviewError ?? stuck;
+    // Clips are priced from their pictures, as the film is made in order. One with no picture yet can go to another model when it is
+    // made now, from its words and cast, so what that comes to is said beside it: it is what make_film would ask.
+    const bare = plan.step === "clips" && price && !waits && plan.shots.some(needsShotPicture) ? await quoteFilmStep(env, plan, true).then((row) => asked(row) ?? { price: "No listed price." }, () => null) : null;
+    const withoutPictures = bare && JSON.stringify(bare) !== JSON.stringify(price) ? bare : null;
     return {
-      step: plan.step, shots: plan.shots.length && plan.step !== "cut" ? plan.shots.map((shot) => shot.index + 1) : undefined, ready: !waits, waitsFor: waits ?? undefined, note: plan.note ?? undefined,
-      ...(plan.step === "cut" ? { price: "free" } : priced && price !== null && most !== null ? { price: priceOut(deps, price), ...(most > price ? { upTo: priceOut(deps, most) } : {}), ...notCounted(priced.quote) } : waits ? {} : { price: "No listed price." }),
+      step: plan.step, shots: plan.shots.length && plan.step !== "cut" ? plan.shots.map((shot) => shot.index + 1) : undefined, ready: !waits, waitsFor: waits ?? undefined, note: withoutPictures ? `${plan.note} The price is for clips made from their pictures; made now they cost withoutPictures.` : plan.note ?? undefined,
+      ...(plan.step === "cut" ? { price: "free" } : priced && price ? { ...price, ...(withoutPictures ? { withoutPictures } : {}), ...notCounted(priced.quote) } : waits ? {} : { price: "No listed price." }),
     };
   })));
 }

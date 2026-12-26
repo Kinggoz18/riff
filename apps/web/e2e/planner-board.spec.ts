@@ -133,6 +133,19 @@ test("a shot that carries on from the one before can have an end picture, and th
   await patch(0, { cameraPresetId: "push-in" }); await patch(1, { endImageAssetId: null }); extras = await open(1);
   await expect(make()).toBeDisabled(); await expect(line()).toHaveText("Make shot 1's clip first. This shot carries on from it."); await line().scrollIntoViewIfNeeded(); await snap(page, dir, info, "end-picture-waits");
 });
+test("clips made before their pictures are priced as they are made now, and the film's own total from its pictures", async ({ page }) => {
+  await seedPlannerPictures(page, "bare"); const { shots } = await plannerState(page) as { shots: Array<{ id: string; startImageAssetId: string }> };
+  const cast = { source: { type: "asset", id: shots[0]!.startImageAssetId }, role: "identity", strength: 1, character: "The musician" }, bare = shots[1]!.id;
+  const got = await page.request.post("/api/planner", { data: { action: "patch-shot", shotId: bare, patch: { cut: "hard", startFrom: "blank", startImageAssetId: null, references: [cast] } } }); expect(got.ok()).toBe(true);
+  const asked: URLSearchParams[] = []; page.on("request", request => { const at = new URL(request.url()); if (at.pathname === "/api/usage/estimate" && at.searchParams.get("kind") === "video" && at.searchParams.get("shotIds")?.includes(bare)) asked.push(at.searchParams); });
+  await page.goto("/planner?view=board"); await closeInspector(page); await expect.poll(() => asked.length).toBeGreaterThan(0);
+  expect(asked.some(query => query.has("asItIs"))).toBe(false);
+  await page.locator(".plan-dock-primary").click(); const confirm = page.getByRole("dialog", { name: "Confirm generation" });
+  await pickSelectValue(page, /^What to make$/, "clips");
+  await expect(confirm.getByText(/no pictures? yet\. (?:Its clip starts|Their clips start) from/)).toBeVisible();
+  await expect.poll(() => asked.at(-1)?.get("asItIs")).toBe("1"); await expect(confirm.locator("[data-price-line]").first()).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+});
 test("with Approve the film on, Watch plays the short free and nothing is made until it is approved", async ({ page }, info) => {
   await plannerSetup(page); await page.goto("/planner?view=board"); await addShots(page, 2); await closeInspector(page);
   const { project, shots } = await plannerState(page);

@@ -61,6 +61,7 @@ async function estimate(searchParams: URLSearchParams) {
         op: searchParams.get("op") ?? undefined,
         remake: (["inside", "to-end"] as const).find((value) => value === searchParams.get("remake")),
         takeShotsSec: (searchParams.get("takeShotsSec") ?? "").split(",").filter(Boolean).map(Number).filter(value => Number.isFinite(value) && value > 0).slice(0, LISTED_MAX),
+        asItIs: searchParams.get("asItIs") === "1",
         layout: (() => { try { const v = JSON.parse(searchParams.get("layout") ?? "null"); return v && typeof v.durationSec === "number" && Array.isArray(v.cuts) ? { durationSec: v.durationSec, cuts: v.cuts.filter((c: unknown) => typeof c === "number").slice(0, 31) } : undefined; } catch { return undefined; } })(),
       }),
     );

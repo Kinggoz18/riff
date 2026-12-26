@@ -23,3 +23,8 @@ it("prices every shot of a long film, and not its first fifty", async () => {
   const ask = mocks.read.mock.calls.at(-1)![0] as { shotIds: string[]; durationsSec: number[]; takeShotsSec: number[] };
   expect([ask.shotIds.length, ask.durationsSec.length, ask.takeShotsSec.length]).toEqual([120, 120, 120]);
 });
+
+it("prices clips from their pictures, or as they would be made now where that is asked", async () => {
+  const asked = async (query: string) => { await GET(new Request(`http://localhost/api/usage/estimate?kind=video&shotIds=a${query}`)); return (mocks.read.mock.calls.at(-1)![0] as { asItIs?: boolean }).asItIs; };
+  expect(await asked("")).toBe(false); expect(await asked("&asItIs=1")).toBe(true);
+});

@@ -1,7 +1,7 @@
 import { createElement, StrictMode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ASK_AGAIN_MS, reviewEstimateNow, sameQuote, useEstimate, type EstimateQuery } from "./use-estimate";
+import { ASK_AGAIN_MS, estimateParams, reviewEstimateNow, sameQuote, useEstimate, type EstimateQuery } from "./use-estimate";
 import type { Estimate } from "@riff/core";
 let latest: Estimate | null = null;
 let view: ReactTestRenderer | undefined;
@@ -118,6 +118,7 @@ it("sends every field it is given: a voice's characters and a Planner draft's ex
   expect(new URL(fetcher.mock.calls[0]![0], "http://localhost").searchParams.get("characters")).toBe("340");
   await act(async () => { view!.update(createElement(Probe, { query: { kind: "video", shotIds: ["a", "b"], takeShotsSec: [4, 6] } })); });
   expect(new URL(fetcher.mock.calls[1]![0], "http://localhost").searchParams.get("takeShotsSec")).toBe("4,6");
+  expect(new URLSearchParams(estimateParams({ kind: "video", shotIds: ["a"] })).has("asItIs")).toBe(false); expect(new URLSearchParams(estimateParams({ kind: "video", shotIds: ["a"], asItIs: true })).get("asItIs")).toBe("1");
 });
 
 it("the review at Let it rip sends the words in the body, however long; a different model or price is not the same quote", async () => {

@@ -905,6 +905,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   }
   // The shots this run would make clips for with no picture to start from.
   const unpictured = generation?.body.action === "render" ? allMissingPictures.filter(shot => generation!.estimate.shotIds?.includes(shot.id)) : [];
+  // Pressed now, a shot with no picture is made from its words and cast, which can be on another model: the price asked for is that one.
+  if (generation && ["render", "resume"].includes(String(generation.body.action)) && generation.estimate.kind === "video" && allMissingPictures.some(shot => generation!.estimate.shotIds?.includes(shot.id))) generation = { ...generation, estimate: { ...generation.estimate, asItIs: true } };
   // Another run of a finished film is a choice made in Plan options, never the next thing offered.
   const handOver = Boolean(filmAsset) && renderOutput === "draft" && !skipPictures && !again && !isPlanning && !shouldPicture;
   // Why the button waits, said beside it: a tooltip alone never reaches a phone. It stays while a change is being saved, so the

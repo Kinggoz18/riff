@@ -66,6 +66,8 @@ export type EstimateQuery = {
   layout?: { durationSec: number; cuts: number[] };
   /** Planner drafts: the lengths of the shots that get extra takes when Settings asks for more than one. */
   takeShotsSec?: number[];
+  /** Planner drafts: priced as they would be sent now. A shot with no picture yet is made from its words, not from one to come. */
+  asItIs?: boolean;
 };
 
 export const ESTIMATE_TIMEOUT_MS = 15_000;
@@ -120,6 +122,7 @@ export function estimateParams(query: EstimateQuery): string {
   if (query.remake) params.set("remake", query.remake);
   if (query.layout) params.set("layout", JSON.stringify(query.layout));
   if (query.takeShotsSec?.length) params.set("takeShotsSec", query.takeShotsSec.join(","));
+  if (query.asItIs) params.set("asItIs", "1");
   return params.toString();
 }
 

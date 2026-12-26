@@ -789,6 +789,27 @@ describe("films from another app, in the online service", () => {
     expect(shotsOf(await ask("get_film", { filmId })).map((shot: any) => shot.clip.state)).toEqual(["ready", "ready", "ready"]);
   }, 90_000);
 
+  it("says what clips cost from their pictures and, where one has none yet, what they cost made now, and takes that", async () => {
+    // This model takes a start picture or pictures of people, never both: with no picture to start from, a shot with people goes to another.
+    const at = studio({ start: true, deployment: ONLINE, deps: { canSpend: () => true } }), { s, ask, settled, shots, screenPrice } = at;
+    s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v4.5-preview" });
+    const { filmId, ids } = await planned(at, [{ prompt: "Mara stops in the doorway." }, { prompt: "Mara turns round." }]);
+    await ask("make_film", { filmId, step: "pictures", shots: [1], maxCredits: 99, idempotencyKey: "one" }); await settled(filmId);
+    const mara = (await shots(filmId))[0]!.startImageAssetId!; expect(mara).toBeTruthy();
+    for (const id of ids) await s.repository.updateShot(id, { references: [{ source: { type: "asset", id: mara }, role: "identity", strength: 1 }] });
+    const rows = await shots(filmId), clips = clipsQuote(rows, rows, { hasAudio: true }), ahead = credits(await screenPrice(clips)), now = credits(await screenPrice({ ...clips, asItIs: true }));
+    const step = stepOf(await ask("get_film", { filmId }), "clips");
+    expect(now).toBeGreaterThan(ahead); expect(step.price.credits).toBeCloseTo(ahead, 1); expect(step.withoutPictures.price.credits).toBeCloseTo(now, 1);
+    expect(step.note).toMatch(/^Shot 2 has no picture to start from.*made now they cost withoutPictures\.$/);
+    const spent = async () => (await s.usage.total("local", {})) / MICRO_USD_PER_CREDIT, before = await spent();
+    expect((await ask("make_film", { filmId, step: "clips", maxCredits: step.upTo?.credits ?? step.price.credits, idempotencyKey: "low" })).refused).toBeTruthy();
+    const made = await ask("make_film", { filmId, step: "clips", maxCredits: step.withoutPictures.upTo?.credits ?? step.withoutPictures.price.credits, idempotencyKey: "now" });
+    expect(made.failed ?? made.refused).toBeUndefined(); await settled(filmId);
+    await vi.waitFor(async () => expect((await s.jobQueue.list({ ownerId: "local", status: ["queued", "running"] }, { limit: 5 })).items).toHaveLength(0), { timeout: 20_000 });
+    expect((await spent()) - before).toBeCloseTo(now, 1);
+    expect(shotsOf(await ask("get_film", { filmId })).map((shot: any) => shot.clip.state)).toEqual(["ready", "ready"]);
+  }, 90_000);
+
   it("counts a plan's looks at the pictures it is given, and says which small checks have no listed price", async () => {
     const at = await service(), { ask } = at, plan = { script: "A mug that never spills.", idempotencyKey: "p", maxCredits: 0 };
     for (const id of ["ast_mug", "ast_shop", "ast_hall", "ast_mara"]) await picture(at, id);
