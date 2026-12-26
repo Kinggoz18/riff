@@ -11,7 +11,7 @@ import { parsePlan } from "./parse.js";
 import { applyPlanEdits, parseReview, reviewPrompt } from "./passes.js";
 import { namedOnce, peopleOf } from "./people.js";
 import { LOOK_LOCK_FACELESS_LINE, LOOK_LOCK_LINE, pictureRuleLines } from "./picture-rules.js";
-import { shotInParts } from "./part-shot.js";
+import { openedAnew, shotInParts } from "./part-shot.js";
 import { planFieldRoom } from "./room.js";
 import { FILM_CRAFT } from "./story-crafts.js";
 import { storyboardSystem, type StoryboardAsk } from "./storyboard.js";
@@ -119,6 +119,9 @@ describe("words somebody changed by hand", () => {
   it("are open where the whole of them was written over, in a shot of one view as well", () => {
     for (const plan of [PLAN, [angle([], { action: "Mara runs from us" })]]) expect(facesPictured(now("Close on Mara's face in the rain. She starts to cry.", plan), 2) ?? "").not.toMatch(/^No face/);
     const one = [angle([], { size: "wide", action: "Mara runs from us" })], told = `Opens with: The roof. Motion: ${angleWords(one, [], "", null, { cast: CAST })}`;
+    const near = [angle([], { size: "close", action: "Her boots skid on the ledge" })], alone = `Opens with: A ledge. Motion: ${angleWords(near, [], "", null, { cast: CAST })}\nPeople in frame are limited to Mara and Voss (at most two people).`;
+    // Riff's own line about who is in the frame names them all: only the angle's own words say whose face is back.
+    expect(facesIn(now(alone, near))).toEqual([]); expect(facesIn(now(alone.replace(", no face seen", ""), near))).toBeNull();
     expect(facesIn(now(told, one))).toEqual([]); expect(facesIn(now(told.replace(", no face seen", ""), one))).toEqual(["Mara"]);
   });
   it("are said to hide a face where somebody is, and nowhere else", () => {
@@ -139,6 +142,12 @@ describe("a first frame its clip learns faces from", () => {
     expect(learned("Ines at the window. Paul at the table with his back to us.", ["Ines"])).toBe("Ines at the window. Paul at the table with his back to us.");
     expect(learned("Paul comes out from behind the bar, facing away from the camera, wet through.", ["Paul"])).toBe("Paul comes out from behind the bar, wet through.");
     expect(learned("A figure in silhouette against the door.", ["Paul"], ["Paul"])).toBe("A figure against the door.");
+    // Whose back it is, is whoever is named before it; what somebody does from behind, and what they turn away from, stays.
+    expect(learned("Mara near us with her back to us, Voss beyond her.", ["Voss"], ["Mara", "Voss"])).toBe("Mara near us with her back to us, Voss beyond her.");
+    expect(learned("Voss on his back on the car, seen from behind, Mara above him.", ["Voss"], ["Mara", "Voss"])).toBe("Voss on his back on the car, Mara above him.");
+    for (const starts of ["Seen from behind, Ines waits by the door.", "From behind, Ines waits by the door.", "Her back to us, Ines waits by the door."]) expect(learned(starts, ["Ines"])).toBe("Ines waits by the door.");
+    expect(learned("Paul sits with his face hidden behind his hands.", ["Paul"])).toBe("Paul sits.");
+    for (const kept of ["Ines, turned away from the window, holds a cup.", "Paul grabs Ines from behind.", "Ines steps out from behind Paul."]) expect(learned(kept, ["Ines", "Paul"])).toBe(kept);
     const fine = { openState: "Paul faces us.", cast: ["Paul"], angles: [angle(["Paul"]), angle([])] }; expect(withFacesLearned(fine)).toBe(fine);
   });
   it("is the first of every shot a long one is parted into", () => {
@@ -146,6 +155,18 @@ describe("a first frame its clip learns faces from", () => {
     const parts = shotInParts({ prompt: `They wait. Opens with: Ines at the door. Motion: ${angleWords(angles, [], "", null, { cast: ["Ines", "Paul"] })}\nPeople in frame are limited to Ines and Paul, each the same person in every angle.`, durationSec: 32, angles }, { min: 3, max: 16, durations: [] })!;
     expect(parts.map((part) => part.angles.map((row) => row.faces))).toEqual([[["Ines"], []], [["Paul"], ["Paul"]]]);
     expect(parts[1]!.prompt).toContain("Medium shot, at his waist: Paul stands up"); expect(parts[0]!.prompt).toContain("Close-up, over her shoulder, no face seen: his hand closes on the cup");
+  });
+  it("is told again where a shot that carried on starts on a picture of its own", () => {
+    const angles = [angle([], { size: "medium", camera: "at her shoulder", action: "Mara stands at the rail" }), angle(["Mara"], { size: "close", camera: "coming round", action: "Mara turns" })];
+    const prompt = `The roof. Opens with: Mara at the rail with her back to us, rain falling. Motion: ${angleWords(angles, [], "", null, { cast: ["Mara", "Voss"] })}\nPeople in frame are limited to Mara and Voss, each the same person in every angle.`;
+    expect(prompt).toContain("Medium shot, at her shoulder, no face seen: Mara stands at the rail");
+    const anew = openedAnew({ prompt, angles }, ["Mara", "Voss"])!;
+    expect(anew.prompt).toContain("Opens with: Mara at the rail, rain falling. Motion: [0-2s] Medium shot, at her shoulder: Mara stands at the rail."); expect(anew.prompt).toContain("\nPeople in frame are limited to Mara and Voss");
+    expect(anew.angles.map((row) => row.faces)).toEqual([["Mara"], ["Mara"]]);
+    // Nothing to tell: it shows them already, or shows nobody, or its plan does not say.
+    expect(openedAnew({ prompt: anew.prompt, angles: anew.angles }, ["Mara", "Voss"])).toBeNull();
+    const hidden = angles.map((row) => ({ ...row, faces: [] })), silent = angles.map(({ faces: _was, ...row }) => row), told = (rows: ShotAngle[]) => `The roof. Opens with: Mara at the rail with her back to us. Motion: ${angleWords(rows, [], "", null, { cast: ["Mara", "Voss"] })}`;
+    for (const rows of [hidden, silent]) expect(openedAnew({ prompt: told(rows), angles: rows }, ["Mara", "Voss"])).toBeNull();
   });
   it("is the last one of the shot before, for a shot that carries on", () => {
     const FIGHT = { most: 1, each: 1 }, pair = (last: string[]) => [shot([angle(["Mara"], { sec: 1 }), angle(last, { sec: 9 })]), shot([angle([], { sec: 3 }), angle(["Mara"], { sec: 1 })], { cut: "continue" })];

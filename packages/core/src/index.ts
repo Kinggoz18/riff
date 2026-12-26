@@ -480,7 +480,7 @@ export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, with
 export type { People, PlanPerson, Person } from "./planner/people.js";
 export { lintCuts, plannedRuntimeSec, fitPromptLength, restedCuts, CARRY_MOST } from "./planner/lint.js";
 export { AS_FRAMED, carriedLooks, looksEdited, looksFollowing, looksShown, changedIn, changedClipLine, changedStillLine, looksInPart, turnedIn, turnsIn, type Changed } from "./planner/changed.js";
-export { shotInParts, type ShotPart } from "./planner/part-shot.js";
+export { openedAnew, shotInParts, type ShotPart } from "./planner/part-shot.js";
 export { fitPrompt, fitDurationToModel, withinHd } from "./planner/fit.js";
 export { heldAngles, heldDrawings, photorealWithStyle, styleProfile, styleInAction, takesFastAction, styleCamera, styleCameras, type Medium, type StyleProfile } from "./styles/profile.js";
 export { COPY_SAYS, emptyWorld, parseWorld, worldToJson, AD_FORMATS, adFormat, parseSound, soundBeds, effectiveTalking, DEFAULT_SOUND, plannerProjectOf, type TalkingChoice } from "./planner/world.js";

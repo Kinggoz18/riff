@@ -424,12 +424,12 @@ export function shotWithContext(shot: Shot, context: SequenceContext, format?: s
  * The spec a shot's clip compiles from. Its camera move is the shot's own Movement: with one chosen, the planner's free words
  * for the move are not added again, so the prompt never carries two different moves.
  */
-export function sentSpec(shot: Shot, aspect: import("@riff/core").AspectRatio): Record<string, unknown> {
+export function sentSpec(shot: Shot, aspect: import("@riff/core").AspectRatio, cast: ReadonlyArray<{ id: string; kind: string }> = []): Record<string, unknown> {
   const spec = (shot.spec ?? {}) as Record<string, unknown>;
   const camera = { ...((spec.camera as Record<string, unknown> | undefined) ?? { motion: "static" }) };
   if (shot.cameraPresetId) camera.presetId = shot.cameraPresetId; else delete camera.presetId;
   // A shot cut between angles is made from the list of them in its words, and checked against that list, whoever wrote it last.
-  const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label)) : null;
+  const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).filter((row) => cast.find((item) => item.id === row.castId)?.kind !== "product").map((row) => row.label)) : null;
   return { ...spec, camera, ...(angles ? { angles } : {}), durationSec: shot.durationSec, aspect };
 }
 
@@ -497,7 +497,7 @@ async function enqueueShotAt(opts: ShotRunOpts, index: number, inherited?: impor
       shotCut: shot.cut,
       // The model the person chose for this shot, when they chose one: it stands, and nothing is routed in its place.
       ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
-      spec: sentSpec(shot, project.aspectRatio),
+      spec: sentSpec(shot, project.aspectRatio, project.world.memory?.cast),
       // A blocked shot sends its saved scene as the layout; the scene sets length, shape and camera. A run sends its joined scene.
       ...(group ? { layout: { sceneSpec: group.scene, presetId: null }, shotGroup: { shotIds: group.shotIds, trims: group.trims } } : shot.spec?.blocking ? { layout: { presetId: shot.cameraPresetId } } : {}),
       durationSec: group ? group.scene.durationSec : shot.durationSec,
@@ -963,7 +963,7 @@ export async function enqueueReshootShot(opts: {
       prompt,
       shotCut: previousCut,
       ...(shotClipModel(shot, project.world) ? { modelOverride: shotClipModel(shot, project.world) } : {}),
-      spec: { ...sentSpec(shot, project.aspectRatio), ...(carriedFrom && shot.spec?.subjects ? { subjects: looksShown(carriedFrom, shot.index) } : {}) },
+      spec: { ...sentSpec(shot, project.aspectRatio, project.world.memory?.cast), ...(carriedFrom && shot.spec?.subjects ? { subjects: looksShown(carriedFrom, shot.index) } : {}) },
       // A blocked shot sends its saved scene as the layout; the scene sets length, shape and camera.
       ...(shot.spec?.blocking ? { layout: { presetId: shot.cameraPresetId } } : {}),
       durationSec: shot.durationSec,

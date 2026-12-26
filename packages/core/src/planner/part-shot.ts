@@ -1,7 +1,7 @@
 import { clipShots } from "../harness/shot-list.js";
 import type { ShotAngle } from "../harness/spec.js";
 import { anglesAsWritten, clockedTo, saySeconds } from "./angles.js";
-import { NO_FACE, withFacesFirst } from "./faces.js";
+import { facesIn, NO_FACE, turnedToUs, withFacesFirst } from "./faces.js";
 import { fitDurationToModel } from "./fit.js";
 
 /**
@@ -20,6 +20,20 @@ const clock = (n: number) => String(tenth(n));
 
 /** An angle's words without the ones that hide every face in it. */
 const withoutNoFace = (text: string) => text.replace(new RegExp(`(?:,\\s*${NO_FACE}(?=\\s*:)|^${NO_FACE}\\s*:\\s*)`, "i"), "").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
+/**
+ * A planned shot that carried on and now starts on a picture of its own: the faces its clip shows are learned from that picture, so
+ * how it opens, and its first angle, show them. Null where they do already, or where its plan does not say.
+ */
+export function openedAnew(shot: { prompt: string; angles?: readonly ShotAngle[] | undefined; dialogue?: readonly Said[] | undefined }, everyone: readonly string[]): { prompt: string; angles: ShotAngle[] } | null {
+  const now = shot.angles?.length ? anglesAsWritten(shot.prompt, shot.angles, shot.dialogue ?? [], everyone) : [], all = facesIn(now);
+  if (!all?.length) return null;
+  const hidden = !now[0]!.faces?.length;
+  const prompt = shot.prompt
+    .replace(/(\bOpens with:\s)([^\n]*?)(?=\s+Motion:\s|\s*\n|$)/, (_all, label: string, opens: string) => `${label}${turnedToUs(opens, all, everyone)}`)
+    .replace(/(\bMotion:\s(?:\[[^\]\n]*\]\s)?)([^\n]*?)(?=\s\[\d|\n|$)/, (_all, label: string, first: string) => `${label}${hidden ? withoutNoFace(first) : first}`);
+  return prompt === shot.prompt ? null : { prompt, angles: withFacesFirst(now) };
+}
+
 /** Angles that belong together: one a line starts in, with the ones after it that the line runs on over. */
 function heldTogether(angles: readonly ShotAngle[], pace: number | null | undefined): number[][] {
   const units: number[][] = [];

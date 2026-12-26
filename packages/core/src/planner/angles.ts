@@ -237,7 +237,7 @@ const SOMEBODY = /\b(?:he|she|they|him|her|his|hers|their|them|man|men|woman|wom
 /** Words that whoever is in it is meant to look small there: the place is what it is of. */
 const SMALL_THERE = /\b(?:specks?|dwarfed|smaller and smaller|(?:small|tiny) (?:in|on|under|below|beside|between|against|among|figures?|shapes?|dots?)|far (?:off|away|below)|in the distance)\b/i;
 /** Words for a part of somebody, or for what they wear: whoever it belongs to is a turn of the head away. */
-const PART_OF_SOMEBODY = /(?<=(?:\b(?:his|her|their|its|a|the|whose)|['’]s)\s(?:[\p{L}-]+\s)?)backs?\b(?!\s+(?:doors?|seats?|rooms?|walls?|rows?|streets?|yards?|windows?|to|up|and forth|again)\b)|\b(?:bod(?:y|ies)|heads?|shoulders?|chests?|ribs|arms?|elbows?|fists?|gloves?|palms?|fingers?|legs?|knees?|feet|foot|boots?|shoes?|heels?|sleeves?|coats?|capes?|cloaks?|robes?)\b/iu;
+const PART_OF_SOMEBODY = /(?<=(?:\b(?:his|her|their|its|a|the|whose)|['’]s)\s(?:[\p{L}-]+\s)?)backs?\b(?!\s+(?:doors?|seats?|rooms?|walls?|rows?|streets?|yards?|windows?|to|up|and forth|again)\b)|\b(?:bod(?:y|ies)|heads?|shoulders?|(?<!\b(?:treasure|tool|ice|toy|medicine|wooden|oak|iron) )chests?(?! of drawers)|ribs|arms?|elbows?|fists?|gloves?|palms?|fingers?|legs?|knees?|feet|foot|boots?|shoes?|heels?|sleeves?|coats?|capes?|cloaks?|robes?)\b/iu;
 /** Whether an angle is of somebody: one of those in the shot, or anybody its own words speak of. */
 export function hasSomebody(angle: Pick<ShotAngle, "action" | "camera">, names: readonly string[]): boolean {
   const told = `${angle.action} ${angle.camera ?? ""}`;
@@ -319,7 +319,7 @@ const withFaces = (faces: string[] | undefined) => (faces ? { faces } : {});
 export function anglesAsWritten(words: string, planned: readonly ShotAngle[], dialogue: readonly Line[] = [], cast: readonly string[] = []): ShotAngle[] {
   const marks = [...words.matchAll(SHOT_CLOCK)];
   // One view has no clock. A list of several that is gone was written over, and what it said of faces went with it.
-  if (!marks.length) return planned.map(({ faces, ...angle }) => ({ ...angle, ...(planned.length === 1 ? withFaces(facesNow({ ...angle, ...withFaces(faces) }, words, cast)) : {}) }));
+  if (!marks.length) return planned.map(({ faces, ...angle }) => ({ ...angle, ...(planned.length === 1 ? withFaces(facesNow({ ...angle, ...withFaces(faces) }, /\bMotion:\s([^\n]*)/.exec(words)?.[1] ?? words.split("\n")[0]!, cast)) : {}) }));
   return marks.map((mark, i) => {
     const from = mark.index + mark[0].length, next = marks[i + 1]?.index ?? words.length;
     const text = words.slice(from, next).split("\n")[0]!, sec = tenth(Number(mark[2]) - Number(mark[1]));

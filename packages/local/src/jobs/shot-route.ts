@@ -1,4 +1,4 @@
-import { endsUnclear, peopleAtEnd, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { endsUnclear, openedAnew, peopleAtEnd, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -314,7 +314,8 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
   if (env.settleJoins && !env.sending) for (const [id, people] of [...unseen]) {
     const i = shots.findIndex((row) => row.id === id), shot = shots[i]!;
     if (shot.latestGenerationId || shot.spec?.join?.kept) continue;
-    shots[i] = await env.repository.updateShot(id, { cut: "hard", startFrom: "blank", specPart: { join: { missing: people } }, updatedAt: now() });
+    const anew = openedAnew({ prompt: shot.prompt, angles: shot.spec?.angles, dialogue: shot.spec?.sound?.dialogue }, (shot.spec?.subjects ?? []).map((row) => row.label));
+    shots[i] = await env.repository.updateShot(id, { cut: "hard", startFrom: "blank", ...(anew ? { prompt: anew.prompt } : {}), specPart: { join: { missing: people }, ...(anew ? { angles: anew.angles } : {}) }, updatedAt: now() });
     unseen.delete(id);
   }
   const coming = new Set(env.sending ? [] : (await endPicturesComing(env, project, shots)).map((shot) => shot.id));

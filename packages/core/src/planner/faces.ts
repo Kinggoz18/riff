@@ -56,18 +56,19 @@ export function withFacesFirst<T extends Seen>(angles: readonly T[]): T[] {
   return !first || !all || all.length === (first.faces?.length ?? 0) ? [...angles] : [{ ...first, faces: joined(first.faces ?? [], all) }, ...angles.slice(1)];
 }
 
-/** Words that turn somebody away from us in a first frame. "From behind the bar" is where they come from. */
-const TURNED_AWAY = /,?\s*(?<![\p{L}-])(?:(?:seen|shown|filmed)\s+)?(?:from (?:directly )?behind(?!\s+(?:the|an?|his|her|their|\p{Lu}))|(?:with\s+)?(?:(?:his|her|their)\s+)?back\s+(?:turned\s+)?(?:to|towards?)\s+(?:us|the (?:camera|lens))|(?:facing|turned|looking) away(?: from (?:us|the camera))?|(?:with\s+)?(?:(?:his|her|their)\s+)?face (?:hidden|turned away|unseen|out of (?:the )?frame)|in silhouette)(?![\p{L}-])/giu;
+/** Words that turn somebody away from us in a first frame. "From behind the bar" is where they come from, and "grabs her from behind" what somebody does. */
+const TURNED_AWAY = /,?\s*(?<![\p{L}-])(?:(?:(?:seen|shown|filmed|viewed)\s+|(?<=(?:^|[,;:(])\s*))from (?:directly )?behind(?!\s+(?:the|an?|his|her|their|\p{Lu}))|(?:with\s+)?(?:(?:his|her|their)\s+)?back\s+(?:turned\s+)?(?:to|towards?)\s+(?:us|the (?:camera|lens))|(?:facing|turned|looking) away(?: from (?:us|the (?:camera|lens))|(?!\s+from\b))|(?:with\s+)?(?:(?:his|her|their)\s+)?face (?:hidden|turned away|unseen|out of (?:the )?frame)(?:\s+(?:behind|by|in|under)\s+(?:his|her|their|the|an?)\s+[\p{L}-]+)?|in silhouette)(?![\p{L}-])/giu;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** How a shot opens, without the words that turn away anybody whose face its picture has to show. `everyone` is who is in it, so words of somebody else stay. */
-function turnedToUs(opens: string, faces: readonly string[], everyone: readonly string[]): string {
+export function turnedToUs(opens: string, faces: readonly string[], everyone: readonly string[]): string {
   const names = [...new Set([...everyone, ...faces].map((name) => name.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!names.length) return opens;
   const called = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
-  return opens.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away, ...rest) => {
-    const at = rest.at(-3) as number, whose = [...sentence.slice(0, at).matchAll(called)].at(-1)?.[0] ?? (names.length === 1 ? names[0]! : null);
+  return opens.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away: string, at: number) => {
+    // Whoever is named before it, or, where a sentence starts with it, whoever it goes on to: "Her back to us, Mara runs".
+    const whose = [...sentence.slice(0, at).matchAll(called)].at(-1)?.[0] ?? (names.length === 1 ? names[0]! : sentence.slice(0, at).trim() ? null : sentence.slice(at).match(called)?.[0] ?? null);
     return whose && faces.some((name) => samePerson(name, whose)) ? "" : away;
-  })).join("").replace(/\s+,/g, ",").trim();
+  }).replace(/^(\s*),\s*(\p{L})/u, (_all, space: string, letter: string) => `${space}${letter.toUpperCase()}`)).join("").replace(/\s+,/g, ",").trim();
 }
 
 /**
