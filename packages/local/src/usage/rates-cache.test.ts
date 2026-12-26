@@ -101,3 +101,9 @@ it("a model two providers sell under one name is priced on the one it is picked 
   expect(rest).toEqual(others);
   expect(rates[id]).toBe(before);
 });
+
+it("prices a run where the list cannot be kept", async () => {
+  const dir = join(tmp(), "gone"); writeFileSync(dir, "a file where the data folder should be");
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network expected"); }));
+  expect((await loadRates(dir))["bytedance/seedream-4.5"]).toMatchObject({ microUsd: 40_000 });
+});

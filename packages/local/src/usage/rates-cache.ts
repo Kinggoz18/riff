@@ -144,9 +144,12 @@ export async function refreshRatesCache(dataDir: string, clients: ProviderClient
   // An incomplete table is stamped as already old enough to retry in five minutes.
   const fetchedAt = new Date(complete ? Date.now() : Date.now() - DAY_MS + RETRY_MS).toISOString();
   const stored: CacheFile = { version: 2, fetchedAt, live: liveProviderAllowed(), rates };
-  await mkdir(dataDir, { recursive: true });
-  const temporary = `${cachePath(dataDir)}.${process.pid}.part`;
-  await writeFile(temporary, `${JSON.stringify(stored)}\n`); await rename(temporary, cachePath(dataDir));
+  // The prices are good for this run whether or not they can be kept: a full disk is no reason for a price to fail.
+  try {
+    await mkdir(dataDir, { recursive: true });
+    const temporary = `${cachePath(dataDir)}.${process.pid}.part`;
+    await writeFile(temporary, `${JSON.stringify(stored)}\n`); await rename(temporary, cachePath(dataDir));
+  } catch { /* Read again next time. */ }
   memo.set(dataDir, stored);
   return rates;
 }
