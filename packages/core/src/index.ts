@@ -476,7 +476,7 @@ export type { NameLookup, CastEntry } from "./planner/names.js";
 export { peopleOf, namedOnce, sayNames, personKey, samePerson, asksForLook, withoutPicturedLooks, PICTURED_LOOK_RULE } from "./planner/people.js";
 export type { People, PlanPerson, Person } from "./planner/people.js";
 export { lintCuts, plannedRuntimeSec, fitPromptLength, restedCuts, CARRY_MOST } from "./planner/lint.js";
-export { carriedLooks, changedIn, changedClipLine, changedStillLine, looksAfterWords, looksInPart, turnedIn, turnsIn, type Changed } from "./planner/changed.js";
+export { AS_FRAMED, carriedLooks, looksEdited, looksFollowing, looksShown, changedIn, changedClipLine, changedStillLine, looksInPart, turnedIn, turnsIn, type Changed } from "./planner/changed.js";
 export { shotInParts, type ShotPart } from "./planner/part-shot.js";
 export { fitPrompt, fitDurationToModel, withinHd } from "./planner/fit.js";
 export { heldAngles, heldDrawings, photorealWithStyle, styleProfile, styleInAction, takesFastAction, styleCamera, styleCameras, type Medium, type StyleProfile } from "./styles/profile.js";

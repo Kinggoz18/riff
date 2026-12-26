@@ -1,4 +1,4 @@
-import { filmLength, filmLengthLine, isLocalFix, JOIN_JUMP_LIMIT, lengthProblem, modelLabel, parseRolePick, planTemplate, readScript, STYLE_PACKS, type EditPayload, type ImagePayload, type Job, type PlanJobResult, type PlanPayload, type ReferenceUse, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
+import { looksShown, filmLength, filmLengthLine, isLocalFix, JOIN_JUMP_LIMIT, lengthProblem, modelLabel, parseRolePick, planTemplate, readScript, STYLE_PACKS, type EditPayload, type ImagePayload, type Job, type PlanJobResult, type PlanPayload, type ReferenceUse, type Shot, type StitchPayload, type VideoPayload } from "@riff/core";
 import type { FilmRead } from "../jobs/film-read.js";
 import { cutNow, FILM_STEPS, filmBusy, filmScenes, planFilmStep, quoteFilmStep, shotsSaid, type FilmStep } from "../jobs/film-steps.js";
 import { linesOf } from "../jobs/shot-lines.js";
@@ -82,13 +82,19 @@ function shotNote(film: FilmRead, shot: Shot): string | undefined {
   return [film.project.world.script?.notes[shot.id], problem ? `${problem.message} ${problem.fix}` : shot.spec?.route?.note].filter(Boolean).join(" ") || undefined;
 }
 
+/** Who does not look as usual in a shot: how in its first frame, and what they are by its last where they change while it runs. */
+function looksOut(film: FilmRead, shot: Shot): Json | undefined {
+  const other = looksShown(film.shots, shot.index).filter((row) => row.changed || row.turns);
+  return other.length ? plain(other.map((row) => ({ who: row.label, start: row.changed, end: row.turns === true ? "Changes as the words say." : row.turns }))) : undefined;
+}
+
 /** One shot. Without `words`, only how far it is. */
 export function shotOut(deps: McpDeps, film: FilmRead, shot: Shot, opts: { words: boolean; coming?: ReturnType<typeof comingShots> }): Json {
   const progress = { picture: pictureOut(film, shot), endPicture: shot.endImageAssetId ?? undefined, clip: clipOut(film, shot, opts.coming ?? comingShots(film)) };
   if (!opts.words) return plain({ shot: shot.index + 1, ...progress });
   return plain({
     shot: shot.index + 1, seconds: shot.durationSec, starts: shot.index === 0 ? undefined : shot.cut === "continue" ? `carries on from shot ${shot.index}` : "hard cut",
-    words: shot.prompt, lines: linesOf(shot).map((row) => ({ who: row.who, line: row.line, how: row.delivery })), people: (shot.spec?.subjects ?? []).map((row) => row.label),
+    words: shot.prompt, lines: linesOf(shot).map((row) => ({ who: row.who, line: row.line, how: row.delivery })), people: (shot.spec?.subjects ?? []).map((row) => row.label), looks: looksOut(film, shot),
     model: modelSaid(deps, shot.spec?.route?.model) ?? undefined, note: shotNote(film, shot), ...progress,
   });
 }

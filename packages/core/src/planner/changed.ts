@@ -25,19 +25,59 @@ export const changedStillLine = ({ label, look }: Changed): string => `${label} 
 export const changedClipLine = ({ label, look }: Changed, becomes?: boolean | string): string => `${label}, as the clip begins: ${plain(look)}.${typeof becomes === "string" && becomes.trim() ? ` ${label}, by its end: ${plain(becomes)}.` : ""}`;
 
 /** Said of somebody whose looks nobody wrote down, in a clip that starts on a frame that shows them. */
-const AS_FRAMED = "exactly as the first frame shows them";
+export const AS_FRAMED = "exactly as the first frame shows them";
 const same = (a: Looks, b: Looks) => (a.castId && b.castId ? a.castId === b.castId : a.label.trim().toLowerCase() === b.label.trim().toLowerCase());
 
 /**
  * The people of a shot that starts on the last frame of the one before, each looking as that one left them unless this one says
- * otherwise. Told their usual looks over a frame that shows them as something else, a clip turned them back as it began.
+ * otherwise. Told their usual looks over a frame that shows them as something else, a clip turned them back as it began. Where the
+ * person made the join (`joined`), this one was written for a cut: what the frame shows is said, and its own words wait for a cut.
  */
-export function carriedLooks<T extends Looks>(rows: readonly T[], before: readonly Looks[] | undefined): Array<T & Pick<Looks, "changed">> {
+export function carriedLooks<T extends Looks>(rows: readonly T[], before: readonly Looks[] | undefined, joined = false): Array<T & Pick<Looks, "changed">> {
   return rows.map((row) => {
-    if (row.changed) return row;
-    const was = before?.find((one) => same(one, row)), look = was?.turns ? (typeof was.turns === "string" ? was.turns : AS_FRAMED) : was?.changed;
-    return look ? { ...row, changed: look } : row;
+    const was = before?.find((one) => same(one, row)), look = leftAs(was);
+    if (row.changed && !(joined && was)) return row;
+    if (look) return { ...row, changed: look };
+    const { changed: _changed, ...usual } = row;
+    return usual as T;
   });
+}
+
+/** How somebody looks in the last frame of a shot, where that is not as usual. */
+const leftAs = (row: Looks | undefined): string | undefined => (row?.turns ? (typeof row.turns === "string" ? row.turns : AS_FRAMED) : row?.changed);
+
+type FilmShot = { cut: string; spec?: { subjects?: readonly Looks[]; join?: { kept?: true } } | null | undefined };
+type RowOf<S extends FilmShot> = NonNullable<NonNullable<S["spec"]>["subjects"]>[number];
+
+/** The people of a shot as it shows them: where it goes straight on, each as the one before left them, however far back that began. `shots` are the film's, in order. */
+export function looksShown<S extends FilmShot>(shots: readonly S[], at: number): Array<RowOf<S>> {
+  const shot = shots[at], rows = (shot?.spec?.subjects ?? []) as Array<RowOf<S>>;
+  return shot && at > 0 && shot.cut === "continue" ? carriedLooks(rows, looksShown(shots, at - 1), shot.spec?.join?.kept) as Array<RowOf<S>> : [...rows];
+}
+
+/** Everybody whose looks were set in a shot, or taken back, between two readings of its people. */
+export const looksEdited = (was: readonly Looks[] | undefined, now: readonly Looks[] | undefined): Looks[] =>
+  (now ?? []).filter((row) => { const before = was?.find((one) => same(one, row)); return (before?.changed ?? "") !== (row.changed ?? "") || (before?.turns ?? "") !== (row.turns ?? ""); });
+
+/**
+ * The shots after `at` that go straight on from it, each with its people as the one before now leaves them. Somebody's looks set in
+ * one shot are how the next one begins, up to the first cut: left as they were planned, the next clip was told of a form its first
+ * frame no longer shows. Only `who` is touched, and only the shots something changes in come back.
+ */
+export function looksFollowing<S extends FilmShot>(shots: readonly S[], at: number, who: readonly Looks[]): Array<{ shot: S; subjects: Looks[] }> {
+  const out: Array<{ shot: S; subjects: Looks[] }> = [];
+  let before: readonly Looks[] = looksShown(shots, at);
+  for (const shot of shots.slice(at + 1)) {
+    if (shot.cut !== "continue") break;
+    const was = shot.spec?.subjects ?? [], subjects = was.map((row) => {
+      if (!who.some((one) => same(one, row))) return row;
+      const { changed: _changed, ...rest } = row;
+      return carriedLooks([rest], before)[0]!;
+    });
+    if (!looksEdited(was, subjects).length) break;
+    out.push({ shot, subjects }); before = subjects;
+  }
+  return out;
 }
 
 const EVERYDAY = new Set("about above across after around back been before behind below body both clothes dark down each face from hair have into just like long looks over same short side skin still than that their them then they this through under wearing when while with".split(" "));
@@ -57,25 +97,4 @@ export function looksInPart<T extends Looks>(row: T, angles: ReadonlyArray<{ act
   if (at >= from && at < to) return row;
   const { turns: _turns, ...rest } = row;
   return (at < from && becomes ? { ...rest, changed: becomes } : rest) as T;
-}
-
-/**
- * The people of a shot whose words somebody has rewritten. A look the old words told of and the new ones no longer do goes with
- * them: kept, it was still drawn, and nothing on screen said why. Null where nobody's looks are touched.
- */
-export function looksAfterWords<T extends Looks>(rows: readonly T[], words: { before: string; after: string }, usual: (row: T) => string): T[] | null {
-  const gone = (row: T, look: boolean | string | undefined) => {
-    if (typeof look !== "string") return false;
-    const told = telling(look, usual(row));
-    return saidOf(words.before, told) > 0 && saidOf(words.after, told) === 0;
-  };
-  let touched = false;
-  const next = rows.map((row) => {
-    const changed = gone(row, row.changed), turns = gone(row, row.turns);
-    if (!changed && !turns) return row;
-    touched = true;
-    const { changed: look, turns: becomes, ...rest } = row;
-    return { ...rest, ...(look && !changed ? { changed: look } : {}), ...(becomes && !turns ? { turns: becomes } : {}) } as T;
-  });
-  return touched ? next : null;
 }

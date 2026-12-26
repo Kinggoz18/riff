@@ -531,10 +531,18 @@ describe("somebody who does not look as their own picture has them", () => {
     expect(end.prompt).toContain(`Only Marcus has changed by then, all but the face: ${GLASS}.`); expect(end.prompt).not.toContain(MARCUS_LOOK); expect(end.prompt).not.toContain(WHITE);
     t.s.db.close();
   }, 30_000);
-  it("goes when the person takes it out of the shot's words, and stays when they rewrite anything else", async () => {
-    const t = setup(); const shot = await changed(t), save = (prompt: string) => patchPlannerShot({ ownerId: "local", shotId: shot.id, patch: { prompt }, repository: t.s.repository }), marcus = async () => (await t.s.repository.getShot(shot.id))!.spec!.subjects!.find((row) => row.label === "Marcus")!;
-    await save(WORDS.replace("runs", "walks")); expect((await marcus()).changed).toBe(WHITE);
-    await save("Marcus walks up to Diane across the parking lot."); expect(await marcus()).toEqual({ castId: "cast_marcus", label: "Marcus", action: "" });
+  it("stays while the shot's words are written again, however little of them is saved on the way", async () => {
+    const t = setup(); const shot = await changed(t);
+    for (const prompt of ["", "M", "Marcus walks up to Diane across the parking lot."]) await patchPlannerShot({ ownerId: "local", shotId: shot.id, patch: { prompt }, repository: t.s.repository });
+    expect((await t.s.repository.getShot(shot.id))!.spec!.subjects!.find((row) => row.label === "Marcus")).toMatchObject({ changed: WHITE });
+    t.s.db.close();
+  }, 30_000);
+  it("moves on with an edit into the shots that carry on from it", async () => {
+    const t = setup(); const first = await changed(t), spec = (await t.s.repository.getShot(first.id))!.spec!, next: string[] = [];
+    for (const cut of ["continue", "continue", "hard"] as const) { const shot = await addPlannerShot({ ownerId: "local", projectId: first.projectId, repository: t.s.repository, prompt: "Marcus runs on." }); await t.s.repository.updateShot(shot.id, { cut, spec: { ...spec } }); next.push(shot.id); }
+    await patchPlannerShot({ ownerId: "local", shotId: first.id, patch: { spec: { ...spec, subjects: spec.subjects!.map((row) => (row.label === "Marcus" ? { ...row, turns: GLASS } : row)) } }, repository: t.s.repository });
+    const starts = await Promise.all(next.map(async (id) => (await t.s.repository.getShot(id))!.spec!.subjects!.find((row) => row.label === "Marcus")!.changed));
+    expect(starts).toEqual([GLASS, GLASS, WHITE]);
     t.s.db.close();
   }, 30_000);
 });

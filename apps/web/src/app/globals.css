@@ -2215,3 +2215,20 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .cutout-working { position: absolute; inset: 0 0 1.5rem; display: grid; align-content: center; justify-items: stretch; gap: 0.25rem; padding: 1rem; background: color-mix(in oklab, var(--color-bg) 78%, transparent); }
 .cutout-working [role="status"] { margin: 0; text-align: center; }
 .cutout-working [data-cutout-elapsed] { text-align: center; }
+
+/* Who is in a shot, a line each: a tick and a name, and at the end of the line how they look here. One opens at a time. */
+.shot-cast { display: flex; flex-direction: column; }
+.shot-cast-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; }
+.shot-cast-line > label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 44px; }
+.shot-cast-line > label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-look-toggle { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; color: var(--muted); font-size: var(--fs-small); }
+.shot-look-toggle:hover, .shot-look-toggle[data-different] { color: var(--text); }
+.shot-look-toggle[data-different] { font-weight: 500; }
+.shot-look-toggle svg { color: var(--muted); transition: transform 140ms var(--ease); }
+.shot-look-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.shot-look { display: flex; flex-direction: column; gap: var(--space-4); padding-block: var(--space-1) var(--space-4); }
+.field-area.shot-look-area { display: block; width: 100%; min-height: 64px; height: auto; max-height: 200px; field-sizing: content; font-size: var(--fs-small); resize: none; }
+.shot-look-note { font-size: var(--fs-small); color: var(--muted); }
+.shot-look-note > span { color: var(--text); }
+.shot-look-more { display: flex; flex-wrap: wrap; margin-inline: -14px; margin-block: calc(-1 * var(--space-2)); }
+.shot-look-more .btn-quiet { font-size: var(--fs-small); }

@@ -5,6 +5,9 @@ import { isAspectRatio, type AspectRatio } from "../types.js";
 import { parseModelOverride } from "../router/override.js";
 import { parseSceneSpec, type SceneSpec } from "../blocking/spec.js";
 
+/** The most characters kept of how somebody looks in one shot. */
+export const LOOK_ROOM = 600;
+
 export const SHOT_TYPES = ["extreme-wide", "wide", "medium", "medium-close", "close", "extreme-close"] as const;
 export type ShotType = (typeof SHOT_TYPES)[number];
 
@@ -121,7 +124,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
       ? (rec.subjects as unknown[]).flatMap((s) => {
           const row = s as Record<string, unknown> | null;
           if (!row || typeof row.label !== "string" || !row.label.trim()) return [];
-          return [{ ...(typeof row.castId === "string" ? { castId: row.castId } : {}), label: row.label, action: typeof row.action === "string" ? row.action : "", ...(row.enters === true ? { enters: true } : {}), ...(typeof row.changed === "string" && row.changed.trim() ? { changed: row.changed.trim().slice(0, 600) } : {}), ...(row.turns === true ? { turns: true } : typeof row.turns === "string" && row.turns.trim() ? { turns: row.turns.trim().slice(0, 600) } : {}) }];
+          return [{ ...(typeof row.castId === "string" ? { castId: row.castId } : {}), label: row.label, action: typeof row.action === "string" ? row.action : "", ...(row.enters === true ? { enters: true } : {}), ...(typeof row.changed === "string" && row.changed.trim() ? { changed: row.changed.trim().slice(0, LOOK_ROOM) } : {}), ...(row.turns === true ? { turns: true } : typeof row.turns === "string" && row.turns.trim() ? { turns: row.turns.trim().slice(0, LOOK_ROOM) } : {}) }];
         })
       : [],
     beats: strList(rec.beats),

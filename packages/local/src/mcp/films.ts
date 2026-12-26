@@ -1,4 +1,4 @@
-import {
+import { LOOK_ROOM,
   ASPECT_RATIOS, briefTitle, CLIP_VOICE_PACE, defaultRoleForKind, formatBlocker, GENRES, isAspectRatio, isGenreId, notFound, overrideRoleValue, parseSound, PLAN_TEMPLATES, planLooks, planTemplate, QUALITY_TIERS, readScript, rosterAllows, startPictures, statedLength, STYLE_PACKS, validateShot,
   type CastItem, type FilmModels, type Job, type JobQueue, type ModelOverride, type ModelRole, type PlanPayload, type Project, type ReferenceUse, type Shot,
 } from "@riff/core";
@@ -363,7 +363,30 @@ const speakersOf = (film: FilmRead) => ["Narrator", ...(film.project.world.memor
 /** A new shot before anything is said of it, as `addPlannerShot` makes one. */
 const BLANK_SHOT = { prompt: "", durationSec: 4, startFrom: "blank", startImageAssetId: null, cut: "continue", mood: "", lighting: "", framing: "", trimInMs: 0, trimOutMs: null, references: [] } as const;
 
-type Change = { shot: Shot; patch: Record<string, unknown>; picture?: string | null; take?: string; hardCut: boolean };
+type People = NonNullable<NonNullable<Shot["spec"]>["subjects"]>;
+type Change = { shot: Shot; patch: Record<string, unknown>; picture?: string | null; take?: string; hardCut: boolean; /** Sets how its people look, on the shot as it is when it is saved: a change to the shot before may have moved them since. */ looks?: (people: People) => People };
+
+/** How people look in one shot, where that is not as usual. What is left out stays, and an empty one is taken back. */
+function looksFor(raw: unknown, shot: Shot, carriesOn: boolean, at: string): (people: People) => People {
+  if (!Array.isArray(raw)) throw bad(`${at}.looks must be a list of { who, start, end }.`);
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const given = raw.map((row, i) => {
+    const item = row && typeof row === "object" ? (row as Record<string, unknown>) : {}, who = str(item.who), here = shot.spec?.subjects ?? [];
+    if (!who) throw bad(`${at}.looks[${i}] needs who.`);
+    if (!here.some((person) => same(person.label, who))) throw bad(`${at}.looks[${i}]: ${who} is not in shot ${shot.index + 1}.${here.length ? ` In it: ${here.map((person) => person.label).join(", ")}.` : ""}`);
+    for (const key of ["start", "end"] as const) if (item[key] !== undefined && typeof item[key] !== "string") throw bad(`${at}.looks[${i}].${key} must be words, or empty for their usual look.`);
+    const [start, end] = [item.start, item.end].map((look) => (typeof look === "string" ? look.replace(/\s+/g, " ").trim() : undefined));
+    for (const look of [start, end]) if (look && look.length > LOOK_ROOM) throw bad(`${at}.looks[${i}] is too long. Use up to ${LOOK_ROOM} characters.`);
+    if (carriesOn && start !== undefined) throw toolError(`Shot ${shot.index + 1} carries on from shot ${shot.index}, so ${who} starts as that one leaves them. Set it as end in shot ${shot.index}, or send cut: hard.`);
+    return { who, start, end };
+  });
+  return (people) => people.map((person) => {
+    const set = given.find((row) => same(row.who, person.label));
+    if (!set) return person;
+    const { changed, turns, ...rest } = { ...person, ...(set.start !== undefined ? { changed: set.start } : {}), ...(set.end !== undefined ? { turns: set.end } : {}) };
+    return { ...rest, ...(changed ? { changed } : {}), ...(turns ? { turns } : {}) };
+  });
+}
 
 /** One shot's changes, checked whole before anything is saved. */
 async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record<string, unknown>, at: string): Promise<Change> {
@@ -405,6 +428,7 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
   }
   const out: Change = { shot, patch: checkShotPatch(patch), hardCut: row.cut === "hard" };
   validateShot({ ...shot, ...out.patch } as Shot);
+  if (row.looks !== undefined) out.looks = looksFor(row.looks, shot, shot.index > 0 && (row.cut ?? shot.cut) === "continue", at);
   if (row.picture !== undefined) {
     out.picture = row.picture === null ? null : (await ownAsset(deps, row.picture, "image", `${at}.picture`)).id;
     if (out.picture && shot.index > 0 && (row.cut ?? shot.cut) === "continue") throw toolError(`Shot ${shot.index + 1} carries on from the shot before it. Send cut: hard with its picture to start it from the picture instead.`);
@@ -425,7 +449,7 @@ function editTool(deps: McpDeps): Tool {
     description: [
       "Change a film's plan, for nothing: what a shot says and shows, its length, model or cut, shots added or taken out, and the film's own quality, models, captions, end card and music. Nothing is made: a clip that is there stays as it is until its shot is made again. All of the changes are saved, or none where one of them is wrong.",
       "Name shots by their numbers in get_film. After shots are added or taken out the rest are numbered again, so read the film again before the next change.",
-      "Give lines alone to change what is said, and words alone to change what happens. words takes the place of all of the shot's words, Riff's directions in them included, so keep the parts that still hold; lines written in them are then all that is said, and with none what is said stays.",
+      "Give lines alone to change what is said, and words alone to change what happens. words takes the place of all of the shot's words, Riff's directions in them included, so keep the parts that still hold; lines written in them are then all that is said, and with none what is said stays. How somebody looks who has changed is in looks, and stays when the words change.",
       "While something of the film is being made its shots and models stay as they are; its title, captions, end card and music can change. The answer has each changed shot as it is now, with what Riff says about its length and model, and the new prices.",
     ].join(" "),
     inputSchema: {
@@ -439,6 +463,7 @@ function editTool(deps: McpDeps): Tool {
             properties: {
               shot: { type: "number" }, words: { type: "string" }, lines: linesSchema, seconds: { type: "number", description: "Stays as it is when the lines change, unless given." },
               model: { type: "string", description: 'A clip model by name for this shot alone, or "film" to follow the film\'s.' }, cut: { type: "string", enum: ["hard", "continue"], description: "How it starts: continue, on the last frame of the shot before." },
+              looks: { type: "array", description: "How somebody in it looks where that is not as usual: another form, a costume, a glow. Their face still comes from their own picture. start is in its first frame, end is what they turn into by its last. Say all of a look (build, skin, hair, clothes). Empty words take it back; what is left out stays.", items: { type: "object", properties: { who: { type: "string" }, start: { type: "string" }, end: { type: "string" } }, required: ["who"] } },
               take: { type: "string", description: "The jobId of another clip of this shot, listed under others in get_film, to use in place of the one it has." },
               picture: { type: "string", description: "The id of another picture of this shot, or of one from the library, for its clip to start from." }, remove: { type: "boolean" },
               split: { type: "boolean", description: "Part a shot that is too long for its model into shots it can make, where it cuts already. On its own, with no other change to that shot." },
@@ -505,7 +530,11 @@ function editTool(deps: McpDeps): Tool {
       if (!changes.length && !removed.length && !parted.length && !added.length && models === undefined && !soundAsked && !str(args.title)) throw bad("Give shots, add, or a setting of the film to change.");
 
       const touched = new Set<string>(), stale: Shot[] = [];
-      for (const { shot, patch, picture, take, hardCut } of changes) {
+      for (const { shot, patch, picture, take, hardCut, looks } of changes) {
+        if (looks || patch.spec) {
+          const now = (await repository.getShot(shot.id))?.spec, people = now?.subjects ?? [];
+          patch.spec = { ...((patch.spec ?? now) as object), subjects: looks ? looks(people) : people };
+        }
         if (Object.keys(patch).length) await patchPlannerShot({ ownerId, projectId, shotId: shot.id, patch, repository });
         if (picture !== undefined) await useShotPicture({ ownerId, shotId: shot.id, assetId: picture, confirmHardCut: hardCut, repository });
         if (take) await useShotClip({ ownerId, shotId: shot.id, jobId: take, queue: deps.queue, repository });

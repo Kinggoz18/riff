@@ -449,6 +449,23 @@ describe("reading and changing a film from another app", () => {
     s.db.close();
   }, 60_000);
 
+  it("says who looks different in a shot, sets it, takes it back, and moves it on into the shots that carry on", async () => {
+    const at = studio(), { ask, s } = at, { filmId, ids } = await planned(at, [{ prompt: "Ivo runs at Mara.", seconds: 5 }, { prompt: "Ivo leaps.", seconds: 5 }, { prompt: "Mara falls.", seconds: 5 }]);
+    const people = [{ label: "Ivo", action: "" }, { label: "Mara", action: "" }], GLASS = "All of him clear green glass", WHITE = "Chalk white, steaming";
+    for (const [i, id] of ids.entries()) await s.repository.updateShot(id, { cut: i === 1 ? "continue" : "hard", specPart: { subjects: people } });
+    const film = async () => shotsOf(await ask("get_film", { filmId })).map((shot: { looks?: unknown }) => shot.looks), edit = async (...shots: object[]) => await ask("edit_plan", { filmId, shots });
+    expect(await film()).toEqual([undefined, undefined, undefined]);
+    expect((await edit({ shot: 1, looks: [{ who: "ivo", start: WHITE, end: GLASS }] })).changed[0].looks).toEqual([{ who: "Ivo", start: WHITE, end: GLASS }]);
+    expect(await film()).toEqual([[{ who: "Ivo", start: WHITE, end: GLASS }], [{ who: "Ivo", start: GLASS }], undefined]);
+    // New words, or a line, leave it. Both shots changed at once each keep what the other did.
+    expect((await edit({ shot: 1, words: "Ivo stops.", lines: [{ who: "Ivo", line: "Enough." }] })).failed).toBeUndefined(); expect((await film())[0]).toEqual([{ who: "Ivo", start: WHITE, end: GLASS }]);
+    await edit({ shot: 1, looks: [{ who: "Ivo", end: WHITE }] }, { shot: 2, lines: [{ who: "Ivo", line: "Again." }], looks: [{ who: "Mara", end: GLASS }] });
+    expect(await film()).toEqual([[{ who: "Ivo", start: WHITE, end: WHITE }], [{ who: "Ivo", start: WHITE }, { who: "Mara", end: GLASS }], undefined]);
+    await edit({ shot: 1, looks: [{ who: "Ivo", start: "", end: "" }] }); expect(await film()).toEqual([undefined, [{ who: "Mara", end: GLASS }], undefined]);
+    for (const [change, why] of [[{ shot: 2, looks: [{ who: "Ivo", start: WHITE }] }, /Shot 2 carries on from shot 1, so Ivo starts as that one leaves them/], [{ shot: 1, looks: [{ who: "Tom", start: WHITE }] }, /Tom is not in shot 1\. In it: Ivo, Mara\./], [{ shot: 1, looks: [{ start: WHITE }] }, /needs who/], [{ shot: 1, looks: WHITE }, /must be a list/], [{ shot: 1, looks: [{ who: "Ivo", end: "x".repeat(601) }] }, /too long/], [{ shot: 1, looks: [{ who: "Ivo", end: true }] }, /must be words/]] as Array<[object, RegExp]>) expect((await edit(change)).failed, JSON.stringify(change)).toMatch(why);
+    s.db.close();
+  }, 60_000);
+
   it("leaves the shots and models of a film alone while something is made from them", async () => {
     const at = studio(), { ask, shots } = at, { filmId, ids } = await planned(at, FILM);
     await clipOf(at, filmId, ids[0]!, "one");

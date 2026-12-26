@@ -53,9 +53,10 @@ import { type FilmModels, isBlockedShot, layoutPeople, samePerson,
 import type { ReferenceUse } from "@riff/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLedgerChange } from "@/ui/usage/usage-events";
-import { changedPieces, firstFrameOf, piecesToReplan, scriptPieces, scriptRows as rowsOfScript, shotPromptRoom } from "@riff/core";
+import { changedPieces, firstFrameOf, looksShown, piecesToReplan, scriptPieces, scriptRows as rowsOfScript, shotPromptRoom } from "@riff/core";
 import { ShotScene, isSceneUse } from "./scene-stills";
-import { castTicked } from "./shot-cast";
+import { carriesOn, castTicked, looksSaid, withLooks, type LooksPatch } from "./shot-cast";
+import { ShotCastRow } from "./shot-cast-row";
 import { ShotPicture, takesPicture } from "./shot-picture";
 import { playedLengths } from "./film-time";
 import { FramesSwitch, ShotBoard, boardLength, boardScenes, type BoardFrames } from "./shot-board";
@@ -312,6 +313,8 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const [editScriptOpen, setEditScriptOpen] = useState(false);
   const [reviewScriptOpen, setReviewScriptOpen] = useState(false);
   const [pickCast, setPickCast] = useState(false);
+  /** Whose looks are open in the shot's Cast: one person at a time. */
+  const [openLook, setOpenLook] = useState<string | null>(null);
   const [improveTarget, setImproveTarget] = useState<ImproveTarget | null>(null);
   const [showCast, setShowCast] = useState(false);
   const [boardFrames, setBoardFrames] = useState<BoardFrames>("start");
@@ -645,6 +648,9 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   }, [idea?.id, replanning]);
   const multi = multiIds.filter(id => shots.some(shot => shot.id === id));
   const selected = shots.find((row) => row.id === selectedId) ?? shots[0] ?? null;
+  // An Undo pressed later writes to the shots as they are by then.
+  const shotsNow = useRef(shots);
+  useEffect(() => { shotsNow.current = shots; }, [shots]);
   const linked = data?.jobs.find(job => job.id === reviewJobId && (!job.payload.shotId || job.payload.shotId === selected?.id));
   const shotJob = linked?.kind === "video" ? linked : selected ? videoJobFor(data?.jobs ?? [], selected.id, selected.latestGenerationId) : undefined;
   const stageAsset = shotJob?.status === "succeeded" ? shotJob.result?.assetId : undefined;
@@ -1004,7 +1010,7 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const opensOn = (shot: Shot) => { const own = pictureFor(shot); if (own) return own; const first = firstFrameOf(shot, shots, data?.lastAssetId ?? {}); return "assetId" in first ? first.assetId : undefined; };
   /** Shown at once; a join that could not be saved goes back to what it was. */
   async function saveJoin(shot: Shot, cut: Shot["cut"]) {
-    const show = (as: Shot["cut"]) => setData(current => current ? { ...current, shots: current.shots.map(row => row.id === shot.id ? { ...row, cut: as } : row) } : current);
+    const show = (as: Shot["cut"]) => setData(current => current ? { ...current, shots: current.shots.map(row => row.id === shot.id ? { ...row, cut: as, ...(row.spec ? { spec: { ...row.spec, join: as === "continue" ? { kept: true as const } : undefined } } : {}) } : row) } : current);
     show(cut);
     const saved = await post({ action: "patch-shot", shotId: shot.id, patch: { cut } });
     if (!saved) show(shot.cut);
@@ -1023,6 +1029,19 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
     if (!selected || !data) return;
     edits.enqueue(`${data.project.id}/${selected.id}`, patch);
     setData(current => current ? { ...current, shots: current.shots.map(shot => shot.id === selected.id ? { ...shot, ...patch } : shot) } : current);
+    void edits.flush();
+  }
+  /** How somebody looks in one shot. The shots that go straight on from it follow at once, as they do where it is saved. */
+  function saveLooks(shotId: string, member: { id: string; name: string }, patch: LooksPatch) {
+    const project = data?.project.id, now = shotsNow.current, shot = now.find(row => row.id === shotId);
+    if (!project || !shot) return;
+    // Somebody known in it by their picture alone has no line of their own yet.
+    const listed = shot.spec?.subjects?.some(subject => subject.castId === member.id) ? now : now.map(row => row.id === shotId ? { ...row, spec: { ...row.spec!, subjects: [...(row.spec?.subjects ?? []), { castId: member.id, label: member.name, action: "" }] } } : row);
+    const next = withLooks(listed, shotId, member.id, patch);
+    if (!next) return;
+    shotsNow.current = next.shots;
+    setData(current => current ? { ...current, shots: next.shots } : current);
+    edits.enqueue(`${project}/${shotId}`, { spec: next.shots.find(row => row.id === shotId)!.spec });
     void edits.flush();
   }
   /** Saves the film's models; with `everyShot` the shots' own go too, so the whole film is on them. */
@@ -1305,14 +1324,19 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
                 void post({ action: "use-picture", shotId, assetId }).then(ok => { if (ok && !assetId && before) offerUndo("Picture removed.", () => post({ action: "use-picture", shotId, assetId: before, confirmHardCut: true })); });
               }}
             /></InspectorSection>
-        <InspectorSection label="Cast" open={openSection === "cast"} summary={selected.references.map(use => use.character).filter(Boolean).join(", ") || "Project cast"}>
-          {projectContext.cast.length ? projectContext.cast.map(item => {
+        <InspectorSection label="Cast" open={openSection === "cast"} summary={looksSaid(looksShown(shots, selected.index)) || selected.references.map(use => use.character).filter(Boolean).join(", ") || "Project cast"}>
+          {projectContext.cast.length ? <div className="shot-cast">{projectContext.cast.map(item => {
             const chosen = projectContext.cast.filter(member => selected.spec?.subjects?.some(subject => subject.castId === member.id) || member.references.some(ref => selected.references.some(use => use.source.id === ref.source.id)));
-            return <label key={item.id} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={item.pin === "always" || chosen.some(member => member.id === item.id)} disabled={item.pin === "always"} onChange={event => {
-              const ids = new Set(chosen.map(member => member.id)); if (event.target.checked) ids.add(item.id); else ids.delete(item.id);
-              patchShot({ spec: { ...selected.spec, subjects: castTicked(selected.spec?.subjects, projectContext.cast.filter(member => ids.has(member.id))) }, references: selected.references.filter(use => !projectContext.cast.some(member => member.references.some(ref => ref.source.type === use.source.type && ref.source.id === use.source.id))) });
-            }} />{item.name}{item.pin === "always" ? " · Always" : ""}</label>;
-          }) : <p className="text-muted">Add people or products in the project pane.</p>}
+            return <ShotCastRow key={`${selected.id}-${item.id}`} name={item.name} person={item.kind !== "product"} always={item.pin === "always"} inShot={chosen.some(member => member.id === item.id)}
+              looks={looksShown(shots, selected.index).find(subject => subject.castId === item.id)} carriesFrom={carriesOn(selected) ? selected.index : null}
+              open={openLook === `${selected.id}-${item.id}`} onOpen={on => setOpenLook(on ? `${selected.id}-${item.id}` : null)}
+              onTick={on => {
+                const ids = new Set(chosen.map(member => member.id)); if (on) ids.add(item.id); else ids.delete(item.id);
+                patchShot({ spec: { ...selected.spec, subjects: castTicked(selected.spec?.subjects, projectContext.cast.filter(member => ids.has(member.id))) }, references: selected.references.filter(use => !projectContext.cast.some(member => member.references.some(ref => ref.source.type === use.source.type && ref.source.id === use.source.id))) });
+              }}
+              onLooks={patch => saveLooks(selected.id, item, patch)}
+              onUsual={() => { const was = selected.spec?.subjects?.find(subject => subject.castId === item.id), shotId = selected.id; saveLooks(shotId, item, { changed: null, turns: null }); offerUndo(`${item.name} looks as usual in shot ${selected.index + 1}.`, () => saveLooks(shotId, item, { changed: was?.changed ?? null, turns: was?.turns || null })); }} />;
+          })}</div> : <p className="text-muted">Add people or products in the project pane.</p>}
           <button type="button" className="btn-quiet" onClick={() => setPickCast(true)}>Just this shot</button>
           <ShotScene shotId={selected.id} prompt={selected.prompt} references={selected.references} scenes={defaultRefs.filter(isSceneUse)} notes={projectContext.memory?.sceneNotes ?? {}} onChange={next => patchShot(next)} />
         </InspectorSection>

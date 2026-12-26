@@ -8,7 +8,7 @@ import { mergeScriptPlan, scriptPlanPrompt } from "./script-plan.js";
 import { emptyMemory } from "../harness/memory.js";
 import { parseShotSpec } from "../harness/spec.js";
 import { referenceLegend } from "../provider/face.js";
-import { carriedLooks, changedIn, changedClipLine, changedStillLine, looksAfterWords, looksInPart, turnedIn, turnsIn } from "./changed.js";
+import { carriedLooks, changedIn, changedClipLine, changedStillLine, looksEdited, looksFollowing, looksInPart, looksShown, turnedIn, turnsIn } from "./changed.js";
 import { CARRY_MOST, lintCuts, restedCuts } from "./lint.js";
 import { framedNotes, HOLD_FACE, HOLD_LOOK_IN_ANGLES } from "./names.js";
 import { parsePlan } from "./parse.js";
@@ -107,6 +107,12 @@ describe("a script that runs straight on", () => {
     const folded = mergeScriptPlan(one.scenes, [from(1, [1]), from(1, [2], { changed }), from(2, [1])] as never, null, {}).shots;
     expect(folded).toHaveLength(2); expect(folded[0]).toMatchObject({ turns: changed }); expect(folded[0]).not.toHaveProperty("changed");
   });
+  it("is a cut into another place, however straight on it runs", () => {
+    const on = (...headings: string[]) => { const read = readScript(headings.map((heading, i) => `${heading}\nIvo runs at Mara, blow number ${i + 1}, and she throws him.`).join("\n\n")); return read.kind === "script" ? read.scenes.map((scene) => scene.goesOn ?? false) : null; };
+    expect(on("EXT. RIVERBED - DAY (11s)", "EXT. RIVERBED - CONTINUOUS (12s)", "EXT. PINE FOREST - CONTINUOUS (12s)", "EXT. RIVERBED - CONTINUOUS (12s)", "EXT. RIVERBED -- CONTINUOUS")).toEqual([false, true, false, false, true]);
+    expect(on("INT. BAKERY - KITCHEN - NIGHT", "INT. BAKERY - KITCHEN - CONTINUOUS", "INT. BAKERY - SHOP - CONTINUOUS", "EXT. BAKERY - SHOP - CONTINUOUS")).toEqual([false, true, false, false]);
+    expect(on("INT. HOUSE, HALL - LATE NIGHT (5s)", "INT. HOUSE, HALL (CONTINUOUS)")).toEqual([false, true]);
+  });
   it("hears a cut its writer asks for over the heading", () => {
     const set = readScript(SCRIPT.replace("RIVERBED - CONTINUOUS (12s)", "RIVERBED (CONTINUOUS)")); expect(set.kind === "script" && set.scenes[1]!.goesOn).toBe(true);
     const cut = readScript(SCRIPT.replace("CONTINUOUS (12s)", "CONTINUOUS (12s) hard cut"));
@@ -137,11 +143,25 @@ describe("somebody who changes while a shot runs", () => {
     const angles = ["Ivo runs at Mara", "his fist lands on her guard", "green glass spreads over Ivo's chest", "he lands on both feet"].map((action) => ({ action })), row = { ...ivo, changed: WHITE, turns: GLASS };
     expect([looksInPart(row, angles, 0, 2), looksInPart(row, angles, 2, 3), looksInPart(row, angles, 3, 4)]).toEqual([{ ...ivo, changed: WHITE }, row, { ...ivo, changed: GLASS }]); expect(looksInPart(ivo, angles, 1, 2)).toBe(ivo);
   });
-  it("goes with the words that told of it, and stays where only others were rewritten", () => {
-    const rows = [{ ...ivo, changed: WHITE }, mara], after = (words: string) => looksAfterWords(rows, { before: "Ivo, chalk white and steaming, runs at Mara in his orange vest.", after: words }, () => "black hair, orange vest");
-    expect(after("Ivo walks up to Mara in his orange vest.")).toEqual([ivo, mara]); expect(after("Ivo, chalk white, walks up to Mara.")).toBeNull();
-    // The words never told of it, so nothing in them has gone.
-    expect(looksAfterWords(rows, { before: "Ivo runs.", after: "Ivo walks." }, () => "")).toBeNull();
+  it("follows an edit into the shots that go straight on, as far as the first cut", () => {
+    const film = (...shots: Array<[string, object[]]>) => shots.map(([cut, subjects], id) => ({ id, cut, spec: { subjects } })) as never as Array<{ id: number; cut: string; spec: { subjects: Array<typeof ivo> } }>;
+    const after = (shots: ReturnType<typeof film>, who = [ivo]) => looksFollowing(shots, 0, who).map((row) => [row.shot.id, row.subjects]);
+    const was = { ...ivo, changed: WHITE };
+    // What he turns into now is how he begins next, and how he still is after that. Mara was not touched, and a cut is a picture of its own.
+    expect(after(film(["hard", [{ ...ivo, turns: GLASS }, mara]], ["continue", [was, { ...mara, changed: WHITE }]], ["continue", [was, mara]], ["hard", [was]]))).toEqual([[1, [{ ...ivo, changed: GLASS }, { ...mara, changed: WHITE }]], [2, [{ ...ivo, changed: GLASS }, mara]]]);
+    // Back to usual here, and so after; he turns again in the next one, which is all the one after that hears of.
+    expect(after(film(["hard", [ivo]], ["continue", [{ ...was, turns: GLASS }]], ["continue", [{ ...ivo, changed: GLASS }]]))).toEqual([[1, [{ ...ivo, turns: GLASS }]]]);
+    expect(after(film(["hard", [ivo]], ["hard", [was]]))).toEqual([]);
+    expect(looksEdited([ivo, mara], [was, mara])).toEqual([was]); expect(looksEdited([was], [{ ...was, enters: true } as never])).toEqual([]); expect(looksEdited(undefined, [{ ...ivo, turns: GLASS }])).toHaveLength(1);
+  });
+  it("is carried through every shot joined by hand, and an edit in the middle one starts from there", () => {
+    const joined = { join: { kept: true as const } }, shots = [{ cut: "hard", spec: { subjects: [{ ...ivo, turns: GLASS }] } }, { cut: "continue", spec: { subjects: [{ ...ivo, changed: WHITE }], ...joined } }, { cut: "continue", spec: { subjects: [ivo], ...joined } }];
+    expect([0, 1, 2, 9].map((at) => looksShown<(typeof shots)[number]>(shots, at))).toEqual([[{ ...ivo, turns: GLASS }], [{ ...ivo, changed: GLASS }], [{ ...ivo, changed: GLASS }], []]);
+    expect(looksFollowing(shots, 1, [ivo]).map((row) => row.subjects)).toEqual([[{ ...ivo, changed: GLASS }]]);
+  });
+  it("begins as the frame shows them where the person joined two shots, whatever this one was written with", () => {
+    const own = { ...ivo, changed: WHITE };
+    expect(carriedLooks([own], [{ ...ivo, turns: GLASS }], true)).toEqual([{ ...ivo, changed: GLASS }]); expect(carriedLooks([own], [ivo], true)).toEqual([ivo]); expect(carriedLooks([own], [mara], true)).toEqual([own]);
   });
 });
 
