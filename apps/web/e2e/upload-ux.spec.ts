@@ -1,4 +1,4 @@
-import { createSection } from "./shot";
+import { closeInspector, createSection, openInspector } from "./shot";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,12 +100,17 @@ test("single start frame has a preview and remove, and Recast source replacement
   await page.goto("/recast");
   const release = await holdUpload(page, "**/api/recast/source");
   await page.locator('input[type="file"][accept*="video/mp4"]').setInputFiles(clip);
-  await expect(page.getByText(/Uploading and checking one source clip/)).toBeVisible();
+  // The source's own place says so; the settings, closed here, name the file and can cancel it.
+  await expect(page.getByRole("button", { name: /^Uploading source…/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Let it rip", exact: true })).toBeDisabled();
   release();
-  await expect(page.getByRole("button", { name: "Replace source", exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("group", { name: "Source clip controls", exact: true })).toBeVisible({ timeout: 20_000 });
+  // Its section folds to one line once there is a source.
+  await openInspector(page); await page.locator(".kit-inspector summary").filter({ hasText: /^Source/ }).click();
+  await expect(page.getByRole("button", { name: "Replace source", exact: true })).toBeVisible();
   await snap(page, dir, info, "recast-source");
   await page.getByRole("button", { name: "Remove source", exact: true }).click();
+  await closeInspector(page);
   await expect(page.getByRole("button", { name: /Add a source clip/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Let it rip", exact: true })).toBeDisabled();
 });

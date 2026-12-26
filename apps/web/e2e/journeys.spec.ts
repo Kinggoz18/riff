@@ -8,6 +8,9 @@ import { expect, test, type Page } from "./test";
 const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 test.use({ actionTimeout: 12_000 });
 
+/** The Planner's button while its next step is this one. A phone's button reads Let it rip alone, with the step in the page unseen. */
+const nextStep = (page: Page, step: string) => page.locator(".plan-dock-primary").filter({ hasText: `Let it rip · ${step}` });
+
 const projectLook = { stylePackId: "cel" };
 
 type Take = {
@@ -82,7 +85,7 @@ function wire(take: Take): Record<string, unknown> {
 async function nextDraft(page: Page, projectId: string, shotId: string) {
   const original = new Set((await state(page, projectId)).jobs.map(row => row.id));
   await draftOption(page);
-  await expect(page.getByRole("button", { name: /Let it rip · Draft clips/ })).toBeEnabled({ timeout: 90_000 });
+  await expect(nextStep(page, "Draft clips")).toBeEnabled({ timeout: 90_000 });
   await rip(page);
   const find = async () => (await state(page, projectId)).jobs.find(row => row.kind === "video" && row.payload.shotId === shotId && !original.has(row.id));
   await expect.poll(async () => (await find())?.status, { timeout: 90_000 }).toBe("succeeded");
@@ -132,12 +135,12 @@ test("Home script becomes pictures, draft playback and a joined cut", async ({ p
   await expect.poll(async () => (await state(page, projectId)).shots.length, { timeout: 60_000 }).toBe(2);
   await page.getByRole("tab", { name: "Board", exact: true }).click();
   await expect(page.getByRole("list", { name: "Shot board" }).getByRole("button", { name: /^Shot \d+:/ })).toHaveCount(2);
-  await expect(page.getByRole("button", { name: /Let it rip · Make pictures/ })).toBeVisible();
+  await expect(nextStep(page, "Make pictures")).toBeVisible();
   await rip(page);
   await expect.poll(async () => (await state(page, projectId)).shots.some(shot => shot.startImageAssetId), { timeout: 90_000 }).toBe(true);
   await closeInspector(page);
   await page.getByRole("tab", { name: "Watch", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Let it rip · Draft clips/ })).toBeEnabled();
+  await expect(nextStep(page, "Draft clips")).toBeEnabled();
   await rip(page);
   await expect(page.getByRole("tab", { name: "Clips", exact: true })).toBeEnabled({ timeout: 100_000 });
   await closeInspector(page);
@@ -145,7 +148,7 @@ test("Home script becomes pictures, draft playback and a joined cut", async ({ p
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator("[data-watch-time]")).not.toContainText("0:00 /");
   await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Let it rip · Join the cut/ })).toBeEnabled({ timeout: 90_000 });
+  await expect(nextStep(page, "Join the cut")).toBeEnabled({ timeout: 90_000 });
   await rip(page);
   await expect.poll(async () => (await state(page, projectId)).jobs.find(row => row.kind === "stitch")?.status, { timeout: 90_000 }).toBe("succeeded");
   const cutReview = page.getByRole("complementary", { name: "Inspector", exact: true });
@@ -264,6 +267,8 @@ test("a saved legacy reference appears in Cast and still reaches the provider", 
 
 test("supported pane toggles and bracket shortcuts survive reloads", async ({ page }) => {
   test.setTimeout(90_000);
+  // On a narrow screen a pane is a sheet: a reload always closes it, open or not.
+  const stays = (page.viewportSize()?.width ?? 1440) >= 900;
   await freshProject(page);
   for (const [route, panes] of [
     ["/generate", ["project", "inspector"]],
@@ -288,8 +293,10 @@ test("supported pane toggles and bracket shortcuts survive reloads", async ({ pa
       }
       await expect(panel).toBeVisible();
       await page.reload();
-      await expect(panel).toBeVisible();
-      await page.keyboard.press(pane === "project" ? "[" : "]");
+      if (stays) {
+        await expect(panel).toBeVisible();
+        await page.keyboard.press(pane === "project" ? "[" : "]");
+      }
       await expect(panel).toHaveCount(0);
       await page.keyboard.press(pane === "project" ? "[" : "]");
       await expect(panel).toBeVisible();
