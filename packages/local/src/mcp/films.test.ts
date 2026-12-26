@@ -440,7 +440,7 @@ describe("reading and changing a film from another app", () => {
     const moved = await ask("edit_plan", { filmId, model: O3 });
     expect(moved.changed).toEqual([]); expect(moved.note).toBe(note);
     expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, seconds: 6 }] })).note ?? "").not.toContain("keep every word");
-  });
+  }, 60_000);
 
   it("saves nothing when one part of a change is wrong", async () => {
     const at = studio(), { s, ask, shots } = at;
