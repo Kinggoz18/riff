@@ -135,6 +135,21 @@ test("scrubbing, trim gestures, keyboard commands and workspace preferences are 
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
+test("a clip's menu outlives the end of an earlier scroll, and closes when its clip is scrolled away", async ({ page }) => {
+  const scratch = await setup(page, 3);
+  try {
+    await page.locator(".timeline-block").first().click();
+    const menu = await editorClipMenu(page), rail = page.locator(".timeline-scroll");
+    // A swiped timeline sends its last scroll after the tap that opened the menu: nothing under the menu has moved.
+    await rail.evaluate(node => { node.dispatchEvent(new Event("scroll")); });
+    await page.waitForTimeout(200); await expect(menu).toBeVisible();
+    // Room to scroll at any width, then a scroll that carries the clip and its button away.
+    await rail.evaluate(node => { (node as HTMLElement).style.width = "300px"; node.scrollLeft = 120; });
+    await expect.poll(() => rail.evaluate(node => node.scrollLeft)).toBeGreaterThan(20);
+    await expect(menu).toBeHidden();
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
+
 test("a failed export is one line above the picture: it tries again, and is reported from a sheet", async ({ page }, info) => {
   const scratch = await setup(page, 2);
   try {

@@ -50,12 +50,15 @@ export function MenuList({ id, label, groups, anchor, align = "end", onClose }: 
   const [armed, setArmed] = useState<string | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  /** Where the button stood when the menu was placed beside it. */
+  const placedBy = useRef<{ top: number; left: number } | null>(null);
 
   useLayoutEffect(() => {
     const position = () => {
       const at = anchor?.getBoundingClientRect();
       const node = list.current;
       if (!at || !node) return;
+      placedBy.current = { top: at.top, left: at.left };
       const gutter = 8;
       const width = node.offsetWidth;
       const height = node.offsetHeight;
@@ -76,7 +79,14 @@ export function MenuList({ id, label, groups, anchor, align = "end", onClose }: 
       const target = event.target as Node;
       if (!list.current?.contains(target) && !anchor?.contains(target)) close(false);
     };
-    const onScroll = (event: Event) => { if (!list.current?.contains(event.target as Node)) close(false); };
+    // Only a scroll that carries the button away closes the menu. The last of one from before the menu opened still arrives
+    // after it, as when a swiped timeline comes to rest under a tap, and that must not shut what was just opened.
+    const onScroll = (event: Event) => {
+      if (list.current?.contains(event.target as Node)) return;
+      const at = anchor?.getBoundingClientRect(), from = placedBy.current;
+      if (at && from && Math.abs(at.top - from.top) < 1 && Math.abs(at.left - from.left) < 1) return;
+      close(false);
+    };
     document.addEventListener("mousedown", onDown);
     window.addEventListener("scroll", onScroll, true);
     return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("scroll", onScroll, true); };
