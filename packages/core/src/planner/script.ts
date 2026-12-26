@@ -173,7 +173,7 @@ const oneScene = (lines: readonly string[]): boolean => {
  */
 export function readScript(input: string): ScriptRead {
   // Nobody writes forty spaces in a row: read at each of them, a page of nothing else took seconds.
-  input = input.replace(/[ \t]{40,}/g, " ");
+  input = input.replace(/[^\S\r\n]{40,}/g, " ");
   const lines = input.replace(/\r\n?/g, "\n").split("\n").map(plain).filter((line) => !INTERFACE.test(line));
   const parts = inAdSections(input), places = !parts && !lines.some(opensAnyScene) && lines.filter(opensPlace).length >= 2;
   const opensScene = (line: string) => (parts && adSection(line) !== null) || (places && opensPlace(line)) || opensAnyScene(line);

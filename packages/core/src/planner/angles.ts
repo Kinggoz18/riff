@@ -7,6 +7,7 @@ import { facesIn, facesOfBoth, NO_FACE } from "./faces.js";
 import { CLIP_VOICE_PACE } from "./line-time.js";
 import { bringsOthers } from "./others.js";
 import type { PlannedShot } from "./parse.js";
+import { oneSpaced } from "./spaces.js";
 
 /**
  * A shot cut between several camera angles inside its one clip, as a fight, a match or somebody's own video is edited. The plan lists the angles; here
@@ -240,7 +241,7 @@ const SMALL_THERE = /\b(?:specks?|dwarfed|smaller and smaller|(?:small|tiny) (?:
 const PART_OF_SOMEBODY = /(?<=(?:\b(?:his|her|their|its|a|the|whose)|['’]s)\s(?:[\p{L}-]+\s)?)backs?\b(?!\s+(?:doors?|seats?|rooms?|walls?|rows?|streets?|yards?|windows?|to|up|and forth|again)\b)|\b(?:bod(?:y|ies)|heads?|shoulders?|(?<!\b(?:treasure|tool|ice|toy|medicine|wooden|oak|iron) )chests?(?! of drawers)|ribs|arms?|elbows?|fists?|gloves?|palms?|fingers?|legs?|knees?|feet|foot|boots?|shoes?|heels?|sleeves?|coats?|capes?|cloaks?|robes?)\b/iu;
 /** Whether an angle is of somebody: one of those in the shot, or anybody its own words speak of. */
 export function hasSomebody(angle: Pick<ShotAngle, "action" | "camera">, names: readonly string[]): boolean {
-  const told = `${angle.action} ${angle.camera ?? ""}`;
+  const told = oneSpaced(`${angle.action} ${angle.camera ?? ""}`);
   // As the cast has it, or in the capitals of a script: "a dancing shadow" is not Shadow.
   return SOMEBODY.test(told) || names.map((name) => name.trim().replace(/^(?:the|an?)\s+/i, "")).some((name) => name !== "" && (holdsName(told, name) || holdsName(told, name.toUpperCase())));
 }

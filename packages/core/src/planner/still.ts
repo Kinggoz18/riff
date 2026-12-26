@@ -28,7 +28,7 @@ const FIRST_LABEL = new RegExp(String.raw`\s(?:${LABELS}):\s`);
  * blocking, which is then the only line that says where anyone is.
  */
 export function stillWords(text: string): string {
-  const lines = text.split("\n"), opening = lines.findIndex((row) => OPENS.test(row));
+  const lines = text.replace(/[^\S\n]{2,}/g, " ").split("\n"), opening = lines.findIndex((row) => OPENS.test(row));
   const [first = "", ...rest] = lines.slice(Math.max(0, opening));
   const opens = OPENS.exec(first)?.[1]?.trim().replace(/[.\s]+$/, "");
   let line = first.replace(OPENS, "");

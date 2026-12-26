@@ -1,6 +1,7 @@
 import { clipText, NAME_MAX } from "./clip.js";
 import { readForName, withoutLonger } from "./everyday-names.js";
 import type { PlannedShot } from "./parse.js";
+import { oneSpaced } from "./spaces.js";
 import { actionWords, pieceText, setPiece, wordPieces, type WordPiece } from "./words.js";
 
 /**
@@ -71,7 +72,7 @@ export function parseLayout(raw: unknown): PlannedLayout[] {
 /** The fixed props a scene's words give a side to: "Red taco truck frame-left, yellow taco truck frame-right". */
 export function propsInWords(text: string): Array<{ name: string; side: Side }> {
   const out: Array<{ name: string; side: Side }> = [];
-  for (const part of unquoted(text).split(/[,;.]|\s+and\s+/)) {
+  for (const part of oneSpaced(unquoted(text)).split(/[,;.]|\s+and\s+/)) {
     const m = /^\s*(?:an? |the |one |two )?(.+?)\s+(?:(?:stands?|parked|sits?|is|are|standing|sitting)\s+)?(?:(?:at|on|in|to)\s+)?(?:the\s+)?frame[- ](left|right)\b/i.exec(part);
     const name = m?.[1]?.replace(/\s+/g, " ").trim().toLowerCase().replace(/\s+(?:visible|parked|standing|sitting|seen|looming|waiting|still)$/, "") ?? "";
     // One prop, one entry: "red truck" is the "red taco truck" already listed.

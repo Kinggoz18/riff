@@ -1,5 +1,6 @@
 import type { ProjectMemory } from "../harness/memory.js";
 import { isEverydayWord } from "./everyday-names.js";
+import { oneSpaced } from "./spaces.js";
 
 /**
  * Whoever a shot's words show besides its named cast: a crowd, the other passengers of a train, or more of somebody in the cast
@@ -101,13 +102,15 @@ function mayBeThem(word: string, cast: readonly Known[]): boolean {
   return cast.some((row) => one.test(`${row.name} ${row.look ?? ""}`));
 }
 
+/** Each of the cast as their name stands in a text. */
+const namesOf = (cast: readonly Known[]): RegExp[] => cast.filter((row) => row.name.trim()).map((row) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(row.name.trim())}(?![\\p{L}\\p{N}])`, "iu"));
 /**
  * Whether so many people are others by what they do: "two men drag Kai out", with Kai one of two in it, or "Kai and Mara face the men".
  * "Two figures, Mara and Voss" are those two, and so are "the two women" of a clause of their own.
  */
-function besideThem(words: string, at: number, end: number, count: number, cast: readonly Known[], size: number): boolean {
+function besideThem(words: string, at: number, end: number, count: number, names: readonly RegExp[], size: number): boolean {
   const from = Math.max(words.lastIndexOf(".", at), words.lastIndexOf("\n", at), at - 200) + 1, stop = /[.;!?\n]/.exec(words.slice(end, end + 200)), before = words.slice(from, at), after = words.slice(end, end + (stop?.index ?? 200));
-  const named = (text: string) => cast.filter((row) => row.name.trim() && new RegExp(`(?<![\\p{L}\\p{N}])${escape(row.name.trim())}(?![\\p{L}\\p{N}])`, "iu").test(text)).length;
+  const named = (text: string) => names.filter((name) => name.test(text)).length;
   // Named beside a comma, they are who the words speak of.
   if (named(before) && /,\s+(?:[\p{L}-]+\s+){0,3}$/u.test(before)) return false;
   const told = /^(?:\s+[\p{L}-]+){0,5}\s*[,:(]\s*(.*)$/u.exec(after);
@@ -133,10 +136,11 @@ const TOLD_AS_ONE = new RegExp(String.raw`(?<!\p{L})(?:${EVERY}|${WHOLE}|${PARTS
  * Whether the words bring in people the cast does not list. `cast` is who the picture or the shot has, and `size` how many of them
  * where only that is known.
  */
-export function bringsOthers(words: string, cast: readonly Known[] = [], size = cast.length): boolean {
+export function bringsOthers(said: string, cast: readonly Known[] = [], size = cast.length): boolean {
+  const words = oneSpaced(said), names = namesOf(cast);
   if (TOLD_AS_ONE.test(words)) return true;
   // Where nobody in it is called by name, "a woman in a yellow raincoat" is how the words tell of her.
-  const nameless = size > 0 && !cast.some((row) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(row.name.trim())}(?![\\p{L}\\p{N}])`, "iu").test(words));
+  const nameless = size > 0 && !names.some((name) => name.test(words));
   let told = 0;
   for (const found of words.matchAll(NOUN)) {
     const word = found[0], at = found.index, before = words.slice(Math.max(0, at - 80), at), after = words.slice(at + word.length, at + word.length + 60);
@@ -157,9 +161,9 @@ export function bringsOthers(words: string, cast: readonly Known[] = [], size = 
       if (!/^(?:couple|family|groups?|teams?|bands?|others)$/i.test(word) || size < 3 || lead !== "the") return true;
       continue;
     }
-    if (count !== null) { if (count > size || besideThem(words, at, at + word.length, count, cast, size)) return true; if (lead !== "the" && !mayBeThem(word, cast)) return true; continue; }
+    if (count !== null) { if (count > size || besideThem(words, at, at + word.length, count, names, size)) return true; if (lead !== "the" && !mayBeThem(word, cast)) return true; continue; }
     if (/^(?:both|these|those)$/.test(lead)) continue;
-    if (lead !== "the" || size < 2 || !mayBeThem(word, cast) || besideThem(words, at, at + word.length, 2, cast, size)) return true;
+    if (lead !== "the" || size < 2 || !mayBeThem(word, cast) || besideThem(words, at, at + word.length, 2, names, size)) return true;
   }
   return false;
 }
@@ -179,14 +183,15 @@ function pluralOf(word: string): string {
 }
 /** What follows somebody told of by what they are, and not the first half of a thing's name: "a fox hole". */
 const GOES_ON = String.raw`(?=\s*(?:[.,;:!?)]|$)|\s+(?:is|are|was|has|had|sits?|stands?|lies|runs?|walks?|comes?|waits?|watch(?:es)?|looks?|pops?|turns?|steps?|plods?|follows?|sleeps?|chews?|hides?|peers?|climbs?|jumps?|leaps?|falls?|with|in|on|at|under|by|from|of|who|that|and|or|already|still|not|far|behind|beside|beyond|near|exactly|just|across|over|up|down|out|off|beneath|above|below|between|against)(?!\p{L}))`;
-const HOW_MANY = String.raw`(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|several|many|more|a few|a dozen|dozens of|a hundred|hundreds of|a thousand|thousands of|(?:a|the) (?:row|line|ring|circle|pack|herd|flock|swarm|pair|crowd|army) of)`;
+const HOW_MANY = String.raw`(?:(?<!\d)\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|several|many|more|a few|a dozen|dozens of|a hundred|hundreds of|a thousand|thousands of|(?:a|the) (?:row|line|ring|circle|pack|herd|flock|swarm|pair|crowd|army) of)`;
 /**
  * Whether the words show more of somebody in the cast than one: their kind in the plural ("a thousand ants"), another of it ("a
  * second tortoise"), or copies of them ("a dozen Maras", "ten of him"). A name is a kind where the look that goes with it says so:
  * the Tortoise is a small round tortoise, and nobody is a bell, a park or a jack. More people of a kind are other people.
  */
-export function showsCopies(words: string, cast: readonly Known[]): boolean {
+export function showsCopies(said: string, cast: readonly Known[]): boolean {
   if (!cast.length) return false;
+  const words = oneSpaced(said);
   if (ALIKE.test(words)) return true;
   return cast.some(({ name, look }) => {
     const bare = name.trim().replace(/^(?:the|an?)\s+/i, ""), kind = bare.split(/\s+/).at(-1) ?? "", own = escape(bare);

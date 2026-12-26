@@ -2,6 +2,7 @@ import type { ShotAngle } from "../harness/spec.js";
 import type { GenreCraft } from "./genres.js";
 import type { PlannedShot } from "./parse.js";
 import { samePerson } from "./people.js";
+import { oneSpaced } from "./spaces.js";
 
 /**
  * Whose face is seen, angle by angle. A video model holds a face that is near, alone and nearly still. One that is small, beside
@@ -64,11 +65,12 @@ export function turnedToUs(opens: string, faces: readonly string[], everyone: re
   const names = [...new Set([...everyone, ...faces].map((name) => name.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!names.length) return opens;
   const called = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
-  return opens.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away: string, at: number) => {
+  const words = oneSpaced(opens), turned = words.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away: string, at: number) => {
     // Whoever is named before it, or, where a sentence starts with it, whoever it goes on to: "Her back to us, Mara runs".
     const whose = [...sentence.slice(0, at).matchAll(called)].at(-1)?.[0] ?? (names.length === 1 ? names[0]! : sentence.slice(0, at).trim() ? null : sentence.slice(at).match(called)?.[0] ?? null);
     return whose && faces.some((name) => samePerson(name, whose)) ? "" : away;
-  }).replace(/^(\s*),\s*(\p{L})/u, (_all, space: string, letter: string) => `${space}${letter.toUpperCase()}`)).join("").replace(/\s+,/g, ",").trim();
+  }).replace(/^(\s*),\s*(\p{L})/u, (_all, space: string, letter: string) => `${space}${letter.toUpperCase()}`)).join("");
+  return turned === words ? opens : turned.replace(/ ,/g, ",").trim();
 }
 
 /**

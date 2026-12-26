@@ -2,10 +2,16 @@ export type DialogueLine = { who: string; line: string };
 
 /** Words between quotation marks. A mark right after a figure is inches (`a 27" screen`), which neither opens a quotation nor closes one the sentence goes on in. */
 const QUOTED = /(?<![\d\p{L}])["“](?:[^"”]|(?<=\d)["”](?=[\s,]+\p{Ll}))*["”]/gu;
+/** An opening mark after the last closing one opens nothing, and is set aside: a page of them was read to its end from each. */
+const STRAY = "\u0002";
+function withoutStray(text: string): string {
+  const closed = Math.max(text.lastIndexOf('"'), text.lastIndexOf("”")) + 1;
+  return text.slice(0, closed) + text.slice(closed).replaceAll("“", STRAY);
+}
 /** The words with everything quoted in them covered up, letter for letter, so that marks and names inside a spoken line are read as speech and not as the text's own. */
-export const covered = (text: string): string => text.replace(QUOTED, (quote) => "\u0001".repeat(quote.length));
+export const covered = (text: string): string => withoutStray(text).replace(QUOTED, (quote) => "\u0001".repeat(quote.length)).replaceAll(STRAY, "“");
 /** What is quoted in the words, without its marks, in order. */
-export const quotedIn = (text: string): string[] => (text.match(QUOTED) ?? []).map((quote) => quote.slice(1, -1).trim()).filter(Boolean);
+export const quotedIn = (text: string): string[] => (withoutStray(text).match(QUOTED) ?? []).map((quote) => quote.slice(1, -1).trim()).filter(Boolean);
 
 /** What a script writes before a colon, or alone in capitals, that is not a person speaking. */
 export const NOT_A_SPEAKER = /^(?:open(?:ing)?|action|camera|cam|ends?|close|shot|visuals?|video|audio|sound|sfx|fx|vfx|dialogue|light(?:ing)?|mood|scene|step|setting|location|place|time|title|super|text|caption|logo|graphic|music|style|look|tone|note|notes|cut to|fade (?:in|out)|smash cut|int|ext|format|length|duration|run ?time|total(?: time| length)?|cast|characters?|props?|colou?rs?|transition|montage|cta|call to action|hook|problem|pain point|solution|proof|results?|benefits?|features?|offer|payoff|intro|outro)$/i;
@@ -14,7 +20,8 @@ const SPOKEN_ROW = /^[ \t]*(\p{Lu}[\p{Lu}\d.'’ -]{1,30}?)(?:[ \t]*\([^)\n]*\))
 const ABOUT_THE_FILM = /\b(?:run(?:ning)?[ -]?times?|trt|timing|length|duration|(?:shot|scene|clip) count|logline|synopsis|premise|idea|concept|brief|treatment|summary|aspect|ratio|format|audience|objective|deliverables?|platform|genre)\b/i;
 /** A script's words without what anybody says in it, whichever way it sets a line: in quotation marks, or after a name in capitals. */
 export function withoutSpeech(text: string): string {
-  return text.replace(/"[^"]*"|“[^”]*”/g, " ").replace(SPOKEN_ROW, (row: string, name: string) => (NOT_A_SPEAKER.test(name.replace(/\s*\d+$/, "").trim()) || ABOUT_THE_FILM.test(name) ? row : " "));
+  const closed = text.lastIndexOf("”") + 1;
+  return `${text.slice(0, closed)}${text.slice(closed).replaceAll("“", " ")}`.replace(/"[^"]*"|“[^”]*”/g, " ").replace(SPOKEN_ROW, (row: string, name: string) => (NOT_A_SPEAKER.test(name.replace(/\s*\d+$/, "").trim()) || ABOUT_THE_FILM.test(name) ? row : " "));
 }
 
 /** Who says the next words, as a script sets it anywhere in a row: "HERON (V.O.): ...", "VERA (politely): ...". */

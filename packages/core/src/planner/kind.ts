@@ -2,6 +2,7 @@ import { withoutSpeech } from "../harness/dialogue.js";
 import { readsAsFight } from "./fight.js";
 import { genreOf } from "./genres.js";
 import { inAdSections } from "./script.js";
+import { oneSpaced } from "./spaces.js";
 import { planTemplate } from "./templates.js";
 import { BESIDE_THE_GAME, SCENE_MARK, toldAs } from "./told.js";
 
@@ -27,7 +28,7 @@ const IDEA_SENTENCES = 6;
  * What comes after them is about what happens: a battle written as "a demonstration of power" is no demo.
  */
 function title(text: string): string {
-  const said = withoutSpeech(text).replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n");
+  const said = oneSpaced(withoutSpeech(text));
   if (sentencesOf(text).length <= IDEA_SENTENCES) return said;
   const scene = said.search(SCENE_MARK);
   return (scene < 0 ? said : said.slice(0, scene)).split("\n").filter((row) => row.trim()).slice(0, 2).join("\n").slice(0, 300);
@@ -159,8 +160,8 @@ function saidToUs(words: string): boolean {
 }
 /** Whether a film is somebody who talks to whoever is watching, or a portrait of them: it is of their face, which stays in view. */
 export function talksToUs(words: string): boolean {
-  const said = title(words);
-  return TO_CAMERA.test(said) || OF_A_FACE.test(said) || saidToUs(words);
+  const told = oneSpaced(words), said = title(told);
+  return TO_CAMERA.test(said) || OF_A_FACE.test(said) || saidToUs(told);
 }
 
 // ------------------------------------------------------------------ the kind of a film
