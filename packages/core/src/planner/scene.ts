@@ -64,33 +64,44 @@ const ANYWHERE = /^(?:the\s+)?(?:sky|ground|floor|walls?|ceiling|horizon|foregro
 const placeKey = (name: string | undefined): string => (name ?? "").trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
 /** Words that tell no place from another. */
 const ANY_PLACE = new Set("the and with for from near beside scene image picture photo place room area spot corner side inside outside interior exterior night day morning evening afternoon dawn dusk noon midnight later old new big small little main front back same other another empty dark bright left right first second last".split(" "));
-/** The words that say which place it is: "kitchen" and "counter", of "Kitchen counter at night". */
-const telling = (text: string): Set<string> => new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((word) => word.replace(/(?<=\p{L}{3})s$/u, "")).filter((word) => !ANY_PLACE.has(word)));
+/** The words that say which place it is, in their order: "kitchen" and "counter", of "Kitchen counter at night". */
+const telling = (text: string): string[] => [...new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((word) => word.replace(/(?<=\p{L}{3})s$/u, "")).filter((word) => !ANY_PLACE.has(word)))];
+/** What stands in a place and is none of its own, and which one of several it is. */
+const PART = new Set("counter table sink window door doorway seat bed floor wall stair step desk sofa couch chair stove oven fridge shelf bench aisle edge end middle centre center one two three four five six seven eight nine ten".split(" "));
+type PlaceName = { /** A corner of a picture as it was read ("corridor"): it is itself, and not every corridor. */ corner?: boolean; /** Which place: "kitchen" of "Dana's kitchen table by the window", with whose it is. */ core: string[]; /** What it is said to be in: "the window seats of the carriage". */ within: string[] };
+/** Whatever it is near, opposite or behind is another place. */
+function placeName(name: string): PlaceName {
+  const here = name.split(",")[0]!.replace(/\s+(?:near|outside|behind|beside|by|above|below|under|over|opposite|across|beyond|past|off|at|with|on|before|after|to|towards?|in (?:the )?(?:shadow|shade|sight|view|distance))\s.*$/i, ""), inside = /\s(?:of|in|inside|within|aboard)\s+(.*)$/i.exec(here);
+  return { core: telling(inside ? here.slice(0, inside.index) : here).filter((word) => !PART.has(word)), within: inside ? telling(inside[1]!) : [] };
+}
+const holdsAll = (all: readonly string[], some: readonly string[]) => some.length > 0 && some.every((word) => all.includes(word));
+/** Whether two names are of one place: the same but for a part of it, an hour or whose it is ("Kitchen", "Dana's kitchen table"). A train station is no police station, and nobody's bedroom is their kitchen. */
+const samePlace = (a: PlaceName, b: PlaceName): boolean => holdsAll(b.within, a.core) || (a.corner ? a.core.length === b.core.length && holdsAll(a.core, b.core) : a.core.length > 0 && a.core.at(-1) === b.core.at(-1) && (holdsAll(a.core, b.core) || holdsAll(b.core, a.core)));
 /**
- * Which picture each of a plan's places is seen in: the one the planner set it in, or one called by its name. A place that shares a
- * word with one of those is a part of it ("Kitchen table" beside "Kitchen counter", the same kitchen by night), and so is one that is
- * said to be in it ("the window seats of the carriage"). Null for a place that is neither: no picture of it was given. A plan that ties
- * none of its places to a picture says nothing here.
+ * Which picture each of a plan's places is seen in: the one the planner set it in, or one called by its name, and with it every part
+ * of that place under another name. Null for a place that is none of them: no picture of it was given. A place that says only what
+ * stands in it ("Window seats") is left open, as every place is in a plan that ties none of them to a picture.
  */
 export function picturedPlaces(shots: ReadonlyArray<{ scene?: string; location?: string }>, scenes: readonly SceneEntry[], places: ReadonlyArray<{ name: string; setting?: string }> = []): Map<string, number | null> {
-  const out = new Map<string, number | null>(), words = scenes.map((scene) => telling([...scene.names.filter((name) => !/^scene \d+$/i.test(name)), ...(scene.note?.places.map((place) => place.name) ?? [])].join(" ")));
+  const out = new Map<string, number | null>();
+  const known = scenes.map((scene) => [...scene.names.filter((name) => !/^scene \d+$/i.test(name)).map(placeName), ...(scene.note?.places.map((place): PlaceName => ({ ...placeName(place.name), corner: true })) ?? [])].filter((name) => name.core.length));
   for (const { scene, location } of shots) {
     const own = placeKey(location), label = scene?.trim().toLowerCase();
     if (!own || out.has(own)) continue;
     const at = scenes.findIndex((row) => row.names.some((name) => (label ? name.toLowerCase() === label : placeKey(name) === own)));
     if (at < 0) continue;
-    out.set(own, at); for (const word of telling(own)) words[at]!.add(word);
+    out.set(own, at); known[at]!.push(placeName(own));
   }
   if (!out.size) return out;
   for (const { location } of shots) {
     const own = placeKey(location);
     if (!own || out.has(own)) continue;
-    const mine = telling(own), setting = places.find((place) => placeKey(place.name) === own)?.setting?.toLowerCase() ?? "";
-    const shared = words.map((theirs) => [...mine].filter((word) => theirs.has(word)).length), most = Math.max(...shared);
-    const within = words.findIndex((theirs) => [...theirs].some((word) => new RegExp(`\\b(?:of|in|inside|within|aboard|on board) (?:the |an? |this |that )?(?:[\\p{L}-]+ ){0,3}?${word}`, "u").test(setting)));
-    if (most > 0) out.set(own, shared.indexOf(most)); else if (within >= 0) out.set(own, within);
+    const mine = placeName(own), setting = places.find((place) => placeKey(place.name) === own)?.setting ?? "";
+    let at = known.findIndex((names) => names.some((name) => samePlace(name, mine)));
+    if (at < 0) at = known.findIndex((names) => names.some((name) => samePlace(name, placeName(setting)) || holdsAll(placeName(setting).within, name.core)));
+    if (at >= 0) out.set(own, at);
     // Where a picture is called nothing that says what it shows, nobody can say that this is another place.
-    else if (mine.size && words.every((theirs) => theirs.size)) out.set(own, null);
+    else if (mine.core.length && known.every((names) => names.length)) out.set(own, null);
   }
   return out;
 }

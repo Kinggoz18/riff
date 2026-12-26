@@ -64,6 +64,9 @@ describe("scene for a shot", () => {
     expect(at([{ scene: "Scene 1", location: "Kitchen counter" }, { location: "Kitchen table" }, { location: "Kitchen Night" }, { location: "Dana's kitchen" }, { location: "Garden" }], kitchen)).toEqual([0, 0, 0, 0, null]);
     const train = sceneEntries([{ use: use("a"), name: "The carriage", note: null }, { use: use("b"), name: "The platform", note: null }]);
     expect(at([{ location: "The carriage" }, { location: "Carriage nine" }, { location: "Window seats" }, { location: "Platform with no name" }, { location: "Rooftop" }], train, [{ name: "Window seats", setting: "two old leather seats of the night train carriage" }, { name: "Rooftop", setting: "a flat roof near the platform" }])).toEqual([0, 0, 0, 1, null]);
+    // A word they share is not enough: another station, another room of hers, a shed in the garden.
+    for (const [has, other] of [["Train station", "Police station"], ["Mara's kitchen", "Mara's bedroom"], ["Garden", "Garden shed"], ["Night train", "Train museum"], ["Hospital corridor", "Hotel corridor"]]) expect(at([{ scene: "Scene 1", location: has }, { location: other }], sceneEntries([{ use: use("a"), name: null, note: { summary: "", places: [{ name: "corridor", what: "white" }] } }])), other).toEqual([0, null]);
+    expect(at([{ scene: "Scene 1", location: "Castle" }, { location: "Village" }, { location: "Street" }], kitchen, [{ name: "Village", setting: "a poor village in the shadow of the castle" }, { name: "Street", setting: "a wet street near the castle" }])).toEqual([0, null, null]);
     // A second picture that nobody named, and no shot was set in, may be the one it is in.
     const two = sceneEntries([{ use: use("a"), name: "The carriage", note: null }, { use: use("b"), name: null, note: null }]);
     expect(at([{ location: "The carriage" }, { location: "Rooftop" }], two)).toEqual([0, 0]);
