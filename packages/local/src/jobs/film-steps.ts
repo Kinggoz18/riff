@@ -1,4 +1,4 @@
-import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, hasSetPicture, invalidInput, isBlockedShot, layoutCastLooks, lipSyncsQuote, LOCAL_FIX, musicQuote, namedCast, picturesQuote, planHd, planTemplate, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload, type VideoResult } from "@riff/core";
+import { clipsQuote, combineEstimates, END_CARD_ID, filmCut, hasSetPicture, invalidInput, isBlockedShot, layoutCastLooks, lipSyncsQuote, LOCAL_FIX, musicQuote, namedCast, picturesQuote, planHd, planTemplate, inParagraphs, scriptPieces, scriptRows, soundsQuote, type EditPayload, type Estimate, type HashFactory, type ImagePayload, type ImageResult, type Job, type Project, type Shot, type StitchPayload, type VideoPayload, type VideoResult } from "@riff/core";
 import type { AgentLog } from "../ledger/agent-log.js";
 import type { GateStore } from "../ledger/gates.js";
 import type { Ledger } from "../ledger/reservations.js";
@@ -374,7 +374,7 @@ export type FilmScene = { scene: number; words: string | null; shots: Shot[] };
  * no written scenes: the shots that follow one another in the same place are one.
  */
 export function filmScenes(project: Pick<Project, "world">, shots: readonly Shot[]): FilmScene[] {
-  const script = project.world.script, pieces = script?.text ? scriptPieces(script.text) : [];
+  const script = project.world.script, pieces = script?.text ? scriptPieces(script.text, inParagraphs(script.text, script.madeFrom)) : [];
   if (pieces.length) {
     const rows = scriptRows(pieces, shots.map((shot) => shot.id), script!.madeFrom);
     const out: FilmScene[] = [];

@@ -53,7 +53,7 @@ import { type FilmModels, isBlockedShot, layoutPeople, samePerson,
 import type { ReferenceUse } from "@riff/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLedgerChange } from "@/ui/usage/usage-events";
-import { changedPieces, firstFrameOf, looksShown, piecesToReplan, scriptPieces, scriptRows as rowsOfScript, shotName, shotPromptRoom } from "@riff/core";
+import { changedPieces, firstFrameOf, inParagraphs, looksShown, piecesToReplan, scriptPieces, scriptRows as rowsOfScript, shotName, shotPromptRoom } from "@riff/core";
 import { ShotScene, isSceneUse } from "./scene-stills";
 import { carriesOn, castTicked, looksSaid, withLooks, type LooksPatch } from "./shot-cast";
 import { ShotCastRow } from "./shot-cast-row";
@@ -681,8 +681,9 @@ export function PlannerStudio({ initialStep, initialPanel = "list", initialEdit 
   const output: PlanOutput = pasted.kind !== "brief" && planOutput === "story" ? "shots" : planOutput;
   const savedScript = data?.project.world.script;
   // The script as pieces, each beside the shots made from it, and the pieces that changed since the shots were planned.
-  const pieces = useMemo(() => scriptPieces(short), [short]);
-  const changedNow = useMemo(() => (savedScript?.text && shots.length ? changedPieces(savedScript.text, short) : []), [savedScript?.text, short, shots.length]);
+  const byParagraph = useMemo(() => inParagraphs(savedScript?.text, savedScript?.madeFrom), [savedScript?.text, savedScript?.madeFrom]);
+  const pieces = useMemo(() => scriptPieces(short, byParagraph), [short, byParagraph]);
+  const changedNow = useMemo(() => (savedScript?.text && shots.length ? changedPieces(savedScript.text, short, byParagraph) : []), [savedScript?.text, short, shots.length, byParagraph]);
   // The changed pieces that can be planned again while every other shot stays; null where the whole film has to be.
   const replannable = useMemo(() => (savedScript?.text && shots.length ? piecesToReplan(savedScript.text, short, shots.map(shot => shot.id), savedScript.madeFrom) : null), [savedScript?.text, savedScript?.madeFrom, short, shots]);
   const [highlightPiece, setHighlightPiece] = useState<number | null>(null);

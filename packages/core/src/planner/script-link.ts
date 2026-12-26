@@ -1,10 +1,21 @@
-import { readScript } from "./script.js";
+import { readBlocks, readScript } from "./script.js";
 
 /** One piece of a script the person can point at: a scene, or a paragraph of long text. */
 export interface ScriptPiece { index: number; text: string; label: string }
 
-export function scriptPieces(script: string): ScriptPiece[] {
-  const read = readScript(script);
+/**
+ * Whether a film's shots remember the paragraphs of its script and not its scenes. One scene alone was read so before it was read as
+ * a script, so those shots point past the only scene there is: taken for scenes, planning one again told the whole story twice.
+ */
+export function inParagraphs(planned: string | null | undefined, madeFrom: Readonly<Record<string, number>> | undefined): boolean {
+  if (!planned || !madeFrom || !Object.values(madeFrom).some((at) => at > 0)) return false;
+  const read = readScript(planned);
+  return read.kind === "script" && read.scenes.length === 1;
+}
+
+/** A script's pieces: its scenes, or the paragraphs of long text. `paragraphs` where the film it belongs to knows it by those (`inParagraphs`). */
+export function scriptPieces(script: string, paragraphs = false): ScriptPiece[] {
+  const read = paragraphs ? readBlocks(script) : readScript(script);
   const texts = read.kind === "script" ? read.scenes.map((s) => s.text) : read.kind === "text" ? read.blocks : [];
   const what = read.kind === "script" ? "Scene" : "Paragraph";
   return texts.map((text, index) => ({ index, text: text.trim(), label: `${what} ${index + 1}` }));
@@ -46,6 +57,7 @@ export function oneShotEach(pieces: readonly ScriptPiece[], shotIds: readonly st
  * whole film has to be planned again: a piece was added or taken out, or a changed one has no shot of its own.
  */
 export function piecesToReplan(planned: string, current: string, shotIds: readonly string[], madeFrom?: Readonly<Record<string, number>>): number[] | null {
+  if (inParagraphs(planned, madeFrom)) return null;
   const changed = changedPieces(planned, current);
   const pieces = scriptPieces(current);
   if (!changed.length || scriptPieces(planned).length !== pieces.length) return null;
@@ -57,9 +69,9 @@ export function piecesToReplan(planned: string, current: string, shotIds: readon
  * Pieces whose words differ between the script the shots were planned from and the script as it is now.
  * Added or removed pieces count as changed from the first one that no longer lines up.
  */
-export function changedPieces(planned: string, current: string): number[] {
-  const a = scriptPieces(planned);
-  const b = scriptPieces(current);
+export function changedPieces(planned: string, current: string, paragraphs = false): number[] {
+  const a = scriptPieces(planned, paragraphs);
+  const b = scriptPieces(current, paragraphs);
   const out: number[] = [];
   for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i]?.text ?? null) !== (b[i]?.text ?? null)) out.push(i);
   return out;

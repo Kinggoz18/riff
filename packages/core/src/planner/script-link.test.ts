@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedPieces, oneShotEach, piecesToReplan, scriptPieces, scriptRows } from "./script-link.js";
+import { changedPieces, inParagraphs, oneShotEach, piecesToReplan, scriptPieces, scriptRows } from "./script-link.js";
 
 const SCRIPT = "SCENE 1. A boat leaves the harbour at dawn.\nSCENE 2. The boat meets a storm.\nSCENE 3. The boat reaches the far shore.";
 const ids = ["s1", "s2", "s3"];
@@ -42,4 +42,24 @@ describe("script links", () => {
     expect(piecesToReplan(SCRIPT, calm, ["a", "b", "c", "d"])).toBeNull();
   });
   it("a brief has no pieces", () => expect(scriptPieces("A boat crosses a city")).toEqual([]));
+});
+
+describe("a film planned when one scene alone was read as paragraphs", () => {
+  const TEXT = "INT. NIGHT TRAIN - NIGHT\n\nVera stops beside old Emil under an open yellow umbrella.\n\nVERA: Is that seat taken?\n\nEmil lifts the cello case on to his knees.\n\nEMIL: He was just leaving.\n\nEvery lamp goes out along the whole carriage.";
+  const ids = ["a", "b", "c", "d", "e"], older = { a: 0, b: 2, c: 3, d: 4, e: 5 }, edited = TEXT.replace("Every lamp goes out along the whole carriage.", "Every lamp goes out, and the train stops.");
+  it("is known by its shots, which point past its only scene", () => {
+    expect(inParagraphs(TEXT, older)).toBe(true);
+    for (const now of [undefined, {}, { a: 0, b: 0 }] as Array<Record<string, number> | undefined>) expect(inParagraphs(TEXT, now)).toBe(false);
+    expect(inParagraphs("SCENE 1. A boat leaves.\nSCENE 2. It meets a storm.", { a: 0, b: 1 })).toBe(false); expect(inParagraphs(null, older)).toBe(false);
+  });
+  it("still has the words of each shot beside it", () => {
+    const rows = scriptRows(scriptPieces(TEXT, inParagraphs(TEXT, older)), ids, older).map((row) => [row.piece?.text.slice(0, 12) ?? null, row.shots]);
+    expect(rows).toEqual([["INT. NIGHT T", [0]], ["Vera stops b", []], ["VERA: Is tha", [1]], ["Emil lifts t", [2]], ["EMIL: He was", [3]], ["Every lamp g", [4]]]);
+    expect(changedPieces(TEXT, edited, true)).toEqual([5]);
+  });
+  it("is planned again whole, never as a scene that would be told twice", () => {
+    expect(piecesToReplan(TEXT, edited, ids, older)).toBeNull();
+    // Planned by now, it is one scene, and that scene is what is planned again.
+    expect(piecesToReplan(TEXT, edited, ["a", "b"], { a: 0, b: 0 })).toEqual([0]);
+  });
 });

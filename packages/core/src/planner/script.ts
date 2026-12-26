@@ -370,7 +370,7 @@ export function partsText(parts: readonly ScriptPart[], numbers: readonly number
 }
 
 /** Paragraphs of unmarked writing, or null when it is short enough to be a brief the model should write from. */
-function readBlocks(input: string): ScriptRead {
+export function readBlocks(input: string): ScriptRead {
   const text = input.replace(/\r\n?/g, "\n");
   let blocks = text.split(/\n\s*\n/).map((row) => row.split("\n").filter((line) => !INTERFACE.test(line)).join("\n").trim()).filter(Boolean);
   if (blocks.length < 2) blocks = text.split("\n").map((row) => row.trim()).filter((row) => row && !INTERFACE.test(row));
