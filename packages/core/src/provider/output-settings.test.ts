@@ -1,8 +1,11 @@
 import { expect, it } from "vitest";
-import { buildImageInput, emptyImagePayload } from "../jobs/image.js";
-import { outputCapabilities, defaultNativeOutput, outputForModel, outputIssue } from "./output-settings.js";
+import { buildImageInput, emptyImagePayload, imageResolution } from "../jobs/image.js";
+import { outputCapabilities, defaultNativeOutput, outputForModel, outputIssue, requireChosenOutput } from "./output-settings.js";
 import { REPLICATE_SCHEMA_SNAPSHOT } from "./replicate/snapshot.js";
 import type { OpenApiSchema } from "./schema.js";
+import gptImage from "./fixtures/image-pins/openai__gpt-image-2.json" with { type: "json" };
+import qwenImage from "./fixtures/image-pins/alibaba__qwen-image-3.json" with { type: "json" };
+import nanoBanana from "./fixtures/image-pins/google__nano-banana-2.1__edit.json" with { type: "json" };
 const pick = { provider: "replicate" as const, id: "example/model", version: null };
 const schema: OpenApiSchema = { components: { schemas: { Input: { properties: { aspect_ratio: { type: "string", enum: ["16:9", "9:16", "1:1", "4:5"] }, duration: { type: "string", enum: ["4", "6", "8"] }, resolution: { type: "string", enum: ["720p", "1080p"] } } } } } };
 it("derives native choices and rejects a duration inside bounds but outside its enum", () => {
@@ -81,4 +84,21 @@ it("offers each shape, size and length once, in the form a model's lists come in
   if (caps.status !== "ready") continue;
   for (const list of [caps.aspect.kind === "choices" ? caps.aspect.values : [], caps.resolutions, caps.duration?.kind === "choices" ? caps.duration.values : []]) expect(new Set<unknown>(list).size, `${id}, ${kind}: ${list.join(", ")}`).toBe(list.length);
  }
+});
+
+// The real models' own schemas: the stand-in ones list sizes for every model, and hid that two of these list none.
+it("never refuses a picture for a size nobody chose, on any recorded picture model", () => {
+ const files = { "openai/gpt-image-2": gptImage, "alibaba/qwen-image-3": qwenImage, "google/nano-banana-2.1/edit": nanoBanana } as Record<string, unknown>;
+ let unsized = 0;
+ for (const [name, file] of Object.entries(files)) {
+  const raw = file as Record<string, unknown>;
+  const recorded = ((raw.latest_version as Record<string, unknown> | undefined)?.openapi_schema ?? raw.openapi_schema ?? raw.schema ?? raw) as OpenApiSchema;
+  const caps = outputCapabilities(recorded, { provider: "replicate", id: name, version: null }, "still");
+  const filled = { aspectRatio: "16:9", resolution: imageResolution(recorded) };
+  expect(() => requireChosenOutput(caps, filled, { resolution: false }), name).not.toThrow();
+  if (caps.status === "ready" && !caps.resolutions.length) { unsized += 1; expect(() => requireChosenOutput(caps, filled, { resolution: true }), name).toThrow(/native resolution/); }
+  // A shape the model does not make is still refused: that one was chosen.
+  if (caps.status === "ready" && caps.aspect.kind === "choices") expect(() => requireChosenOutput(caps, { ...filled, aspectRatio: "7:3" }, { resolution: false }), name).toThrow();
+ }
+ expect(unsized).toBe(2);
 });

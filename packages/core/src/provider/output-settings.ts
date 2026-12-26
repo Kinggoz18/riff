@@ -84,6 +84,14 @@ export function requireNativeOutput(caps: OutputCapabilities, requested: NativeO
   if (issue) throw invalidInput(issue.message, "Review Output before submitting.");
 }
 
+/**
+ * The same, for a request in which somebody chose the shape and maybe not the size. Only what was chosen is held to: a size Riff
+ * filled in by itself is no choice, and a model that lists no sizes was refused for it, every picture of a film whose shape had been picked.
+ */
+export function requireChosenOutput(caps: OutputCapabilities, requested: NativeOutput, chose: { resolution: boolean }): void {
+  requireNativeOutput(caps, chose.resolution || caps.status !== "ready" ? requested : { ...requested, resolution: caps.defaultResolution });
+}
+
 /** Pick defaults only for a new form; callers retain incompatible restored values. */
 export function defaultNativeOutput(caps?: OutputCapabilities): NativeOutput {
   if (!caps || caps.status !== "ready") return { aspectRatio: "16:9", resolution: "model default", durationSec: 4 };

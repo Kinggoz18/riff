@@ -585,7 +585,7 @@ export { applySequenceEdit, sequenceView, validateSequenceClips, validateTrackLi
 export type { Sequence, SequenceClip, SequenceEdit, SequenceHistory } from "./editor/sequence.js";
 
 export { ASPECT_RATIOS, isAspectRatio } from "./types.js";
-export { outputCapabilities, outputIssue, requireNativeOutput, defaultNativeOutput, outputForModel, FALLBACK_MAX_SEC } from "./provider/output-settings.js";
+export { outputCapabilities, outputIssue, requireChosenOutput, requireNativeOutput, defaultNativeOutput, outputForModel, FALLBACK_MAX_SEC } from "./provider/output-settings.js";
 export type { DurationOptions, OutputCapabilities, StudioOutputCapabilities, NativeOutput, OutputIssue } from "./provider/output-settings.js";
 
 export { parseDeliveryCanvas, normalizeSequenceHistory, STILL_SOURCE_MS, STILL_DEFAULT_MS } from "./editor/sequence.js";

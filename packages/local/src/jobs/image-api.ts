@@ -6,7 +6,7 @@ import { filmPictureModel, noRoomHint, referenceRoomLine,
   parseModelOverride,
   withModelOverride,
   outputCapabilities,
-  requireNativeOutput,
+  requireChosenOutput,
   assertReferenceCombination,
   applyLook,
   applyView,
@@ -314,7 +314,7 @@ export async function enqueueImageJob(opts: {
     panelShotIds: Array.isArray(opts.body.panelShotIds) ? opts.body.panelShotIds : [],
     viewAngleId,
   });
-  if (opts.body.strictOutput) requireNativeOutput(outputCapabilities(model.schema, pick, "still"), payload);
+  if (opts.body.strictOutput) requireChosenOutput(outputCapabilities(model.schema, pick, "still"), payload, { resolution: Boolean(opts.body.resolution) });
   const ownKey = typeof opts.body.idempotencyKey === "string" && opts.body.idempotencyKey ? opts.body.idempotencyKey : null;
   const sameKey = imageIdempotencyKey(payload, opts.hash());
   const make = (idempotencyKey: string) => opts.queue.enqueue<ImagePayload>({

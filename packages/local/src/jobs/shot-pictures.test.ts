@@ -66,6 +66,17 @@ describe("shot pictures", () => {
     s.db.close();
   }, 30_000);
 
+  it.each((["low", "medium", "high"] as const).flatMap((tier) => (["fal", "replicate"] as const).map((provider) => [tier, provider] as const)))("a film whose shape was chosen gets its pictures on the %s picture model of %s", async (tier, provider) => {
+    const { s, opts, threeShots } = setup();
+    s.settings.set("modelRoles", picksForTier(tier, provider));
+    const { first } = await threeShots();
+    for (const aspectRatio of ["16:9", "9:16"]) {
+      await setProjectAspect({ ownerId: "local", projectId: first.projectId, aspectRatio, repository: s.repository });
+      expect((await enqueueShotPicture({ ...opts, shotId: first.id })).payload).toMatchObject({ shotPicture: "first", aspectRatio });
+    }
+    s.db.close();
+  }, 30_000);
+
   it("words written to be shown never reach a picture, and a spoken line is not mistaken for one", async () => {
     const { s, opts } = setup();
     const shot = await addPlannerShot({ ownerId: "local", repository: s.repository, prompt: "Two trucks in a car park, one red with 'Marco's Tacos' painted on the side, one blue with 'Lisa's Kitchen'. Marco says \"You stole it.\"" });
