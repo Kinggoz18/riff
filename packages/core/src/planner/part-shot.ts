@@ -1,6 +1,7 @@
 import { clipShots } from "../harness/shot-list.js";
 import type { ShotAngle } from "../harness/spec.js";
 import { anglesAsWritten, clockedTo, saySeconds } from "./angles.js";
+import { NO_FACE, withFacesFirst } from "./faces.js";
 import { fitDurationToModel } from "./fit.js";
 
 /**
@@ -17,6 +18,8 @@ const tenth = (n: number) => Math.round(n * 10) / 10;
 const plain = (text: string) => text.trim().replace(/[.;,\s]+$/, "");
 const clock = (n: number) => String(tenth(n));
 
+/** An angle's words without the ones that hide every face in it. */
+const withoutNoFace = (text: string) => text.replace(new RegExp(`(?:,\\s*${NO_FACE}(?=\\s*:)|^${NO_FACE}\\s*:\\s*)`, "i"), "").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
 /** Angles that belong together: one a line starts in, with the ones after it that the line runs on over. */
 function heldTogether(angles: readonly ShotAngle[], pace: number | null | undefined): number[][] {
   const units: number[][] = [];
@@ -66,10 +69,12 @@ export function shotInParts(
   // The same words said twice are two lines: each is taken once, in order.
   const unsaid = [...dialogue];
   return parts.map((part, n) => {
-    const at = part.flatMap((unit) => units[unit]!), own = at.map((i) => angles[i]!), told = own.reduce((sum, angle) => sum + angle.sec, 0);
+    // Each part starts on a picture of its own, which is where its clip learns the faces it shows.
+    const at = part.flatMap((unit) => units[unit]!), own = withFacesFirst(at.map((i) => angles[i]!)), shown = Boolean(own[0]!.faces?.length && !angles[at[0]!]!.faces?.length), told = own.reduce((sum, angle) => sum + angle.sec, 0);
     const durationSec = fitDurationToModel(Math.max(1, Math.ceil(told - 0.05)), limits);
     let from = 0;
-    const listed = at.map((i) => { const start = from; from = tenth(from + angles[i]!.sec); return at.length > 1 ? `[${clock(start)}-${clock(from)}s] ${list.shots[i]!.text}` : list.shots[i]!.text; }).join(" ");
+    const text = (i: number, k: number) => (shown && k === 0 ? withoutNoFace(list.shots[i]!.text) : list.shots[i]!.text);
+    const listed = at.map((i, k) => { const start = from; from = tenth(from + angles[i]!.sec); return at.length > 1 ? `[${clock(start)}-${clock(from)}s] ${text(i, k)}` : text(i, k); }).join(" ");
     const opens = `${plain(own[0]!.action)}.`, before = n === 0 ? list.before : `${opens} Opens with: ${opens} Motion:`;
     const lines = own.flatMap((angle) => angle.says ?? []).flatMap((line) => { const found = unsaid.findIndex((row) => row.line === line); return found < 0 ? [] : unsaid.splice(found, 1); });
     const prompt = clockedTo([`${before} ${listed}`.trim(), list.after].filter(Boolean).join("\n"), durationSec);

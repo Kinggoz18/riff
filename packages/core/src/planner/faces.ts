@@ -33,8 +33,17 @@ type Seen = Pick<ShotAngle, "faces">;
 export const saysFaces = (angles: readonly Seen[] | undefined): boolean => Boolean(angles?.some((angle) => angle.faces));
 
 const joined = (a: readonly string[], b: readonly string[]) => [...a, ...b.filter((name) => !a.some((other) => samePerson(other, name)))];
-/** Everybody whose face is seen in any of these angles, in the order they are seen. Null where the plan does not say. */
-export const facesIn = (angles: readonly Seen[] | undefined): string[] | null => (saysFaces(angles) ? angles!.reduce<string[]>((all, angle) => joined(all, angle.faces ?? []), []) : null);
+/** Whether it says so of every one of them. An angle somebody rewrote may show a face or none: it is known no more. */
+const saysAll = (angles: readonly Seen[]): boolean => angles.every((angle) => angle.faces);
+/**
+ * Everybody whose face is seen in any of these angles, in the order they are seen. Null where the plan does not say: "nobody's" is
+ * only so where every angle says it, or one word changed in the one angle with a face in it hid that face from its picture.
+ */
+export function facesIn(angles: readonly Seen[] | undefined): string[] | null {
+  if (!saysFaces(angles)) return null;
+  const all = angles!.reduce<string[]>((seen, angle) => joined(seen, angle.faces ?? []), []);
+  return all.length || saysAll(angles!) ? all : null;
+}
 
 /** Two angles that become one show every face either did. */
 export function facesOfBoth(a: Seen, b: Seen): Seen {
@@ -47,6 +56,31 @@ export function withFacesFirst<T extends Seen>(angles: readonly T[]): T[] {
   return !first || !all || all.length === (first.faces?.length ?? 0) ? [...angles] : [{ ...first, faces: joined(first.faces ?? [], all) }, ...angles.slice(1)];
 }
 
+/** Words that turn somebody away from us in a first frame. "From behind the bar" is where they come from. */
+const TURNED_AWAY = /,?\s*(?<![\p{L}-])(?:(?:seen|shown|filmed)\s+)?(?:from (?:directly )?behind(?!\s+(?:the|an?|his|her|their|\p{Lu}))|(?:with\s+)?(?:(?:his|her|their)\s+)?back\s+(?:turned\s+)?(?:to|towards?)\s+(?:us|the (?:camera|lens))|(?:facing|turned|looking) away(?: from (?:us|the camera))?|(?:with\s+)?(?:(?:his|her|their)\s+)?face (?:hidden|turned away|unseen|out of (?:the )?frame)|in silhouette)(?![\p{L}-])/giu;
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** How a shot opens, without the words that turn away anybody whose face its picture has to show. `everyone` is who is in it, so words of somebody else stay. */
+function turnedToUs(opens: string, faces: readonly string[], everyone: readonly string[]): string {
+  const names = [...new Set([...everyone, ...faces].map((name) => name.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!names.length) return opens;
+  const called = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  return opens.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away, ...rest) => {
+    const at = rest.at(-3) as number, whose = [...sentence.slice(0, at).matchAll(called)].at(-1)?.[0] ?? (names.length === 1 ? names[0]! : null);
+    return whose && faces.some((name) => samePerson(name, whose)) ? "" : away;
+  })).join("").replace(/\s+,/g, ",").trim();
+}
+
+/**
+ * A shot whose own first picture has every face its clip is going to show, turned to us: in its first angle, and in the words of how
+ * it opens. The same shot where it has them already, or where nobody's is seen.
+ */
+export function withFacesLearned<T extends Pick<PlannedShot, "angles" | "openState" | "openPeople" | "cast">>(shot: T): T {
+  const all = facesIn(shot.angles);
+  if (!all?.length) return shot;
+  const opens = shot.openState ? turnedToUs(shot.openState, all, [...(shot.openPeople ?? []), ...(shot.cast ?? [])]) : shot.openState, angles = withFacesFirst(shot.angles!);
+  return opens === shot.openState && angles[0]!.faces?.length === shot.angles![0]!.faces?.length ? shot : { ...shot, angles, ...(opens === undefined ? {} : { openState: opens }) };
+}
+
 const list = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 
 /**
@@ -57,13 +91,13 @@ export function facesPictured(angles: readonly Seen[] | undefined, people: numbe
   const faces = facesIn(angles);
   if (!faces || !people) return null;
   if (!faces.length) return "No face can be made out in this picture: everybody in it is turned away, in shadow, cut off by the frame or too far off, as the words say.";
-  return `The face${faces.length > 1 ? "s" : ""} of ${list(faces)} ${faces.length > 1 ? "are" : "is"} turned to us, in clear light and near enough to make out every feature.${people > faces.length ? " Nobody else's face has to be seen." : ""}`;
+  return `The face${faces.length > 1 ? "s" : ""} of ${list(faces)} ${faces.length > 1 ? "are" : "is"} turned to us, in clear light and near enough to make out every feature.${people > faces.length && saysAll(angles!) ? " Nobody else's face has to be seen." : ""}`;
 }
 
 /** Told to whoever checks the take: where a face is meant to be seen, and what somebody is known by everywhere else. */
 export function facesChecked(angles: readonly Seen[] | undefined): string | null {
   const all = facesIn(angles);
-  if (!all) return null;
+  if (!all || !saysAll(angles!)) return null;
   const at = angles!.flatMap((angle, i) => (angle.faces?.length ? [`${list(angle.faces)} in ${i + 1}`] : []));
   return `faces: ${at.length ? `seen in these angles only (${at.join("; ")})` : "none is meant to be seen"}. Everywhere else people are turned away, hidden, cut off by the frame or far off on purpose: know them there by hair, build, clothes and colours, and never count a face that is not seen against identity or cast`;
 }
@@ -84,9 +118,11 @@ export function faceProblems(shots: ReadonlyArray<Pick<PlannedShot, "angles" | "
   shots.forEach((shot, i) => {
     const angles = shot.angles ?? [], all = facesIn(angles);
     if (!all) return;
-    const opens = angles[0]!.faces ?? [], late = all.filter((name) => !opens.some((other) => samePerson(other, name)));
+    // One that carries on starts on the last frame of the shot before it.
+    const from = shot.cut === "continue" && i > 0 ? shots[i - 1]!.angles?.at(-1)?.faces : undefined;
+    const opens = from ?? angles[0]!.faces ?? [], late = all.filter((name) => !opens.some((other) => samePerson(other, name)));
     angles.forEach((angle, k) => { if (k || angles.length === 1) counted.push({ shot: i + 1, angle: k + 1, sec: angle.sec, face: Boolean(angle.faces?.length) }); });
-    if (late.length) out.push({ shot: i + 1, problem: `Shows the face of ${list(late)} later on, and its first frame does not: the video model knows only the faces in the picture it starts from. Turn that face to us in the first frame, or film it ${WITHOUT}.` });
+    if (late.length) out.push({ shot: i + 1, problem: `Shows the face of ${list(late)} later on, and its first frame${from ? ", which is the last one of the shot before," : ""} does not: the video model knows only the faces in the picture it starts from. ${from ? "Start this shot on a cut, with that face turned to us in its first frame" : "Turn that face to us in the first frame"}, or film it ${WITHOUT}.` });
     if (each && all.length > each) out.push({ shot: i + 1, problem: `Shows the faces of ${list(all)}: a shot like this holds ${each === 1 ? "one" : each}. Keep ${each === 1 ? "whose shot it is" : "those whose shot it is"}, and film the rest ${WITHOUT}.` });
     // The next clip's picture is drawn anew: the same face on both sides of that cut is two drawings of it, side by side.
     const before = shots[i - 1], left = before?.angles?.at(-1)?.faces ?? [], place = (row: typeof shot) => (row.location ?? "").trim().toLowerCase();

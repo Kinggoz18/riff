@@ -9,7 +9,7 @@ import { sidesByShot, spatialFaults, type PlannedLayout } from "./spatial.js";
 import { BEAT_SEC, beatSeconds } from "./beats.js";
 import { withCheckedActions } from "./angles.js";
 import type { Craft } from "./craft.js";
-import { faceProblems, withFacesFirst } from "./faces.js";
+import { faceProblems, withFacesLearned } from "./faces.js";
 import { styleCameras, styleProfile } from "../styles/profile.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { cameraMoves, castByWords, coherentShots, FALL, fillsFrame, KNEES, overShoulderLine, planPeople, presence, speakersOf, withoutOffScreen, withoutStillCamera } from "./coherence.js";
@@ -659,11 +659,12 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
     }
   }
 
-  // A face the shot shows later is in its first angle too, whose picture is the only one its clip is given.
+  // A face the shot shows later is in its first angle too, whose picture is the only one its clip is given. One that carries on has
+  // no picture of its own: it starts on whatever the shot before ends on.
   if (ctx.craft?.faces) next.forEach((shot, i) => {
-    const angles = shot.angles?.length ? withFacesFirst(shot.angles) : null;
-    if (!angles || angles[0]!.faces?.length === shot.angles![0]!.faces?.length) return;
-    shot.angles = angles;
+    const learned = i > 0 && shot.cut === "continue" ? shot : withFacesLearned(shot);
+    if (learned === shot) return;
+    next[i] = learned;
     note(i, "face", "Turned every face the shot shows to us in its first frame.");
   });
 

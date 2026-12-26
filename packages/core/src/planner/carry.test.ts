@@ -53,3 +53,18 @@ describe("who is missing from the frame a shot starts from", () => {
     expect(missingAtStart(next({ people: ["Orlo", "Jar"], prompt: "Orlo lifts the Jar." }), before, person)).toEqual([]);
   });
 });
+
+describe("whose face a shot that carries on can see", () => {
+  const run = (rows: Array<{ sec: number; size?: string; action: string; faces?: string[] }>) => { let at = 0; return { prompt: `They fight. Motion: ${rows.map((row) => { const from = at; at += row.sec; return `[${from}-${at}s] Full shot${row.faces?.length === 0 ? ", no face seen" : ""}: ${row.action}.`; }).join(" ")}`, spec: { beats: [], camera: { motion: "static" }, durationSec: at, aspect: "16:9", userText: "", angles: rows } as never, people: ["Mara", "Orlo"] }; };
+  const last = (faces?: string[]) => shot({ index: 0, ...run([{ sec: 3, action: "Mara and Orlo close", faces: ["Mara"] }, { sec: 3, action: "Mara and Orlo go down the stairs", ...(faces ? { faces } : {}) }]) });
+  const next = (faces?: string[]) => shot({ index: 1, ...run([{ sec: 3, action: "Mara and Orlo roll", ...(faces ? { faces: [] } : {}) }, { sec: 3, action: "Mara gets up", ...(faces ? { faces } : {}) }]) });
+  it("is only the one the shot before ends on, however much of the others is in it", () => {
+    expect(missingAtStart(next(["Mara"]), last([]), person)).toEqual(["Mara"]);
+    expect(missingAtStart(next(["Mara"]), last(["Mara"]), person)).toEqual([]);
+    expect(missingAtStart(next([]), last([]), person)).toEqual([]);
+  });
+  it("is not asked where either plan does not say, nor of words written over since", () => {
+    expect(missingAtStart(next(["Mara"]), last(), person)).toEqual([]); expect(missingAtStart(next(), last([]), person)).toEqual([]);
+    expect(missingAtStart(next(["Mara"]), { ...last([]), prompt: last([]).prompt.replaceAll(", no face seen", "") }, person)).toEqual([]);
+  });
+});

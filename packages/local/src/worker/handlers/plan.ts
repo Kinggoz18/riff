@@ -81,7 +81,9 @@ import {
   sceneForShot,
   picturedPlaces,
   bringsOthers,
+  knownAs,
   showsCopies,
+  withFacesLearned,
   sceneLine,
   settingLine,
   SCENE_DESCRIBE_PROMPT,
@@ -1257,8 +1259,12 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // Where a kind may carry on from shot to shot, only so many in a row do. An alternative keeps its plan's joins.
     const placePictures = picturedPlaces(plannedShots, sceneSet);
     const rested = craft && carriesOver(craft) && !payload.baseShots?.length ? restedCuts(plannedShots) : plannedShots;
-    /** Whether a shot shows people its cast does not list, or more than one of somebody in it. */
-    const besides = (shot: PlannedShot) => { const said = [shot.prompt, shot.openState ?? "", ...(shot.angles ?? []).map((angle) => angle.action)].join(" "); return bringsOthers(said, shot.cast?.length) || showsCopies(said, memory.cast.filter((item) => item.kind !== "product").map((item) => item.name)); };
+    /** Whether a shot shows people its cast does not list, or more than one of somebody in it. Whoever is only spoken of is in neither. */
+    const besides = (shot: PlannedShot, lines: ReadonlyArray<{ line: string }>, castIds: readonly string[]) => {
+      const shown = [shot.prompt, shot.openState ?? "", ...(shot.angles ?? []).map((angle) => angle.action)].map((text) => withoutSpokenLines(text, lines)).join("\n");
+      const here = memory.cast.filter((item) => item.kind !== "product" && castIds.includes(item.id)).map(knownAs);
+      return bringsOthers(shown, here) || showsCopies(shown, here);
+    };
     for (const [i, planned] of plannedShots.entries()) {
       const own = payload.baseShots?.length ? keepValidLinks(planned.references, valid) : [];
       // Each shot is set in one scene picture, or none, and may show a place in it or leave the landmark out.
@@ -1275,6 +1281,8 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       const afterOlder = Boolean(again && i > 0 && !again.has((byScene ? sourceOf(shared[i - 1]) : i - 1)!));
       const cut = (i === 0 && planned.cut !== "hard") || afterOlder || (planned.cut === "continue" && typeof cuts?.[i - 1]?.trimOutMs === "number") ? "hard" : rested[i]!.cut;
       if (again && (scene === undefined || !again.has(scene))) continue;
+      // On a picture of its own a shot learns there every face it shows: a part of a longer one, and a new opening, as well.
+      if (craft?.faces && cut === "hard") Object.assign(planned, withFacesLearned(planned));
       const prior = again ? standing.get(scene!)?.shift() : undefined;
       const shotId = prior?.id ?? newId("shot", deps.clock);
       if (again) sceneAt.set(shotId, scene!);
@@ -1331,7 +1339,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
         index,
         title: `Shot ${index + 1}`,
         // The cast sentence takes its own line so a shot's "Ends with:" line, which the next shot continues from, stays clean.
-        prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, { craft, pace: inAngles.pace }), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run, run && besides(planned))].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
+        prompt: [[withDirections({ ...planned, dialogue }, fieldSizes.motion, { craft, pace: inAngles.pace }), payload.baseShots?.length ? "" : castSentence(planned.prompt, castUses, cast, run, run && besides(planned, dialogue, peopleHere.map((row) => row.castId)))].filter(Boolean).join("\n"), run ? arenaLine(sceneSet, at) : settingLine(sceneSet, at), run && at.index !== null ? arenaLight(planned.location, planPlaces) : ""].filter(Boolean).join(" "),
         // A shot with lines lasts at least as long as they take to say, at a length the model makes.
         durationSec: madeSec,
         cameraPresetId: cameraPreset,

@@ -429,7 +429,7 @@ export function sentSpec(shot: Shot, aspect: import("@riff/core").AspectRatio): 
   const camera = { ...((spec.camera as Record<string, unknown> | undefined) ?? { motion: "static" }) };
   if (shot.cameraPresetId) camera.presetId = shot.cameraPresetId; else delete camera.presetId;
   // A shot cut between angles is made from the list of them in its words, and checked against that list, whoever wrote it last.
-  const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue) : null;
+  const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label)) : null;
   return { ...spec, camera, ...(angles ? { angles } : {}), durationSec: shot.durationSec, aspect };
 }
 

@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, anglesAsWritten, facesIn, facesPictured, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, knownAs, anglesAsWritten, facesIn, facesPictured, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -108,7 +108,7 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   const lateIds = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.enters && subject.castId ? [subject.castId] : [])));
   const peopleListed = cast.filter((item) => PEOPLE.has(item.kind) && listed.has(item.id));
   // A shot cut between angles opens in the middle of something, with everyone in it: its picture is told that and nothing that comes later.
-  const run = shot.spec?.angles?.length ? anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue) : null, craft = shotCraft(shot.spec);
+  const run = shot.spec?.angles?.length ? anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue, peopleListed.map((item) => item.name)) : null, craft = shotCraft(shot.spec);
   // A clip that is one near view with nobody's face in it starts on that view: a hand, a boot, a blade, and nobody whole.
   const detail = run?.length === 1 && run[0]!.faces?.length === 0 && NEAR_VIEW.has(run[0]!.size);
   if (run) shot = { ...shot, prompt: openingOf(shot.prompt, run[0], { wide: !detail && (craft?.firstFrame.wide ?? true), people: !detail && peopleListed.length > 0, near: Boolean(craft?.fast) }) };
@@ -148,16 +148,18 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   const object = products.length > 0 || shot.references.some((use) => use.role === "object");
   const subjects = (shot.spec?.subjects ?? []).filter((subject) => !subject.castId || !gone.has(subject.castId)), changed = changedIn({ subjects });
   // "Four tortoises, exactly alike" is what the words ask for: told that nobody is there twice, the picture lost three of them.
-  const copies = showsCopies(words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n"), cast.filter((item) => PEOPLE.has(item.kind)).map((item) => item.name));
+  const known = cast.filter((item) => PEOPLE.has(item.kind) && !gone.has(item.id) && (listed.has(item.id) || inPicture(said, item.name, false, everyone) === "full")).map(knownAs);
+  // Read in the shot's own words: a place may be described with somebody of the cast in it.
+  const copies = showsCopies(said.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n"), known);
   // Whose faces the clip will show, which it can only learn here; or that it shows none, so nobody is turned round to be known.
   const faces = facesPictured(run ?? undefined, full);
   return {
     words,
     // A self-filmed format's still reads as footage: a visible background, plain light, a lived-in place, a person mid-sentence.
-    rules: [...pictureRuleLines({ words, full, backs, object, identity, changed, ...(faces ? { faces: { line: faces, none: !facesIn(run!)!.length } } : {}), ...(detail ? { uncounted: true } : {}), ...(copies ? { copies } : {}) }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
+    rules: [...pictureRuleLines({ words, full, backs, object, identity, changed, cast: known, ...(faces ? { faces: { line: faces, none: !facesIn(run!)!.length } } : {}), ...(detail ? { uncounted: true } : {}), ...(copies ? { copies } : {}) }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
     spec: { ...shot.spec, subjects, durationSec: shot.durationSec, aspect: project.aspectRatio },
     // A picture whose people all arrive later is checked for showing nobody.
-    people: detail || copies ? null : full + backs.length > 0 ? headCount(words, full, backs.length) : late.length ? 0 : null,
+    people: detail || copies ? null : full + backs.length > 0 ? headCount(words, full, backs.length, known) : late.length ? 0 : null,
     uses,
     changed,
     copies,
@@ -662,7 +664,7 @@ export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) 
   const listedHere = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : [])));
   const there = late.length ? cast.filter((item) => PEOPLE.has(item.kind) && listedHere.has(item.id) && inPicture(end, item.name, true, cast.map((row) => row.name)) === "full").length : 0;
   // "the others", "the three" and "the rest" speak of the cast here, not of people the cast does not list.
-  const people = late.length ? headCount(end.replace(/\bthe (?:others?|other (?:two|three|four|five)|two|three|four|five|rest)\b/gi, "them"), there, 0) : null;
+  const people = late.length ? headCount(end.replace(/\bthe (?:others?|other (?:two|three|four|five)|two|three|four|five|rest)\b/gi, "them"), there, 0, cast.filter((item) => PEOPLE.has(item.kind) && listedHere.has(item.id)).map(knownAs)) : null;
   // Whoever has changed by the end is no longer as the picture this one is made from has them, or as their own picture does.
   const turned = turnedIn(shot.spec), byThen = [...changedIn(shot.spec).filter((row) => !turned.some((one) => one.label === row.label)), ...turned];
   const looksLine = `${turned.map(({ label, look }) => ` Only ${label} has changed by then, all but the face: ${look}.`).join("")}${byThen.filter((row) => !turned.includes(row)).map(({ label, look }) => ` ${label}: ${look}.`).join("")}`;

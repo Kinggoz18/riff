@@ -1,4 +1,4 @@
-import { endsUnclear, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { endsUnclear, peopleAtEnd, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -237,6 +237,7 @@ async function endPicturesComing(env: RouteEnv, project: Project, shots: readonl
   return shots.filter((shot, i) => pictured[i]!.endImageAssetId === PLANNED && comesInPartway(shot) && framesOnly(shot) && !shot.latestGenerationId);
 }
 
+const upper = (text: string) => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
 const andNames = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 
 /**
@@ -342,12 +343,16 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
     const joined = Boolean(run && run.head !== shot.id);
     const head = run ? shots.find((row) => row.id === run.head)! : null;
     // Seen in the clip itself, somebody may be there and too small to copy. From the plan alone, they are not in it.
-    const unseenIn = (names: readonly string[]) => (shots[i - 1] && endsUnclear(shots[i - 1]!) ? `${andNames(names)} cannot be made out in the last frame of shot ${shot.index}` : `${andNames(names)} ${names.length === 1 ? "is" : "are"} not in the last frame of shot ${shot.index}`);
+    const unseenIn = (names: readonly string[]) => {
+      const before = shots[i - 1], there = before ? peopleAtEnd(before, (castId) => project.world.memory?.cast.find((item) => item.id === castId)?.kind !== "product") : [];
+      if (before && endsUnclear(before)) return `${andNames(names)} cannot be made out in the last frame of shot ${shot.index}`;
+      return names.every((name) => there.includes(name)) ? `the face of ${andNames(names)} is not seen in the last frame of shot ${shot.index}` : `${andNames(names)} ${names.length === 1 ? "is" : "are"} not in the last frame of shot ${shot.index}`;
+    };
     const lost = unseen.get(shot.id), gone = shot.cut === "hard" ? shot.spec?.join?.missing : undefined;
     const note = joined ? `Made in one clip with shot ${head!.index + 1}, on ${route.name}.`
       : run ? `Made as one ${route.durationSec} s clip with the shots that follow, on ${route.name}.`
       : [gone && !shot.latestGenerationId ? `Starts on a cut: ${unseenIn(gone)}, so this shot's own picture shows them.` : "",
-        lost && !route.problem ? `${unseenIn(lost)}, where this one starts, and ${route.name} is sent no pictures of people. Change it to a cut so its picture can show them.` : "",
+        lost && !route.problem ? `${upper(unseenIn(lost))}, where this one starts, and ${route.name} is sent no pictures of people. Change it to a cut so its picture can show them.` : "",
         routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "")].filter(Boolean).join(" ");
     const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
     if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { route: next });

@@ -16,6 +16,7 @@ import { filmPictureModel, noRoomHint, referenceRoomLine,
   specHash,
   assertImagePayload,
   headCount,
+  knownAs,
   namedCast,
   takeRuleLines,
   remakeLine,
@@ -213,10 +214,10 @@ export async function enqueueImageJob(opts: {
   const takeUses = parseReferenceUses(opts.body.references ?? []);
   const pickedIds = new Set(parseShotSpec(opts.body.spec ?? {}).subjects.flatMap((subject) => (subject.castId ? [subject.castId] : [])));
   const takeCast = (projectData.memory?.cast ?? []).filter((item) => pickedIds.has(item.id) || namedCast(prompt, projectData.memory).includes(item.name));
-  const takePeople = takeCast.filter((item) => item.kind === "person" || item.kind === "creature").length;
-  const takeFacts = { words: prompt, full: takePeople, backs: [] as string[], object: takeUses.some((use) => use.role === "object") || takeCast.some((item) => item.kind === "product" && item.references.length > 0), identity: takeUses.some((use) => use.role === "identity" || use.source.type === "avatar") || takeCast.some((item) => item.kind !== "product" && item.references.length > 0) };
+  const takeKnown = takeCast.filter((item) => item.kind === "person" || item.kind === "creature").map(knownAs), takePeople = takeKnown.length;
+  const takeFacts = { words: prompt, full: takePeople, backs: [] as string[], cast: takeKnown, object: takeUses.some((use) => use.role === "object") || takeCast.some((item) => item.kind === "product" && item.references.length > 0), identity: takeUses.some((use) => use.role === "identity" || use.source.type === "avatar") || takeCast.some((item) => item.kind !== "product" && item.references.length > 0) };
   const takeRules = ownTake ? takeRuleLines({ ...takeFacts, still: true, attached: takeUses.length > 0 || takeCast.some((item) => item.references.length > 0) }) : [];
-  const takeCheck: ImagePayload["check"] | undefined = ownTake ? { kind: "shot", people: takePeople > 0 ? headCount(prompt, takePeople, 0) : null } : undefined;
+  const takeCheck: ImagePayload["check"] | undefined = ownTake ? { kind: "shot", people: takePeople > 0 ? headCount(prompt, takePeople, 0, takeKnown) : null } : undefined;
   const fitted = withRules(words, opts.body.rules ?? [], ruleRoom);
   // A drawn style takes no lens or film-stock look (the style record decides, as for clips).
   const lookId = !styleProfile(stylePresetId ?? stylePackId).lensLooks ? null : "lookPresetId" in opts.body ? (isLookPresetId(opts.body.lookPresetId) ? opts.body.lookPresetId! : null) : projectData.memory?.look.lookPresetId ?? null;

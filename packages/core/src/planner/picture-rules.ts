@@ -2,7 +2,7 @@ import { changedStillLine, type Changed } from "./changed.js";
 import { presence } from "./coherence.js";
 import { asWrittenIn, readForName, withoutLonger } from "./everyday-names.js";
 import { CAST_LINE } from "./names.js";
-import { bringsOthers } from "./others.js";
+import { bringsOthers, type Known } from "./others.js";
 import type { PlannedShot } from "./parse.js";
 
 /**
@@ -64,13 +64,14 @@ export function backOnlyLine(look: string): string {
 
 /**
  * How many people the picture holds, when the words let it be counted: the listed cast in frame plus anyone seen from behind.
- * Null when the words bring in people the cast does not list (a crowd, a waiter), or when nobody is listed.
+ * Null when the words bring in people the cast does not list (a crowd, a waiter), or when nobody is listed. `cast` is those people,
+ * where they are known by name.
  */
-export function headCount(words: string, full: number, backs: number): number | null {
+export function headCount(words: string, full: number, backs: number, cast: readonly Known[] = []): number | null {
   // Riff's own cast line ("People in frame are limited to ... (at most three people)") is not the shot bringing in a crowd:
   // read as one, it left every picture with attached cast uncounted, so the count was never said and never checked.
   const own = words.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n");
-  if (bringsOthers(own, full + backs)) return null;
+  if (bringsOthers(own, cast, full + backs)) return null;
   const total = full + backs;
   return total > 0 ? total : null;
 }
@@ -155,6 +156,8 @@ export type PictureFacts = {
   uncounted?: boolean;
   /** The words show more than one of somebody in the cast. */
   copies?: boolean;
+  /** Who is in it, and what they look like: "the guards" may be two of them. */
+  cast?: readonly Known[];
 };
 
 /**
@@ -167,7 +170,7 @@ export function pictureRuleLines(facts: PictureFacts): string[] {
   const lines: string[] = changed.map(changedStillLine);
   if (facts.faces) lines.push(facts.faces.line);
   for (const look of facts.backs) lines.push(backOnlyLine(look));
-  if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(facts.uncounted ? null : headCount(facts.words, facts.full, facts.backs.length), facts.backs.length));
+  if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(facts.uncounted ? null : headCount(facts.words, facts.full, facts.backs.length, facts.cast), facts.backs.length));
   if (facts.full >= 2) lines.push(PEOPLE_APART_LINE);
   if (facts.object) lines.push(OBJECT_APART_LINE);
   lines.push(OBJECT_STRUCTURE_LINE);

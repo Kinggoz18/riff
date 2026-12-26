@@ -1,5 +1,7 @@
 import { SHOT_CLOCK } from "../harness/shot-list.js";
 import type { Shot } from "../types.js";
+import { anglesAsWritten } from "./angles.js";
+import { facesIn } from "./faces.js";
 import { namesPerson } from "./open.js";
 
 /**
@@ -46,16 +48,21 @@ export function peopleAtEnd(shot: Ending, isPerson: (castId: string | undefined)
   return seen.length ? seen : all;
 }
 
+/** A shot's angles as its words have them now. */
+const anglesOf = (shot: Pick<Shot, "prompt" | "spec">) => (shot.spec?.angles?.length ? anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label)) : []);
+
 /**
- * The people a shot shows who are not in the frame it starts from. Only where it carries on, and only those its own words put in
- * the picture: a voice heard over it is nobody missing, and neither is someone the plan already has coming in partway.
+ * The people a shot shows who are not in the frame it starts from, or whose face it shows and that frame does not: a face that was
+ * turned away in it is one the video model makes up. Only where it carries on, and only those its own words put in the picture: a
+ * voice heard over it is nobody missing, and neither is someone the plan already has coming in partway.
  */
 export function missingAtStart(shot: Pick<Shot, "prompt" | "spec" | "cut" | "index" | "startImageAssetId">, before: Ending | undefined, isPerson: (castId: string | undefined) => boolean): string[] {
   if (!before || shot.index === 0 || shot.cut !== "continue" || shot.startImageAssetId) return [];
   const here = peopleOf(shot, isPerson), names = here.map((row) => row.label);
-  const there = new Set(peopleAtEnd(before, isPerson).map((name) => name.trim().toLowerCase()));
+  const key = (name: string) => name.trim().toLowerCase(), there = new Set(peopleAtEnd(before, isPerson).map(key));
+  const left = anglesOf(before).at(-1)?.faces?.map(key), faces = left ? (facesIn(anglesOf(shot)) ?? []).map(key) : [];
   const words = unsaid(shot.prompt.split(/\n(?=People in frame are limited to )/)[0]!);
-  return here.filter((row) => !row.enters && !there.has(row.label.trim().toLowerCase()) && namesPerson(words, row.label, names)).map((row) => row.label);
+  return here.filter((row) => !row.enters && (!there.has(key(row.label)) || (faces.includes(key(row.label)) && !left!.includes(key(row.label)))) && namesPerson(words, row.label, names)).map((row) => row.label);
 }
 
 /** Who a shot needs to see in the frame it starts from, where it is made from the last one of the shot before: nobody for any other shot. */

@@ -484,9 +484,13 @@ describe("shot pictures", () => {
         const brief = run([near, { size: "close", action: "Her fist closes" }]);
         expect(brief.words).toMatch(/^Wide shot\./); expect(brief.rules[0]).toContain("Exactly 2 people are in this picture"); expect(brief.rules).toContain(LOOK_LOCK_LINE);
       });
-      it("a face a person let back in is open again, whatever was planned", () => {
+      it("a face a person let back in is learned here: that of whoever the words name", () => {
         const brief = run([{ size: "wide", action: "She drives at Grim", faces: [] }, hands], "");
-        expect(brief.rules.join(" ")).not.toMatch(/No face can be made out|The face of/); expect(brief.rules).toContain(LOOK_LOCK_LINE);
+        expect(brief.rules.join(" ")).toMatch(/The face of Grim is turned to us/); expect(brief.rules.join(" ")).not.toContain("No face can be made out"); expect(brief.rules).toContain(LOOK_LOCK_LINE);
+      });
+      it("nothing is said of faces where nobody is named by the words that were let back in", () => {
+        const brief = run([{ size: "wide", action: "She drives at him", faces: [] }, hands], "");
+        expect(brief.rules.join(" ")).not.toMatch(/No face can be made out|The faces? of/);
       });
     });
   });

@@ -289,25 +289,47 @@ export function clockedTo(words: string, durationSec: number): string {
   return words.replace(SHOT_CLOCK, (_all, from: string, to: string) => `[${clock((Number(from) * durationSec) / last)}-${clock((Number(to) * durationSec) / last)}s]`);
 }
 
+/** How near an angle's own words say it is. */
+const SIZE_READ: ReadonlyArray<[RegExp, ShotType]> = [[/\bextreme close-?up\b/i, "extreme-close"], [/\bmedium close-?up\b/i, "medium-close"], [/\bclose-?up\b/i, "close"], [/\bextreme wide\b/i, "extreme-wide"], [/\b(?:full|wide) shot\b/i, "wide"], [/\bmedium (?:wide )?shot\b/i, "medium"]];
+const HIDES_FACES = new RegExp(`\\b${NO_FACE}\\b`, "i");
+const inWords = (text: string, name: string) => { const bare = name.trim().replace(/^(?:the|an?)\s+/i, ""); return bare !== "" && new RegExp(`(?<![\\p{L}\\p{N}])${bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text); };
+/**
+ * Whose face is seen in an angle as its words are now. With the words that hide one taken out, those it names show theirs. One that
+ * was rewritten shows the faces it was planned with while it still speaks of them, and is open where it speaks of somebody else.
+ */
+function facesNow(plan: ShotAngle, text: string, cast: readonly string[]): string[] | undefined {
+  if (HIDES_FACES.test(text)) return [];
+  if (!plan.faces) return undefined;
+  const told = plan.faces.length || !(hasSomebody(plan, cast) || PART_OF_SOMEBODY.test(plan.action)) ? null : cast.filter((name) => inWords(text, name));
+  if (told) return told.length ? told : undefined;
+  const left = plan.faces.filter((name) => inWords(text, name) || !inWords(`${plan.action} ${plan.camera ?? ""}`, name));
+  return left.length || !plan.faces.length ? left : undefined;
+}
+const withFaces = (faces: string[] | undefined) => (faces ? { faces } : {});
+
 /**
  * The angles a shot is made with, as its words list them now. A person may have rewritten the list since it was planned: the
- * clip is made from the words, so it is judged by them too. An angle left as it was planned keeps its size and its camera.
+ * clip is made from the words, so it is judged by them too. An angle left as it was planned keeps its size and its camera, and one
+ * with a word changed in it keeps what it still says of them. `cast` is who is in the shot.
  */
-export function anglesAsWritten(words: string, planned: readonly ShotAngle[], dialogue: readonly Line[] = []): ShotAngle[] {
+export function anglesAsWritten(words: string, planned: readonly ShotAngle[], dialogue: readonly Line[] = [], cast: readonly string[] = []): ShotAngle[] {
   const marks = [...words.matchAll(SHOT_CLOCK)];
-  if (!marks.length) return [...planned];
+  // One view has no clock. A list of several that is gone was written over, and what it said of faces went with it.
+  if (!marks.length) return planned.map(({ faces, ...angle }) => ({ ...angle, ...(planned.length === 1 ? withFaces(facesNow({ ...angle, ...withFaces(faces) }, words, cast)) : {}) }));
   return marks.map((mark, i) => {
     const from = mark.index + mark[0].length, next = marks[i + 1]?.index ?? words.length;
     const text = words.slice(from, next).split("\n")[0]!, sec = tenth(Number(mark[2]) - Number(mark[1]));
     const known = planned.find((angle) => text.includes(plain(angle.action)));
     const says = dialogue.filter((row) => text.includes(row.line)).map((row) => row.line);
     if (known) {
-      const { says: _says, faces, ...rest } = known;
-      // Taken out by hand, the words that hide a face leave it open whether one is seen.
-      const shown = faces && !faces.length && hasSomebody(known, []) && !text.includes(NO_FACE) ? undefined : faces;
-      return { ...rest, sec, ...(says.length ? { says } : {}), ...(shown ? { faces: shown } : {}) };
+      const { says: _says, faces: _faces, ...rest } = known;
+      return { ...rest, sec, ...(says.length ? { says } : {}), ...withFaces(facesNow(known, text, cast)) };
     }
-    return { sec, ...(text.includes(NO_FACE) ? { faces: [] } : {}), action: plain(withoutPlacedLines(text, dialogue).replace(/(?<!\s)\s*The voice carries on over the next (?:\d+ )?angles?\./, "")), ...(says.length ? { says } : {}) };
+    // The one that stood in its place, unless its words are somewhere else in the list now.
+    const was = marks.length === planned.length && !words.includes(plain(planned[i]!.action)) ? planned[i]! : undefined, colon = text.indexOf(":"), view = colon > 0 ? text.slice(0, Math.min(colon, 200)) : "";
+    const read = SIZE_READ.find(([says]) => says.test(view))?.[1], size = read === "wide" && was?.size === "extreme-wide" ? was.size : read;
+    const camera = was?.camera && view.toLowerCase().includes(plain(was.camera).toLowerCase()) ? was.camera : undefined;
+    return { sec, ...(size ? { size } : {}), ...(camera ? { camera } : {}), ...withFaces(was ? facesNow(was, text, cast) : HIDES_FACES.test(text) ? [] : undefined), action: plain(withoutPlacedLines(text, dialogue).replace(/(?<!\s)\s*The voice carries on over the next (?:\d+ )?angles?\./, "")), ...(says.length ? { says } : {}) };
   }).filter((angle) => angle.action);
 }
 

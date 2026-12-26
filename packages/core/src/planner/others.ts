@@ -1,52 +1,164 @@
+import type { ProjectMemory } from "../harness/memory.js";
 import { isEverydayWord } from "./everyday-names.js";
 
 /**
  * Whoever a shot's words show besides its named cast: a crowd, the other passengers of a train, or more of somebody in the cast
  * (four tortoises exactly alike, a thousand ants round the Ant). A picture told of them and then "exactly two people, no one else"
  * was told two things, and the look at it afterwards sent a right picture back to be made again.
+ *
+ * A word for people is read where it stands. The same one may be a verb ("he guards his ribs"), a part of a thing's name (a family
+ * photo, a guard rail), what somebody is like ("she moves like a dancer") or the cast itself ("the two women lean back").
  */
 
-/** People nobody named, in any number the words leave open. */
-const PEOPLE = String.raw`crowds?|people|customers|passers-?by|onlookers|audience|guests|others|groups?|teams?|family|families|friends|couples?|pedestrians|strangers|shoppers|diners|fans|children|kids|staff|workers|dancers|band|everyone|commuters|soldiers|players`;
-const MORE_PEOPLE = String.raw`passengers|travell?ers|villagers|townspeople|townsfolk|citizens|neighbou?rs|spectators|tourists|visitors|sailors|prisoners|monks|students|servants|courtiers|officers|policemen|bystanders|mourners|worshippers`;
-/** Words that are people only after a number or "the": she nurses a drink, and he guards his ribs. */
-const COUNTED = String.raw`(?:the|two|three|four|five|several|some|many|more|armed)\s+(?:[\p{L}-]+\s+){0,2}(?:guards|nurses)`;
-/** One of them, or a few, by what they are. */
-const SOMEBODY = String.raw`(?:a|an|another|one|two|three|four|several|some|second|third)\s+(?:[\p{L}-]+\s+){0,2}(?:man|woman|person|boy|girl|child|baby|waiter|waitress|driver|customer|stranger|figure|guy|lady|passer-?by|worker|officer|vendor|cashier|friend|neighbou?r|teacher|doctor|nurse|guard|clerk|barista|chef|player|dancer|singer)`;
+/** Somebody in the cast, and what they look like where that is known: it says whether their name is what they are. */
+export type Known = { name: string; look?: string | null };
+/** Somebody of a project's cast, with what they are said and seen to look like. */
+export const knownAs = (item: Pick<ProjectMemory["cast"][number], "name" | "description" | "seen">): Known => ({ name: item.name, look: [item.description, item.seen?.short, item.seen?.look].filter(Boolean).join(". ") || null });
+
+const PLURALS = [
+  // A crowd, or people nobody would call the film's own by.
+  String.raw`crowds?|mobs?|hordes?|audiences?|jury|juries|choirs?|congregations?|paparazzi|police|everyone|people|passers-?by|onlookers|bystanders|spectators|commuters|pedestrians|passengers|travell?ers|villagers|townspeople|townsfolk|citizens|tourists|visitors|shoppers|diners|customers|guests|mourners|worshippers|courtiers|protest[eo]rs|strangers|neighbou?rs|classmates|colleagues|co-?workers|teammates|bridesmaids|groomsmen|bodyguards|henchmen|thugs|goons|minions|reporters|journalists|photographers|paramedics|children|kids|friends|fans|workers|dancers|soldiers|players|prisoners|sailors|monks|students|servants|officers|policemen|staff|families|couples?|family|groups?|teams?|bands?|others`,
+  // Those who may be the cast itself, by what they are.
+  String.raw`men|women|boys|girls|figures|fighters|warriors|guards|nurses|knights|ninjas?|samurai|zombies|skeletons|bandits|robbers|pirates|gunmen|swordsmen|archers|cops|detectives|agents|firefighters|firemen|cooks|chefs|tailors|bakers|doctors|surgeons|scientists|technicians|musicians|drummers|trumpeters|singers|actors|waiters|waitresses|maids|butlers|footmen|porters|ushers|stewards|attendants|assistants|clerks|secretaries|cleaners|builders|lawyers|jurors|priests|nuns|witches|wizards|gangs?|crews?`,
+] as const;
+const ONES = String.raw`man|woman|person|boy|girl|child|baby|waiter|waitress|driver|customer|stranger|figure|guy|lady|passer-?by|worker|officer|vendor|cashier|friend|neighbou?r|teacher|doctor|nurse|guard|clerk|barista|chef|player|dancer|singer|soldier|policeman|cop|villager|passenger|servant|monk|bodyguard|thug|reporter`;
+const NOUN = new RegExp(String.raw`(?<![\p{L}\p{N}'’-])(?:(${PLURALS[0]})|(${PLURALS[1]})|(${ONES}))(?![\p{L}\p{N}])`, "giu");
+
+const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100, thousand: 1000 };
+/** Words for more than anybody counted. */
+const MANY = /^(?:several|some|many|more|few|dozens?|hundreds|thousands|countless|endless|other|extra|armed|line|row|ring|circle|pair|gang|crowd|swarm|army|horde|mob|group)$/i;
+const LEADS = /^(?:the|both|these|those|his|her|their|its|my|your|our|no|an?|another|one|second|third|every|each|all)$/i;
+/** Where the words for one thing end and another begins, read backwards from a noun. */
+const BREAKS = /^(?:to|at|in|on|with|and|or|but|by|for|from|into|onto|over|under|past|behind|beside|between|before|after|as|while|when|where|who|that|then|until|than|like|is|are|was|were|be)$/i;
+
+/** What stands before a noun: how many, whose, which. */
+function leadOf(before: string): { lead: string; count: number | null } {
+  const tokens = (/[^,.;:!?()"“”\n]*$/.exec(before)?.[0] ?? "").trim().split(/\s+/).filter(Boolean).slice(-4).reverse();
+  let count: number | null = null;
+  for (const token of tokens) {
+    const low = token.toLowerCase();
+    if (low === "of") continue;
+    if (BREAKS.test(low)) break;
+    const n = NUMBER[low] ?? (/^\d+$/.test(low) ? Number(low) : MANY.test(low) ? Infinity : null);
+    if (n !== null) count = Math.max(count ?? 0, n);
+    if (LEADS.test(low)) return { lead: low, count };
+  }
+  return { lead: "", count };
+}
+
+const BODY = String.raw`hands?|faces?|eyes?|arms?|legs?|foot|feet|heads?|shoulders?|backs?|voices?|fingers?|fists?|mouths?`;
+/** Whose it is, where the thing itself is what is seen: "the guests' coats". A hand of theirs is a part of them. */
+const OWNS = /^['’]s?(?![\p{L}\p{N}])/u, OWNS_A_PART = new RegExp(String.raw`^['’]s?\s+(?:[\p{L}-]+\s+)?(?:${BODY})(?![\p{L}])`, "iu");
+/** The word used for what somebody does, or as a part of a thing's name. */
+const NOT_PEOPLE: ReadonlyArray<{ word: RegExp; before?: RegExp; after?: RegExp }> = [
+  { word: /^(?:guards|nurses)$/i, after: /^\s+(?:his|her|its|their|my|your|our|the|an?|one|both|against)\b/i },
+  { word: /^crowds$/i, after: /^\s+(?:him|her|them|me|us|it|the|in|into|against|round|around|out|close)\b/i },
+  { word: /^(?:guard|police)$/i, after: /^(?:\s+|-)(?:rails?|dogs?|posts?|towers?|house|booth|hut|cars?|vans?|stations?|tape|sirens?|lights?|radio|badge|box)\b/i },
+  { word: /^(?:guest|customer|driver)$/i, after: /^\s+(?:books?|rooms?|lists?|house|bed|towels?|service|support|care|side|window|door)\b/i },
+  { word: /^baby$/i, after: /^\s+(?:grand|blue|carriage|shower|steps?|tooth|teeth|photos?|clothes|bottles?|monitor|oil|powder|carrots?|corn|spinach)\b/i },
+  { word: /^family$/i, after: /^\s+(?:photos?|pictures?|portraits?|albums?|home|house|car|van|table|dinner|business|recipe|name|tree|crest|heirloom|dog|cat|kitchen|shop|farm|room|bakery|restaurant|ring|bible|secret)\b/i },
+  { word: /^fans$/i, before: /\b(?:ceiling|electric|desk|paper|cooling|extractor|hand|folding)\s+$/i, after: /^\s+(?:whirr?|spin|turn|hum|blow|rattle|the|her|his|himself|herself|out|on\s+the\s+(?:ceiling|desk|wall|table))\b/i },
+  { word: /^players?$/i, before: /\b(?:cd|dvd|record|cassette|music|video|media|tape)\s+$/i },
+  { word: /^bands?$/i, before: /\b(?:rubber|wedding|hair|elastic|arm|head|wrist|sweat|gold|silver|metal|steel|watch|leather|narrow|thin|wide|bright|dark|black|white|red|yellow|blue|green)\s+$/i, after: /^\s+(?:of|round|around)\b/i },
+  { word: /^others$/i, after: /^\s+(?:(?:are|stay|remain)\s+(?:dark|lit|unlit|off|on|out|empty|closed|open|shut|broken)|(?:in|on)\s+(?:the|an?|its|their)\s+(?:hook|shelf|table|drawer|box|tray|plate|rack|floor|counter|bag|jar))\b/i },
+];
+const PEOPLE_NEXT = new RegExp(String.raw`^\s+of\s+(?:[\p{L}-]+\s+){0,2}(?:${PLURALS.join("|")})(?![\p{L}])`, "iu");
+/** Only a hotel's or a kitchen's staff is people: a wizard has one too. */
+const STAFF = { before: /\b(?:kitchen|hotel|restaurant|caf[eé]|hospital|airport|bar|office|shop|store|cleaning|catering|medical|nursing|security|waiting|ground|cabin|support|entire|whole|all|of|our)\s+$/i, after: /^\s+(?:members?|rush|run|stand|watch|clap|applaud|cheer|gather|hurry|bow|wait|look|turn|stare|laugh|serve|smile|wave|hand|are|line)\b/i };
+function isThing(word: string, before: string, after: string): boolean {
+  if (OWNS.test(after)) return !OWNS_A_PART.test(after);
+  if (/^staff$/i.test(word)) return !STAFF.before.test(before) && !STAFF.after.test(after);
+  if (/^(?:couples?|groups?|teams?|gangs?|crews?|bands?)$/i.test(word) && /^\s+of\b/i.test(after)) return !PEOPLE_NEXT.test(after);
+  return NOT_PEOPLE.some((row) => row.word.test(word) && Boolean(row.before?.test(before) || row.after?.test(after)));
+}
+
+/** What somebody is compared with or dressed up as, and what one of them is said to be: nobody else in the picture. */
+const LIKE = /\b(?:like|(?:dressed|disguised|works?|working|posing|known|acting|hired)\s+(?:up\s+)?as)\s+(?:[\p{L}'’-]+\s+){0,4}$/iu;
+const IS_ONE = /(?:^|[^\p{L}])(?:he|she|it|they|who|i|you|we|this|that|\p{Lu}[\p{L}'’-]*)(?:\s+(?:is|was|are|were|becomes?|became|remains?)|['’](?:s|re|m))\s+(?:(?:now|still|only|just|not|also)\s+)?(?:an?|the|one|two|both)\s+(?:[\p{L}-]+\s+){0,3}$/u;
+const NAMED_ONE = /(?:\p{Lu}[\p{L}'’-]*|\b(?:he|she|they|him|her|them))\s*,\s+(?:(?:an?|the|two|three|both)\s+)?(?:[\p{L}-]+\s+){0,3}$/u;
+const saidOfThem = (before: string, after: string): boolean => LIKE.test(before) || IS_ONE.test(before) || (NAMED_ONE.test(before) && /^[^.;:!?\n]{0,40},/.test(after));
+
+/** Words for people that say nothing of who they are, so they may always be the cast. */
+const ANYBODY = /^(?:men|women|boys|girls|figures|fighters|warriors|gangs?|crews?|bands?|teams?|groups?|family|couple|others)$/i;
+const singular = (word: string): string => { const low = word.toLowerCase(); return low.endsWith("men") ? `${low.slice(0, -3)}man` : low.endsWith("ies") ? `${low.slice(0, -3)}y` : low.replace(/(?<=ch|sh|ss|x)es$|(?<!s)s$/, ""); };
+/** Whether the cast could be meant by it: "the guards" where one of the two is a guard, and where nobody knows what they are. */
+function mayBeThem(word: string, cast: readonly Known[]): boolean {
+  if (ANYBODY.test(word) || !cast.some((row) => row.look?.trim())) return true;
+  const one = new RegExp(`(?<!\\p{L})${singular(word)}(?!\\p{L})`, "iu");
+  return cast.some((row) => one.test(`${row.name} ${row.look ?? ""}`));
+}
+
 /** All of a crowd, told by one of it: "every traveller is soaked". "Each man draws" is said of the two who fight. */
 const EVERY = String.raw`(?:every|each)\s+(?:(?:single|other|last)\s+)?(?:passenger|travell?er|villager|guest|customer|soldier|guard|student|pupil|worker|fan|neighbou?r|spectator|sailor|monk|servant|officer|courtier|visitor|tourist|mourner|diner|shopper|stranger|commuter)|every\s+(?:(?:single|other|last)\s+)?(?:man|woman|person|child|boy|girl|player|dancer|driver)|every(?:body|one)\s+(?:else|in|on|at|along|around|round|nearby)`;
 /** A place told as the people in it: "a whole village runs up the hill", "the whole street goes silent". The whole house shakes with nobody in it. */
 const WHOLE = String.raw`(?:whole|entire)\s+(?:(?:village|town|class|crew|congregation|regiment|court|school|office|tribe|army|platoon|squad|choir|orchestra|neighbou?rhood)\s+(?:runs?|rush(?:es)?|comes?|gathers?|follows?|turns?|pours?|cheers?|laughs?|gasps?|sings?|claps?|stares?|watch(?:es)?|looks?|kneels?|bows?|dances?|screams?|shouts?|(?:goes|falls)\s+(?:silent|quiet))|(?:street|bar|pub|caf[eé]|restaurant|theat(?:re|er)|stadium|arena|hall|room|square|market|train|bus|carriage|deck|table)\s+(?:cheers?|laughs?|gasps?|sings?|claps?|stares?|watch(?:es)?|kneels?|bows?|dances?|screams?|turns?\s+(?:round|around|to\s+(?:look|stare))|looks?\s+(?:up|round|around|at)|(?:goes|falls)\s+(?:silent|quiet)))`;
 /** People told by a part of them, all down a place: "all along the carriage, hands close on the seats", "row after row, heads lift", "heads turn". */
 const PARTS = String.raw`all\s+(?:along|down|round|around)\s+the\s+[\p{L}-]+(?:\s+[\p{L}-]+)?,?\s+(?:hands|heads|faces|eyes)|row\s+(?:after|upon|by|behind)\s+row,?\s+(?:of\s+)?(?:hands|heads|faces|eyes)|(?<=^|[.;,:!?]\s)heads\s+(?:turn|lift|look\s+up|swivel|nod)`;
-const OTHERS = new RegExp(String.raw`\b(?:${PEOPLE}|${MORE_PEOPLE})\b|\b(?:${COUNTED}|${SOMEBODY})\b|\b(?:${EVERY}|${WHOLE})\b|(?<!\p{L})(?:${PARTS})\b`, "iu");
-/** Those who are there by their work, more of them than the cast has people. "Two cooks" may be the two the film is about. */
-const AT_WORK = new RegExp(String.raw`\b(two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|several|some|many|a\s+few|a\s+dozen|dozens\s+of|(?:a|another)\s+(?:row|line|ring|circle|pair)\s+of)\s+((?:[\p{L}-]+\s+){0,2})(?:tailors|cooks|bakers|cleaners|builders|clerks|secretaries|assistants|attendants|stewards|ushers|porters|maids|footmen|butlers|waiters|waitresses|doctors|surgeons|paramedics|firemen|firefighters|cops|detectives|bodyguards|henchmen|thugs|goons|bandits|reporters|photographers|journalists|lawyers|jurors|scientists|technicians|musicians|drummers|trumpeters|priests|nuns)\b(?!['’])`, "giu");
-const NUMBER: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, twenty: 20 };
-/** Whether the words bring in people the cast does not list. `cast` is how many of it the picture or the shot has. */
-export const bringsOthers = (words: string, cast = 0): boolean => OTHERS.test(words)
-  || [...words.matchAll(AT_WORK)].some((found) => /\bmore\b/i.test(found[2]!) || (NUMBER[found[1]!.toLowerCase()] ?? Infinity) > cast);
+const TOLD_AS_ONE = new RegExp(String.raw`(?<!\p{L})(?:${EVERY}|${WHOLE}|${PARTS})(?!\p{L})`, "iu");
+
+/**
+ * Whether the words bring in people the cast does not list. `cast` is who the picture or the shot has, and `size` how many of them
+ * where only that is known.
+ */
+export function bringsOthers(words: string, cast: readonly Known[] = [], size = cast.length): boolean {
+  if (TOLD_AS_ONE.test(words)) return true;
+  for (const found of words.matchAll(NOUN)) {
+    const word = found[0], at = found.index, before = words.slice(Math.max(0, at - 80), at), after = words.slice(at + word.length, at + word.length + 60);
+    if (isThing(word, before, after) || saidOfThem(before, after)) continue;
+    const { lead, count } = leadOf(before);
+    if (found[3]) {
+      if (!/^(?:an?|another|one|second|third)$/.test(lead) && count === null) continue;
+      // "An old man sits on a bench" is the Old Man himself. Another one is somebody else.
+      if (/^(?:an?|one)$/.test(lead) && cast.some((row) => row.name.trim().split(/\s+/).at(-1)?.toLowerCase() === word.toLowerCase())) continue;
+      return true;
+    }
+    if (found[1]) {
+      if (!/^(?:couple|family|groups?|teams?|bands?|others)$/i.test(word) || size < 3 || lead !== "the") return true;
+      continue;
+    }
+    if (count !== null) { if (count > size) return true; if (lead !== "the" && !mayBeThem(word, cast)) return true; continue; }
+    if (/^(?:both|these|those|no)$/.test(lead)) continue;
+    if (lead !== "the" || size < 2 || !mayBeThem(word, cast)) return true;
+  }
+  return false;
+}
 
 /** Said outright that somebody is there more than once. */
-const ALIKE = /\b(?:exactly alike|all alike|identical|(?:copies|clones|doubles|duplicates) of|cloned?|clones)\b/iu;
+const ALIKE = /\b(?:exactly alike|all alike|all identical|identical (?:twins?|copies|figures|faces|men|women)|identical to (?:him|her|them)|(?:copies|clones|doubles|duplicates) of|shadow clones?|cloned|clones)\b|\b(?:\d+|two|three|four|five|ten|twenty|thirty|a dozen|dozens|hundreds|thousands) of (?:him|her)\b|\b(?:his|her) (?:own )?(?:twin|clone)s?\b/iu;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** More than one of a kind, as English makes it: ants, foxes, flies, wolves, geese. */
+/** Kinds that are written alike whether they are one or many. */
+const UNCHANGED = /^(?:sheep|deer|fish|moose|bison|swine|squid|shrimp|salmon|trout|samurai|swordfish|goldfish)$/i;
+/** More than one of a kind, as English makes it: ants, foxes, flies, werewolves, geese, fishermen, heroes. */
 function pluralOf(word: string): string {
-  const irregular: Record<string, string> = { goose: "geese", mouse: "mice", man: "men", woman: "women", child: "children", sheep: "sheep", fish: "fish", wolf: "wolves", elf: "elves", dwarf: "dwar(?:fs|ves)", thief: "thieves" };
-  const low = word.toLowerCase();
+  const low = word.toLowerCase(), irregular: Record<string, string> = { goose: "geese", mouse: "mice", louse: "lice", ox: "oxen", child: "children", person: "people", dwarf: "dwar(?:fs|ves)", thief: "thieves" };
   if (irregular[low]) return irregular[low];
-  return /(?:s|x|z|ch|sh)$/i.test(low) ? `${escape(low)}es` : /[^aeiou]y$/i.test(low) ? `${escape(low.slice(0, -1))}ies` : `${escape(low)}s`;
+  if (UNCHANGED.test(low)) return escape(low);
+  if (/(?:man|mouse|goose|child)$/.test(low)) return low.endsWith("man") ? `${escape(low.slice(0, -3))}men` : low.replace(/mouse$/, "mice").replace(/goose$/, "geese").replace(/child$/, "children");
+  if (/(?:wolf|elf|calf|half|leaf)$/.test(low)) return `${escape(low.slice(0, -1))}ves`;
+  return /(?:s|x|z|ch|sh|hero|echo|mosquito|buffalo)$/.test(low) ? `${escape(low)}es` : /[^aeiou]y$/.test(low) ? `${escape(low.slice(0, -1))}ies` : `${escape(low)}s`;
 }
+const HOW_MANY = String.raw`(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|several|many|more|a few|a dozen|dozens of|a hundred|hundreds of|a thousand|thousands of|(?:a|the) (?:row|line|ring|circle|pack|herd|flock|swarm|pair|crowd|army) of)`;
 /**
- * Whether the words show more of somebody in the cast than one: their kind in the plural ("a thousand ants"), another of it ("a small
- * round tortoise has not moved", written small, where the Tortoise is written with its capital), or copies of them. A name that is
- * an everyday word ("Mark") says nothing of the kind.
+ * Whether the words show more of somebody in the cast than one: their kind in the plural ("a thousand ants"), another of it ("a
+ * second tortoise"), or copies of them ("a dozen Maras", "ten of him"). A name is a kind where the look that goes with it says so:
+ * the Tortoise is a small round tortoise, and nobody is a bell, a park or a jack. More people of a kind are other people.
  */
-export function showsCopies(words: string, names: readonly string[]): boolean {
-  if (names.length && ALIKE.test(words)) return true;
-  return names.some((name) => {
-    const kind = name.trim().split(/\s+/).at(-1) ?? "";
-    if (kind.length < 3 || isEverydayWord(kind)) return false;
-    return new RegExp(`(?<![\\p{L}'’-])${pluralOf(kind)}(?![\\p{L}'’])`, "iu").test(words) || new RegExp(`(?<!\\p{L})(?:[Aa]n?|another|one)\\s+(?:[\\p{Ll}-]+\\s+){0,3}${escape(kind.toLowerCase())}(?!\\p{L})`, "u").test(words);
+export function showsCopies(words: string, cast: readonly Known[]): boolean {
+  if (!cast.length) return false;
+  if (ALIKE.test(words)) return true;
+  return cast.some(({ name, look }) => {
+    const bare = name.trim().replace(/^(?:the|an?)\s+/i, ""), kind = bare.split(/\s+/).at(-1) ?? "", own = escape(bare);
+    if (kind.length < 3) return false;
+    // By name: "another Mara", "a dozen Maras".
+    if (new RegExp(`(?<!\\p{L})(?:[Aa]nother|[Oo]ne more|[Aa] (?:second|third|fourth))\\s+(?:[\\p{Ll}-]+\\s+){0,2}${own}(?![\\p{L}'’])`, "u").test(words) && bare !== bare.toLowerCase()) return true;
+    if (new RegExp(`(?<!\\p{L})${HOW_MANY}\\s+(?:[\\p{Ll}-]+\\s+){0,2}${own}s(?![\\p{L}'’])`, "u").test(words)) return true;
+    if (isEverydayWord(kind) || new RegExp(`^(?:${ONES})$`, "iu").test(kind)) return false;
+    const low = escape(kind.toLowerCase()), many = pluralOf(kind), known = new RegExp(`(?<!\\p{L})${low}(?!\\p{L})`, "iu").test(look ?? "");
+    if (new RegExp(`(?<![\\p{L}'’-])${HOW_MANY}\\s+(?:[\\p{L}-]+\\s+){0,3}${many}(?![\\p{L}'’])`, "iu").test(words)) return true;
+    if (!known) return false;
+    if (!UNCHANGED.test(kind) && new RegExp(`(?<![\\p{L}'’-])${many}(?![\\p{L}'’])`, "iu").test(words)) return true;
+    if (new RegExp(`(?<!\\p{L})(?:another|one more|a (?:second|third|fourth)|the other)\\s+(?:[\\p{Ll}-]+\\s+){0,2}${low}(?![\\p{L}'’])`, "iu").test(words)) return true;
+    // "A small round tortoise has not moved", told of beside the Tortoise himself, is a second one. Alone, it is how he is told of.
+    return new RegExp(`(?<!\\p{L})${own}(?!\\p{L})`, "u").test(words) && bare !== bare.toLowerCase() && new RegExp(`(?<!\\p{L}|like )[Aa]n?\\s+(?:[\\p{Ll}-]+\\s+){0,3}${low}(?![\\p{L}'’])`, "u").test(words);
   });
 }
