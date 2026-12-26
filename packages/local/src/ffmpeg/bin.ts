@@ -132,6 +132,14 @@ export function hasFilter(name: string): boolean {
   return ffmpegFilters().has(name);
 }
 
+const encoderHelp = new Map<string, string>();
+
+/** True when this build's encoder has the option, read once from `ffmpeg -h`. Versions drop an encoder's own options, and refuse a run that names one they do not have. */
+export function encoderTakes(encoder: string, option: string): boolean {
+  if (!encoderHelp.has(encoder)) encoderHelp.set(encoder, spawnSync(resolveFfmpeg(), ["-hide_banner", "-h", `encoder=${encoder}`], { encoding: "utf8", timeout: 8000 }).stdout ?? "");
+  return encoderHelp.get(encoder)!.split("\n").some((line) => line.trim().split(/\s+/)[0] === `-${option}`);
+}
+
 /** Forget the cached filter list (tests only). */
 export function resetFilterCache(): void {
   filterNames = null;

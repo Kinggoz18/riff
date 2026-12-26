@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { integratedLoudness, placeCaptions, PLATFORM_LOUDNESS_LUFS, silenceSpans, soundChecks, soundSpans, type SoundExpect } from "./sound.js";
+import { integratedLoudness, placeCaptions, PLATFORM_LOUDNESS_LUFS, silenceSpans, soundChecks, soundSpans, truePeakDb, type SoundExpect } from "./sound.js";
 
 const LOG = `[silencedetect @ 0x1] silence_start: 0
 [silencedetect @ 0x1] silence_end: 6.18 | silence_duration: 6.18
@@ -25,6 +25,11 @@ describe("what ffmpeg reported, read", () => {
     expect(integratedLoudness(LOG)).toBe(-25);
     expect(integratedLoudness("Summary:\n  Integrated loudness:\n    I:         -70.0 LUFS")).toBeNull();
     expect(integratedLoudness("nothing")).toBeNull();
+  });
+  it("reads the true peak from the summary, never the sample peak above it, and none from silence", () => {
+    expect(truePeakDb("  True peak:\n    Peak:        9.9 dBFS\nSummary:\n\n  Sample peak:\n    Peak:        0.4 dBFS\n\n  True peak:\n    Peak:        0.9 dBFS\n")).toBe(0.9);
+    expect(truePeakDb("Summary:\n  True peak:\n    Peak:       -1.4 dBFS")).toBe(-1.4);
+    expect([truePeakDb("Summary:\n  True peak:\n    Peak:        -inf dBFS"), truePeakDb(LOG), truePeakDb("nothing")]).toEqual([null, null, null]);
   });
 });
 

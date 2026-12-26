@@ -41,6 +41,7 @@ import { ensureEditorSequence, includeEditorShot } from "./sequence-api.js";
 import { attachQa, type PublicQa } from "../qa/view.js";
 import { clientForRole } from "../provider/for-role.js";
 import { hasFilter } from "../ffmpeg/bin.js";
+import { canFinish } from "../ffmpeg/finish.js";
 import { ensurePlannerProject, findPlannerProject, enqueueReshootShot, patchPlannerShot } from "./plan-api.js";
 import { enqueueStitchJob } from "./stitch-api.js";
 
@@ -297,9 +298,9 @@ async function listSounds(repository: Repository, ownerId: string): Promise<Edit
   return page.items.filter(row => row.durationSec).map(row => ({ hasPoster: false, assetId: row.id, generationId: null, shotId: null, title: row.name || "Sound", durationMs: Math.round((row.durationSec ?? 0) * 1000) }));
 }
 
-/** A step is offered only when this ffmpeg has the filter behind it. */
+/** A step is offered only when this ffmpeg has the filters behind it. */
 export function finishAvailability(has: (name: string) => boolean = hasFilter): EditorView["finishAvailable"] {
-  return { loudness: has("loudnorm"), colourMatch: has("colorchannelmixer"), grade: has("eq"), grain: has("noise"), deflicker: has("deflicker") };
+  return { loudness: canFinish("loudness", has), colourMatch: has("colorchannelmixer"), grade: canFinish("grade", has), grain: canFinish("grain", has), deflicker: has("deflicker") };
 }
 
 export async function patchEditorShot(opts: {

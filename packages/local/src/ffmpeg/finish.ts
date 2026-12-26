@@ -1,4 +1,4 @@
-import type { FinishSteps } from "@riff/core";
+import { integratedLoudness, type FinishSteps } from "@riff/core";
 import { hasFilter } from "./bin.js";
 import { probeMedia } from "./poster.js";
 import { mkdtemp, rename, rm } from "node:fs/promises";
@@ -7,14 +7,18 @@ import { join } from "node:path";
 import { flicker, labShift, measureClip, sampleFrames, type ClipMetrics } from "../media/metrics.js";
 import { colourMatchFilters } from "./colour-match.js";
 import { inTurns } from "./in-turns.js";
+import { encodeHeld, FROM_ZERO, withSound } from "./sound.js";
 import { runFfmpeg } from "./stitch.js";
 
 /** Filters each step needs. A step whose filter is missing is skipped and reported. */
 const NEEDS: Record<"loudness" | "grade" | "grain", readonly string[]> = {
-  loudness: ["loudnorm"],
+  // Evened out, then held under its peak and measured as it is encoded (`encodeHeld`).
+  loudness: ["loudnorm", "alimiter", "ebur128"],
   grade: ["eq"],
   grain: ["noise"],
 };
+/** Whether this ffmpeg has every filter a whole-edit step runs. */
+export const canFinish = (step: keyof typeof NEEDS, has: (name: string) => boolean = hasFilter): boolean => NEEDS[step].every(has);
 
 export const LOUDNESS_TARGET = { integrated: -14, truePeak: -1.5, range: 11 } as const;
 
@@ -62,18 +66,26 @@ export async function finishEdit(input: string, output: string, steps: Pick<Fini
   const plan = planFinish(steps, { seed: opts.seed, hasAudio: probe.hasAudio === true });
   if (opts.extraVideoFilters?.length) { plan.videoFilters.push(...opts.extraVideoFilters); plan.applied.push("grade"); }
   if (plan.applied.length === 0) return plan;
-  const args = ["-y", "-threads", "1", "-i", input];
+  // Evening out goes along with the picture, into a file of its own. The sound is encoded from that until it comes out right, and the
+  // picture only once.
+  const beside = plan.audioFilters.length ? { picture: `${output}.picture.mp4`, even: `${output}.wav`, sound: `${output}.m4a` } : null;
+  const args = ["-y", "-nostats", "-threads", "1", "-i", input];
   if (plan.videoFilters.length) args.push("-vf", plan.videoFilters.join(","));
   // Grain is costly to encode: at a slower setting the same picture took twice the time and twice the file, and a long film ran out of time.
   args.push("-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-threads", "3", "-pix_fmt", "yuv420p", "-r", "30", "-video_track_timescale", "90000");
-  if (probe.hasAudio) {
-    if (plan.audioFilters.length) args.push("-af", plan.audioFilters.join(","));
-    args.push("-c:a", "aac", "-ar", "48000", "-ac", "2");
-  } else args.push("-an");
-  if (opts.faststart !== false) args.push("-movflags", "+faststart");
-  args.push("-progress", "pipe:1", output);
-  await runFfmpeg(args, { signal: opts.signal, onProgress: opts.onProgress, durationMs: (probe.durationSec ?? 0) * 1000 });
-  return plan;
+  if (probe.hasAudio && !beside) args.push("-c:a", "aac", "-ar", "48000", "-ac", "2"); else args.push("-an");
+  if (opts.faststart !== false && !beside) args.push("-movflags", "+faststart");
+  args.push("-progress", "pipe:1", beside?.picture ?? output);
+  if (beside) args.push("-vn", "-af", `${FROM_ZERO},${plan.audioFilters.join(",")},aresample=48000,ebur128`, "-ac", "2", "-c:a", "pcm_s24le", beside.even);
+  try {
+    const lufs = integratedLoudness(await runFfmpeg(args, { signal: opts.signal, onProgress: opts.onProgress, durationMs: (probe.durationSec ?? 0) * 1000 }));
+    if (!beside) return plan;
+    await encodeHeld(beside.even, beside.sound, lufs === null ? 0 : LOUDNESS_TARGET.integrated - lufs, { target: LOUDNESS_TARGET.integrated, signal: opts.signal });
+    await withSound(beside.picture, beside.sound, output, { faststart: opts.faststart !== false, signal: opts.signal });
+    return plan;
+  } finally {
+    if (beside) await Promise.all(Object.values(beside).map((path) => rm(path, { force: true })));
+  }
 }
 
 export type ClipFilterPlan = {

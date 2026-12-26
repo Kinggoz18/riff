@@ -58,6 +58,14 @@ export function integratedLoudness(log: string): number | null {
   return Number.isFinite(value) && value > -70 ? value : null;
 }
 
+/** The highest true peak the same summary reports (`ebur128=peak=true`), in decibels against full scale, or null when it has none. */
+export function truePeakDb(log: string): number | null {
+  const summary = log.slice(Math.max(0, log.lastIndexOf("Summary:")));
+  const hit = /True peak:\s*Peak:\s*(-?[\d.]+)\s*dBFS/.exec(summary);
+  const value = hit ? Number(hit[1]) : NaN;
+  return Number.isFinite(value) ? value : null;
+}
+
 /**
  * Caption pieces placed on the speech itself. The pieces share the time something is spoken, each by its length in
  * letters, and a pause in the voice is a pause in the captions: a piece ends where its words end, not where the next

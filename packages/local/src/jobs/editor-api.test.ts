@@ -8,7 +8,7 @@ import { nodeSha256 } from "../hash.js";
 import { ensureEditorSequence, editEditorSequence } from "./sequence-api.js";
 import { enqueueVideoJob } from "./video-api.js";
 import { openLocal } from "../runtime.js";
-import { addEditorClip, reorderEditorShot, pickEditorTake, saveEditorMarkup, enqueueEditorExport, enqueueEditorReshoot, readEditor } from "./editor-api.js";
+import { addEditorClip, reorderEditorShot, pickEditorTake, saveEditorMarkup, enqueueEditorExport, enqueueEditorReshoot, finishAvailability, readEditor } from "./editor-api.js";
 import { addPlannerShot, duplicatePlannerShot, movePlannerShot, removePlannerShot } from "./shot-authoring.js";
 
 const dirs: string[] = [];
@@ -269,6 +269,12 @@ it("binds mark-up, reshoot and HD to the selected instance without changing auth
   s.db.close();
 });
 
+
+it("offers a finishing step only where this ffmpeg has every filter the export runs for it", () => {
+  const all = { loudness: true, colourMatch: true, grade: true, grain: true, deflicker: true };
+  expect(finishAvailability(() => true)).toEqual(all);
+  for (const [filter, step] of [["loudnorm", "loudness"], ["alimiter", "loudness"], ["ebur128", "loudness"], ["colorchannelmixer", "colourMatch"], ["eq", "grade"], ["noise", "grain"], ["deflicker", "deflicker"]] as const) expect(finishAvailability((name) => name !== filter), filter).toEqual({ ...all, [step]: false });
+});
 
 describe("the names and the order the Editor shows", () => {
   /** A film of two shots whose Editor has been opened, so its timeline is there before anything else happens in the Planner. */

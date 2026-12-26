@@ -28,10 +28,11 @@ function parseProgress(chunk: string, durationMs: number): number | null {
   return Math.min(1, Math.max(0, ms / (durationMs * 1000)));
 }
 
+/** Runs ffmpeg and returns the end of what it reported, where a filter that measures puts its summary. */
 export function runFfmpeg(
   args: string[],
   opts: { signal?: AbortSignal; onProgress?: (fraction: number) => void; durationMs?: number },
-): Promise<void> {
+): Promise<string> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) {
       reject(CANCELLED());
@@ -73,7 +74,7 @@ export function runFfmpeg(
       }
       if (code === 0) {
         opts.onProgress?.(1);
-        resolve();
+        resolve(stderr);
         return;
       }
       reject(videoFailed({ code, signal: stopped, said: stderr }));

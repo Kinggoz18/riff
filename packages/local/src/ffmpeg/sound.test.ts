@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
-import { LOUDNESS_TOLERANCE, PLATFORM_LOUDNESS_LUFS, ROOM_TONE_LEVEL, SILENCE_MIN_SEC } from "@riff/core";
+import { LOUDNESS_TOLERANCE, PLATFORM_LOUDNESS_LUFS, ROOM_TONE_LEVEL, SILENCE_MIN_SEC, truePeakDb } from "@riff/core";
 import { resolveFfmpeg } from "./bin.js";
 import { probeMedia } from "./poster.js";
-import { applyGain, measureSound, speechSpans } from "./sound.js";
+import { applyGain, filmSound, measureSound, speechSpans } from "./sound.js";
 import { cutFades, CUT_FADE_SEC, JOIN_FADE_SEC, stitch } from "./stitch.js";
 import { placeVoice } from "./trim.js";
 
@@ -69,6 +69,27 @@ describe("a cut never falls to dead silence, and leaves at the platform's loudne
     expect([b.width, b.height]).toEqual([a.width, a.height]);
     expect(b.durationSec).toBeCloseTo(a.durationSec!, 1);
   }, 90_000);
+});
+
+describe("a cut's peaks", () => {
+  it("are left alone by the encoder's own savings where it lets them be turned off, and a build without that still encodes", () => {
+    expect(filmSound(() => true).join(" ")).toBe("-c:a aac -b:a 192k -aac_is 0 -aac_coder fast -ar 48000 -ac 2");
+    expect(filmSound(() => false).join(" ")).toBe("-c:a aac -b:a 192k -ar 48000 -ac 2");
+  });
+
+  it("are held as they come out of the encoder, not only as they go in, with the picture copied", async () => {
+    const dir = scratch(), cut = path.join(dir, "cut.mp4"), levelled = path.join(dir, "levelled.mp4");
+    // A thump and a hit of noise on every beat: what an encoder adds the most to.
+    ffmpeg(["-f", "lavfi", "-i", "testsrc=duration=8:size=128x72:rate=25", "-f", "lavfi", "-i", "aevalsrc='0.2*(0.9*exp(-18*mod(t,0.5))*sin(2*PI*55*t)+0.8*exp(-60*mod(t,0.25))*(2*random(0)-1)+0.25*sin(2*PI*220*t))':s=48000:d=8", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "320k", "-shortest", cut]);
+    const before = await measureSound(cut);
+    await applyGain(cut, levelled, PLATFORM_LOUDNESS_LUFS - before.lufs!, { faststart: true });
+    const said = spawnSync(resolveFfmpeg(), ["-hide_banner", "-nostats", "-i", levelled, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+    expect(truePeakDb(said)).toBeLessThanOrEqual(-1);
+    expect(Math.abs((await measureSound(levelled)).lufs! - PLATFORM_LOUDNESS_LUFS)).toBeLessThanOrEqual(LOUDNESS_TOLERANCE);
+    const frames = (file: string) => spawnSync(resolveFfmpeg(), ["-v", "error", "-i", file, "-an", "-c:v", "copy", "-f", "md5", "-"], { encoding: "utf8" }).stdout;
+    expect(frames(levelled)).toBe(frames(cut));
+    expect(readdirSync(dir).sort()).toEqual(["cut.mp4", "levelled.mp4"]);
+  }, 60_000);
 });
 
 describe("where the words are", () => {
