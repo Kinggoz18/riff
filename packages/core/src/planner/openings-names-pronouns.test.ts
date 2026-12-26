@@ -39,6 +39,13 @@ describe("a kept thing is named by its short name too", () => {
     expect(named(OPENING_1)).toEqual(["Sky-fortress", "Airship"]);
   });
 
+  it("a last word that is somebody in the cast is them: the baby tortoises are not wherever the Tortoise is", () => {
+    const babies = { name: "baby tortoises" }, melon = { name: "split melon" }, cast = [{ name: "Tortoise" }, { name: "Barnaby", seen: { short: "old brown hare" } }];
+    expect(namesThing("The Tortoise bites the melon.", babies, [babies, melon], cast)).toBe(false); expect(namesThing("The Tortoise bites the melon.", melon, [babies, melon], cast)).toBe(true);
+    expect(namesThing("The Tortoise watches the baby tortoises.", babies, [babies, melon], cast)).toBe(true);
+    expect(namesThing("The hare stops.", { name: "stone hares" }, [], cast)).toBe(false); expect(namesThing("The hare stops.", { name: "stone hares" }, [], [{ name: "Tortoise" }])).toBe(true);
+  });
+
   it("a last word two things share stands for neither, and a short or whole-name word is not a short name", () => {
     const two = [{ name: "Guard mech" }, { name: "Loader mech" }];
     expect(namesThing("The mech swings.", two[0]!, two)).toBe(false);

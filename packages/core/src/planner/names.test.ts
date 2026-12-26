@@ -196,6 +196,7 @@ describe("hideCastNames", () => {
     expect(said("Far below, by a pool, stands a grey Heron. A tired HARE looks down at the stone Golem.")).toBe("Far below, by a pool, stands a grey heron. A tired long-legged hare looks down at the stone giant.");
     // More of what somebody is are more of that, and not copies of the one.
     expect(said("Four small round tortoises sit in a ring. A dozen herons lift off.")).toBe("Four small round tortoises sit in a ring. A dozen grey herons lift off.");
+    for (const same of ["Many tiny baby tortoises paddle past.", "A few baby tortoises' shells float by.", "Tiny tortoises no bigger than a leaf, and the other herons far off."]) expect(said(same)).toBe(same);
     // Whatever does something to them describes nobody.
     expect(said("The camera follows Hare. A wave knocks Tortoise over, a net falls over Heron, and their eyes meet Heron's.")).toBe("The camera follows the long-legged hare. A wave knocks the small round tortoise over, a net falls over the grey heron, and their eyes meet the grey heron's.");
     expect(said("Herons land. The heron, Heron, waits.")).toBe("Grey herons land. The grey heron, the grey heron, waits.");

@@ -252,6 +252,8 @@ const BEFORE_A_COPY = new RegExp(String.raw`(?:^|[^\p{L}])(?:(?:the|an?|another|
 const DESCRIBED = /(?:\p{L}[\p{L}-]*,? ){0,2}\p{L}[\p{L}-]* $/u;
 /** What anybody or anything may be before the word for what they are. Only such words are read so: "the camera follows Hare" describes no hare. */
 const PLAIN_LOOKS = /^(?:old|older|young|younger|little|big|bigger|small|smaller|tiny|huge|giant|great|tall|short|long|fat|thin|lean|round|fast|slow|quick|lazy|clever|wise|foolish|silly|proud|vain|brave|timid|shy|sly|cunning|hungry|greedy|sleepy|angry|happy|sad|gentle|kind|cruel|wicked|stern|grumpy|lonely|poor|rich|wild|tame|noble|humble|handsome|beautiful|ugly|scruffy|shaggy|furry|feathered|wet|dry|dusty|muddy|dirty|clean|frozen|broken|white|black|grey|gray|red|brown|blue|green|yellow|golden|silver|dark|pale|spotted|striped|single|lone|last|first|same|other|\p{L}{3,}(?:ing|ed))$/iu;
+/** What sets others of a kind apart from the one in the cast. */
+const OF_THE_KIND = /(?:^|[^\p{L}])(?:baby|infant|newborn|young|tiny|little|other|wild|stone|wooden|clay|paper|toy|painted|dead) $/iu;
 const BEFORE_A_CALLED = /(?:^|[^\p{L}])(?:(?<!\bhow )(?:[Yy]oung|[Oo]ld|[Ll]ittle|[Pp]oor)|Black|White|Dark|Evil|Captain|King|Queen|Prince|Princess|Lord|Lady|Master|Doctor|Agent|Officer) $/u;
 
 /** Quotation marks round someone's words or lettering. An inch mark after a number opens nothing. */
@@ -302,6 +304,8 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
     // Only the words just before it: a long prompt is not read again from its start for every name in it.
     const before = text.slice(Math.max(0, at - 80), at);
     const look = said.slice(4).split(" "), noun = look.at(-1)!.toLowerCase() === word.toLowerCase();
+    // "Baby tortoises" and "the other herons" are more of a kind, and look like themselves.
+    if (plural && noun && OF_THE_KIND.test(before)) return `${word}${plural}`;
     const words: string[] = DESCRIBED.exec(before)?.[0].toLowerCase().match(/[\p{L}-]+/gu) ?? [];
     const looks = look.slice(0, -1).map((row) => row.toLowerCase());
     const told = words.slice(words.findLastIndex((one) => !looks.includes(one) && !(noun && PLAIN_LOOKS.test(one))) + 1);

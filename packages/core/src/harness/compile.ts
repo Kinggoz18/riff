@@ -198,17 +198,20 @@ const shortName = (name: string) => { const last = name.trim().split(/[\s-]+/).a
  * the picture of a scene they are not in was drawn with them standing in it.
  */
 export const withoutLight = (text: string) => text.replace(/\b(?:Scene lighting|Lighting|Mood): [^.\n]*\.?/gi, " ");
+/** A name's last word, one or many: "baby tortoises" and the Tortoise end alike. */
+const lastWord = (name: string) => (name.trim().split(/[\s-]+/).at(-1) ?? "").toLowerCase().replace(/s$/, "");
 /**
  * Whether words name a kept thing: by its whole name, or by its last word (singular or plural) when no other kept thing
- * ends in the same word. A film says "the sky-fortress" once and "the fortress" after; matched by the whole name only, its
+ * ends in the same word, nor anybody in the cast by name or by what they are (`cast`): told what the baby tortoises look like
+ * wherever the Tortoise was, a model drew them there. A film says "the sky-fortress" once and "the fortress" after; matched by the whole name only, its
  * look was left out of every later shot and the fortress was drawn as a stone castle.
  */
 /** Parts of a body: "the black hand" is not every hand in the film, and "nobody has an arm or a hand too many" names no thing. */
 const OF_A_BODY = /^(?:arms?|backs?|beards?|bod(?:y|ies)|brows?|chests?|claws?|ears?|elbows?|eyes?|faces?|feet|fingers?|fists?|foot|hair|hands?|heads?|heels?|horns?|jaws?|knees?|legs?|manes?|mouths?|necks?|noses?|palms?|paws?|shoulders?|skin|tails?|teeth|tongues?|tooth|wings?|wrists?)$/i;
-export function namesThing(text: string, prop: { name: string }, props: ReadonlyArray<{ name: string }>): boolean {
+export function namesThing(text: string, prop: { name: string }, props: ReadonlyArray<{ name: string }>, cast: ReadonlyArray<{ name: string; seen?: { short?: string } | undefined }> = []): boolean {
   if (wordIn(text, prop.name)) return true;
   const short = shortName(prop.name);
-  if (!short || OF_A_BODY.test(short) || props.some((other) => other !== prop && other.name !== prop.name && shortName(other.name).toLowerCase() === short.toLowerCase())) return false;
+  if (!short || OF_A_BODY.test(short) || props.some((other) => other !== prop && other.name !== prop.name && shortName(other.name).toLowerCase() === short.toLowerCase()) || cast.some((row) => [row.name, row.seen?.short ?? ""].some((name) => name.trim() && lastWord(name) === lastWord(short)))) return false;
   return wordIn(text, short) || (/s$/i.test(short) ? wordIn(text, short.replace(/s$/i, "")) : wordIn(text, `${short}s`));
 }
 
@@ -389,7 +392,7 @@ export function compileShot(input: CompileInput): CompileResult {
     }
     const shown = withoutLight(input.userText);
     for (const prop of memory.props ?? []) {
-      if (namesThing(shown, prop, memory.props ?? []) && !has(text, prop.look)) candidates.push({ id: `prop-${prop.name.toLowerCase()}`, text: `${prop.name}: ${prop.look.replace(/[.\s]+$/, "")}.`, reason: "A prop that keeps its look" });
+      if (namesThing(shown, prop, memory.props ?? [], memory.cast) && !has(text, prop.look)) candidates.push({ id: `prop-${prop.name.toLowerCase()}`, text: `${prop.name}: ${prop.look.replace(/[.\s]+$/, "")}.`, reason: "A prop that keeps its look" });
     }
     // A shot set in one of several places carries its own setting; the project's one place would contradict it.
     // A still's scene line says the place only: a scene that places the cast asked for them in every picture of it.
