@@ -155,7 +155,7 @@ describe("enqueueVideoJob HD freeze", () => {
     });
     const frozen = hd.payload as VideoPayload;
     // A clip with a person's picture attached carries the picture rules as listed additions, after the words.
-    expect(frozen.prompt.startsWith("walk ")).toBe(true);
+    expect(frozen.prompt.startsWith("walk. ")).toBe(true);
     expect(frozen.prompt).toContain("Every person looks exactly as in their attached picture");
     expect(frozen.referenceSnapshot).toEqual(snapshot);
     const input = buildVideoInput({ components: { schemas: { Input: { properties: { prompt: { type: "string" }, reference_images: { type: "array" }, style_reference_images: { type: "array" } } } } } }, frozen, { slots: [{ url: "fresh-draft-url", role: "identity", strength: 0.8, character: "Draft", characterSource: "reference:ref_draft" }] });
@@ -204,7 +204,7 @@ describe("enqueueVideoJob HD freeze", () => {
     expect((draft.payload as VideoPayload).references).toEqual([
       { source: { type: "asset", id: "ast_front" }, role: "identity", strength: 1, character: "Skipper", characterSource: "avatar:avt_skipper" },
     ]);
-    expect((draft.payload as VideoPayload).prompt.startsWith("walks the gutter ")).toBe(true);
+    expect((draft.payload as VideoPayload).prompt.startsWith("walks the gutter. ")).toBe(true);
     expect((draft.payload as VideoPayload).compile?.why).toContain("A picture rule: people, objects and surfaces make sense");
     await s.repository.saveAvatar({
       id: "avt_skipper",

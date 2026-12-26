@@ -147,7 +147,7 @@ describe("a take made with a project open carries its own context", () => {
     const t = setup();
     const { projectId } = await t.b1();
     const own = (await enqueueVideoJob({ ...t.clip, body: { prompt: "A fox runs through a snowy forest", projectId, memoryProjectId: projectId, groupId: "create", durationSec: 5 } })).payload as VideoPayload;
-    expect(own.prompt).toBe("A fox runs through a snowy forest warm 16mm grain");
+    expect(own.prompt).toBe("A fox runs through a snowy forest. warm 16mm grain");
     expect(own.references).toEqual([]);
     const tied = (await enqueueVideoJob({ ...t.clip, body: { prompt: "A fox runs past the camera", projectId, memoryProjectId: projectId, useProject: true, groupId: "create", durationSec: 5 } })).payload as VideoPayload;
     expect(tied.prompt).toContain(PLACE);

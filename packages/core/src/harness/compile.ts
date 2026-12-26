@@ -426,7 +426,7 @@ export function compileShot(input: CompileInput): CompileResult {
   const dropOrder = additionRank;
   let kept = [...candidates];
   // What is added starts a sentence of its own: "washes on paper" and "baby tortoises: ..." were read as paper tortoises.
-  const stop = text.trim() && candidates.some((a) => a.id !== "one-take") && !/[.!?…:;,"”'’)\]]\s*$/.test(text) ? "." : "";
+  const stop = text.trim() && candidates.some((a) => a.id !== "one-take") && !/\p{P}\s*$/u.test(text) ? "." : "";
   const size = (list: Addition[]) => list.reduce((n, a) => n + a.text.length + 1, stop.length);
   while (kept.length && size(kept) > Math.max(0, input.room - longer)) {
     const idx = kept.reduce((best, a, i) => (dropOrder(a) < dropOrder(kept[best]!) || (dropOrder(a) === dropOrder(kept[best]!) && i > best) ? i : best), 0);
