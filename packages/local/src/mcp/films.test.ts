@@ -414,6 +414,15 @@ describe("reading and changing a film from another app", () => {
     expect((await shots(filmId))[1]!.spec?.model).toBeUndefined(); expect((await s.repository.getProject(filmId))!.world.sound?.music ?? null).toBeNull();
   });
 
+  it("says who is in a shot it added, from the words it is made with", async () => {
+    const at = studio(), { ask } = at, { filmId } = await planned(at, FILM);
+    const project = (await at.s.repository.getProject(filmId))!, cast = ["MARA", "IVO"].map((name) => ({ id: `cast_${name}`, name, kind: "person", description: "", references: [] }));
+    await at.s.repository.saveProject({ ...project, world: { ...project.world, memory: parseMemory({ cast }) } });
+    const answer = await ask("edit_plan", { filmId, add: [{ after: 1, words: "Mara and Ivo wrestle over the tray." }, { after: 1, words: "Rain on the empty yard." }] });
+    expect(answer.failed).toBeUndefined();
+    expect((answer.changed as Array<{ people: string[] }>).map((shot) => shot.people)).toEqual([["MARA", "IVO"], []]);
+  });
+
   it("saves nothing when one part of a change is wrong", async () => {
     const at = studio(), { s, ask, shots } = at;
     await picture(at, "ast_theirs", "u2");
