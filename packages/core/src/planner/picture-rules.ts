@@ -1,6 +1,6 @@
 import { changedStillLine, type Changed } from "./changed.js";
 import { presence } from "./coherence.js";
-import { readForName } from "./everyday-names.js";
+import { asWrittenIn, readForName } from "./everyday-names.js";
 import { CAST_LINE } from "./names.js";
 import type { PlannedShot } from "./parse.js";
 
@@ -34,7 +34,7 @@ function backOnly(words: string, name: string): boolean {
  */
 export function inPicture(words: string, name: string, listed: boolean): InPicture | null {
   if (backOnly(words, name)) return "back";
-  const where = presence({ prompt: words } as PlannedShot, name.trim());
+  const where = presence({ prompt: words } as PlannedShot, asWrittenIn(words, name));
   if (where === "off") return "out";
   if (where === "target") return listed ? "full" : "out";
   if (where === "seen") return "full";

@@ -21,6 +21,18 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whether a text has this name in it, written just so, as a word of its own. */
 export const holdsName = (text: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, "u").test(text);
 
+/**
+ * A name as this text writes it. A cast taken from a script has its names in capitals ("BANRI"), and somebody typing a shot writes
+ * "Banri". One that is an everyday word too counts only inside a sentence: "Will the door hold?" names nobody.
+ */
+export function asWrittenIn(text: string, name: string): string {
+  const given = name.trim();
+  if (given !== given.toUpperCase() || given === given.toLowerCase() || holdsName(text, given)) return given;
+  const typed = given.toLowerCase().replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase());
+  const there = given.split(/\s+/).some((word) => EVERYDAY.test(word)) ? new RegExp(`(?<=[\\p{L}\\p{N},;] )${escape(typed)}(?![\\p{L}\\p{N}])`, "u").test(text) : holdsName(text, typed);
+  return there ? typed : given;
+}
+
 /** Whether whoever wrote this writes names with their capital: a capital inside a sentence, or this name or somebody else's written with its own. */
 function writesNames(text: string, name: string, others: readonly string[]): boolean {
   return /(?<=[\p{Ll}\p{N},;] )\p{Lu}\p{Ll}/u.test(text) || [name, ...others].some((one) => one !== one.toLowerCase() && holdsName(text, one));

@@ -32,6 +32,26 @@ describe("who is in a picture", () => {
     expect(inPicture("She walks in.", "Ben", false)).toBeNull();
   });
 
+  it("a name the cast has in capitals is found where the words write it as names are written", () => {
+    expect(inPicture("Banri crouches among the pines, alone.", "BANRI", false)).toBe("full");
+    expect(inPicture("Low angle, close in front of Banri among the pines.", "BANRI", false)).toBe("full");
+    expect(inPicture("BANRI crouches while Banri's hat falls.", "BANRI", false)).toBe("full");
+    expect(inPicture("Old Tom waves as Mary Jane walks in.", "MARY JANE", false)).toBe("full");
+    expect(inPicture("Haguma looks at Banri.", "BANRI", false)).toBe("out");
+    expect(inPicture("Haguma listens as Banri, off-screen, shouts.", "BANRI", true)).toBe("out");
+    expect(inPicture("Banrison waits.", "BANRI", false)).toBeNull();
+  });
+
+  it("an everyday word that only starts a sentence is not a person whose name the cast has in capitals", () => {
+    expect(inPicture("Will the door hold? The wind rises.", "WILL", false)).toBeNull();
+    expect(inPicture("Rose petals fall on the empty steps.", "ROSE", false)).toBeNull();
+    expect(inPicture("Grace fills the hall. Nobody moves.", "GRACE", false)).toBeNull();
+    expect(inPicture("A rose lies on the steps, and the storm will come.", "ROSE", false)).toBeNull();
+    expect(inPicture("The door opens and Rose steps in.", "ROSE", false)).toBe("full");
+    expect(inPicture("On the steps, Will waits.", "WILL", false)).toBe("full");
+    expect(inPicture("Will the door hold? The wind rises.", "Will", false)).toBe("full");
+  });
+
   it("a person who is not in it in full is no longer called by name", () => {
     expect(renamed(SHOT_16, "Marcus", OUT_PERSON)).toContain("looking camera-left at someone out of frame");
     expect(renamed(SHOT_9, "Diane", BACK_PERSON)).not.toContain("Diane");
