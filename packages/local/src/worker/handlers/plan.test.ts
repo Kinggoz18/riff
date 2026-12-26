@@ -608,6 +608,29 @@ describe("plan handler", () => {
     expect(shots[1]!.spec?.subjects?.some((row) => row.castId === product.id)).toBe(false);
   });
 
+  it("a story's props are looked at together, once, and each is told as a prop; an ad's product is still sold", async () => {
+    const things = async (s: ReturnType<typeof openLocal>, format: string, described = false) => {
+      const cast = [];
+      for (const name of ["Umbrella", "Cello case"]) {
+        const id = `ast_${name.toUpperCase().replace(" ", "")}`, key = `assets/local/${id.toLowerCase()}/original.png`, bytes = fakeStillBytes();
+        await s.getStorage().put(key, (async function* () { yield bytes; })(), { contentType: "image/png" });
+        await s.repository.saveAsset({ id, ownerId: "local", kind: "image", source: "upload", storageKey: key, contentType: "image/png", bytes: bytes.length, width: 64, height: 64, durationSec: null, posterKey: null, createdAt: NOW });
+        cast.push({ id: `cast_${id}`, name, kind: "product", sourceId: id, references: [{ source: { type: "asset", id }, role: "object", strength: 1, character: name }], sheetAssetId: id, viewAssetIds: [], description: described ? `the ${name.toLowerCase()} from before` : "", pin: "always", identityAssets: [] });
+      }
+      const p = await s.repository.saveProject({ id: "prj_props", ownerId: "local", title: "Train", aspectRatio: "9:16", world: { logline: "", story: "", scene: null, format, shots: [], memory: { revision: 1, cast, look: { photoreal: false, stylePackId: null, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: NOW, updatedAt: NOW } as never);
+      return { projectId: p.id, format } as never;
+    };
+    const told = (prompts: string[]) => prompts.find((text) => text.startsWith(PLANNER_OPENING))!, looks = (prompts: string[]) => prompts.filter((text) => text.startsWith("Each picture shows one object from the same story"));
+    const story = await runPlan("[plan] A woman on a night train.", (s) => things(s, "short-story"));
+    expect(looks(story.prompts)).toHaveLength(1);
+    for (const name of ["Umbrella", "Cello case"]) expect(told(story.prompts)).toContain(`Prop: ${name}`);
+    expect(told(story.prompts)).not.toMatch(/being sold|always the hero/);
+    const again = await runPlan("[plan] A woman on a night train.", (s) => things(s, "short-story", true));
+    expect(looks(again.prompts)).toHaveLength(0); expect(told(again.prompts)).toContain("Prop: Cello case (the cello case from before).");
+    const ad = await runPlan("[plan] An umbrella ad.", (s) => things(s, "ugc-ad", true));
+    expect(told(ad.prompts)).toContain("Product: Umbrella (the umbrella from before). This is the exact product being sold."); expect(told(ad.prompts)).not.toContain("Prop: ");
+  });
+
   /** A photo the person brought, kept as an upload of `ownerId`. */
   async function broughtPhoto(s: ReturnType<typeof openLocal>, id: string, ownerId = "local"): Promise<ReferenceUse> {
     const bytes = fakeStillBytes(); const key = `assets/${ownerId}/${id.toLowerCase()}/original.png`;

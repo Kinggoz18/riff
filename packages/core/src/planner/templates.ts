@@ -277,9 +277,39 @@ export function parseProductNote(text: string): ProductNote | null {
   }
 }
 
+/** How shots name a thing that has a picture of its own. */
+const shownAs = (name: string) => ` Name it as "${name}" in the words of every shot that shows it and list "${name}" in cast for that shot; a shot about something else does not show it and does not list it. Do not list it in characters.`;
+
+/**
+ * Whether a film sells the thing whose picture it was given. An ad, a demo and a film nobody gave a kind may. A story has props,
+ * and told that one of them was being sold, the planner made it the hero of every shot.
+ */
+export function sellsThing(format: string | null | undefined, genre: string | null | undefined): boolean {
+  const template = planTemplate(format);
+  return genre === "commercial" || (template ? !template.story : !genre);
+}
+
+/** Asked once of all the props of a story, side by side. */
+export const PROPS_DESCRIBE_PROMPT =
+  'Each picture shows one object from the same story. Reply with JSON only: {"things":[{"name":"what it is in two to four plain words, such as old brass key","look":"one sentence a camera can match: its colour, shape, materials and what sets it apart"}]}, one for each picture, in the order given. Describe only what is visible. Never name a brand, and ignore the background.';
+/** What the reply says of each, in their order; null for one it says nothing of. */
+export function parseThings(text: string, count: number): Array<{ name: string; look: string } | null> {
+  const start = text.indexOf("{"), end = text.lastIndexOf("}");
+  let rows: unknown[] = [];
+  try { const rec = JSON.parse(text.slice(start, end + 1)) as { things?: unknown }; rows = Array.isArray(rec.things) ? rec.things : []; } catch { /* nothing to read */ }
+  const said = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  return Array.from({ length: count }, (_row, i) => { const row = rows[i] as { name?: unknown; look?: unknown } | null | undefined, look = said(row?.look, 200); return look ? { name: said(row?.name, 60), look } : null; });
+}
+
+/** The planner's line about a prop: what it is, that it stays so, and how shots name it. */
+export function propLine(name: string, description: string): string {
+  const look = description.trim().replace(/[.\s]+$/, "");
+  return `Prop: ${name}${look ? ` (${look})` : ". Its picture is attached but could not be described: never invent what kind of thing it is beyond its name"}. It has a picture of its own and looks exactly as in it in every shot that shows it, at its real size and used the way such a thing really is. It is there only where the story has it. Anything else in a shot is a second, separate object.${shownAs(name)}`;
+}
+
 /** The planner's line about the product: what it is, how it is used, and how shots name it. */
 export function productLine(name: string, description: string, libraryName = ""): string {
-  const shown = ` Name it as "${name}" in the words of every shot that shows it and list "${name}" in cast for that shot; a shot about something else does not show it and does not list it. Do not list it in characters.`;
+  const shown = shownAs(name);
   if (!description.trim()) {
     // Nothing says what it is: the planner must not guess, or it invents a product and every picture blends the two.
     const hint = libraryName.trim() ? ` Its Library name is "${libraryName.trim().slice(0, 60)}".` : "";

@@ -21,6 +21,10 @@ describe("how often a plan looks at the pictures it is given", () => {
     const known = [use("mara", "identity"), use("mara-side", "identity"), use("mug", "object"), use("shop", "scene")];
     expect(planLooks(known, memory)).toBe(0);
     expect(planLooks([...known, use("olek", "identity"), use("hall", "scene")], memory)).toBe(2);
+    // One prop nobody has described is looked at, whatever is known of the others, and two of them in one look.
+    const thing = (id: string, description = "") => ({ ...person(id), kind: "product" as const, description, references: [use(id, "object")] });
+    expect(planLooks([...known, use("key", "object")], { ...memory, cast: [...memory.cast, thing("key"), thing("lamp")] })).toBe(1);
+    expect(planLooks([...known, use("key", "object")], { ...memory, cast: [...memory.cast, thing("key", "an old brass key")] })).toBe(0);
     // Another picture put first is another picture of them.
     expect(planLooks([use("mara-side", "identity")], { ...memory, cast: [{ ...seen, references: [...seen.references].reverse() }] })).toBe(1);
   });

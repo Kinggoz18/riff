@@ -14,7 +14,11 @@ import {
   briefTone,
   PRODUCT_DESCRIBE_PROMPT,
   parseProductNote,
+  parseThings,
   productLine,
+  propLine,
+  PROPS_DESCRIBE_PROMPT,
+  sellsThing,
   extractDialogue,
   withoutSpokenLines,
   type PlannedCharacter,
@@ -566,7 +570,37 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
     // The planner reads only words, so the product photo is looked at once and named. The note is kept on the cast item.
     // Only a plan reads the note: an Improve, a layout draft or a tailored direction never pays for that look.
     let productNote = "";
-    if (!payload.baseShots?.length && !payload.mode) {
+    if (!payload.baseShots?.length && !payload.mode && !sellsThing(format, genre)) {
+      // A story's props are looked at once, all together, and each is told as the thing it is.
+      const props = (project.world.memory?.cast ?? []).filter((item) => item.kind === "product" && item.references.length > 0 && !item.missing).slice(0, CAST_LOOK_MAX);
+      const unknown = props.filter((item) => !item.description.trim()), looks = new Map<string, Partial<CastItem>>();
+      if (unknown.length) try {
+        await mkdir(tmp, { recursive: true });
+        const pngs: string[] = [], looked: typeof unknown = [];
+        for (const [n, item] of unknown.entries()) {
+          const asset = await pictureAsset(deps.repository, job.ownerId, item.references[0]!.source);
+          const original = join(tmp, `prop-${n}-original`), png = join(tmp, `prop-${n}.png`);
+          if (!asset) continue;
+          await writeObjectFile(deps.storage, asset.storageKey, original);
+          if (await extractPoster(original, png)) { pngs.push(png); looked.push(item); }
+        }
+        if (looked.length) {
+          const { text } = await describeVision({
+            jobId: job.id, ownerId: job.ownerId, projectId: payload.projectId, role: "describe", prompt: PROPS_DESCRIBE_PROMPT, framePaths: pngs, frameLabels: looked.map((_item, n) => `Object ${n + 1}`), referenceUrls: [],
+            timeoutMs: Math.min(job.timeoutMs, PLAN_PAID_TIMEOUT_MS), startedAt, queue: deps.queue, settings: deps.settings, secrets: deps.secrets, storage: deps.storage, usage: deps.usage,
+            ledger: deps.ledger, log: deps.log, clock: deps.clock, heartbeat: beat, sleep: deps.sleep ?? sleep, progressLabel: "Planning", checkpointKey: "props", clientFor: deps.clientFor,
+          }, signal);
+          parseThings(text, looked.length).forEach((row, n) => {
+            const item = looked[n]!, name = item.name === "The product" && row?.name ? `the ${row.name}` : item.name;
+            if (row) looks.set(item.id, { name, description: row.look, pin: "named", references: item.references.map((ref) => ({ ...ref, character: name })) });
+          });
+          if (looks.size) await keepSeen(looks);
+        }
+      } catch (error) {
+        if (signal.aborted || (error instanceof RiffError && error.code === "cancelled")) throw CANCELLED();
+      }
+      productNote = props.map((item) => propLine(looks.get(item.id)?.name ?? item.name, looks.get(item.id)?.description ?? item.description)).join("\n");
+    } else if (!payload.baseShots?.length && !payload.mode) {
       const memoryNow = project.world.memory;
       const product = memoryNow?.cast.find((item) => item.kind === "product" && item.references.length > 0 && !item.missing);
       if (product && memoryNow) {

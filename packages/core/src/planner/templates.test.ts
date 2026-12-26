@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_TEMPLATES, planTemplate, productLine, templatesForMedia } from "./templates.js";
+import { parseThings, PLAN_TEMPLATES, planTemplate, productLine, propLine, sellsThing, templatesForMedia } from "./templates.js";
 import { isAspectRatio } from "../types.js";
 
 describe("plan templates", () => {
@@ -28,5 +28,23 @@ describe("plan templates", () => {
 
   it("no format shows captions unless the person turns them on", () => {
     for (const template of PLAN_TEMPLATES) expect(template.captions, template.id).toBe(false);
+  });
+});
+
+describe("a thing a film was given a picture of", () => {
+  it("is what an ad, a demo and a film of no known kind sell, and a prop in a story", () => {
+    for (const row of PLAN_TEMPLATES) expect(sellsThing(row.id, null), row.id).toBe(!row.story);
+    for (const format of ["ugc-ad", "influencer", "product-demo", "explainer"]) expect(sellsThing(format, null), format).toBe(true);
+    for (const [format, genre] of [["short-story", null], ["short-story", "thriller"], [null, "action"], [null, "drama"], [undefined, "comedy"]] as const) expect(sellsThing(format, genre), `${format} ${genre}`).toBe(false);
+    for (const [format, genre] of [["short-story", "commercial"], [null, "commercial"], [null, null], [undefined, undefined]] as const) expect(sellsThing(format, genre), `${format} ${genre}`).toBe(true);
+  });
+  it("is told as the thing it is in a story, and never as a hero", () => {
+    const line = propLine("Umbrella", "a plain yellow umbrella with a dark wooden handle.");
+    expect(line).toMatch(/^Prop: Umbrella \(a plain yellow umbrella with a dark wooden handle\)\. /); expect(line).toContain('list "Umbrella" in cast'); expect(line).not.toMatch(/sold|hero|product/i);
+    expect(propLine("Umbrella", "")).toContain("never invent what kind of thing it is beyond its name");
+  });
+  it("is read from one reply for all of them, in their order", () => {
+    expect(parseThings('Sure: {"things":[{"name":"yellow umbrella","look":" a plain  yellow umbrella "},{"look":""}]}', 3)).toEqual([{ name: "yellow umbrella", look: "a plain yellow umbrella" }, null, null]);
+    expect(parseThings("no", 2)).toEqual([null, null]);
   });
 });
