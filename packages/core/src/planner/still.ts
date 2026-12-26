@@ -34,6 +34,6 @@ export function stillWords(text: string): string {
   let line = first.replace(OPENS, "");
   if (opens) { const at = line.search(FIRST_LABEL); line = `${opens}.${at >= 0 ? line.slice(at) : ""}`; }
   const timeless = [line, ...rest].join("\n").replace(OVER_TIME, "");
-  const kept = (opens ? timeless.replace(MOVES, "") : timeless).replace(/[ \t]{2,}/g, " ").replace(/\s+([.,;])/g, "$1").trim();
+  const kept = (opens ? timeless.replace(MOVES, "") : timeless).replace(/[ \t]{2,}/g, " ").replace(/(?<!\s)\s+([.,;])/g, "$1").trim();
   return kept.includes(FIRST_MOMENT) ? kept : `${kept} ${FIRST_MOMENT}`.trim();
 }

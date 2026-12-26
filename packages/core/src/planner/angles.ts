@@ -307,7 +307,7 @@ export function anglesAsWritten(words: string, planned: readonly ShotAngle[], di
       const shown = faces && !faces.length && hasSomebody(known, []) && !text.includes(NO_FACE) ? undefined : faces;
       return { ...rest, sec, ...(says.length ? { says } : {}), ...(shown ? { faces: shown } : {}) };
     }
-    return { sec, ...(text.includes(NO_FACE) ? { faces: [] } : {}), action: plain(withoutPlacedLines(text, dialogue).replace(/\s*The voice carries on over the next (?:\d+ )?angles?\./, "")), ...(says.length ? { says } : {}) };
+    return { sec, ...(text.includes(NO_FACE) ? { faces: [] } : {}), action: plain(withoutPlacedLines(text, dialogue).replace(/(?<!\s)\s*The voice carries on over the next (?:\d+ )?angles?\./, "")), ...(says.length ? { says } : {}) };
   }).filter((angle) => angle.action);
 }
 
@@ -366,7 +366,7 @@ const openingSize = (first: ShotAngle | undefined, { wide, people, near }: { wid
 export function openingOf(words: string, first?: ShotAngle, frame: { wide: boolean; people: boolean; near?: boolean } = { wide: true, people: true }): string {
   const at = words.search(OPENING);
   if (at < 0) return words;
-  const opens = words.slice(at).replace(/[ \t]*\bMotion:\s[^\n]*/, "").replace(OPENING, ""), nearer = frame.wide && frame.near && first?.faces?.length;
+  const opens = words.slice(at).replace(/(?<![ \t])[ \t]*\bMotion:\s[^\n]*/, "").replace(OPENING, ""), nearer = frame.wide && frame.near && first?.faces?.length;
   // Drawn nearer than the plan opens it, so that a face can be learned from it, it is not told that it is wide as well.
   const told = nearer ? opens.replace(/^(?:(?:an?|extreme|very) )*wide(?: (?:shot|view))?(?:[,:]| on| of)\s+(\p{L})/iu, (_all, letter: string) => letter.toUpperCase()) : opens;
   return `Opens with: ${openingSize(first, frame)}. ${told}`;

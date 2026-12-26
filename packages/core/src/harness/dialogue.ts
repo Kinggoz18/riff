@@ -31,7 +31,7 @@ export function scriptedLine(text: string, line: string): ScriptedLine | null {
   // A name and nothing more: "Juno", "DR. KANE", "Old Man 2". "Juno says" is a sentence.
   const word = String.raw`\p{Lu}[\p{L}\d'’-]*\.?`;
   const name = String.raw`${word}(?: (?:${word}|#?\d+|of|the)){0,3}`;
-  const found = new RegExp(String.raw`(^|\n|[.!?…;]["”]?\s+)([ \t]*(${name})(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)["“]?${said}["”]?)`, "u").exec(text);
+  const found = new RegExp(String.raw`(^|\n|[.!?…;]["”]?\s+(?!\s))([ \t]*(${name})(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)["“]?${said}["”]?)`, "u").exec(text);
   if (!found) return null;
   const notes = [found[4], found[5]].map((note) => (note ?? "").trim()).filter(Boolean);
   const place = /^(?:v\.? ?o\.?|o\.? ?s\.?|o\.? ?c\.?|off[- ]?(?:screen|camera))$/i;
@@ -52,9 +52,10 @@ export function withoutSpokenLines(text: string, lines: ReadonlyArray<{ line: st
     // A speaker line written after the action on the same row (`... crests flaring. MARELLA: "Don't be late."`) goes too.
     .replace(INLINE_SPEAKER, "$1")
     // "says ..." becomes "speaks"; a bare quote may be a sign or a label, so it stays.
-    .replace(/\s+(?:says|asks|replies|whispers|shouts|answers|calls)\b[^"“\n]{0,20}["“]([^"”\n]{1,300})["”]/g, (_m, line: string) => ` speaks${/[.!?]\s*$/.test(line) ? "." : ""}`)
+    // Each run of spaces is tried once, from its start: tried from every space in it, a long one took minutes.
+    .replace(/(?<!\s)\s+(?:says|asks|replies|whispers|shouts|answers|calls)\b[^"“\n]{0,20}["“]([^"”\n]{1,300})["”]/g, (_m, line: string) => ` speaks${/[.!?]\s*$/.test(line) ? "." : ""}`)
     .replace(/[ \t]{2,}/g, " ")
-    .replace(/\s+([.,;])/g, "$1")
+    .replace(/(?<!\s)\s+([.,;])/g, "$1")
     .trim();
 }
 

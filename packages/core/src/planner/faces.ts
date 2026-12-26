@@ -24,7 +24,7 @@ const NOBODY = /^(?:none|nobody|no[- ]?one|no faces?|n\/a|null|-)$/i;
 /** Whose faces an angle shows, as a plan writes it: a list, or names in a line. Undefined where it says nothing. */
 export function asFaces(raw: unknown): string[] | undefined {
   if (typeof raw !== "string" && !Array.isArray(raw)) return undefined;
-  const rows = (Array.isArray(raw) ? raw : raw.split(/\s*[,;&]\s*|\s+and\s+/i)).flatMap((row) => (typeof row === "string" ? [row.replace(/\s+/g, " ").trim().slice(0, 80)] : []));
+  const rows = (Array.isArray(raw) ? raw : raw.replace(/\s+/g, " ").split(/ ?[,;&] ?| and /i)).flatMap((row) => (typeof row === "string" ? [row.replace(/\s+/g, " ").trim().slice(0, 80)] : []));
   return [...new Set(rows.filter((row) => row && !NOBODY.test(row)))].slice(0, 12);
 }
 

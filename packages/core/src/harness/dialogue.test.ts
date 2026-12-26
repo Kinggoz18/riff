@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extractDialogue, scriptedLine } from "./dialogue.js";
+import { openingOf } from "../planner/angles.js";
 
 describe("dialogue from a script", () => {
   it("reads speaker lines, 'says' lines and bare quotes exactly as written", () => {
@@ -51,5 +52,11 @@ describe("a line as a script sets it", () => {
   it("leaves the words for a picture, whichever way the script writes it", () => {
     const rest = "Juno covers the bowl.";
     for (const row of [`JUNO: ${LINE}`, `JUNO: "${LINE}"`, `JUNO\n${LINE}`]) expect(withoutSpokenLines(`${rest}\n${row}`, [{ line: LINE }])).toBe(rest);
+    expect(withoutSpokenLines('Juno turns   says "Go." The bowl  , and   the lid .')).toBe("Juno turns speaks. The bowl, and the lid.");
+  });
+  it("is quick on a text that is nearly all spaces or empty rows", () => {
+    const from = performance.now();
+    for (const text of [" ".repeat(100_000), `Stop. ${" ".repeat(100_000)}`, "\n".repeat(100_000), `Stop.${"\t".repeat(100_000)}x`]) { scriptedLine(text, LINE); withoutSpokenLines(text, [{ line: LINE }]); openingOf(`Opens with: Wide.${text}`, { sec: 1, action: "x" }, { wide: true, people: true }); }
+    expect(performance.now() - from).toBeLessThan(2_000);
   });
 });

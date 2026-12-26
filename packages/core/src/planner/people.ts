@@ -122,7 +122,7 @@ function spellings(people: People): string {
 
 const mentionPattern = (people: People) => new RegExp(`(?<![\\p{L}\\d])(?:(?:the|a|an)\\s+)?(${spellings(people)})(?![\\p{L}\\d])`, "giu");
 
-const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/\s+([.,;!?])/g, "$1").replace(/,(?:\s*,)+/g, ",").replace(/,\s*([.!?])/g, "$1").trim();
+const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/(?<!\s)\s+([.,;!?])/g, "$1").replace(/,(?:\s*,)+/g, ",").replace(/,\s*([.!?])/g, "$1").trim();
 
 /**
  * The shot's words without anything that dresses or restyles a person who has a picture. A sentence whose subject is that
