@@ -366,7 +366,10 @@ const openingSize = (first: ShotAngle | undefined, { wide, people, near }: { wid
 export function openingOf(words: string, first?: ShotAngle, frame: { wide: boolean; people: boolean; near?: boolean } = { wide: true, people: true }): string {
   const at = words.search(OPENING);
   if (at < 0) return words;
-  return words.slice(at).replace(/[ \t]*\bMotion:\s[^\n]*/, "").replace(OPENING, `Opens with: ${openingSize(first, frame)}. `);
+  const opens = words.slice(at).replace(/[ \t]*\bMotion:\s[^\n]*/, "").replace(OPENING, ""), nearer = frame.wide && frame.near && first?.faces?.length;
+  // Drawn nearer than the plan opens it, so that a face can be learned from it, it is not told that it is wide as well.
+  const told = nearer ? opens.replace(/^(?:(?:an?|extreme|very) )*wide(?: (?:shot|view))?(?:[,:]| on| of)\s+(\p{L})/iu, (_all, letter: string) => letter.toUpperCase()) : opens;
+  return `Opens with: ${openingSize(first, frame)}. ${told}`;
 }
 
 /**

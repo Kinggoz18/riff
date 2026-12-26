@@ -71,6 +71,9 @@ describe("the picture a clip starts from", () => {
     const words = "They fight. Opens with: Mara near us.";
     expect(openingOf(words, angle(["Mara"], { size: "wide" }), { wide: true, people: true, near: true })).toContain("Medium wide shot.");
     for (const first of [angle([], { size: "wide" }), angle(undefined, { size: "wide" })]) expect(openingOf(words, first, { wide: true, people: true, near: true })).toContain("Opens with: Wide shot.");
+    // It is told one size, not the plan's as well.
+    expect(openingOf("They fight. Opens with: Wide on the wrecked avenue. Mara is near us.", angle(["Mara"], { size: "wide" }), { wide: true, people: true, near: true })).toBe("Opens with: Medium wide shot. The wrecked avenue. Mara is near us.");
+    expect(openingOf("They fight. Opens with: Wide on the wrecked avenue.", angle([], { size: "wide" }), { wide: true, people: true, near: true })).toBe("Opens with: Wide shot. Wide on the wrecked avenue.");
     // The whole of a gag stays wide, whoever is in it.
     expect(openingOf(words, angle(["Mara"], { size: "wide" }), { wide: true, people: true })).toContain("Opens with: Wide shot.");
   });
