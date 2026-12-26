@@ -29,6 +29,13 @@ describe("matchGains", () => {
     expect(matchGains({ r: 50, g: 128, b: 250 }, { r: 250, g: 128, b: 50 })).toBeNull();
   });
 
+  it("leaves a clip in another light alone, even where the most it may move would look small", () => {
+    // A daylight riverbed, then a dark forest, a night and a sunset: other scenes, not the same scene graded differently.
+    const day = { r: 122, g: 128, b: 130 };
+    for (const other of [{ r: 38, g: 48, b: 58 }, { r: 60, g: 66, b: 84 }, { r: 120, g: 82, b: 44 }]) expect(matchGains(other, day)).toBeNull();
+    expect(matchGains({ r: 112, g: 126, b: 138 }, day)).not.toBeNull();
+  });
+
   it("leaves matching, dark and missing clips alone", () => {
     expect(matchGains({ r: 100, g: 100, b: 100 }, { r: 101, g: 100, b: 100 })).toBeNull();
     expect(matchGains({ r: 2, g: 2, b: 2 }, { r: 120, g: 100, b: 90 })).toBeNull();

@@ -1,4 +1,5 @@
 import { sampleFrames, rgbToLab, type Frame } from "../media/metrics.js";
+import { inTurns } from "./in-turns.js";
 
 export type RgbMean = { r: number; g: number; b: number };
 
@@ -31,10 +32,12 @@ export function matchShift(clip: RgbMean, gains: RgbMean): number {
 /** Per-channel gains that move a clip's average colour onto the reference's. Null when the clip should be left alone. */
 export function matchGains(clip: RgbMean, ref: RgbMean): RgbMean | null {
   if (rgbToLab(clip.r, clip.g, clip.b).l < DARK_L || rgbToLab(ref.r, ref.g, ref.b).l < DARK_L) return null;
+  // Judged on the whole way to the reference, before the gains are held in: held first, a night beside a day moved no further
+  // than the most a gain may do, so it always passed, and was brightened toward a scene it is not in.
+  if (matchShift(clip, { r: ref.r / Math.max(1, clip.r), g: ref.g / Math.max(1, clip.g), b: ref.b / Math.max(1, clip.b) }) > MAX_MATCH_SHIFT) return null;
   const gain = (c: number, r: number) => Math.min(MAX_GAIN, Math.max(MIN_GAIN, r / Math.max(1, c)));
   const out = { r: gain(clip.r, ref.r), g: gain(clip.g, ref.g), b: gain(clip.b, ref.b) };
-  if ([out.r, out.g, out.b].every((v) => Math.abs(v - 1) < NEGLIGIBLE)) return null;
-  return matchShift(clip, out) > MAX_MATCH_SHIFT ? null : out;
+  return [out.r, out.g, out.b].every((v) => Math.abs(v - 1) < NEGLIGIBLE) ? null : out;
 }
 
 export function gainFilter(gains: RgbMean | null): string | null {
@@ -46,10 +49,10 @@ export function gainFilter(gains: RgbMean | null): string | null {
 /** One filter (or null) per clip that moves its colour toward the reference clip. The reference itself gets null. */
 export async function colourMatchFilters(paths: readonly string[], referenceIndex = 0, signal?: AbortSignal): Promise<Array<string | null>> {
   if (paths.length < 2) return paths.map(() => null);
-  const means = await Promise.all(paths.map(async (path) => {
+  const means = await inTurns(paths, async (path) => {
     const frames = await sampleFrames(path, { count: 5, width: 64, signal });
     return frames.length ? rgbMeans(frames) : null;
-  }));
+  });
   const ref = means[Math.min(Math.max(0, referenceIndex), means.length - 1)] ?? null;
   return means.map((mean, i) => (i === referenceIndex || !mean || !ref ? null : gainFilter(matchGains(mean, ref))));
 }
