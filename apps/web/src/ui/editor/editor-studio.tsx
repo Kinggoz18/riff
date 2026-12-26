@@ -124,8 +124,10 @@ const shotView = (row: EditorShotView) => ({ ...row, speed: row.effects?.speed, 
 export function EditorStudio({ initialProjectId = null, initialShotId, initialJobId = null, review, initialData = null }: { initialProjectId?: string | null; initialShotId: string | null; initialJobId?: string | null; review: "side" | null; initialData?: EditorData | null }) {
   const frame = useAppFrame();
   const [data, setData] = useState<EditorData | null>(() => initialData ? { ...initialData, shots: initialData.shots.map(shotView) } : null);
-  // `jobId`: the failed job behind the notice, when there is one, so it can be reported.
-  const [error, setError] = useState<{ message: string; hint: string; jobId?: string } | null>(null);
+  // `jobId`: the failed job behind the notice, when there is one, so it can be reported. `again`: it was an export, which can be tried again from here.
+  const [error, setError] = useState<{ message: string; hint: string; jobId?: string; again?: boolean } | null>(null);
+  // The failed job being reported: its form opens on its own sheet, never in the notice.
+  const [reporting, setReporting] = useState<string | null>(null);
   const [layoutLine, setLayoutLine] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(initialShotId ?? initialData?.shots[0]?.id ?? null);
   const [linkedJobId, setLinkedJobId] = useState(initialJobId);
@@ -296,7 +298,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       if (row.status === "queued" || row.status === "running") { watchedJobs.current.add(row.id); continue; }
       if (!watchedJobs.current.delete(row.id)) continue;
       // A save or export that failed says so, with its reason and a way to report it, instead of just stopping.
-      if (row.status === "failed") { setError({ message: row.error?.message ?? (row.kind === "trim" ? "The clip could not be saved." : "The video could not be exported."), hint: row.error?.hint ?? "Try again.", jobId: row.id }); continue; }
+      if (row.status === "failed") { setError({ message: row.error?.message ?? (row.kind === "trim" ? "The clip could not be saved." : "The video could not be exported."), hint: row.error?.hint ?? "Try again.", jobId: row.id, again: row.kind !== "trim" }); continue; }
       if (row.status !== "succeeded") continue;
       if (row.kind === "trim") setNote({ text: "The trimmed clip is saved to Assets.", href: "/library", link: "See it in Assets" });
       else if (data?.stitchAssetId) setNote({ text: "Your video is ready.", href: `/api/media/${data.stitchAssetId}?download=1`, link: "Download the video" });
@@ -504,7 +506,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
     if (job.status === "queued" || job.status === "running") { watchedJobs.current.add(job.id); return; }
     setExporting(false);
     if (job.status === "succeeded" && job.result?.assetId) setNote({ text: "Your video is ready.", href: `/api/media/${job.result.assetId}?download=1`, link: "Download the video" });
-    else if (job.status === "failed") setError({ message: job.error?.message ?? "The video could not be exported.", hint: job.error?.hint ?? "Try again.", jobId: job.id });
+    else if (job.status === "failed") setError({ message: job.error?.message ?? "The video could not be exported.", hint: job.error?.hint ?? "Try again.", jobId: job.id, again: true });
   }
 
   function onTrim(shotId: string, trimInMs: number, trimOutMs: number | null) {
@@ -990,14 +992,16 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
 
     <Canvas label="Program monitor" className="editor-canvas">
       <input ref={importRef} type="file" accept="video/mp4,video/webm,video/quicktime,image/png,image/jpeg,image/webp" multiple hidden aria-label="Import clips or photos" onChange={event => void importClips(event.target.files)} />
-      {error ? <div role="alert" className="editor-notice editor-notice-dismiss"><span>{error.message} {error.hint}</span>{error.jobId ? <FailureReport key={error.jobId} jobId={error.jobId} /> : null}<button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}><CloseIcon /></button></div> : null}
-      {layoutLine ? <div role="status" className="editor-notice" data-blocking-progress>{layoutLine}</div> : null}
-      {!importing && !error && exporting ? <div className="editor-notice" data-export-progress=""><UploadStatus message="Exporting your video…" /></div> : null}
-      {!importing && !error && !exporting && saving ? <div className="editor-notice" data-save-progress=""><UploadStatus message="Saving the trimmed clip to Assets…" /></div> : null}
-      {note && !importing && !error && !exporting && !saving ? <div role="status" className="editor-notice editor-notice-dismiss" data-editor-note=""><span>{note.text}{note.href ? <> <a className="underline" href={note.href}>{note.link}</a></> : null}</span><button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setNote(null)}><CloseIcon /></button></div> : null}
-      {importing ? <div className="editor-notice"><UploadStatus message={importing} /><button type="button" className={menuButton} onClick={() => importAbort.current?.abort()}>Cancel import</button></div> : null}
-      <UploadStatus message={uploading} />
-      {selected?.rangeAdjusted ? <p role="alert" className="editor-notice">Review this clip’s In and Out before exporting. Its saved trim exceeded the source.</p> : null}
+      <div className="editor-notices">
+        {error ? <div role="alert" className="editor-notice editor-notice-dismiss"><span>{error.message} {error.hint}</span>{error.again ? <button type="button" className="btn-quiet min-h-11" disabled={exportDisabled} onClick={() => { setError(null); void onExport(); }}>Try again</button> : null}{error.jobId ? <button type="button" className="btn-quiet min-h-11" onClick={() => setReporting(error.jobId!)}>Report it</button> : null}<button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setError(null)}><CloseIcon /></button></div> : null}
+        {layoutLine ? <div role="status" className="editor-notice" data-blocking-progress>{layoutLine}</div> : null}
+        {!importing && !error && exporting ? <div className="editor-notice" data-export-progress=""><UploadStatus message="Exporting your video…" /></div> : null}
+        {!importing && !error && !exporting && saving ? <div className="editor-notice" data-save-progress=""><UploadStatus message="Saving the trimmed clip to Assets…" /></div> : null}
+        {note && !importing && !error && !exporting && !saving ? <div role="status" className="editor-notice editor-notice-dismiss" data-editor-note=""><span>{note.text}{note.href ? <> <a className="underline" href={note.href}>{note.link}</a></> : null}</span><button type="button" className="kit-icon" aria-label="Dismiss" title="Dismiss" onClick={() => setNote(null)}><CloseIcon /></button></div> : null}
+        {importing ? <div className="editor-notice"><UploadStatus message={importing} /><button type="button" className={menuButton} onClick={() => importAbort.current?.abort()}>Cancel import</button></div> : null}
+        <UploadStatus message={uploading} />
+        {selected?.rangeAdjusted ? <p role="alert" className="editor-notice">Review this clip’s In and Out before exporting. Its saved trim exceeded the source.</p> : null}
+      </div>
       {!data ? <EmptyState>{error ? "Reload the edit to continue." : <span role="status">Loading edit…</span>}</EmptyState> : !shots.length ? <EmptyState action={<button type="button" className="btn-outline label min-h-11 px-4" onClick={addToEdit}>Add clips or photos</button>}>Nothing in the edit yet.</EmptyState> : <div className="editor-monitor" tabIndex={-1} style={{ "--delivery-aspect": aspect } as CSSProperties} data-guides={guides || undefined}>
         {selected && comparing && selected.takes.length >= 2 ? <div className="editor-compare">
           {selected.takes.slice(0, 2).map(take => <EditorPlayer key={take.generationId} assetId={take.assetId} missing={false} {...playingProps} trimInMs={selected.trimInMs} trimOutMs={selected.trimOutMs} durationMs={selected.durationMs} prompt={selected.prompt} fit={fit} />)}
@@ -1082,6 +1086,7 @@ export function EditorStudio({ initialProjectId = null, initialShotId, initialJo
       {clipError ? <p role="alert">{clipError}</p> : null}
     </Sheet> : null}
 
+    {reporting ? <Sheet title="Report it" size="sm" dismiss="light" onClose={() => setReporting(null)}><FailureReport key={reporting} jobId={reporting} /></Sheet> : null}
     {menu === "export" ? <Sheet title="Export edit" size="md" onClose={closeMenu} footer={<><button type="button" className="btn-quiet" onClick={closeMenu}>{exportAs === "picture" ? "Done" : "Cancel"}</button>{exportAs === "video" ? <button type="button" className="btn-primary cut label min-h-11 px-4" disabled={exportDisabled} onClick={() => { closeMenu(); void onExport(); }}>Export video</button> : null}</>}>
       {photoToExport ? <div className="settings-segments mb-4" role="radiogroup" aria-label="Export as" data-export-as="">
         {(["video", "picture"] as const).map(kind => <label key={kind}><input type="radio" name="export-as" checked={exportAs === kind} onChange={() => setExportAs(kind)} /><span>{kind === "video" ? "Video" : "Picture"}</span></label>)}

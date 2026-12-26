@@ -1552,8 +1552,11 @@ a.history-row-cells:hover { background: var(--hover); }
 .editor-v3 .kit-canvas-header .kit-icon:disabled { opacity: .4; }
 .editor-v3 .kit-header-views { overflow: hidden; }
 .editor-v3 .kit-header-views [data-save-state=failed] { overflow: auto; flex-wrap: nowrap; }
-.editor-canvas { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; scrollbar-gutter: auto; }
-.editor-notice { position: absolute; top: 8px; left: 32px; right: 32px; z-index: 5; padding: 8px 16px; background: var(--surface-2); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--edge), var(--elev-1); font-size: var(--fs-small); }
+.editor-canvas { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; scrollbar-gutter: auto; }
+/* Notices have a row of their own above the picture: the picture makes room, and nothing is ever laid over it. */
+.editor-notices { grid-row: 1; display: grid; gap: 8px; min-width: 0; }
+.editor-canvas > :not(.editor-notices) { grid-row: 2; }
+.editor-notice { margin: 8px 32px 0; min-width: 0; padding: 8px 16px; background: var(--surface-2); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--edge), var(--elev-1); font-size: var(--fs-small); }
 .editor-notice-dismiss { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 16px; }
 .editor-notice-dismiss > span { flex: 1; min-width: 0; }
 .editor-monitor { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; container-type: size; }
@@ -1615,7 +1618,9 @@ a.history-row-cells:hover { background: var(--hover); }
 .editor-v3 .timeline-playhead { top: 40px; bottom: 0; pointer-events: none; }
 .editor-v3 .editor-track-add { align-self: flex-start; padding: 0 24px; min-height: 32px; }
 @media (max-width: 899px) {
-  .editor-notice { left: 16px; right: 16px; }
+  .editor-notice { margin-inline: 16px; }
+  .editor-notice-dismiss { flex-wrap: wrap; padding-block: 8px; }
+  .editor-notice-dismiss > span { flex-basis: calc(100% - 56px); }
   .editor-v3 .timeline-toolbar, .editor-v3 .timeline-scroll, .editor-v3 .editor-track-add { padding-inline: 16px; }
   .editor-v3 .kit-header-views [data-save-state] { font-size: var(--fs-label); }
   .editor-v3 .kit-header-views [data-save-state=failed] { position: fixed; bottom: 248px; inset-inline: 16px; z-index: 3; padding: 8px; background: var(--surface); flex-wrap: wrap; }
@@ -2173,7 +2178,7 @@ a.eng-step:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .failure-report-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .failure-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .kit-empty .failure-report-done { text-align: center; }
-.editor-notice .failure-report { flex: 1 1 100%; }
+.sheet-body .failure-report { max-width: none; padding: 0; background: none; box-shadow: none; }
 /* A folded report (Create's stage): where the stage is tall enough the box shows as it is; on a short stage, a phone's,
    one quiet button under the failure message stands in for it until it is opened, so no box is ever cut off at first. */
 .failure-report-fold { display: contents; }

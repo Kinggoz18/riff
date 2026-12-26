@@ -134,3 +134,39 @@ test("scrubbing, trim gestures, keyboard commands and workspace preferences are 
     for (const width of [1024, 1920]) { await page.setViewportSize({ width, height: 900 }); await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); await expect(page.locator(".editor-monitor")).toBeVisible(); }
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
+
+test("a failed export is one line above the picture: it tries again, and is reported from a sheet", async ({ page }, info) => {
+  const scratch = await setup(page, 2);
+  try {
+    let exports = 0;
+    await page.route("**/api/editor", async (route) => {
+      const body = route.request().method() === "POST" ? route.request().postDataJSON() as { action?: string } : null;
+      if (body?.action !== "export") return route.fallback();
+      exports += 1;
+      return route.fulfill({ json: { id: `job_export_${exports}`, status: "failed", result: null, error: { message: "The video could not be finished.", hint: "Your clips are fine. Try again in a minute." } } });
+    });
+    const monitor = page.locator(".editor-monitor"), before = (await monitor.boundingBox())!;
+    await exportEditor(page);
+    const notice = page.getByRole("alert").filter({ hasText: "The video could not be finished." });
+    await expect(notice).toBeVisible();
+    // One line of words and small buttons: the report's box is not in it.
+    await expect(notice.getByRole("textbox")).toHaveCount(0);
+    // It takes its own room, so none of it is over the picture.
+    const line = (await notice.boundingBox())!, after = (await monitor.boundingBox())!;
+    expect(line.y + line.height).toBeLessThanOrEqual(after.y + 1);
+    expect(after.height).toBeLessThan(before.height);
+    await snap(page, dir, info, "export-failed", false);
+    await notice.getByRole("button", { name: "Report it" }).click();
+    const sheet = page.getByRole("dialog", { name: "Report it" });
+    await expect(sheet.getByRole("textbox")).toBeVisible();
+    await snap(page, dir, info, "export-report", false);
+    expect((await new AxeBuilder({ page }).include(".sheet").analyze()).violations).toEqual([]);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await notice.getByRole("button", { name: "Try again" }).click();
+    await expect.poll(() => exports).toBe(2);
+    await expect(notice).toBeVisible();
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect.poll(async () => (await monitor.boundingBox())!.height).toBe(before.height);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});

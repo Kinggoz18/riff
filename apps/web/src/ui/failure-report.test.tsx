@@ -122,7 +122,7 @@ it("folded, waits behind one Tell us what happened button that opens the same bo
   expect(text()).not.toContain("Tell us what happened");
 });
 
-it("unfolded elsewhere (Recast, Usage, the Editor), shows the box with no extra button", async () => {
+it("unfolded elsewhere (Recast, Usage, the Editor's sheet), shows the box with no extra button", async () => {
   state.support = "inbox";
   await act(async () => { view = create(<FailureReport jobId="job_1" />); });
   expect(text()).not.toContain("Tell us what happened");
