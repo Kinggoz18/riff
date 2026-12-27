@@ -42,6 +42,7 @@ describe("a model that makes the speech is told whose voice it is", () => {
     const heron = memory([{ name: "Heron", voice: "a low, dry croak" }]), off = 'Heron\'s voice (a low, dry croak), heard off screen, says, flat and sure: "The last one was slow."';
     for (const note of ["voice-over, flat and sure", "flat and sure, off screen", "V.O., flat and sure", "in a voiceover, flat and sure"]) expect(say(heron, "Heron", "The last one was slow.", note), note).toContain(off);
     expect(say(heron, "Heron", "The last one was slow.", "voice-over")).toContain('heard off screen, says: "The last one was slow."');
+    expect(say(heron, "Heron", "The last one was slow.", "He speaks softly from offscreen at an easy pace.")).toContain("Heron's voice (a low, dry croak), heard off screen, says, He speaks softly at an easy pace: ");
     // Somebody who only looks away from us is still seen.
     for (const note of ["flat and sure", "glancing off camera", "to somebody off screen, low", "quick, looking off-camera"]) expect(say(heron, "Heron", "The last one was slow.", note), note).toContain(`Heron (a low, dry croak) says, ${note}: `);
     expect(say(heron, "Heron", "The last one was slow.", "a quiet voice-over with a smile")).toContain("Heron's voice (a low, dry croak), heard off screen, says, a quiet voice with a smile: ");

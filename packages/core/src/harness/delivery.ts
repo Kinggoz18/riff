@@ -56,14 +56,14 @@ export function singlesOutWord(delivery: string | null | undefined): boolean {
 }
 
 /** Where a voice comes from, as a note on a line may say it: "voice-over, a low croak". It is told on its own, and is no manner of speaking. */
-const VOICE_OVER = /\bvoice[- ]?over\b/giu;
+const VOICE_OVER = /\bvoice[- ]?over\b/giu, FROM_THERE = /\b(?:from|heard) off[- ]?(?:screen|camera)\b/giu;
 /** A part of a note that says only that. "Glancing off camera" and "to somebody off screen" are said by a person we see. */
 const FROM_OFF = /^(?:(?:heard|said|spoken|speaking|calling|coming|from|in|as|an?)\s+)*(?:voice[- ]?over|off[- ]?(?:screen|camera)|v\.? ?o\.?|o\.? ?s\.?)$/iu;
 const parts = (note: string) => note.split(/\s*[,;]\s*/).map((part) => part.trim()).filter(Boolean);
 /** Whether a note says that nobody sees who speaks. */
-export const saysHeardOff = (delivery: string | null | undefined): boolean => (delivery ?? "").search(VOICE_OVER) >= 0 || parts(delivery ?? "").some((part) => FROM_OFF.test(part));
+export const saysHeardOff = (delivery: string | null | undefined): boolean => [VOICE_OVER, FROM_THERE].some((said) => (delivery ?? "").search(said) >= 0) || parts(delivery ?? "").some((part) => FROM_OFF.test(part));
 /** The note without it: "a quiet voice-over with a smile" is a quiet voice with a smile. */
-export const withoutWhence = (manner: string): string => (saysHeardOff(manner) ? parts(manner).filter((part) => !FROM_OFF.test(part)).map((part) => part.replace(VOICE_OVER, "voice")).join(", ") : manner);
+export const withoutWhence = (manner: string): string => (saysHeardOff(manner) ? parts(manner).filter((part) => !FROM_OFF.test(part)).map((part) => part.replace(VOICE_OVER, "voice").replace(FROM_THERE, " ").replace(/\s{2,}/g, " ").trim()).filter(Boolean).join(", ") : manner);
 
 /** What the planner is told. */
 export const DELIVERY_RULE = "A delivery note says how the whole line is said (mood, pace, energy). Never single out a word in it: no quoted word, no capitals, no \"emphasise\".";
