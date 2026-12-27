@@ -29,6 +29,8 @@ export type ProbeInfo = {
   formatName?: string;
   width: number | null;
   height: number | null;
+  /** Shown on its side, as a phone saves a portrait film: the width it is seen at is `height`. */
+  turned?: boolean;
   codec: string | null;
   hasAudio: boolean;
   fps?: number | null;
@@ -42,7 +44,7 @@ export async function probeMedia(inputPath: string): Promise<ProbeInfo> {
   if (result.code !== 0) throw UNREADABLE();
   let parsed: {
     format?: { duration?: string; format_name?: string };
-    streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; duration?: string }>;
+    streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; duration?: string; side_data_list?: Array<{ rotation?: number }> }>;
   };
   try {
     parsed = JSON.parse(result.stdout) as typeof parsed;
@@ -57,6 +59,7 @@ export async function probeMedia(inputPath: string): Promise<ProbeInfo> {
     durationSec: Number.isFinite(durationSec) ? durationSec : null,
     width: typeof video?.width === "number" ? video.width : null,
     height: typeof video?.height === "number" ? video.height : null,
+    turned: Boolean(video?.side_data_list?.some((row) => Math.abs(Math.round(row.rotation ?? 0)) % 180 === 90)),
     codec: typeof video?.codec_name === "string" ? video.codec_name : null,
     fps: (() => { const [n, d] = (video?.avg_frame_rate ?? "").split("/").map(Number); return n && d ? n / d : null; })(),
     videoDurationSec: video?.duration && Number.isFinite(Number(video.duration)) ? Number(video.duration) : null,

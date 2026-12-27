@@ -21,15 +21,16 @@ export function cutSpan(input: string, out: string, startSec: number, endSec: nu
  * frame rate and held or cut to the span's exact length, so nothing after it moves, and the clip's own sound plays under all
  * of it. A model that returns a slightly shorter or longer clip still lands on the same frames.
  */
-export function spliceSpan(source: string, edited: string, out: string, span: { startSec: number; endSec: number }, info: { width: number; height: number; fps: number; durationSec: number; hasAudio: boolean; /** The edited part's own sound goes under it (lip sync); the clip's sound, or silence, around it. */ editedAudio?: boolean }): Promise<boolean> {
+export function spliceSpan(source: string, edited: string, out: string, span: { startSec: number; endSec: number }, info: { width: number; height: number; fps: number; durationSec: number; hasAudio: boolean; /** The edit is the clip's shape but for a sliver, so it fills the frame (`nearlyFills`). */ fills?: boolean; /** The edited part's own sound goes under it (lip sync); the clip's sound, or silence, around it. */ editedAudio?: boolean }): Promise<boolean> {
   const { width: w, height: h } = info;
   const fps = info.fps > 0 ? info.fps : 24;
   const dur = span.endSec - span.startSec;
   const norm = `fps=${fps},scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
+  const fitted = info.fills ? `fps=${fps},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,format=yuv420p` : norm;
   const parts: string[] = [];
   const labels: string[] = [];
   if (span.startSec > 0.01) { parts.push(`[0:v]trim=0:${secs(span.startSec)},setpts=PTS-STARTPTS,${norm}[a]`); labels.push("[a]"); }
-  parts.push(`[1:v]${norm},tpad=stop_mode=clone:stop_duration=${secs(dur)},trim=duration=${secs(dur)},setpts=PTS-STARTPTS[b]`); labels.push("[b]");
+  parts.push(`[1:v]${fitted},tpad=stop_mode=clone:stop_duration=${secs(dur)},trim=duration=${secs(dur)},setpts=PTS-STARTPTS[b]`); labels.push("[b]");
   if (info.durationSec - span.endSec > 0.01) { parts.push(`[0:v]trim=start=${secs(span.endSec)},setpts=PTS-STARTPTS,${norm}[c]`); labels.push("[c]"); }
   const graph = `${parts.join(";")};${labels.join("")}concat=n=${labels.length}:v=1:a=0[v]`;
   if (info.editedAudio) {

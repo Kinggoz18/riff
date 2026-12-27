@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { resolveFfmpeg, resolveFfprobe } from "./bin.js";
 import { probeMedia } from "./poster.js";
 import { dropFirstFrame, trimClip } from "./trim.js";
-import { joinFades, stitch } from "./stitch.js";
+import { joinFades, nearlyFills, stitch } from "./stitch.js";
 import { measureJoin } from "./join-check.js";
 import { readGray } from "../recast/mask-stats.js";
 
@@ -153,6 +153,21 @@ it("crops or pads portrait delivery without changing the source picture ratio, a
   expect(Math.sqrt(energy / (end - start))).toBeGreaterThan(0.06);
   expect(correlation / Math.sqrt(energy * sourceEnergy)).toBeGreaterThan(0.98);
   expect(crossings / ((end - start) / 48000)).toBeCloseTo(660, 0);
+}, 30_000);
+
+it("fills the frame with a clip a sliver off its shape, with no dark line down its sides", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "riff-sliver-")); dirs.push(dir);
+  const plain = (name: string, size: string) => { const at = path.join(dir, name), made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", `color=c=white:d=0.6:s=${size}:r=30`, "-pix_fmt", "yuv420p", at], { encoding: "utf8", timeout: 20_000 }); expect(made.status, made.stderr).toBe(0); return at; };
+  const out = path.join(dir, "out.mp4");
+  await stitch([plain("one.mp4", "480x848"), plain("two.mp4", "464x832"), plain("wide.mp4", "848x480")], out, () => {}, new AbortController().signal, { faststart: true, padAspect: null });
+  const darkest = (at: number) => { const seen = spawnSync(resolveFfmpeg(), ["-v", "error", "-ss", String(at), "-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"], { maxBuffer: 2_000_000 }); expect(seen.status).toBe(0); return Math.min(...Array.from({ length: 848 }, (_, y) => Math.min(seen.stdout[y * 480]!, seen.stdout[y * 480 + 479]!))); };
+  expect(darkest(0.3)).toBeGreaterThan(200);
+  expect(darkest(0.9)).toBeGreaterThan(200);
+  // A clip of another shape altogether keeps all of its picture, between bars.
+  expect(darkest(1.5)).toBeLessThan(40);
+  expect(nearlyFills({ width: 1280, height: 720 }, { width: 720, height: 1280 })).toBe(false);
+  expect(nearlyFills({ width: 1280, height: 720, turned: true }, { width: 720, height: 1280 })).toBe(true);
+  expect(nearlyFills({ width: 1080, height: 1350 }, { width: 1080, height: 1920 })).toBe(false);
 }, 30_000);
 
 describe("continue joins", () => {

@@ -14,6 +14,7 @@ import type { AgentLog } from "../../ledger/agent-log.js";
 import { extractLastFrame, extractPoster, probeMedia } from "../../ffmpeg/poster.js";
 import { makeRegionMask } from "../../ffmpeg/edit-mask.js";
 import { cutEnd, cutSpan, frameAt, holdFrom, resizeClip, restoreOutside, retimeTo, spliceSpan } from "../../ffmpeg/splice.js";
+import { nearlyFills } from "../../ffmpeg/stitch.js";
 import { placeVoice, trimAudio } from "../../ffmpeg/trim.js";
 import { speechSpans } from "../../ffmpeg/sound.js";
 import { extractChainFrame } from "../../ffmpeg/chain-frame.js";
@@ -289,8 +290,9 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         const spliced = join(tmp, "spliced.mp4");
         const info = span.info;
         // Lip sync's part carries the voice it was synced to: that sound goes in under it, and the clip's own sound around it.
-        const voiced = payload.op === "lipsync" && Boolean((await probeMedia(outPath).catch(() => null))?.hasAudio);
-        if (!(await spliceSpan(whole, outPath, spliced, span, { width: info.width ?? 1280, height: info.height ?? 720, fps: info.fps ?? 24, durationSec: info.videoDurationSec ?? info.durationSec ?? span.endSec, hasAudio: info.hasAudio, editedAudio: voiced }))) throw new RiffError("internal", "The changed part could not be put back into the clip.", "Try again.");
+        const made = await probeMedia(outPath).catch(() => null), frame = { width: info.width ?? 1280, height: info.height ?? 720 };
+        const voiced = payload.op === "lipsync" && Boolean(made?.hasAudio);
+        if (!(await spliceSpan(whole, outPath, spliced, span, { ...frame, fps: info.fps ?? 24, durationSec: info.videoDurationSec ?? info.durationSec ?? span.endSec, hasAudio: info.hasAudio, editedAudio: voiced, fills: nearlyFills(made ?? undefined, frame) }))) throw new RiffError("internal", "The changed part could not be put back into the clip.", "Try again.");
         await rename(spliced, outPath);
       }
       let probe;

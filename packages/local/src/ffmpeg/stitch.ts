@@ -116,6 +116,15 @@ export function cutFades(joins: ReadonlyArray<"continue" | undefined> | undefine
   return `${fadeIn ? `,afade=t=in:d=${fadeIn}` : ""}${fadeOut && durationSec > fadeOut ? `,afade=t=out:st=${(durationSec - fadeOut).toFixed(3)}:d=${fadeOut}` : ""}`;
 }
 
+/** Two shapes this near each other are one shape: a model rounds a 9:16 clip to a size of its own, a few pixels wider or narrower than the next one's. */
+const ONE_SHAPE = 0.03;
+/** Whether a clip fills a frame once a sliver of it is cut off. Padded to it instead, it played between two thin black lines beside clips that fill it. */
+export function nearlyFills(clip: { width?: number | null; height?: number | null; turned?: boolean } | undefined, frame: { width: number; height: number }): boolean {
+  if (!clip?.width || !clip.height) return false;
+  const shape = clip.turned ? clip.height / clip.width : clip.width / clip.height;
+  return Math.abs(shape / (frame.width / frame.height) - 1) <= ONE_SHAPE;
+}
+
 async function normalizeClip(input: string, output: string, opts: {
   width: number; height: number; duration: number; hasAudio: boolean; keepAudio: boolean; signal: AbortSignal; holdSec?: number; fit?: "crop" | "pad"; effects?: ClipEffects; workDir?: string; tag?: string;
   /** Sound fades at continue joins, from `joinFades`. */
@@ -223,7 +232,7 @@ export async function stitch(
     for (let i = 0; i < inputs.length; i++) {
       const normalized = join(dir, `normalized-${i}.mp4`);
       await normalizeClip(inputs[i]!, normalized, {
-        width, height, fit: canvas?.fit, duration: probes[i]?.durationSec ?? 0, hasAudio: clips[i]!.hasAudio, keepAudio: keepAudio || keepAny, signal,
+        width, height, fit: nearlyFills(probes[i], { width, height }) ? "crop" : canvas?.fit, duration: probes[i]?.durationSec ?? 0, hasAudio: clips[i]!.hasAudio, keepAudio: keepAudio || keepAny, signal,
         effects: effects[i], workDir: dir, tag: `n${i}`, pre: opts.clipFilters?.[i]?.pre, post: opts.clipFilters?.[i]?.post,
         fps: opts.fps, fades: opts.cutFades && clips[i]!.hasAudio ? cutFades(opts.joins, i, inputs.length, (probes[i]?.durationSec ?? 0) / (effects[i]?.speed ?? 1)) : joinFades(opts.joins, i, (probes[i]?.durationSec ?? 0) / (effects[i]?.speed ?? 1)),
       });
@@ -429,7 +438,7 @@ async function stitchPieces(inputs: string[], probes: ProbeInfo[], output: strin
   for (let i = 0; i < inputs.length; i++) {
     const normalized = join(dirname(output), `piece-normalized-${i}.mp4`);
     const holdSec = pieceHoldSeconds(probes[i]!.videoDurationSec ?? probes[i]!.durationSec, pieces[i]!.durationSec);
-    await normalizeClip(inputs[i]!, normalized, { width, height, duration: pieces[i]!.durationSec, hasAudio: false, keepAudio: false, signal, holdSec }); work.push(normalized);
+    await normalizeClip(inputs[i]!, normalized, { width, height, ...(nearlyFills(probes[i], { width, height }) ? { fit: "crop" as const } : {}), duration: pieces[i]!.durationSec, hasAudio: false, keepAudio: false, signal, holdSec }); work.push(normalized);
   }
   const args = ["-y", "-filter_complex_threads", "1"];
   for (const path of work) args.push("-i", path);
