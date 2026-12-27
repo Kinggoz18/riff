@@ -1,6 +1,6 @@
 import { namesOwnPlace } from "./place.js";
 import type { StyleProfile } from "../styles/profile.js";
-import { mannerOf, safeDelivery } from "./delivery.js";
+import { mannerOf, safeDelivery, saysHeardOff, withoutWhence } from "./delivery.js";
 import { quotedIn, scriptedLine, shownIn } from "./dialogue.js";
 import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
@@ -287,7 +287,7 @@ export function compileShot(input: CompileInput): CompileResult {
         // whose voice it is and how it is said: left as the script has it, the model was told neither.
         const set = scriptedLine(text, d.line);
         const key = d.who.trim().toLowerCase();
-        const drawn = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, lines.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line));
+        const drawn = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, lines.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line), d.delivery);
         const words = ownTalk ? withoutPace(drawn) : drawn;
         voiced.add(key);
         const voice = words ? ` (${words})` : "";
@@ -295,8 +295,8 @@ export function compileShot(input: CompileInput): CompileResult {
         // How the line is said rides with it, so the voice, the mouth and the body are one performance.
         // The manner of the whole line only: a word singled out in the note is said oddly by a model that makes speech.
         // Thrown over a fight, a line has no room for being told twice how it is said: the writer's own word on it is enough.
-        const manner = spec.angles?.length && set?.manner ? set.manner : mannerOf(set?.manner, d.delivery);
-        const say = (voice: string, how: string) => (/^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : set?.offScreen ? `${d.who}'s voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`);
+        const manner = withoutWhence(spec.angles?.length && set?.manner ? set.manner : mannerOf(set?.manner, d.delivery)), off = set?.offScreen || saysHeardOff(d.delivery);
+        const say = (voice: string, how: string) => (/^(?:narrator|voice ?over|vo)$/i.test(d.who.trim()) ? `A narrator's voice${voice}, heard off screen, says${how}: "${d.line}"` : off ? `${d.who}'s voice${voice}, heard off screen, says${how}: "${d.line}"` : `${d.who}${voice} says${how}: "${d.line}"`);
         const line = say(voice, manner ? `, ${manner}` : "");
         if (set) {
           // The voice and the manner need room of their own, and so does "says": with none left, the line stays as the script has it.

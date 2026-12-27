@@ -17,6 +17,28 @@ describe("a model that makes the speech is told whose voice it is", () => {
     expect(pickVoiceWords({ name: "Tomi", description: "tall man, grey beard" })).toMatch(/man's voice, adult, General American accent, \w+ pace$/);
     expect(pickVoiceWords({ name: "The presenter" })).toMatch(/^a \w+, \w+ voice, adult, General American accent, \w+ pace$/);
   });
+  it("a child is given a child's voice, and nobody is one for what they carry", () => {
+    expect(pickVoiceWords({ name: "Ada", description: "girl, 9, two plaits" })).toMatch(/^a \w+, \w+ girl's voice, child, /);
+    expect(pickVoiceWords({ name: "Bo", description: "a small boy in a red coat" })).toMatch(/^a \w+, \w+ boy's voice, child, /);
+    for (const name of ["A little one", "The child"]) expect(pickVoiceWords({ name }), name).toMatch(/^a \w+, \w+ voice, child, /);
+    expect(pickVoiceWords({ name: "Pip", description: "baby tortoise, no bigger than a leaf" })).toMatch(/ voice, child, /);
+    expect(pickVoiceWords({ name: "Kemi", description: "girl, 16, school blazer" })).toMatch(/woman's voice, young adult, /);
+    expect(pickVoiceWords({ name: "Ines", description: "woman, holding a child's drawing" })).toMatch(/woman's voice, adult, /);
+    expect(pickVoiceWords({ name: "Tom", description: "baby-faced man, green cap" })).toMatch(/man's voice, adult, /);
+    expect(pickVoiceWords({ name: "Ngozi", description: "a mother with a boy on her hip" })).toMatch(/woman's voice, adult, /);
+  });
+  it("somebody nobody cast is heard in the voice the line itself gives them", () => {
+    expect(say(null, "A little one", "Do we have to leave now?", "a tiny, high, clear voice")).toContain('A little one says, a tiny, high, clear voice: "Do we have to leave now?"');
+    expect(say(null, "A little one", "Do we have to leave now?", "worried")).toMatch(/A little one \(a [^)]+ voice, child, [^)]+\) says, worried: /);
+    // The cast's own voice is told whatever the note says.
+    expect(say(memory([{ name: "Ivo", voice: "an old, gravelly voice" }]), "Ivo", "He did not!", "in a cracked voice")).toContain('Ivo (an old, gravelly voice) says, in a cracked voice: "He did not!"');
+  });
+  it("says once that nobody sees who speaks", () => {
+    const heron = memory([{ name: "Heron", voice: "a low, dry croak" }]), off = 'Heron\'s voice (a low, dry croak), heard off screen, says, flat and sure: "The last one was slow."';
+    for (const note of ["voice-over, flat and sure", "flat and sure, off screen", "V.O., flat and sure", "in a voiceover, flat and sure"]) expect(say(heron, "Heron", "The last one was slow.", note), note).toContain(off);
+    expect(say(heron, "Heron", "The last one was slow.", "voice-over")).toContain('heard off screen, says: "The last one was slow."');
+    expect(say(heron, "Heron", "The last one was slow.", "flat and sure")).toContain('Heron (a low, dry croak) says, flat and sure: ');
+  });
   it("no two speakers are given the same picked words while there are enough", () => {
     const names = ["Ada", "Tomi", "Kemi", "Dayo", "Maya", "Sam", "Lee", "Noor"];
     const saved = withVoiceWords(memory(names.map((name) => ({ name }))), names);

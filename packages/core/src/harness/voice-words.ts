@@ -14,6 +14,9 @@ import { writtenLanguage } from "./spoken.js";
 export const VOICE_TIMBRES = ["warm, low", "clear, bright", "soft, even", "dry, steady", "husky, relaxed", "light, quick", "deep, calm", "crisp, lively"] as const;
 
 const NARRATOR = /^(?:narrator|voice ?over|vo)$/i;
+/** Somebody small, by what they are called or are: "a little one", "girl, 9". What they carry says nothing of them: "a woman with a child's drawing". */
+const CHILD = /\b(?:child|kid|girl|boy|toddler|infant|baby|little (?:one|brother|sister))\b(?!-)/i;
+const whatTheyAre = (description = "") => description.split(/[,:;.(]|\s(?:with|in|on|of|who|whose|holding|carrying|wearing|and)\s/i)[0]!;
 const WOMAN = /\b(?:woman|women|female|girl|lady|she|her|mother|mum|mom|sister|daughter|wife|grandmother|aunt|actress)\b/i;
 const MAN = /\b(?:man|men|male|boy|guy|he|his|him|father|dad|brother|son|husband|grandfather|uncle)\b/i;
 
@@ -35,12 +38,13 @@ export function pickVoiceWords(who: { name: string; description?: string }, take
   // A voice the description itself gives ("flat, metallic voice") is theirs: no timbre is drawn over it.
   const written = /(?:^|[.;:]\s*|\b(?:with|in|has|speaks in|speaks with)\s+)(?:an?\s+)?((?:[a-z-]+,?\s+(?:and\s+)?){1,4})voice\b/i.exec(who.description ?? "")?.[1]?.trim().replace(/,$/, "").toLowerCase();
   const being = notAPerson({ kind: "person", name: who.name, description: who.description });
-  if (written) return [`a ${written} voice`, being ? "" : voiceAge(about), voiceAccent(about, lines), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
-  const whose = WOMAN.test(about) ? "woman's " : MAN.test(about) ? "man's " : "";
+  if (written) return [`a ${written} voice`, being ? "" : voiceAge(who), voiceAccent(about, lines), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
+  const age = voiceAge(who), small = age === "child";
+  const whose = WOMAN.test(about) ? (small ? "girl's " : "woman's ") : MAN.test(about) ? (small ? "boy's " : "man's ") : "";
   const start = hash(who.name) % VOICE_TIMBRES.length;
   const free = VOICE_TIMBRES.map((_t, i) => VOICE_TIMBRES[(start + i) % VOICE_TIMBRES.length]!).find((timbre) => !taken.some((words) => words.toLowerCase().includes(timbre)));
   // Pitch and texture, whose voice, age, accent, pace: enough for a model with no voice input to hold one voice.
-  return [`a ${free ?? VOICE_TIMBRES[start]!} ${whose}voice`, being ? "" : voiceAge(about), voiceAccent(about, lines), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
+  return [`a ${free ?? VOICE_TIMBRES[start]!} ${whose}voice`, being && !small ? "" : age, voiceAccent(about, lines), `${VOICE_PACES[hash(`${who.name} pace`) % VOICE_PACES.length]!} pace`].filter(Boolean).join(", ");
 }
 
 /** How fast someone speaks, in one word. */
@@ -68,12 +72,15 @@ function voiceAccent(about: string, lines: readonly string[]): string {
   return said && !/^(?:an?|the|with|strong|slight|thick|light|heavy|soft)$/i.test(said[1]!) ? `${said[1]} accent` : accentOf(lines);
 }
 
-function voiceAge(about: string): string {
+function voiceAge(who: { name: string; description?: string }): string {
+  const about = `${who.name} ${who.description ?? ""}`;
   const decade = /\b(?:(early|mid|late)[ -])?(\d0)s\b/i.exec(about);
   if (decade) return `${decade[1] ? `${decade[1].toLowerCase()} ` : ""}${decade[2]}s`;
-  const years = /\b(\d{1,2})[- ]years?[- ]old\b/i.exec(about);
-  if (years) return `${Math.floor(Number(years[1]) / 10) * 10}s`;
-  if (/\b(?:teen\w*|young|youth\w*)\b/i.test(about)) return "young adult";
+  const years = /\b(\d{1,2})[- ]years?[- ]old\b/i.exec(about) ?? /\b(?:aged?|girl,|boy,|child,|kid,|woman,|man,|person,) (\d{1,2})\b/i.exec(about);
+  if (years) return Number(years[1]) < 13 ? "child" : Number(years[1]) < 20 ? "young adult" : `${Math.floor(Number(years[1]) / 10) * 10}s`;
+  if (/\bteen\w*\b/i.test(about)) return "young adult";
+  if (CHILD.test(who.name) || CHILD.test(whatTheyAre(who.description))) return "child";
+  if (/\b(?:young|youth\w*)\b/i.test(about)) return "young adult";
   if (/\b(?:elderly|old|aged|grandm\w*|grandf\w*|senior)\b/i.test(about)) return "older adult";
   if (/\bmiddle[- ]aged\b/i.test(about)) return "middle-aged";
   return "adult";
@@ -82,15 +89,17 @@ function voiceAge(about: string): string {
 /**
  * The voice words a speaker's lines carry: what is saved on the cast, else the pick for that name. A narrator has one too.
  * One person can speak English in one film and Japanese in the next, so an accent Riff chose follows `lines`; one a person
- * or the plan wrote stays.
+ * or the plan wrote stays. Somebody nobody cast, whose note on the line says what voice it is said in (`how`), has that voice and
+ * no other: a baby's "a tiny, high voice" was sent beside a voice drawn by lot, a grown man's.
  */
-export function voiceWordsFor(memory: ProjectMemory | null | undefined, who: string, lines: readonly string[] = []): string {
+export function voiceWordsFor(memory: ProjectMemory | null | undefined, who: string, lines: readonly string[] = [], how = ""): string {
   const name = who.trim();
   if (!name) return "";
   if (NARRATOR.test(name)) return pickVoiceWords({ name: "narrator" }, [], lines);
   const person = memory?.cast.find((item) => speaks(item, name));
   const saved = person?.voice?.trim().replace(/[.\s]+$/, "");
   if (saved) return lines.length ? saved.replace(PICKED, (_all, voice: string, pace: string) => [voice, accentOf(lines), pace].filter(Boolean).join(", ")) : saved;
+  if (SAYS_A_VOICE.test(how)) return "";
   return pickVoiceWords({ name: person?.name ?? name, description: person?.description }, [], lines);
 }
 
@@ -98,6 +107,7 @@ export function voiceWordsFor(memory: ProjectMemory | null | undefined, who: str
 const VOICE_WORDS_MAX = 120;
 /** A voice and nothing else: "a soft, high and perfectly polite voice", never "a heavy coat and a deep voice". */
 const A_VOICE = String.raw`(?=an? (?:(?!an?\b|the\b)[\p{L}'’-]+,? ){0,9}?voice\b)`;
+const SAYS_A_VOICE = new RegExp(String.raw`(?:^|[,;]\s*|\bin )${A_VOICE}`, "iu");
 /** "FRIDA has a soft, high voice, unhurried", "Tom's voice is low and dry", "MARA: a warm voice, sixties". Nothing anybody says is one. */
 const SOUNDS_LIKE = new RegExp(String.raw`^\s*(?:[-*•]\s*)?(\p{Lu}[\p{L}\p{N} .'’-]{0,40}?)(?:['’]s voice (?:is|sounds)\s+|\s+(?:has|speaks (?:in|with))\s+${A_VOICE}|\s*[:–-]\s+${A_VOICE})([^"“”]+)$`, "u");
 

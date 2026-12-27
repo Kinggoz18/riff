@@ -55,5 +55,12 @@ export function singlesOutWord(delivery: string | null | undefined): boolean {
   return safeDelivery(note) !== note.replace(/[.\s]+$/, "");
 }
 
+/** Where a voice comes from, as a note on a line may say it: "voice-over, a low croak". It is told on its own, and is no manner of speaking. */
+const FROM_OFF = /(?:\b(?:in|as)\s+)?(?:\ban?\s+)?(?:\bvoice[- ]?over\b|\boff[- ]?(?:screen|camera)\b|(?<![\p{L}.])(?:v\.? ?o|o\.? ?s)\.?(?=\s*(?:[,;]|$)))/giu;
+/** Whether a note says that nobody sees who speaks. */
+export const saysHeardOff = (delivery: string | null | undefined): boolean => (delivery ?? "").search(FROM_OFF) >= 0;
+/** The note without it. */
+export const withoutWhence = (manner: string): string => manner.split(/\s*,\s*/).map((part) => part.replace(FROM_OFF, " ").replace(/\s{2,}/g, " ").trim()).filter(Boolean).join(", ");
+
 /** What the planner is told. */
 export const DELIVERY_RULE = "A delivery note says how the whole line is said (mood, pace, energy). Never single out a word in it: no quoted word, no capitals, no \"emphasise\".";
