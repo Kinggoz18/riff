@@ -423,6 +423,19 @@ describe("reading and changing a film from another app", () => {
     expect((answer.changed as Array<{ people: string[] }>).map((shot) => shot.people)).toEqual([["MARA", "IVO"], []]);
   });
 
+  it("adds a shot with the pictures of nobody its words leave out", async () => {
+    const at = studio(), { ask, s } = at, { filmId } = await planned(at, FILM), project = (await s.repository.getProject(filmId))!;
+    const use = (id: string, role: "identity" | "scene") => ({ source: { type: "asset" as const, id }, role, strength: 1 }), place = use("ast_yard", "scene");
+    const cast = ["Mara", "Ivo"].map((name) => ({ id: `cast_${name}`, name, kind: "person", description: "", references: [use(`ast_${name}`, "identity")] }));
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: parseMemory({ cast, sceneReferences: [place] }) } });
+    const words = ["Mara drops the tray.", "Rain on the empty yard."];
+    expect((await ask("edit_plan", { filmId, add: words.map((said) => ({ after: 1, words: said })) })).failed).toBeUndefined();
+    // Whoever is named is sent by name. A picture that stayed on the shot was sent whatever its words said, and drawn.
+    const added = (await s.repository.listShots(filmId, { limit: 20 })).items.filter((shot) => words.includes(shot.prompt));
+    expect(added.map((shot) => shot.references)).toEqual([[place], [place]]);
+    s.db.close();
+  });
+
   it("says by how much a shot's words are too long for its model, and saves them whole", async () => {
     const at = studio(), { ask, shots } = at, { filmId } = await planned(at, FILM), O3 = "Kling O3 Standard";
     const room = shotPromptRoom(2_500, "fal-ai/kling-video/o3/standard/reference-to-video"), said = (n: number) => n.toLocaleString("en-US");

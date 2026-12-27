@@ -390,6 +390,11 @@ function looksFor(raw: unknown, shot: Shot, carriesOn: boolean, at: string): (pe
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** What is attached to a shot, less the pictures of the film's cast: they follow who is in it, as when a person ticks the Cast. */
+function withoutCast(references: Shot["references"], film: FilmRead): Shot["references"] {
+  const theirs = new Set((film.project.world.memory?.cast ?? []).flatMap((item) => item.references.map((use) => `${use.source.type}:${use.source.id}`)));
+  return references.filter((use) => !theirs.has(`${use.source.type}:${use.source.id}`));
+}
 /** Who of the film's cast a shot shows, by name. Somebody always in the film stays in it. */
 function peopleFor(raw: unknown, film: FilmRead, at: string): Array<{ id: string; name: string }> {
   if (!Array.isArray(raw) || raw.some((name) => !str(name))) throw bad(`${at}.people must be a list of names, or an empty list for nobody.`);
@@ -451,9 +456,7 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
   validateShot({ ...shot, ...out.patch } as Shot);
   if (row.people !== undefined) {
     out.cast = peopleFor(row.people, film, at);
-    // The pictures sent with it follow who is in it, as they do when a person ticks the Cast.
-    const theirs = (film.project.world.memory?.cast ?? []).flatMap((item) => item.references.map((use) => `${use.source.type}:${use.source.id}`));
-    out.patch.references = shot.references.filter((use) => !theirs.includes(`${use.source.type}:${use.source.id}`));
+    out.patch.references = withoutCast(shot.references, film);
   }
   if (row.looks !== undefined) out.looks = looksFor(row.looks, out.cast ? { ...shot, spec: { ...shot.spec, subjects: castTicked(shot.spec?.subjects, out.cast) } } as Shot : shot, shot.index > 0 && (row.cut ?? shot.cut) === "continue", at);
   if (row.endPicture !== undefined) out.patch.endImageAssetId = str(row.endPicture) ? (await ownAsset(deps, row.endPicture, "image", `${at}.endPicture`)).id : null;
@@ -582,7 +585,7 @@ function editTool(deps: McpDeps): Tool {
         while (after > 0 && !order.some((shot) => shot.id === behind)) { after -= 1; behind = last.get(after) ?? anchors.get(after); }
         const at = after > 0 ? order.findIndex((shot) => shot.id === behind) + 1 : last.has(0) ? order.findIndex((shot) => shot.id === last.get(0)) + 1 : 0;
         const made = await addPlannerShot({ ownerId, projectId, atIndex: at, prompt: row.words, repository });
-        await patchPlannerShot({ ownerId, projectId, shotId: made.id, patch: { ...row.patch, ...(at === 0 ? { cut: "hard" as const } : {}), ...(row.lines.length ? { spec: { ...(made.spec ?? {}), sound: { dialogue: row.lines } } } : {}) }, repository });
+        await patchPlannerShot({ ownerId, projectId, shotId: made.id, patch: { ...row.patch, references: withoutCast(made.references, film), ...(at === 0 ? { cut: "hard" as const } : {}), ...(row.lines.length ? { spec: { ...(made.spec ?? {}), sound: { dialogue: row.lines } } } : {}) }, repository });
         last.set(row.after, made.id); touched.add(made.id);
       }
       if (parted.length) {
