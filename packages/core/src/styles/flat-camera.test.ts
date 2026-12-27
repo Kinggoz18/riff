@@ -4,10 +4,10 @@ import { STYLE_PACKS } from "./packs.js";
 import { styleCamera, styleCameras, styleProfile } from "./profile.js";
 
 const DEPTH = ["orbit-left", "orbit-right", "crane-up", "crane-down", "dolly-zoom", "handheld", "handheld-subtle", "phone-vertical"];
-const FLAT_STYLES = ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel"];
+const FLAT_STYLES = ["cel", "anime", "comic", "caricature", "pixel"];
 
 describe("a film of flat artwork is made with flat camera moves", () => {
-  it("every drawn, painted and pixel style is flat; live action, the 3D render and clay are not", () => {
+  it("every drawn and pixel style is flat; live action, paint, the 3D render and clay are not", () => {
     for (const pack of STYLE_PACKS) expect(styleProfile(pack.id).flatCamera, pack.id).toBe(FLAT_STYLES.includes(pack.id));
     expect(styleProfile(null).flatCamera).toBe(false);
     expect(FLAT_STYLES.every((id) => STYLE_PACKS.some((pack) => pack.id === id))).toBe(true);
@@ -24,7 +24,7 @@ describe("a film of flat artwork is made with flat camera moves", () => {
     }
   });
   it("every other style keeps every pick", () => {
-    for (const style of [null, "realistic-3d", "clay", "not-a-pack"]) for (const row of CAMERA_PRESETS) expect(styleCamera(style, row.id)).toBe(row.id);
+    for (const style of [null, "watercolor", "painterly", "realistic-3d", "clay", "not-a-pack"]) for (const row of CAMERA_PRESETS) expect(styleCamera(style, row.id)).toBe(row.id);
     expect(styleCamera("cel", null)).toBeNull();
   });
   it("the planner is offered only the picks a style suits, so none is swapped behind its back", () => {
@@ -34,7 +34,7 @@ describe("a film of flat artwork is made with flat camera moves", () => {
       expect(offered, pack.id).toContain("static");
       for (const id of offered) expect(styleCamera(pack.id, id), `${pack.id} ${id}`).toBe(id);
     }
-    for (const id of [null, "realistic", "realistic-3d"]) expect(styleCameras(id, ids)).toEqual(ids);
+    for (const id of [null, "realistic", "watercolor", "painterly", "realistic-3d"]) expect(styleCameras(id, ids)).toEqual(ids);
     expect(styleCameras("clay", ids)).not.toContain("orbit-left");
     expect(styleCameras("pixel", ids)).not.toContain("push-in");
   });

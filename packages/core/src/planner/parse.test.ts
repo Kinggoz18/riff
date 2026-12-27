@@ -142,8 +142,8 @@ describe("planner motion", () => {
 
   it("asks for what happens as the actions in order, which are the movement the clip plays", () => {
     expect(plannerSystem(["static"], { limits: null, format: ONE_VIEW })).toContain("This is all the movement the clip plays. Each takes about 1.5 seconds, so a 5-second shot holds 3 at most");
-    // A gentler style reads fewer in the same time.
-    expect(plannerSystem(["static"], { limits: null, format: ONE_VIEW, stylePackId: "watercolor" })).toContain("Each takes about 2.5 seconds, so a 5-second shot holds 2 at most");
+    // A style that moves in small held steps reads fewer in the same time.
+    expect(plannerSystem(["static"], { limits: null, format: ONE_VIEW, stylePackId: "clay" })).toContain("Each takes about 2 seconds, so a 5-second shot holds 2 at most");
   });
 });
 

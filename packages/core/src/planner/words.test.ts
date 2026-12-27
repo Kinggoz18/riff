@@ -49,15 +49,15 @@ describe("what a medium draws well is not taken out of it", () => {
     const row = [close(1), close(2), close(3)];
     expect(directShots(row, { brief: "x" }).shots.map((s) => s.shotType)).toEqual(["close", "medium", "medium"]);
     expect(directShots(row, { brief: "x", stylePackId: "comic" }).shots.map((s) => s.shotType)).toEqual(["close", "close", "close"]);
-    // Watercolour faces do not carry close-ups, so it keeps the rule footage has.
-    expect(directShots(row, { brief: "x", stylePackId: "watercolor" }).shots.map((s) => s.shotType)).toEqual(["close", "medium", "medium"]);
+    // A face made of a few pixels does not carry close-ups, so it keeps the rule footage has.
+    expect(directShots(row, { brief: "x", stylePackId: "pixel" }).shots.map((s) => s.shotType)).toEqual(["close", "medium", "medium"]);
   });
   it("holds a silent picture as long as its medium does, and never trims a film that is meant to be slow", () => {
     const quiet = [shot({ durationSec: 9 }), shot({ prompt: "Ada looks at the sea.", durationSec: 9 })];
     const seconds = (over: object) => directShots(quiet, { brief: "Ada waits.", ...over }).shots.map((s) => s.durationSec);
     expect(seconds({})).toEqual([5, 5]);
     expect(seconds({ stylePackId: "cel" })).toEqual([5, 5]);
-    for (const stylePackId of ["watercolor", "painterly", "clay"]) expect(seconds({ stylePackId }), stylePackId).toEqual([9, 9]);
+    expect(seconds({ stylePackId: "clay" })).toEqual([9, 9]);
     expect(seconds({ genre: "thriller" })).toEqual([9, 9]);
     expect(directShots(quiet, { brief: "A calm morning by the lake" }).shots.map((s) => s.durationSec)).toEqual([9, 9]);
   });

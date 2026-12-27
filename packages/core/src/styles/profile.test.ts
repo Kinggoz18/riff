@@ -86,10 +86,10 @@ describe("the format rules follow the style", () => {
 
 describe("each style moves the way that kind of animation moves", () => {
   const drawn = STYLE_PACKS.filter((pack) => pack.id !== "realistic").map((pack) => styleProfile(pack.id));
-  it("tells the clip how often a new drawing comes, in the words of its own craft", () => {
+  it("tells the clip how it moves, in the words of its own craft", () => {
     const steps: Record<string, RegExp> = {
-      cel: /about twelve drawings a second/, anime: /about twelve drawings a second, over detailed painted backgrounds, while light, weather and the camera move smoothly/, caricature: /about twelve drawings a second/, comic: /poses held like printed panels, with a hard snap/, painterly: /about twelve paintings a second/,
-      watercolor: /unhurried steps with soft held poses/, pixel: /about ten frames a second/, clay: /about twelve poses a second/, "realistic-3d": /smooth, with believable weight/,
+      cel: /about twelve drawings a second/, anime: /about twelve drawings a second, over detailed painted backgrounds, while light, weather and the camera move smoothly/, caricature: /about twelve drawings a second/, comic: /poses held like printed panels, with a hard snap/, painterly: /oil painting that has come to life: .* move fully/,
+      watercolor: /watercolour painting that has come to life: .* move fully/, pixel: /about ten frames a second/, clay: /about twelve poses a second/, "realistic-3d": /smooth, with believable weight/,
     };
     expect(Object.keys(steps).sort()).toEqual(drawn.map((style) => style.id).sort());
     for (const style of drawn) expect(style.clipMotion, style.id).toMatch(steps[style.id]!);
@@ -107,11 +107,10 @@ describe("each style moves the way that kind of animation moves", () => {
     }
     for (const key of ["clipMotion", "staging", "checks"] as const) expect(new Set(drawn.map((style) => style[key])).size, key).toBe(drawn.length);
   });
-  it("gives gentle styles longer to read an action than quick ones, and live action what it had", () => {
+  it("gives a style that moves in small steps longer to read an action, and paint no longer than footage", () => {
     const sec = (id: string | null) => styleProfile(id).beatSec;
     expect([sec(null), sec("cel"), sec("comic"), sec("pixel"), sec("realistic-3d")]).toEqual([1.5, 1.5, 1.5, 1.5, 1.5]);
-    expect(sec("watercolor")).toBeGreaterThan(sec("painterly"));
-    expect(sec("painterly")).toBeGreaterThan(sec(null));
+    for (const id of ["watercolor", "painterly"]) expect(sec(id), id).toBe(sec(null));
     expect(sec("clay")).toBeGreaterThan(sec(null));
   });
   it("asks for big moves only where the style's own words call them good", () => {
@@ -122,7 +121,7 @@ describe("each style moves the way that kind of animation moves", () => {
     expect(styleProfile(null)).toMatchObject({ bigMoves: false, drawnFaces: false, cameras: null });
   });
   it("holds a finished clip at the style's own pace, for a still camera only", () => {
-    expect(Object.fromEntries(STYLE_PACKS.map((pack) => [pack.id, heldDrawings(pack.id, "static")]))).toEqual({ cel: 12, anime: null, comic: 12, caricature: 12, watercolor: 12, painterly: 12, pixel: 10, clay: 12, realistic: null, "realistic-3d": null });
+    expect(Object.fromEntries(STYLE_PACKS.map((pack) => [pack.id, heldDrawings(pack.id, "static")]))).toEqual({ cel: 12, anime: null, comic: 12, caricature: 12, watercolor: null, painterly: null, pixel: 10, clay: 12, realistic: null, "realistic-3d": null });
     // Live action is never touched, and neither is a shot whose camera moves or was left open.
     for (const pack of [null, undefined, "realistic", "my-own-pack"]) expect(heldDrawings(pack, "static")).toBeNull();
     for (const camera of ["pan-left", "push-in", "tilt-up", null, undefined]) expect(heldDrawings("cel", camera)).toBeNull();
@@ -156,12 +155,23 @@ describe("each style moves the way that kind of animation moves", () => {
       expect(lengths.length > 0, style.id).toBe(leastSec > 0);
     }
     const least = (id: string) => styleProfile(id).inAngles!.leastSec;
-    expect(least("watercolor")).toBeGreaterThan(least("painterly")); expect(least("painterly")).toBeGreaterThan(least("clay")); expect(least("clay")).toBeGreaterThan(least("cel"));
+    expect(least("clay")).toBeGreaterThan(least("cel")); for (const id of ["watercolor", "painterly"]) expect(least(id), id).toBe(least("cel"));
   });
-  it("is asked to stir no further than it does: a painting that hardly moves is a good one", () => {
+  it("is asked to stir no further than it does: a held drawing is a good one, and a painting that hardly moves is not", () => {
     expect(styleProfile(null).stirs).toBe(1);
     for (const style of drawn) { expect(style.stirs, style.id).toBeGreaterThan(0); expect(style.stirs, style.id).toBeLessThanOrEqual(1); }
-    for (const id of ["watercolor", "painterly", "pixel", "clay"]) expect(styleProfile(id).stirs, id).toBeLessThan(styleProfile("cel").stirs);
+    for (const id of ["pixel", "clay"]) expect(styleProfile(id).stirs, id).toBeLessThan(styleProfile("cel").stirs);
+    for (const id of ["watercolor", "painterly"]) expect(styleProfile(id).stirs, id).toBeGreaterThan(styleProfile("cel").stirs);
+  });
+  it("lets paint live: nothing tells it to hold still, and every frame the model draws is kept", () => {
+    for (const id of ["watercolor", "painterly"]) {
+      const style = styleProfile(id), said = `${style.clipMotion} ${style.staging} ${style.layoutMotion} ${style.inAngles!.rule} ${style.inAngles!.view}`;
+      expect(said, id).not.toMatch(/moves gently|stays still|held poses?|unhurried|no sudden|few, |only holds|slowly/i);
+      expect(said, id).toMatch(/move fully, with weight/);
+      expect(style, id).toMatchObject({ flatCamera: false, cameras: null, drawings: 24, drawnFaces: true });
+      for (const camera of ["static", "pan-left", null]) expect(heldDrawings(id, camera), id).toBeNull();
+      expect(heldAngles(id, [{ sec: 4, camera: "held still" }], 4), id).toBeNull();
+    }
   });
   it("tells the check that a held pose is the style and not a frozen take", () => {
     for (const style of drawn.filter((row) => row.flatCamera)) expect(style.checks, style.id).toMatch(/A pose that holds still .* not a frozen or broken take/);
@@ -170,7 +180,7 @@ describe("each style moves the way that kind of animation moves", () => {
 });
 
 describe("a style in a fight", () => {
-  const fighting = ["cel", "anime", "comic", "caricature", "painterly", "clay", "realistic-3d"], fight = genreCraft("action")!;
+  const fighting = ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "clay", "realistic-3d"], fight = genreCraft("action")!;
   it("keeps its line and colour, and drops its held poses and its flat camera", () => {
     for (const id of fighting) {
       const still = styleProfile(id), fast = styleInAction(id, fight);
@@ -183,7 +193,7 @@ describe("a style in a fight", () => {
       expect(styleInAction(id, null), id).toEqual(still);
     }
     expect(styleInAction(null, fight).clipMotion).toMatch(/camera is in it/);
-    for (const id of ["watercolor", "pixel"]) expect(takesFastAction(id), id).toBe(false);
+    expect(takesFastAction("pixel")).toBe(false);
   });
   it("is slowed only where the writer asks for it", () => {
     for (const id of [...fighting, null]) {

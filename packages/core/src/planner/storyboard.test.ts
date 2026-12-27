@@ -69,12 +69,13 @@ describe("each style is told its own craft and offered only what it can make", (
     }
   });
   it("never offers a staged move a flat style is told not to make", () => {
-    for (const id of ["cel", "anime", "comic", "caricature", "watercolor", "painterly", "pixel"]) {
+    for (const id of ["cel", "anime", "comic", "caricature", "pixel"]) {
       const picks = storyboardSystem(views({ stylePackId: id })).split("recipe, a staged move (")[1]!;
       expect(picks, id).not.toMatch(/circle-round|object-orbit|orbit-then-push|crane-into-follow|come-down|close-handheld/);
     }
     expect(storyboardSystem(views({ stylePackId: "pixel" })).split("recipe, a staged move (")[1]).not.toMatch(/lean-in|pull-back-reveal|two-shot-push/);
-    expect(storyboardSystem(views())).toContain("circle-round (");
+    // Footage goes round somebody, and so does paint.
+    for (const stylePackId of [null, "watercolor", "painterly"]) expect(storyboardSystem(views({ stylePackId })), String(stylePackId)).toContain("circle-round (");
   });
   it("tells footage to plan smaller than a flip and to act across a room, and tells cel neither", () => {
     for (const film of [ask(), views()]) expect(storyboardSystem(film)).toMatch(/whole-body stunt/);
@@ -128,16 +129,11 @@ describe("each style is told its own craft and offered only what it can make", (
     const told = (stylePackId?: string) => storyboardSystem(views({ stylePackId, limits: { min: 3, max: 15, film } }));
     expect(told()).toContain("about 1.5 seconds to read one action");
     expect(told()).toContain("usually take 6 to 12 shots");
-    expect(told("watercolor")).toContain("about 2.5 seconds to read one action");
-    expect(told("watercolor")).toContain("usually take 4 to 7 shots");
-    // The same where scenes are cut inside their clips: a painting is looked at for longer than a drawing.
+    expect(told("clay")).toContain("about 2 seconds to read one action");
+    expect(told("clay")).toContain("usually take 5 to 9 shots");
+    // The same where scenes are cut inside their clips, and paint is cut as quickly as the story is.
     const cut = (stylePackId: string, genre?: string) => storyboardSystem(ask({ stylePackId, genre, limits: { min: 3, max: 45, modelId: "kwaivgi/kling-v4.5-preview" } }));
     expect(cut("cel")).toContain("most of them about 2.5 seconds");
-    expect(cut("watercolor")).toContain("most of them about 3.2 seconds");
-    expect(cut("watercolor")).toContain("Most paintings are looked at for three to five seconds");
-    // The shortest look in a thriller is shorter than a painting can be read in, so the style says how long each is there too.
-    expect(cut("cel", "thriller")).toContain("Long, long, short.");
-    expect(cut("watercolor", "thriller")).toContain("Most paintings are looked at for three to five seconds");
-    expect(cut("watercolor", "thriller")).not.toContain("Long, long, short.");
+    for (const id of ["cel", "watercolor", "painterly"]) expect(cut(id, "thriller"), id).toContain("Long, long, short.");
   });
 });

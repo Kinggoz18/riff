@@ -66,11 +66,11 @@ export interface StyleProfile {
   /**
    * How a shot cut between angles is seen in this style, in every kind of film but a fast one (`inAction`): what one angle is and
    * what the camera may do in it, about how long one lasts at the least, how they last beside each other where the kind would cut
-   * faster than that, and that camera as an example of how to write it. `view` is the same for a kind that never cuts inside a clip,
-   * and `slow` says that nothing in it can be seen in less than two seconds, whatever the kind. Absent: as footage is.
+   * faster than that, and that camera as an example of how to write it. `view` is the same for a kind that never cuts inside a clip.
+   * Absent: as footage is.
    */
-  inAngles?: { rule: string; view: string; leastSec: number; lengths: string; like: readonly string[]; slow?: true };
-  /** How far a good clip moves beside footage, by the free measure: a painting that hardly stirs is not a stuck clip. */
+  inAngles?: { rule: string; view: string; leastSec: number; lengths: string; like: readonly string[] };
+  /** How far a good clip moves beside footage, by the free measure: a held drawing that hardly stirs is not a stuck clip. */
   stirs: number;
   /**
    * How the same style moves in a fight, a chase or sport, where that is not how it moves in a talk: `film` says which of them it
@@ -98,13 +98,20 @@ const DRAWN_ANGLES = {
   leastSec: 0, lengths: "", like: ["panning right along with them", "held still", "pushing in slowly", "held still, from the other side", "panning left to what comes next"],
 } as const;
 
+/** How a scene is seen in paint, which holds together from any side: the camera may go through the place with whoever it is about. */
+const PAINTED_ANGLES = {
+  rule: "Each angle is a painting that moves, from its own side. The camera may travel in it: along with somebody, up over them, in towards them, or on with them into the next place. Cut on a move that goes on in the next.",
+  view: "It is one moving painting from its start to its end. The camera may travel in it: along with somebody, up over them, in towards them, or on with them into the next place.",
+  leastSec: 0, lengths: "", like: ["travelling right along with them", "held still", "coming in close", "held still, from the other side", "rising to see where they are going"],
+} as const;
+
 /** Picks that keep to the surface of flat artwork. */
 const FLAT = ["static", "push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "top-down"] as const;
 
 /**
  * The record for each built-in drawn or rendered pack. Words follow what each style is made of, not a model's name. The
  * drawings a second are the practice of each craft: television anime holds a drawing for two or three frames of 24, clay is
- * posed about twelve times a second, a painted film is about twelve paintings a second, and a sprite plays at eight to twelve.
+ * posed about twelve times a second, and a sprite plays at eight to twelve.
  */
 const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks" | "realFaces">> = {
   cel: {
@@ -177,33 +184,36 @@ const STYLED: Record<string, Omit<StyleProfile, "id" | "photoreal" | "lensLooks"
     inAngles: DRAWN_ANGLES, stirs: 0.5,
     checks: `This take is a caricature: exaggerated features and clean shapes are the style, not faults. ${HELD} Judge likeness by the features the references stress, not against a photograph.`,
   },
+  // Paint is what these two are made of, not how they move: a film of either is as alive as any other, at every frame the model draws.
   watercolor: {
     medium: "drawn",
-    layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the watercolour style: gentle, readable moves and soft held poses; washes stay soft; no live-action shake or lens blur.",
-    clipMotion: "A watercolour painting that moves gently: most of it stays still while one or two things move a little, in unhurried steps with soft held poses. The washes stay soft and the paper grain stays put. No sudden moves, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
-    flatCamera: true, cameras: FLAT, beatSec: 2.5, drawings: 12, bigMoves: false, drawnFaces: false,
-    staging: `The film is painted in watercolour and moves gently: most of the painting stays still while one or two things move a little, such as a hand, a bird, leaves, water or light. Plan fewer, longer shots, each with one unhurried action, and let weather, light and small details carry the feeling. It is poor at fights, chases, sudden moves, fine faces and busy detail: suggest those by what is seen just before or just after. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
-    avoid: ["photographic skin", "hard digital edges"],
-    inAngles: { rule: "Each angle is a painting of its own, looked at for three or four seconds while one or two things in it move. The camera holds, or drifts across it or in towards it. Cut from painting to painting, on a thing that goes on in the next (a wing, a wave, a hand).", view: "It is one painting from its start to its end, in which one or two things move. The camera holds, or drifts across it or in towards it.", slow: true, leastSec: 3.2, lengths: "Most paintings are looked at for three to five seconds, so that what moves in them can be seen to; something quick, such as a wing or a splash, may take two. Count them: a shot of ten seconds holds about three.", like: ["drifting slowly to the right", "held still", "drifting in slowly", "held still, from further off"] }, stirs: 0.2,
-    checks: `This take is painted in watercolour: soft edges, bleeding washes and paper texture are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
+    layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it as a watercolour that has come to life: full, natural movement with weight; washes stay soft; no photographic look or lens blur.",
+    clipMotion: "A watercolour painting that has come to life: people, animals, water, dust and leaves move fully, with weight, at the speed of what happens, and never stop to pose. Wet washes and loose brush marks go with the movement, while faces, colours and the grain of the paper stay the same. The camera goes where the story goes. No look of a photograph or a 3D render.",
+    ...FREE_CAMERA, beatSec: 1.5, bigMoves: true, drawnFaces: true,
+    staging: `The film is painted in watercolour, and it is alive in every frame: people and animals run, turn, reach and react with weight, and water, dust, leaves and light answer them. It is good at leaps and runs, open air, weather, changing light, animals, big clear shapes against pale paper, and a camera that travels with somebody from one place into the next. It is poor at small print and at tiny faces far away, so a face that matters is near. In all of it, ${NO_LENS}.`,
+    avoid: ["photographic skin", "hard digital edges", "plastic 3D render"],
+    inAction: (film) => ({
+      staging: `The film is painted in watercolour, and it is ${film.is}: big clear shapes, washes torn open by speed, and splashes of colour that fly the way everything is going. ${film.bodies.feature} Water, dust and torn cloth burst off ${film.peak} of a shot, and one frame of it may be nothing but colour on wet paper. Everybody is known by their shape and one strong colour. In all of it, ${NO_LENS}.`,
+      clipMotion: `A watercolour film at full speed, every frame of it a painting: ${film.bodies.clip} Washes are dragged the way things go, and dust, light and debris are splashes that fly. Faces, clothes and colours stay the same in every angle. The camera whips, races, circles and shakes ${film.with}. No look of a photograph or a 3D render.`,
+      avoid: ["photographic skin", "hard digital edges", "slow motion", "standing still"],
+    }),
+    inAngles: PAINTED_ANGLES, stirs: 0.6,
+    checks: "This take is painted in watercolour: soft edges, bleeding washes, paper texture, and brush marks that shift and smear with the movement are the style, not faults. Judge it against the style and the references, not against a photograph.",
   },
   painterly: {
     medium: "drawn",
-    layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it in the painted style: readable moves and held poses; brush strokes stay visible and steady; no live-action shake or lens blur.",
-    clipMotion: "An oil painting in motion, about twelve paintings a second: shapes and places stay put while the brush strokes on them shift softly. Moves are few, begin gently and read at a glance. No smooth digital motion, no parallax or depth blur. The camera only holds, pans, tilts or pushes in on the painting.",
-    flatCamera: true, cameras: FLAT, beatSec: 2, drawings: 12, bigMoves: false, drawnFaces: false,
-    staging: `The film is painted in oils, about twelve paintings a second, so brush strokes shift softly while shapes stay put. Plan it as paintings that come alive: strong light, large clear shapes, one readable action to a shot and time to look at it. It is good at wide views, a person by a window and slow changes of light. It is poor at quick cutting, fast action and small faces far away. In all of it, ${NO_LENS}; ${FLAT_CAMERA}.`,
+    layoutMotion: "Performance: the figures mark only where and when each character moves, not how. Animate it as an oil painting that has come to life: full, natural movement with weight; brush strokes stay visible; no photographic look or lens blur.",
+    clipMotion: "An oil painting that has come to life: people, animals, water, smoke and cloth move fully, with weight, at the speed of what happens, and never stop to pose. Brush strokes are dragged the way things move, while faces, colours and the painted light stay the same. The camera goes where the story goes. No look of a photograph or a 3D render.",
+    ...FREE_CAMERA, beatSec: 1.5, bigMoves: true, drawnFaces: true,
+    staging: `The film is painted in oils, and it is alive in every frame: strong light against deep shadow, large clear shapes, and brush strokes dragged the way everything is going. People and animals move fully, with weight, and the camera may travel with them from one place into the next. It is good at leaps and falls, light that changes, weather, a crowd seen as one mass, and a face near and lit from one side. It is poor at small print and at tiny faces far away. In all of it, ${NO_LENS}.`,
     avoid: ["photographic skin", "plastic 3D render"],
-    // A painted film is slow to look at until something is at stake in it: then the paint itself goes with the blow.
     inAction: (film) => ({
-      ...FREE_CAMERA,
       staging: `The film is painted in thick oils, and it is ${film.is}: strong light against deep shadow, big clear shapes, and brush strokes dragged the way everything is going. ${film.bodies.feature} Broad strokes of dust, sparks and torn cloth fly off ${film.peak} of a shot, and one frame of it may be nothing but paint. Everybody is known by their shape and one strong colour. In all of it, ${NO_LENS}.`,
       clipMotion: `A painted film at full speed, every frame of it an oil painting: ${film.bodies.clip} Brush strokes are dragged the way things go, and dust, light and debris are thick strokes that fly. Faces, clothes and colours stay the same in every angle. The camera whips, races, circles and shakes ${film.with}. No look of a photograph or a 3D render.`,
       avoid: ["photographic skin", "plastic 3D render", "slow motion", "standing still"],
-      checks: "This take is painted: visible brush strokes, strokes that shift, smear and drag with the movement, and painted light are the style, not faults. Judge it against the style and the references, not against a photograph.",
     }),
-    inAngles: { rule: "Each angle is an oil painting of its own, with one thing in it that changes and time to look at it. The camera holds, or drifts across it or in towards it. Cut from painting to painting.", view: "It is one oil painting from its start to its end, with one thing in it that changes. The camera holds, or drifts across it or in towards it.", slow: true, leastSec: 2.8, lengths: "Most paintings are looked at for about three seconds, and the strongest for four or five; a hand or a flame may take two. Count them: a shot of ten seconds holds about three.", like: ["drifting in slowly", "held still", "drifting slowly to the left", "held still, from the other side"] }, stirs: 0.3,
-    checks: `This take is painted: visible brush strokes, strokes that shift a little and painted light are the style, not faults. ${HELD} Judge it against the style and the references, not against a photograph.`,
+    inAngles: PAINTED_ANGLES, stirs: 0.6,
+    checks: "This take is painted: visible brush strokes, strokes that shift, smear and drag with the movement, and painted light are the style, not faults. Judge it against the style and the references, not against a photograph.",
   },
   pixel: {
     medium: "flat",

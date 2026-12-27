@@ -1003,13 +1003,14 @@ JUNO: Leave it alone.`;
     });
   });
 
-  it("a gentle style keeps a picture as long as it was planned, and live action keeps today's lengths", async () => {
+  it("a style that moves in small steps keeps a picture as long as it was planned, and paint and live action are cut alike", async () => {
     const reply = JSON.stringify({ story: "", shots: [{ prompt: "Wide shot of a heron standing in the shallows as mist lifts", durationSec: 9, shotType: "wide", cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Heron"], beats: ["The heron lifts one foot"] }, { prompt: "Close shot of the still water", durationSec: 8, shotType: "close", cameraPreset: "static", mood: "", lighting: "", cut: "hard", references: [], cast: ["Heron"], beats: ["A ring spreads on the water"] }] });
     const styled = (stylePackId: string | null) => runPlan("A heron waits in the cold.", async (s) => {
       const p = await s.repository.saveProject({ id: "prj_heron", ownerId: "local", title: "Heron", aspectRatio: "16:9", world: { logline: "", story: "", scene: null, format: null, shots: [], memory: { revision: 1, cast: [], look: { photoreal: false, stylePackId, lookPresetId: null, notes: "" }, rules: [], scene: null, sceneReferences: [], sceneNotes: {} } }, createdAt: "2026-11-03T00:00:00.000Z", updatedAt: "2026-11-03T00:00:00.000Z" } as never);
       return { projectId: p.id } as never;
     }, (prompt) => (prompt.startsWith(REVIEW_OPENING) ? '{"edits":[]}' : reply));
-    expect((await styled("watercolor")).shots.map((shot) => shot.durationSec)).toEqual([9, 8]);
+    expect((await styled("clay")).shots.map((shot) => shot.durationSec)).toEqual([9, 8]);
+    expect((await styled("watercolor")).shots.map((shot) => shot.durationSec)).toEqual([4, 8]);
     // A wide of a place with nobody in it is read in four seconds; a close shot of a thing is held as planned.
     expect((await styled(null)).shots.map((shot) => shot.durationSec)).toEqual([4, 8]);
   });

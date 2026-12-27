@@ -685,15 +685,15 @@ describe("checks see the whole clip, on every shot", () => {
     expect((await run({ ...gentle, dataDir: tmp(), compile: of("sport") })).result).toMatchObject({ motion: 60, status: "fail" });
   }, 90_000);
 
-  it("a quiet scene is held to less than a fight, and a painting of it to less again", async () => {
+  it("a quiet scene is held to less than a fight, and a sprite of it to less again", async () => {
     const of = (craft: string): VideoPayload["compile"] => ({ prompt: "x", notes: [], dropped: [], flags: [], profileId: "kling-4.5", profileVersion: 2, compileVersion: 1, asWritten: false, check: { spec: { craft, angles: [{ sec: 1, size: "medium", camera: "still", action: "Ruth folds a sheet" }, { sec: 1, size: "close", camera: "still", action: "Her thumb finds the seam" }], camera: { motion: "with the action" }, beats: [], subjects: [] }, checks: null } } as unknown as VideoPayload["compile"]);
-    const still = async (craft: string, style?: string) => { const { result, input } = await run({ dataDir: tmp(), compile: of(craft), holdSec: 3, ...(style ? { style } : {}) }); const { travel, findings } = result.measures as { travel: number; findings: Array<{ kind: string; of?: string }> }; return { travel, found: findings.find((row) => row.kind === "still-action")?.of ?? null, asked: String(input.prompt) }; };
-    // Two seconds of movement, and then three in which nothing does: the same clip each time.
-    const drama = await still("drama"), painted = await still("drama", "watercolor");
+    const still = async (craft: string, style?: string) => { const { result, input } = await run({ dataDir: tmp(), compile: of(craft), holdSec: 1, ...(style ? { style } : {}) }); const { travel, findings } = result.measures as { travel: number; findings: Array<{ kind: string; of?: string }> }; return { travel, found: findings.find((row) => row.kind === "still-action")?.of ?? null, asked: String(input.prompt) }; };
+    // Two seconds of movement, and then one in which nothing does: the same clip each time.
+    const drama = await still("drama"), painted = await still("drama", "pixel");
     expect(drama.asked).toContain("This kind is quiet: a camera that stands still, a pause and a long look are how it is told, never faults");
     expect(painted.travel).toBe(drama.travel);
     const least = genreCraft("drama")!.leastTravel.run;
-    expect(drama.travel).toBeLessThan(least); expect(drama.travel).toBeGreaterThanOrEqual(least * styleProfile("watercolor").stirs);
+    expect(drama.travel).toBeLessThan(least); expect(drama.travel).toBeGreaterThanOrEqual(least * styleProfile("pixel").stirs);
     expect([drama.found, painted.found]).toEqual(["even for a quiet scene", null]);
   }, 90_000);
 

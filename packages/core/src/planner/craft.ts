@@ -73,9 +73,6 @@ function withOwnVoices(craft: GenreCraft): GenreCraft {
   };
 }
 
-/** The shortest anything can be seen in, in a style that is slow to look at (`StyleProfile.inAngles`). */
-const SLOW_SEC = 2;
-
 /** The same for a film whose writer made every shot of it: one view to a clip. A fast kind is a run of movement however it is written. */
 export const inViews = (craft: Craft): Craft => (craft.fast ? craft : { ...craft, building: ofShots(craft), angles: 1, wholeSeconds: false });
 /** How a kind is made where its clips are one view: what it says of a shot's angles is said of the film's shots (`GenreCraft.inOneView`). */
@@ -96,7 +93,7 @@ function onModel(craft: GenreCraft, film: { stylePackId?: string | null; modelId
   const runSec = runsLong ? holds : Math.min(longest, craft.runSec), spare = longest - runSec;
   return {
     ...seen, ...(angles === 1 && seen.inOneView ? { building: ofShots(seen) } : {}), angles, wholeSeconds: angles > 1 && model.shotWholeSec, bigMoves: style.bigMoves || model.bigMoves,
-    runSec, runsLong, oneTakeSec: holds && spare >= 2 * angleSec ? longest : null, angleSec, angleLeastSec: Math.max(craft.angleLeastSec, angles > 1 ? least : 0, seen !== craft && style.inAngles?.slow ? SLOW_SEC : 0),
+    runSec, runsLong, oneTakeSec: holds && spare >= 2 * angleSec ? longest : null, angleSec, angleLeastSec: Math.max(craft.angleLeastSec, angles > 1 ? least : 0),
   };
 }
 
@@ -109,16 +106,16 @@ export function craftInStyle(craft: GenreCraft, stylePackId: string | null | und
   const { medium, inAngles } = styleProfile(stylePackId), { styled } = craft;
   const told = (camera = "", lengths = "") => craft.building.map((rule) => (rule === "{camera}" ? camera : rule === "{lengths}" ? lengths : rule));
   if (craft.fast || !inAngles || !styled) return !craft.camera && !(craft.inLife && medium === "live") ? craft : { ...craft, building: [...told(craft.camera, craft.lengths), ...(medium === "live" ? craft.inLife ?? [] : [])] };
-  const { example } = craft, { like, slow } = inAngles, slower = Math.max(1, inAngles.leastSec / craft.angleSec);
+  const { example } = craft, { like } = inAngles, slower = Math.max(1, inAngles.leastSec / craft.angleSec);
   // The example's cameras are the style's own, one after another: a still one wherever the kind's own stands still, or never leaves its one view.
   let at = 0;
   const seen = (still: boolean) => { while (still && !standsStill(like[at % like.length]!)) at += 1; return like[at++ % like.length]!; };
   return {
     // A style that is looked at for longer than this kind is cut says itself how long its angles last.
-    ...craft, building: told(`${styled.camera} ${craft.oneView ? inAngles.view : inAngles.rule}`, slow || craft.angleSec < inAngles.leastSec ? inAngles.lengths : craft.lengths), cameraLike: craft.oneView ? like.find(standsStill)! : like[0]!,
+    ...craft, building: told(`${styled.camera} ${craft.oneView ? inAngles.view : inAngles.rule}`, craft.angleSec < inAngles.leastSec ? inAngles.lengths : craft.lengths), cameraLike: craft.oneView ? like.find(standsStill)! : like[0]!,
     review: craft.review.map((line) => (styled.review ?? []).reduce((said, [from, to]) => said.replace(from, to), line)),
     motion: styled.motion, livelier: styled.livelier,
-    example: { ...example, angles: example.angles.map((angle) => ({ ...angle, sec: Math.max(slow ? SLOW_SEC : 0, Math.round(angle.sec * slower * 10) / 10), camera: seen(craft.oneView === true || standsStill(angle.camera)) })) },
+    example: { ...example, angles: example.angles.map((angle) => ({ ...angle, sec: Math.round(angle.sec * slower * 10) / 10, camera: seen(craft.oneView === true || standsStill(angle.camera)) })) },
   };
 }
 
