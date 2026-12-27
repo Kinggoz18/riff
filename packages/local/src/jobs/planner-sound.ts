@@ -35,7 +35,7 @@ import {
   voicedSeconds,
   type Clock,
   type VoiceChoice,
-  anglesAsWritten,
+  shotAngles,
   facesIn,
   samePerson,
   effectiveTalking,
@@ -158,7 +158,8 @@ export function voiceLines(shots: readonly Shot[], memory: ProjectMemory | undef
 
 /** When a shot's voices start inside its clip, which may be cut before its end (`endMs`): each with its own angle where the shot is cut between them, else one after another from a breath in. */
 function voiceStarts(shot: Shot | undefined, here: readonly VoiceLine[], voiceMs: readonly number[], clipMs: number, endMs = clipMs): number[] {
-  if (shot?.spec?.angles?.length) return voicesAt({ angles: shot.spec.angles, dialogue: shot.spec.sound?.dialogue ?? [] }, here.map((row) => row.line), voiceMs, clipMs, { breathMs: LINE_BREATH_MS, gapMs: LINE_GAP_MS, endMs });
+  const angles = shot ? shotAngles(shot) : [];
+  if (angles.length) return voicesAt({ angles, dialogue: shot!.spec!.sound?.dialogue ?? [] }, here.map((row) => row.line), voiceMs, clipMs, { breathMs: LINE_BREATH_MS, gapMs: LINE_GAP_MS, endMs });
   let at = lineStartMs(clipMs, voiceMs.reduce((sum, ms) => sum + ms, 0) + LINE_GAP_MS * Math.max(0, voiceMs.length - 1));
   return voiceMs.map((ms) => { const from = at; at += ms + LINE_GAP_MS; return from; });
 }
@@ -170,7 +171,7 @@ function voiceStarts(shot: Shot | undefined, here: readonly VoiceLine[], voiceMs
 export function talksToCamera(lines: readonly VoiceLine[], shot: Pick<Shot, "id" | "prompt" | "spec">): VoiceLine | null {
   const here = lines.filter((row) => row.shotId === shot.id), line = here[0];
   if (here.length !== 1 || !line || NARRATOR.test(line.who)) return null;
-  const faces = shot.spec?.angles?.length ? facesIn(anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label))) : null;
+  const faces = shot.spec?.angles?.length ? facesIn(shotAngles(shot)) : null;
   return faces && !faces.some((name) => samePerson(name, line.who)) ? null : line;
 }
 
@@ -822,8 +823,9 @@ export async function plannerMix(opts: { ownerId: string; project: Project; clip
   // first word of the cut is heard.
   const spoken = !voiceMode ? (await Promise.all(opts.clips.map(async (clip, index) => {
     if (!ownSound(clip.shotId)) return [];
-    const { angles, sound: own } = shots.find((shot) => shot.id === clip.shotId)?.spec ?? {}, dialogue = (own?.dialogue ?? []).filter((row) => row.line.trim());
-    if (angles?.length && dialogue.length) {
+    const shot = shots.find((row) => row.id === clip.shotId), angles = shot ? shotAngles(shot) : [], dialogue = (shot?.spec?.sound?.dialogue ?? []).filter((row) => row.line.trim());
+    // One view says nothing of when: its lines are heard for, as those of any other clip are.
+    if (angles.length > 1 && dialogue.length) {
       // Cut between angles, the plan says when each of its lines comes. The angles were timed over the whole clip, and the cut may have left some of it off.
       const sourceMs = clip.sourceDurationMs ?? Math.round(((await opts.repository.getAsset(clip.assetId))?.durationSec ?? 0) * 1000), endMs = (clip.outMs ?? sourceMs) - clip.inMs;
       const kept = sourceMs > 0 ? lineTurns({ angles, dialogue }, sourceMs).flatMap(([from, to], i) => { const turn: [number, number] = [Math.max(0, from - clip.inMs), Math.min(endMs, to - clip.inMs)]; return turn[1] - turn[0] >= 200 ? [{ line: dialogue[i]!.line.trim(), turn }] : []; }) : [];

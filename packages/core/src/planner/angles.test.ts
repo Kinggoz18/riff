@@ -205,7 +205,14 @@ it("a clip is checked against the angles its words list now, as planned or as a 
   expect(anglesAsWritten(words, timed, LINES)).toEqual(timed);
   const edited = words.replace(/\[0-[\d.]+s\] Full shot, whole bodies filling the height of the frame, low, whipping right with her: Mara vaults the wall\./, '[0-1s] Mara falls off the wall. MARA: "You are slow." The voice carries on over the next angle.');
   expect(anglesAsWritten(edited, timed, LINES)[0]).toEqual({ sec: 1, action: "Mara falls off the wall", says: ["You are slow."] });
-  expect(anglesAsWritten("Mara runs.", timed)).toEqual(timed);
+  // Written over with one view of it all, it is one view: checked for the old cuts, a take with none in it was marked down for each.
+  const whole = Math.round(timed.reduce((sum, angle) => sum + angle.sec, 0) * 10) / 10;
+  expect(anglesAsWritten("Mara runs.", timed)).toEqual([{ sec: whole, action: "Mara runs" }]);
+  const oneTake = `Exterior, dawn.\nOpens with: Wide: Mara at the wall. Motion: One unbroken shot. Mara vaults the wall. MARA: "You are slow." The camera follows her down the lane.\nSetting: a lane.`;
+  expect(anglesAsWritten(oneTake, timed, LINES)).toEqual([{ sec: whole, action: "One unbroken shot. Mara vaults the wall. The camera follows her down the lane", says: LINES.map((row) => row.line) }]);
+  // A shot planned as one view keeps its size and its camera, as before.
+  const one = [{ ...timed[0]!, sec: 4 }];
+  expect(anglesAsWritten("Mara runs.", one)[0]).toMatchObject({ sec: 4, size: one[0]!.size, action: one[0]!.action });
 });
 
 it("a correction the checks made to a shot's actions reaches its angles", () => {

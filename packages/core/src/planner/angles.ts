@@ -315,12 +315,18 @@ const withFaces = (faces: string[] | undefined) => (faces ? { faces } : {});
 /**
  * The angles a shot is made with, as its words list them now. A person may have rewritten the list since it was planned: the
  * clip is made from the words, so it is judged by them too. An angle left as it was planned keeps its size and its camera, and one
- * with a word changed in it keeps what it still says of them. `cast` is who is in the shot.
+ * with a word changed in it keeps what it still says of them. A list that is gone was written over with one view of everything: read
+ * as the angles it once had, a take with no cut in it was sent to be checked for eight. `cast` is who is in the shot.
  */
 export function anglesAsWritten(words: string, planned: readonly ShotAngle[], dialogue: readonly Line[] = [], cast: readonly string[] = []): ShotAngle[] {
   const marks = [...words.matchAll(SHOT_CLOCK)];
   // One view has no clock. A list of several that is gone was written over, and what it said of faces went with it.
-  if (!marks.length) return planned.map(({ faces, ...angle }) => ({ ...angle, ...(planned.length === 1 ? withFaces(facesNow({ ...angle, ...withFaces(faces) }, /\bMotion:\s([^\n]*)/.exec(words)?.[1] ?? words.split("\n")[0]!, cast)) : {}) }));
+  if (!marks.length) {
+    const run = /\bMotion:\s([^\n]*)/.exec(words)?.[1] ?? words.split("\n")[0]!;
+    if (planned.length < 2) return planned.map(({ faces, ...angle }) => ({ ...angle, ...withFaces(facesNow({ ...angle, ...withFaces(faces) }, run, cast)) }));
+    const says = dialogue.map((row) => row.line), action = plain(withoutPlacedLines(run, dialogue));
+    return [{ sec: tenth(planned.reduce((sum, angle) => sum + angle.sec, 0)), action: action || plain(planned.map((angle) => angle.action).join(". ")), ...(says.length ? { says } : {}), ...withFaces(HIDES_FACES.test(run) ? [] : undefined) }];
+  }
   return marks.map((mark, i) => {
     const from = mark.index + mark[0].length, next = marks[i + 1]?.index ?? words.length;
     const text = words.slice(from, next).split("\n")[0]!, sec = tenth(Number(mark[2]) - Number(mark[1]));

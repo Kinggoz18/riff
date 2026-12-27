@@ -1,4 +1,5 @@
 import { SHOT_CLOCK } from "../harness/shot-list.js";
+import type { ShotAngle } from "../harness/spec.js";
 import type { Shot } from "../types.js";
 import { anglesAsWritten } from "./angles.js";
 import { facesIn } from "./faces.js";
@@ -19,11 +20,14 @@ const unsaid = (text: string) => text.replace(SAID, " ");
 /** The people a shot lists, by the names its words use: a product or a prop is no person. */
 const peopleOf = (shot: Pick<Shot, "spec">, isPerson: (castId: string | undefined) => boolean) => (shot.spec?.subjects ?? []).filter((row) => isPerson(row.castId));
 
+/** A shot's angles as its words have them now. */
+export const shotAngles = (shot: Pick<Shot, "prompt" | "spec">): ShotAngle[] => (shot.spec?.angles?.length ? anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label)) : []);
+
 /** What the last angle of a clip shows, from the words the clip is made from: the person may have changed them since the plan. */
 function lastAngle(shot: Pick<Shot, "prompt" | "spec">): string | null {
   const mark = [...shot.prompt.matchAll(SHOT_CLOCK)].at(-1);
   if (mark) return shot.prompt.slice(mark.index + mark[0].length).split("\n")[0]!;
-  const angle = shot.spec?.angles?.at(-1);
+  const angle = shotAngles(shot).at(-1);
   return angle ? `${angle.camera ?? ""} ${angle.action}` : null;
 }
 
@@ -48,9 +52,6 @@ export function peopleAtEnd(shot: Ending, isPerson: (castId: string | undefined)
   return seen.length ? seen : all;
 }
 
-/** A shot's angles as its words have them now. */
-const anglesOf = (shot: Pick<Shot, "prompt" | "spec">) => (shot.spec?.angles?.length ? anglesAsWritten(shot.prompt, shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).map((row) => row.label)) : []);
-
 /**
  * The people a shot shows who are not in the frame it starts from, or whose face it shows and that frame does not: a face that was
  * turned away in it is one the video model makes up. Only where it carries on, and only those its own words put in the picture: a
@@ -60,7 +61,7 @@ export function missingAtStart(shot: Pick<Shot, "prompt" | "spec" | "cut" | "ind
   if (!before || shot.index === 0 || shot.cut !== "continue" || shot.startImageAssetId) return [];
   const here = peopleOf(shot, isPerson), names = here.map((row) => row.label);
   const key = (name: string) => name.trim().toLowerCase(), there = new Set(peopleAtEnd(before, isPerson).map(key));
-  const left = anglesOf(before).at(-1)?.faces?.map(key), faces = left ? (facesIn(anglesOf(shot)) ?? []).map(key) : [];
+  const left = shotAngles(before).at(-1)?.faces?.map(key), faces = left ? (facesIn(shotAngles(shot)) ?? []).map(key) : [];
   const words = unsaid(shot.prompt.split(/\n(?=People in frame are limited to )/)[0]!);
   return here.filter((row) => !row.enters && (!there.has(key(row.label)) || (faces.includes(key(row.label)) && !left!.includes(key(row.label)))) && namesPerson(words, row.label, names)).map((row) => row.label);
 }

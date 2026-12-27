@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { LINE_BREATH_MS, modelSpeech, parseRolePick, parseWorld, picksForTier, PLATFORM_LOUDNESS_LUFS, ROOM_TONE_LEVEL, ROOM_TONE_UNDER_SOUND, voicedSeconds, type CastItem, type EditPayload, type ProviderClient, type StitchFrozenClip } from "@riff/core";
+import { angleWords, LINE_BREATH_MS, modelSpeech, parseRolePick, parseWorld, picksForTier, PLATFORM_LOUDNESS_LUFS, ROOM_TONE_LEVEL, ROOM_TONE_UNDER_SOUND, voicedSeconds, type CastItem, type EditPayload, type ProviderClient, type StitchFrozenClip } from "@riff/core";
 import { createFakeProvider, fakeStillBytes } from "@riff/core/testing";
 import { openLocal } from "../runtime.js";
 import { nodeSha256 } from "../hash.js";
@@ -225,7 +225,8 @@ describe("a scene cut inside its clip keeps its time and its lines their places"
     const shot = await addPlannerShot({ ownerId: "local", repository: t.s.repository, prompt: "Ines and Paul carry a chair" });
     await t.withCast(shot.projectId, [person("cast_ines", "Ines", { voiceId: "Voice_Ines" })], { sound: { talking: "voice", music: null, narratorVoiceId: "Voice_N" } });
     const now = (await t.s.repository.getShot(shot.id))!;
-    await t.s.repository.updateShot(shot.id, { ...now, durationSec: 14, spec: { ...now.spec, craft: "drama", angles, sound: { dialogue } } } as never);
+    // Its words hold the list of its views, as a plan writes them: the list in the words is the one it is made and heard by.
+    await t.s.repository.updateShot(shot.id, { ...now, prompt: `Ines and Paul carry a chair. Motion: ${angleWords(angles, dialogue)}`, durationSec: 14, spec: { ...now.spec, craft: "drama", angles, sound: { dialogue } } } as never);
     await enqueuePlannerVoices({ ...t.opts, project: await t.project(shot.projectId), consent: true });
     for (const [i, ms] of voiceMs.entries()) await t.finish({ assetId: await t.media(`ast_V${i}`, "audio", ms / 1000), kind: "audio", durationMs: ms, model: "fake", op: "speech" });
     return shot;

@@ -4,6 +4,7 @@ import { FRAMING_TO_TYPE } from "../harness/spec.js";
 import { directionLine } from "../jobs/clip-fit.js";
 import { styleProfile } from "../styles/profile.js";
 import type { Shot } from "../types.js";
+import { shotAngles } from "./carry.js";
 import { cameraStays, shotIncoherence } from "./coherence.js";
 import { directShots, type DirectionContext } from "./direct.js";
 import type { PlannedShot } from "./parse.js";
@@ -42,7 +43,7 @@ export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): st
   const comingIn = (spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label);
   const other = [...changedIn(spec).map(({ label, look }) => `${label} does not look as usual in it: ${look}`), ...turnedIn(spec).map(({ label, look }) => `${label} changes while it runs, and by its end looks like this: ${look}`)];
   const said = (spec?.sound?.dialogue ?? []).map((row) => `${row.who}: "${row.line}"`);
-  const run = spec?.angles?.length ?? 0, noun = shotCraft(spec)?.noun[0];
+  const run = shotAngles(shot).length, noun = shotCraft(spec)?.noun[0];
   const [opens, acts, blocking, ends] = ["Opens with", "Motion", "Blocking", "Ends with"].map((label) => part(shot.prompt, label)) as [string, string, string, string];
   return [
     size && !run ? `Size: ${size}${view ? `, ${view}` : ""}` : "",
@@ -86,14 +87,14 @@ export function improveShotSystem(opts: { /** What the film's pictures are held 
 
 /** A saved shot with these words, in the shape the plan's checks read. */
 function asPlanned(shot: ImprovableShot, words: string, people: readonly string[]): PlannedShot {
-  const { spec } = shot, size = sizeOf(shot);
+  const { spec } = shot, size = sizeOf(shot), angles = shotAngles(shot);
   const text = (key: "openState" | "motion" | "blocking" | "endState", label: string) => { const found = part(shot.prompt, label); return found ? { [key]: stop(found) } : {}; };
   return {
     prompt: words, durationSec: shot.durationSec, cameraPreset: shot.cameraPresetId, cameraMotion: spec?.camera?.motion ?? "static", mood: shot.mood, lighting: shot.lighting, cut: shot.cut, references: [], cast: [...people],
     ...(size ? { shotType: size } : {}), ...(shot.framing ? { framing: shot.framing } : {}), ...(spec?.camera?.viewpoint ? { viewpoint: spec.camera.viewpoint } : {}),
     ...text("openState", "Opens with"), ...text("motion", "Motion"), ...text("blocking", "Blocking"), ...text("endState", "Ends with"),
     ...(spec?.sound?.dialogue?.length ? { dialogue: spec.sound.dialogue } : {}),
-    ...(spec?.angles?.length ? { angles: spec.angles, beats: spec.angles.map((angle) => angle.action) } : {}),
+    ...(angles.length ? { angles, beats: angles.map((angle) => angle.action) } : {}),
     // Whoever has changed is described in the words themselves, and that is no stray outfit to take out.
     changed: changedIn(spec).map(({ label, look }) => ({ name: label, look })), turns: (spec?.subjects ?? []).filter((row) => row.turns).map((row) => ({ name: row.label, look: typeof row.turns === "string" ? row.turns : "" })),
   };
