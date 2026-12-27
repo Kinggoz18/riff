@@ -300,9 +300,11 @@ export function hideCastNames(text: string, handles: ReadonlyMap<string, string>
   const pattern = [...target.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
   // What someone is seen as reads on in the sentence the name stood in: "Mara runs" is "The red-haired woman runs".
   const inPlace = (said: string, at: number, word: string, plural = "") => {
-    if (!labels.size || !said.startsWith("the ")) return plural ? `copies of ${said}` : said;
+    if (!said.startsWith("the ")) return plural ? `copies of ${said}` : said;
     // Only the words just before it: a long prompt is not read again from its start for every name in it.
     const before = text.slice(Math.max(0, at - 80), at);
+    // "The Driver" stood after its own "the": it is "the first character", and never "the the first character".
+    if (!labels.size) return plural ? `copies of ${said}` : BEFORE_A_COPY.test(before) ? said.slice(4) : said;
     const look = said.slice(4).split(" "), noun = look.at(-1)!.toLowerCase() === word.toLowerCase();
     // "Baby tortoises" and "the other herons" are more of a kind, and look like themselves.
     if (plural && noun && OF_THE_KIND.test(before)) return `${word}${plural}`;

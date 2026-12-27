@@ -244,6 +244,13 @@ describe("hideCastNames", () => {
     expect(hide("The Vance house burns.", ["Tom Vance", "Mara Vance"])).toBe("The Vance house burns.");
   });
 
+  it("never says an article twice before somebody nobody has looked at", () => {
+    const hide = (text: string, labels = new Map<string, string>()) => hideCastNames(text, new Map(), ["Ivo", "Heron", "Tortoise"], [], labels);
+    expect(hide("Ivo sits. The Heron turns its head, and another Heron lands.")).toBe("the first character sits. The second character turns its head, and another second character lands.");
+    const kinds = new Map([["heron", "the heron"], ["tortoise", "the tortoise"], ["ivo", "the man"]]);
+    expect(hide("Ivo sits. The Heron turns its head. A second Tortoise climbs out beside Tortoise.", kinds)).toBe("The man sits. The heron turns its head. A second tortoise climbs out beside the tortoise.");
+  });
+
   it("keeps a script's line without quotation marks too, when it is given the shot's lines", () => {
     const lines = ["Mara, is that you?", "Yes."];
     expect(hideCastNames("Pip looks at Mara.\nPIP: Mara, is that you?\nMara nods.", new Map(), ["Mara", "Pip"], lines)).toBe("the second character looks at the first character.\nthe second character: Mara, is that you?\nthe first character nods.");

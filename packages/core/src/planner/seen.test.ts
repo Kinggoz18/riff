@@ -30,4 +30,18 @@ describe("what a film's people look like, side by side", () => {
     expect([...seenLabels([maya, { name: "Ines", description: "woman, 60s, white bob" }, { name: "Rex", description: "creature, a robot dog on four legs" }, { name: "Bo", description: "" }])]).toEqual([]);
     expect([...seenLabels([sam, { name: "Oren", description: "man, 70s", seen: { short: "the white-haired man", look: "white hair", of: "x" } }])]).toEqual([["oren", "the white-haired man"]]);
   });
+  it("calls an animal named for what it is by that name, and nobody by an animal they only share a name with", () => {
+    const heron = { name: "Heron", kind: "creature" as const, description: "A tall grey heron: white neck, black crest, long amber beak." }, tortoise = { name: "Tortoise", kind: "creature" as const, description: "old, mossy shell, half-moon glasses" };
+    // Its own words speak of "the Heron" all through, and that is nobody else.
+    expect([...seenLabels([heron, tortoise], "The Heron looks down at the tortoise.")]).toEqual([["heron", "the heron"], ["tortoise", "the tortoise"]]);
+    expect([...seenLabels([{ name: "Old Grey Wolf", description: "an old grey wolf, one torn ear" }, { name: "Mr. Fox", description: "a fox in a waistcoat" }])]).toEqual([["old grey wolf", "the old grey wolf"], ["mr. fox", "the fox"]]);
+    const person = (name: string, description: string) => [...seenLabels([{ name, description }]).values()];
+    expect(person("Wolf", "a soldier in a grey coat")).toEqual([]);
+    expect(person("Fox", "a woman with a fox tattoo on her neck")).toEqual(["the woman"]);
+    expect(person("Bear", "man, 40s, huge, beard")).toEqual(["the man"]);
+    expect(person("Rose", "pale, rose cheeks, a rose on one sleeve")).toEqual([]);
+    expect(person("Fox", "")).toEqual([]);
+    // Two herons are told apart by nothing here.
+    expect([...seenLabels([heron, { name: "Old Heron", kind: "creature" as const, description: "a heron with one eye" }])]).toEqual([["old heron", "the old heron"]]);
+  });
 });

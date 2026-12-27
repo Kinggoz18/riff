@@ -1,4 +1,4 @@
-import { notAPerson } from "../blocking/body-plan.js";
+import { bodyPlanOf, notAPerson } from "../blocking/body-plan.js";
 import type { CastItem } from "../harness/memory.js";
 import { sexWord, statedSex } from "./person-sex.js";
 
@@ -34,12 +34,26 @@ type Named = Pick<CastItem, "name" | "seen"> & Partial<Pick<CastItem, "kind" | "
 
 /** A name that says who someone is already: "The Driver". */
 const isLabel = (name: string): boolean => /^\s*the\s+\p{L}/iu.test(name);
+/**
+ * Whoever is called by what they are ("Heron", a tall grey heron) has no name to hide: it is the heron. Taken for a name, it was sent
+ * as "the first character", and nothing in the words said it was a bird. The look has to say so: a soldier called Wolf is no wolf.
+ */
+function kindLabel(item: Named, look: string, sex: string | null): string | null {
+  const name = item.name.trim().replace(/^an?\s+/i, ""), noun = (name.split(/\s+/).at(-1) ?? "").replace(/[^\p{L}\p{N}-]/gu, "");
+  const creature = item.kind === "creature" || notAPerson({ kind: item.kind ?? "person", name: "", description: look });
+  if (!look || !noun || (!creature && sex && sex !== "neutral")) return null;
+  // The word the look opens on: "a tall grey heron: white neck", and never "a woman with a heron on her sleeve" or "rose cheeks".
+  const joins = "with|in|on|of|like|and|who|whose|that|from|has|wearing|carrying|holding", head = String.raw`(?:(?!(?:${joins})\s)[\p{L}-]+,?\s+){0,4}${noun}(?=\s*(?:[,.:;(]|$)|\s+(?:${joins})(?![\p{L}]))`;
+  const opens = new RegExp(String.raw`^(?:creature\b[,:]?\s*)?(?:(?:an?|the)\s+)${creature ? "?" : ""}${head}`, "iu").test(look);
+  const known = creature && bodyPlanOf({ name: noun, description: "" })?.from.toLowerCase() === noun.toLowerCase();
+  return opens || known ? `the ${(/\.\s/.test(name) ? noun : name).toLowerCase()}` : null;
+}
 /** What someone's own look says they are, in two words, or such a name. Null when it says neither. */
 function plainLabel(item: Named): string | null {
   const name = item.name.trim();
   if (isLabel(name)) return `the${name.slice(3)}`;
   const look = item.description?.trim() ?? "", sex = statedSex(look);
-  return !look || !sex || sex === "neutral" || notAPerson({ kind: item.kind ?? "person", name: "", description: look }) ? null : `the ${sexWord(sex, look)}`;
+  return kindLabel(item, look, sex) ?? (!look || !sex || sex === "neutral" || notAPerson({ kind: item.kind ?? "person", name: "", description: look }) ? null : `the ${sexWord(sex, look)}`);
 }
 
 /**
@@ -49,7 +63,12 @@ function plainLabel(item: Named): string | null {
  */
 export function seenLabels(cast: readonly Named[], words = ""): Map<string, string> {
   const taken = (label: string) => new RegExp(`(?<![\\p{L}])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(words);
-  const rows = cast.flatMap((item) => { const plain = item.seen ? null : plainLabel(item), label = item.seen?.short ?? (plain && (isLabel(item.name) || !taken(plain)) ? plain : null); return label ? [{ name: item.name.trim().toLowerCase(), label, read: Boolean(item.seen) }] : []; });
+  const rows = cast.flatMap((item) => {
+    const name = item.name.trim().toLowerCase(), plain = item.seen ? null : plainLabel(item);
+    // "The heron" in the words is the Heron itself.
+    const own = isLabel(item.name) || plain?.toLowerCase() === `the ${name}`, label = item.seen?.short ?? (plain && (own || !taken(plain)) ? plain : null);
+    return label ? [{ name, label, read: Boolean(item.seen) }] : [];
+  });
   // "The man" beside "the white-haired man" is either of them; words read from their pictures were chosen side by side.
   const shared = (a: (typeof rows)[number], b: (typeof rows)[number]) => { const [said, other] = [a.label.toLowerCase(), b.label.toLowerCase()]; return said === other || (!a.read && other.endsWith(` ${said.replace(/^the /, "")}`)); };
   return new Map(rows.filter((row) => !rows.some((other) => other !== row && shared(row, other))).map((row) => [row.name, row.label]));
