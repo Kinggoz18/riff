@@ -81,7 +81,7 @@ function scene(kind: Scene): GenreCraft {
       "Asked for one take with no cuts in it, give the shot one angle for all of its time, and let what happens lead the camera from one thing to the next.",
       "Keep one map of the place. Everybody keeps their own side of the frame and looks across it at whoever they are with. Every few angles, one is wide enough to show who is where.",
       "Show less than you know: the hand before the face, the sound before what makes it, what somebody does before why.",
-      "Join the scenes: leave one on a move, a look or a sound, and open the next on one that answers it (a door slams, a lid comes off).",
+      "The film is one journey and never a row of pictures: what ends a shot starts the next. Somebody leaves the frame on one side and comes into the next shot from the other, still going the same way; a hand lets go here and takes hold there; a look asks something and the next picture answers it; the moon on the water becomes the sun on the same water. Where the story goes to another place or another time, end on what leads there and open on what it led to, with somebody or something of the last shot already in the first frame of the next. If two shots could change places and nobody would notice, one of them is not joined yet.",
       "The film may come to rest once, in its last image: one that is worth a second look, with something in it still moving.",
     ],
     inLife: ["A face is played in one clear move at a time: a head that turns, eyes that drop, a mouth that closes on a word. Tears, trembling and twitches come out wrong."],
