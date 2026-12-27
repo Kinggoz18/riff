@@ -70,7 +70,7 @@ export type StitchMix = {
   /** What the finished cut's sound is checked against. */
   check?: import("../qa/sound.js").SoundExpect;
   /** Spoken lines of clips that carry their own sound, by clip: captions are placed on the speech measured in each. */
-  spoken?: Array<{ clip: number; lines: string[]; /** False when captions are off: the speech is still measured, for the first word. */ caption?: boolean }>;
+  spoken?: Array<{ clip: number; lines: string[]; /** Where in the clip as it is cut each line has its turn, in ms, for a shot cut between angles (`lineTurns`). */ turns?: Array<[number, number]>; /** False when captions are off: the speech is still measured, for the first word. */ caption?: boolean }>;
 };
 
 function parseMix(raw: unknown): StitchMix | undefined {
@@ -78,7 +78,15 @@ function parseMix(raw: unknown): StitchMix | undefined {
   const row = raw as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const check = row.check && typeof row.check === "object" && !Array.isArray(row.check) ? (row.check as Record<string, unknown>) : null;
-  const spoken = Array.isArray(row.spoken) ? row.spoken.flatMap((item) => { const r = item as { clip?: unknown; lines?: unknown; caption?: unknown } | null; return r && typeof r.clip === "number" && Number.isInteger(r.clip) && r.clip >= 0 && Array.isArray(r.lines) ? [{ ...(r.caption === false ? { caption: false } : {}), clip: r.clip, lines: r.lines.filter((line): line is string => typeof line === "string" && Boolean(line.trim())).map((line) => line.slice(0, 600)).slice(0, 8) }] : []; }).filter((item) => item.lines.length) : [];
+  const spoken = Array.isArray(row.spoken) ? row.spoken.flatMap((item) => {
+    const r = item as { clip?: unknown; lines?: unknown; turns?: unknown; caption?: unknown } | null;
+    if (!r || typeof r.clip !== "number" || !Number.isInteger(r.clip) || r.clip < 0 || !Array.isArray(r.lines)) return [];
+    // A line and its turn stay together, whatever is left out.
+    const turnAt = (i: number) => { const turn = Array.isArray(r.turns) ? (r.turns[i] as unknown) : null; return Array.isArray(turn) && num(turn[0]) !== undefined && num(turn[1]) !== undefined && turn[1] > turn[0] ? ([Math.max(0, Math.round(turn[0])), Math.round(turn[1])] as [number, number]) : null; };
+    const said = r.lines.flatMap((line, i) => (typeof line === "string" && line.trim() ? [{ line: line.slice(0, 600), turn: turnAt(i) }] : []));
+    if (!said.length) return [];
+    return [{ ...(r.caption === false ? { caption: false } : {}), clip: r.clip, lines: said.map((one) => one.line), ...(said.every((one) => one.turn) ? { turns: said.map((one) => one.turn!) } : {}) }];
+  }) : [];
   const roomTone = num(row.roomTone), loudness = num(row.loudness);
   const mix: StitchMix = {
     ...(roomTone !== undefined && roomTone > 0 && roomTone <= 0.1 ? { roomTone } : {}),

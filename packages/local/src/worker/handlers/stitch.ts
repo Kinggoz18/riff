@@ -2,7 +2,7 @@ import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   LOUDNESS_TOLERANCE,
-  placeCaptions,
+  captionsOf,
   placeEndCard,
   firstSpeechMs,
   soundChecks,
@@ -31,7 +31,7 @@ import { stitch } from "../../ffmpeg/stitch.js";
 import { dropFirstFrame, flattenAlpha, stillToClip, stillToOverlay, trimAudio, trimClip } from "../../ffmpeg/trim.js";
 import { measureJoin } from "../../ffmpeg/join-check.js";
 import { applyGain, measureSound, speechSpans } from "../../ffmpeg/sound.js";
-import { captionChunks, CAPTION_STYLE, MAX_CLIP_TEXTS } from "../../jobs/planner-sound.js";
+import { CAPTION_STYLE, MAX_CLIP_TEXTS } from "../../jobs/planner-sound.js";
 import type { JobHandler, WorkerCtx } from "../registry.js";
 
 export type StitchHandlerDeps = {
@@ -185,10 +185,8 @@ export function createStitchHandler(getDeps: () => StitchHandlerDeps): JobHandle
         for (let i = 0; i < row.clip; i += 1) startMs += await playedMs(i);
         ownSpeech.push({ startMs, speech: speech.map(([from, to]) => [from / (spec.speed || 1), to / (spec.speed || 1)]) });
         if (row.caption === false) continue;
-        const pieces = row.lines.flatMap((line) => captionChunks(line));
-        const times = placeCaptions(pieces, speech, lengthMs);
         const texts = [...(spec.texts ?? [])];
-        pieces.forEach((text, i) => { if (texts.length < MAX_CLIP_TEXTS - 1) texts.push({ id: `caption-own-${i}`, text, startMs: times[i]![0], endMs: Math.min(lengthMs, times[i]![1]), ...CAPTION_STYLE }); });
+        captionsOf(row.lines, speech, lengthMs, row.turns).forEach((shown, i) => { if (texts.length < MAX_CLIP_TEXTS - 1) texts.push({ id: `caption-own-${i}`, ...shown, ...CAPTION_STYLE }); });
         // The end card was timed before these captions existed: it is timed again against the final list.
         frozen[row.clip] = { ...spec, texts: placeEndCard(texts, lengthMs) };
       }

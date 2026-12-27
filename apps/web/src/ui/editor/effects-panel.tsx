@@ -1,6 +1,6 @@
 "use client";
 
-import { newId, outputMs, TEXT_FONTS, TEXT_MAX_CHARS, type ClipText, type TextFont, type TextStyle } from "@riff/core";
+import { MAX_TEXTS, newId, outputMs, TEXT_FONTS, TEXT_MAX_CHARS, type ClipText, type TextFont, type TextStyle } from "@riff/core";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "@/ui/select";
 import { useBroughtIntoView } from "./brought-into-view";
@@ -89,7 +89,7 @@ export function EffectsPanel({ section, shot, index, disabled, finishAvailable, 
       {transition && onPlayJoin ? <button type="button" className={button} onClick={onPlayJoin}>Play transition</button> : null}
     </div>
     <div ref={textGroup} className="editor-inspector-group" data-page-section="">
-      <div className="flex items-center justify-between gap-2"><p className="label text-xs">Text</p><button type="button" className={button} disabled={disabled || texts.length >= 8} onClick={addText}>Add text</button></div>
+      <div className="flex items-center justify-between gap-2"><p className="label text-xs">Text</p><button type="button" className={button} disabled={disabled || texts.length >= MAX_TEXTS} onClick={addText}>Add text</button></div>
       {texts.length ? <ul className="flex flex-wrap gap-2" aria-label="Text on this clip">{texts.map((row, i) => <li key={row.id}><button type="button" className={button} aria-pressed={row.id === picked?.id} onClick={() => setPickedText(row.id)}>{i + 1}. {row.text.slice(0, 12)}</button></li>)}</ul> : <p className="text-sm text-muted">No text on this clip.</p>}
     </div>
     {picked ? <>

@@ -3,9 +3,11 @@ import { assertEditSteps } from "./edit-api.js";
 import {
   musicBrief,
   onePlace,
+  captionPieces,
+  lineTurns,
+  MAX_TEXTS,
   placeCaptions,
   spokenWords,
-  textPieces,
   voiceWordsFor,
   placeEndCard,
   endCardStart,
@@ -689,20 +691,6 @@ export async function readSpeechVoices(opts: { settings: SettingsStore; secrets:
   return (await readSpeechChoices(opts)).voices.map((voice) => voice.id).slice(0, 60);
 }
 
-/** Short caption pieces, six words or fewer (or what takes as long to say), so each one is readable at a glance. */
-export function captionChunks(text: string, maxWords = 6): string[] {
-  const out: string[] = [];
-  for (const piece of textPieces(text.replace(/\s+/g, " ").trim())) {
-    if (!piece.text) continue;
-    const last = out[out.length - 1];
-    const longer = last === undefined ? "" : `${last}${piece.gap}${piece.text}`;
-    // Writing without spaces is read a sentence at a time: the next one starts its own caption.
-    if (longer && spokenWords(longer) <= maxWords && !/[。！？]$/.test(last!)) out[out.length - 1] = longer;
-    else out.push(piece.text);
-  }
-  return out.map((row) => row.slice(0, 80));
-}
-
 const CAPTION = { x: 0.5, y: 0.82, size: 0.05, color: "#ffffff" } as const;
 /** How a caption is drawn, also for captions placed when the cut is joined. */
 export const CAPTION_STYLE = CAPTION;
@@ -710,7 +698,8 @@ export const CAPTION_STYLE = CAPTION;
 const END_CARD = { x: 0.5, y: 0.8, size: 0.06, color: "#ffffff" } as const;
 /** How long the end card is held, and the least it needs to be read. */
 export { endCardStart, END_CARD_MS, END_CARD_MIN_MS };
-export const MAX_CLIP_TEXTS = 8;
+/** One place is kept for the end card. */
+export const MAX_CLIP_TEXTS = MAX_TEXTS;
 
 /**
  * Captions and the end card as text on the clips, never drawn by a model. Each voice line is shown in short pieces while it
@@ -739,7 +728,7 @@ export async function withPlannerText(opts: { project: Project; clips: StitchFro
         ? own.map((line, i) => ({ line, startMs: at + Math.round((lengthMs * i) / own.length), sourceDurationMs: Math.round(lengthMs / own.length) }))
         : opts.tracks.filter((row) => row.role === "voice" && row.id.startsWith(`voice-${clip.shotId}-`)).flatMap((track) => { const line = own.find((row) => track.id === `voice-${row.shotId}-${row.line}`); return line ? [{ line, startMs: track.startMs, sourceDurationMs: track.sourceDurationMs, speech: track.speech }] : []; });
       for (const { line, ...track } of placed) {
-        const pieces = captionChunks(line.text);
+        const pieces = captionPieces(line.text);
         // A line that starts before its cut is already being said when its clip begins: its captions keep the voice's
         // time, and the part said under the shot before is not shown late.
         const start = track.startMs - at;
@@ -831,7 +820,18 @@ export async function plannerMix(opts: { ownerId: string; project: Project; clip
   const captions = sound.captions ?? profile?.captions ?? false;
   // A clip that speaks for itself is measured at the join: for its captions when they are on, and always for when the
   // first word of the cut is heard.
-  const spoken = !voiceMode ? opts.clips.flatMap((clip, index) => { const said = lines.filter((row) => row.shotId === clip.shotId).map((row) => row.text); return said.length && ownSound(clip.shotId) ? [{ clip: index, lines: said, ...(captions ? {} : { caption: false }) }] : []; }) : [];
+  const spoken = !voiceMode ? (await Promise.all(opts.clips.map(async (clip, index) => {
+    if (!ownSound(clip.shotId)) return [];
+    const { angles, sound: own } = shots.find((shot) => shot.id === clip.shotId)?.spec ?? {}, dialogue = (own?.dialogue ?? []).filter((row) => row.line.trim());
+    if (angles?.length && dialogue.length) {
+      // Cut between angles, the plan says when each of its lines comes. The angles were timed over the whole clip, and the cut may have left some of it off.
+      const sourceMs = clip.sourceDurationMs ?? Math.round(((await opts.repository.getAsset(clip.assetId))?.durationSec ?? 0) * 1000), endMs = (clip.outMs ?? sourceMs) - clip.inMs;
+      const kept = sourceMs > 0 ? lineTurns({ angles, dialogue }, sourceMs).flatMap(([from, to], i) => { const turn: [number, number] = [Math.max(0, from - clip.inMs), Math.min(endMs, to - clip.inMs)]; return turn[1] - turn[0] >= 200 ? [{ line: dialogue[i]!.line.trim(), turn }] : []; }) : [];
+      if (kept.length) return [{ clip: index, lines: kept.map((row) => row.line), turns: kept.map((row) => row.turn), ...(captions ? {} : { caption: false }) }];
+    }
+    const said = lines.filter((row) => row.shotId === clip.shotId).map((row) => row.text);
+    return said.length ? [{ clip: index, lines: said, ...(captions ? {} : { caption: false }) }] : [];
+  }))).flat() : [];
   // The first word, not the first sound: a voice starts where its measured speech starts, else where it is laid.
   const voices = opts.tracks.filter((row) => row.role === "voice");
   const heard = firstSpeechMs(voices.map((row) => ({ startMs: row.startMs, speech: (row as { speech?: Array<[number, number]> }).speech ?? [] })));

@@ -379,6 +379,7 @@ export { clipMeasures, hardlyMoves, deadTrim, deadTrimLine, TRIM_BREATH_SEC, TRI
 export { applyReshootHint, LIVING, reshootClause, reshootSeed, weakestAxis, type QaAxis } from "./qa/reshoot-hint.js";
 export { qaWhyLine, qaReshootLine } from "./qa/why.js";
 export * from "./qa/sound.js";
+export { CAPTION_WORDS, captionPieces, captionsOf, lineTurns } from "./qa/captions.js";
 export { outcomeOf, outcomeLabel, jobNeedsYou, formatEta, workLine, progressCopy, OUTCOME_LABELS } from "./jobs/progress.js";
 export type { OutcomeStatus } from "./jobs/progress.js";
 export {

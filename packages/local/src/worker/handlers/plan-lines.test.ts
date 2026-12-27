@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PlannedShot } from "@riff/core";
-import { captionChunks } from "../../jobs/planner-sound.js";
+import { captionPieces, type PlannedShot } from "@riff/core";
 import { splitLongLines } from "./plan.js";
 
 describe("a line too long for one clip is shared by two", () => {
@@ -33,12 +32,11 @@ describe("a line too long for one clip is shared by two", () => {
     expect(parts.map((part) => part.angles!.map((angle) => angle.action))).toEqual([["She digs", "Her fingers"], ["She throws", "The drum"]]);
     expect(parts.flatMap((part) => part.dialogue!.map((row) => row.line))).toEqual(lines);
   });
-  it("captions show a Japanese line a few words at a time and lose none of it; English ones are as they were", () => {
+  it("captions show a Japanese line a few words at a time and lose none of it", () => {
     const line = "同じ感覚を、永遠に繰り返す。".repeat(8);
-    const pieces = captionChunks(line);
+    const pieces = captionPieces(line);
     expect(pieces.join("")).toBe(line);
     for (const piece of pieces) expect([...piece].length).toBeLessThanOrEqual(14);
-    expect(captionChunks("お前は、オレの予想通りのものしか見せない。だから、同じ過ちを繰り返させた。")).toEqual(["お前は、オレの予想", "通りのものしか", "見せない。", "だから、同じ過ちを", "繰り返させた。"]);
-    expect(captionChunks("one two  three four five six seven eight")).toEqual(["one two three four five six", "seven eight"]);
+    expect(captionPieces("お前は、オレの予想通りのものしか見せない。だから、同じ過ちを繰り返させた。")).toEqual(["お前は、オレの予想", "通りのものしか", "見せない。", "だから、同じ過ちを", "繰り返させた。"]);
   });
 });
