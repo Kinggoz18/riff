@@ -366,7 +366,14 @@ const ltx: ModelProfile = {
   playbook: { clipShotsMax: 4, clipSecondsMax: 20, shotList: "told" },
 };
 
+/**
+ * The picture models that make a new picture out of the ones they are given: whoever and whatever is in those can come into it.
+ * GPT Image drew the person of a style's sample picture into a shot he is not in, with "style only" in the legend.
+ */
+const pictureEditor: ModelProfile = { ...genericProfile(), playbook: { referencePictures: "content" } };
+
 const FAMILIES: Array<{ match: RegExp; profile: ModelProfile }> = [
+  { match: /gpt-image|nano-banana|seedream|qwen-image/i, profile: pictureEditor },
   { match: /kling[/-]v4\.5/i, profile: kling45 },
   { match: /kling[/-]v4\S*flash/i, profile: kling4Flash },
   { match: /kling[/-]v4/i, profile: kling4 },

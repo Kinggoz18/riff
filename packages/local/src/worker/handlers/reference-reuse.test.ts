@@ -177,8 +177,19 @@ describe("a style's built-in cover goes only where it adds a look", () => {
     h.close();
   }, 45000);
 
-  it("an image job with a style pack sends the cover as before where the model reads pictures as style", async () => {
+  it("a picture made by a model that builds it from the pictures it is given gets the style as words only", async () => {
     const h = await harness("many", IMAGE_TO_IMAGE);
+    const job = await h.s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: { ...emptyImagePayload(), prompt: "A poster", stylePresetId: "comic", references: [a] } });
+    const out = await h.run(job, "image");
+    expect(out.referenceSnapshot?.references).toEqual([a]);
+    expect(h.inputs[0]?.prompt).toContain("printed comic");
+    expect(h.inputs[0]?.prompt).not.toContain("style only");
+    expect(await notes(h, job.id)).toContain(COVER_CONTENT_NOTE);
+    h.close();
+  }, 45000);
+
+  it("a picture made by a model that reads pictures as style still gets the cover", async () => {
+    const h = await harness("many", "Pictures whose style to follow.");
     const job = await h.s.jobQueue.enqueue({ ownerId: "local", kind: "image", payload: { ...emptyImagePayload(), prompt: "A poster", stylePresetId: "comic", references: [a] } });
     const out = await h.run(job, "image");
     expect(out.referenceSnapshot?.references.filter(cover)).toHaveLength(1);
