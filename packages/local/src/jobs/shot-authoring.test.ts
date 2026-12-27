@@ -61,6 +61,14 @@ describe("manual shot authoring", () => {
     expect(((await opts.repository.getProject(shot.projectId))!.world.sound as Record<string, unknown>).effects).toBe(true);
     for (const word of ["brief", "cast", "pictures", "end card", "no clips", "turned off"]) expect(COPY_SAYS).toContain(word);
   });
+  it("a copy's shots stand under the scenes theirs were made from", async () => {
+    const opts = setup();
+    const first = await addPlannerShot({ ...opts, prompt: "Maya waves." }), second = await addPlannerShot({ ...opts, projectId: first.projectId, prompt: "The boat leaves." });
+    const source = (await opts.repository.getProject(first.projectId))!, text = "Scene 1. A pier. Maya waves.\n\nScene 2. The sea. The boat leaves.";
+    await opts.repository.saveProject({ ...source, world: { ...source.world, script: { text, scriptSec: null, notes: { [second.id]: "Kept to 4 seconds." }, madeFrom: { [first.id]: 0, [second.id]: 1 } } } as never });
+    const copy = await duplicatePlannerProject({ ...opts, projectId: first.projectId }), [one, two] = await projectShots(opts.repository, copy.id);
+    expect(copy.world.script).toEqual({ text, scriptSec: null, notes: { [two!.id]: "Kept to 4 seconds." }, madeFrom: { [one!.id]: 0, [two!.id]: 1 } });
+  });
   it("the New project button hands back an untouched empty project; the plain call still always makes one", async () => {
     const opts = setup();
     const press = () => createEmptyPlannerProject({ ...opts, reuseEmpty: true });

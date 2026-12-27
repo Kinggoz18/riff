@@ -139,11 +139,20 @@ export function copiedWorld<W extends Project["world"]>(world: W): W {
   return { ...world, sound: { ...kept, effects: false, makeMusic: false } };
 }
 
+/** A film's script knows its shots by their ids, and a copy's shots have ids of their own: with the old ones, every shot of a copy stood under its first scene. */
+function withShotIds<W extends Project["world"]>(world: W, ids: ReadonlyMap<string, string>): W {
+  const { script } = world;
+  if (!script) return world;
+  const own = <T,>(row: Record<string, T> | undefined) => (row ? Object.fromEntries(Object.entries(row).flatMap(([id, value]) => (ids.has(id) ? [[ids.get(id)!, value] as const] : []))) : undefined);
+  return { ...world, script: { ...script, notes: own(script.notes) ?? {}, ...(script.madeFrom ? { madeFrom: own(script.madeFrom)! } : {}) } };
+}
+
 export async function duplicatePlannerProject(opts: Scope & { projectId: string }): Promise<Project> {
   const source = await opts.repository.getProject(opts.projectId);
   if (!source || source.ownerId !== opts.ownerId) throw invalidInput("That project was not found.", "Reload the page.");
   const clock = opts.clock ?? systemClock; const now = iso(clock.now());
-  const copy = await opts.repository.saveProject({ ...source, id: newId("project", clock), title: `${source.title} copy`, world: copiedWorld(source.world), createdAt: now, updatedAt: now });
-  for (const shot of await projectShots(opts.repository, source.id)) await opts.repository.insertShot({ ...shot, id: newId("shot", clock), projectId: copy.id, latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now });
+  const shots = await projectShots(opts.repository, source.id), ids = new Map(shots.map((shot) => [shot.id, newId("shot", clock)]));
+  const copy = await opts.repository.saveProject({ ...source, id: newId("project", clock), title: `${source.title} copy`, world: withShotIds(copiedWorld(source.world), ids), createdAt: now, updatedAt: now });
+  for (const shot of shots) await opts.repository.insertShot({ ...shot, id: ids.get(shot.id)!, projectId: copy.id, latestGenerationId: null, trimInMs: 0, trimOutMs: null, createdAt: now, updatedAt: now });
   return copy;
 }
