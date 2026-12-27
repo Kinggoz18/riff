@@ -8,6 +8,10 @@ const is = (a: SpokenLine, b: SpokenLine) => a.line === b.line && same(a.who, b.
 const literal = (text: string) => text.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Where a run of action says when each of its camera angles is on screen. */
 const CLOCK = /\[\d+(?:\.\d+)?-\d+(?:\.\d+)?s\]/g;
+/** What a script puts between a name and its colon: how the line is said, or where it is heard from. */
+const ASIDE = String.raw`(?:[ \t]*\([^)\n]*\))?`;
+/** Where a line without quotation marks ends: with its row, or before the next camera angle or the next name in capitals. */
+const LINE_ENDS = String.raw`(?=[ \t]*(?:\n|$|\[\d|\p{Lu}[\p{Lu}\d.'’ -]{1,30}${ASIDE}[ \t]*:))`;
 const asScript = (row: SpokenLine) => `${row.who.trim().toUpperCase()}: "${row.line}"`;
 const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/[ \t]*\n(?:[ \t]*\n)+/g, "\n").trim();
 /** Every place the words hold this very line in quotation marks. */
@@ -30,6 +34,16 @@ function speakerOf(who: string, known: readonly string[]): string {
 }
 
 /**
+ * The words with every line that follows what happens on its row set on a row of its own, where a script has it. Without
+ * quotation marks nothing else tells it from the action, so only a name the film knows, in capitals, starts one.
+ */
+function linesOnRows(words: string, people: readonly string[]): string {
+  const names = [...new Set(people.map((name) => name.trim().toUpperCase()).filter(Boolean))].sort((a, b) => b.length - a.length).map(literal).join("|");
+  if (!names) return words;
+  return words.replace(new RegExp(String.raw`([.!?…;"”\])][ \t]+)((?:${names})${ASIDE}[ \t]*:[ \t]*[^\s"“][^\n]*?)${LINE_ENDS}`, "gu"), "$1\n$2\n");
+}
+
+/**
  * The lines a shot's new words set for someone, with how each was said before where it is the same line. In quotation marks
  * under a name it is a line whoever says it; without them, only for someone the film knows (`known`), since "WIDE SHOT: the
  * street at dawn" is a direction and nobody says it.
@@ -37,20 +51,20 @@ function speakerOf(who: string, known: readonly string[]): string {
 export function linesInWords(words: string, before: readonly SpokenLine[], known: readonly string[] = []): SpokenLine[] {
   const people = [...known, ...before.map((old) => old.who)];
   const spoken = (row: SpokenLine) => row.who.trim() && (quotes(words, row.line).length > 0 || people.some((name) => same(name, row.who)));
-  return scriptLines(words).map((row) => ({ ...row, who: speakerOf(row.who, people) })).filter(spoken).map((row) => {
+  return scriptLines(linesOnRows(words, people)).map((row) => ({ ...row, who: speakerOf(row.who, people) })).filter(spoken).map((row) => {
     const was = before.find((old) => is(old, row)) ?? before.find((old) => same(old.line, row.line));
     // Under the name as the film has it, however the script writes it.
     return { who: people.find((name) => same(name, row.who)) ?? row.who, line: row.line, ...(was?.delivery ? { delivery: was.delivery } : {}) };
   });
 }
 
-/** Every place the words set a line under its own speaker's name, as a script does. The whole line, never the start of a longer one. */
+/** Every place the words set a line under its own speaker's name, as a script does, also after what happens on the same row. The whole line, never the start of a longer one. */
 function linesAt(words: string, row: SpokenLine): Array<{ at: number; length: number }> {
   const who = row.who.trim();
   if (!who || !row.line.trim()) return [];
   const names = [...new Set([who, who.toUpperCase(), who.toLowerCase().replace(/(^|\s)\p{L}/gu, (letter) => letter.toUpperCase())])].map(literal).join("|");
   const aside = String.raw`\([^)\n]*\)`, line = literal(row.line);
-  const set = new RegExp(String.raw`(^|\n|[.!?…;"”\]]\s+)([ \t]*(?:${names})(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)(?:["“]${line}["”]|${line}(?=[ \t]*(?:\n|$))))`, "gu");
+  const set = new RegExp(String.raw`(^|\n|[.!?…;"”\]]\s+)([ \t]*(?:${names})(?:[ \t]*${aside})?[ \t]*(?::[ \t]*|\n(?:[ \t]*${aside}[ \t]*\n)?[ \t]*)(?:["“]${line}["”]|${line}${LINE_ENDS}))`, "gu");
   return [...words.matchAll(set)].map((found) => ({ at: found.index + found[1]!.length, length: found[2]!.length }));
 }
 const lineAt = (words: string, row: SpokenLine) => linesAt(words, row)[0] ?? null;
@@ -61,7 +75,11 @@ const lineAt = (words: string, row: SpokenLine) => linesAt(words, row)[0] ?? nul
  * as it was, a clip was told to say the old line and the new one.
  */
 export function linesAfterWords(words: { before: string; after: string }, was: readonly SpokenLine[], known: readonly string[] = []): SpokenLine[] {
-  const now = linesInWords(words.after, was, known), out: SpokenLine[] = [];
+  const read = linesInWords(words.after, was, known), out: SpokenLine[] = [];
+  // A line that still stands in the words is still said, in whatever form its name is written there.
+  const stands = was.filter((row) => !read.some((next) => is(next, row)) && lineAt(words.after, row));
+  const place = (row: SpokenLine) => lineAt(words.after, row)?.at ?? words.after.indexOf(row.line);
+  const now = stands.length ? [...read, ...stands].sort((a, b) => place(a) - place(b)) : read;
   for (const row of was) {
     if (!now.some((next) => is(next, row)) && !lineAt(words.before, row) && !quotes(words.before, row.line).length) { out.push({ ...row }); continue; }
     const next = now.shift();

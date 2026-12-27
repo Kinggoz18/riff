@@ -122,6 +122,27 @@ describe("the lines of a shot whose words a person changed", () => {
     expect(after("Mara leans in, slowly.", [mara], "Mara leans in.")).toEqual([mara]);
     expect(after('Mara leans in.\nSOL: "No."', [mara], "Mara leans in.")).toEqual([mara, { who: "Sol", line: "No." }]);
   });
+  it("keeps a line that follows what happens on its row, when only the place is changed", () => {
+    const heron = { who: "Heron", line: "The tortoise cheated.", delivery: "a low, dry croak" }, ivo = { who: "Ivo", line: "He did not!", delivery: "sharp" };
+    const cast = ["Narrator", "Ivo", "Heron", "Tortoise", "Hare"], edit = (from: string, to: string, was: typeof heron[]) => linesAfterWords({ before: from, after: to }, was, cast);
+    const road = "Exterior, dusty road, day.\nHare stops. Opens with: Wide on a pale road. Motion: [0-1.8s] Full shot, held still: Hare's long feet tear two furrows. [1.8-4s] Close-up, held still: Tortoise goes on chewing, while dust settles on his shell. HERON (V.O.): The tortoise cheated.\nPeople in frame are limited to Tortoise and Hare. Setting: the pond at night.";
+    const pond = "Motion: [0-2s] Medium shot, held still: Ivo jerks round on the stool. IVO: He did not! [2-4s] Close-up, held still: Heron does not move. HERON: The tortoise cheated.\nSetting: the pond at night.";
+    expect(edit(road, road.replace(" Setting: the pond at night.", ""), [heron])).toEqual([heron]);
+    expect(edit(pond, pond.replace("at night", "by day"), [ivo, heron])).toEqual([ivo, heron]);
+    expect(edit(pond.replace("HERON:", "Heron:"), pond.replace("HERON:", "Heron:").replace("at night", "by day"), [ivo, heron])).toEqual([ivo, heron]);
+    // Changed or taken out where it stands, it is changed or gone.
+    expect(edit(road, road.replace("The tortoise cheated.", "The tortoise lied."), [heron])).toEqual([{ ...heron, line: "The tortoise lied." }]);
+    expect(edit(pond, pond.replace("He did not!", "He never did!"), [ivo, heron])).toEqual([{ ...ivo, line: "He never did!" }, heron]);
+    expect(edit(road, road.replace(" HERON (V.O.): The tortoise cheated.", ""), [heron])).toEqual([]);
+  });
+  it("takes a name before a colon for a speaker only in capitals", () => {
+    expect(linesInWords("Hare stops. Setting: a road. Heron: tall and grey, in the reeds. Light: hard sun.", [], ["Heron", "Hare"])).toEqual([]);
+    expect(linesInWords("Hare stops. HERON (V.O.): The tortoise cheated. [2-4s] Close-up: Hare stares. HARE: How?", [], ["Heron", "Hare"])).toEqual([{ who: "Heron", line: "The tortoise cheated." }, { who: "Hare", line: "How?" }]);
+  });
+  it("puts a changed line where the old one stood between two angles", () => {
+    const words = "Motion: [0-2s] Medium shot: Ivo jerks round. IVO: He did not! [2-4s] Close-up: Heron does not move.";
+    expect(wordsWithLines(words, [{ who: "Ivo", line: "He did not!" }], [{ who: "Ivo", line: "Never!" }])).toBe(words.replace("He did not!", "Never!"));
+  });
   it("keeps a changed line in the angle the old one was said in", () => {
     const angles = [{ sec: 2, size: "wide", camera: "still", action: "They face each other" }, { sec: 1, size: "close", camera: "still", action: "Mara", says: [mara.line] }, { sec: 1, size: "close", camera: "still", action: "Sol", says: [sol.line] }];
     const spec = specWithLines({ angles, sound: { dialogue: [mara, sol], sfx: "oven" } } as never, [mara, sol], [{ who: "Mara", line: "Out." }, sol]);
