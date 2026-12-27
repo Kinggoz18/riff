@@ -85,11 +85,17 @@ const samePlace = (a: PlaceName, b: PlaceName): boolean => holdsAll(b.within, a.
 export function picturedPlaces(shots: ReadonlyArray<{ scene?: string; location?: string }>, scenes: readonly SceneEntry[], places: ReadonlyArray<{ name: string; setting?: string }> = []): Map<string, number | null> {
   const out = new Map<string, number | null>();
   const known = scenes.map((scene) => [...scene.names.filter((name) => !/^scene \d+$/i.test(name)).map(placeName), ...(scene.note?.places.map((place): PlaceName => ({ ...placeName(place.name), corner: true })) ?? [])].filter((name) => name.core.length));
+  // A picture called by the name of its place, in a film with shots that are there, is not any other place's, though the planner put
+  // one in it: a dusty road was filmed at the pond that way. A part of the place says so in what it looks like.
+  const called = scenes.map((scene) => scene.names.filter((name) => !/^scene \d+$/i.test(name)).map(placeName).filter((name) => name.core.length));
+  const settingOf = (own: string) => placeName(places.find((place) => placeKey(place.name) === own)?.setting ?? "");
+  const isThere = (at: number, own: string) => called[at]!.some((name) => samePlace(name, placeName(own)) || samePlace(name, settingOf(own)) || holdsAll(settingOf(own).within, name.core));
+  const elsewhere = (at: number, own: string) => called[at]!.length > 0 && !isThere(at, own) && shots.some((row) => placeKey(row.location) && isThere(at, placeKey(row.location)));
   for (const { scene, location } of shots) {
     const own = placeKey(location), label = scene?.trim().toLowerCase();
     if (!own || out.has(own)) continue;
     const at = scenes.findIndex((row) => row.names.some((name) => (label ? name.toLowerCase() === label : placeKey(name) === own)));
-    if (at < 0) continue;
+    if (at < 0 || elsewhere(at, own)) continue;
     out.set(own, at); known[at]!.push(placeName(own));
   }
   if (!out.size) return out;
@@ -125,13 +131,14 @@ export function sceneForShot(text: string, planned: { scene?: string; place?: st
     if (length > (said?.length ?? 0)) said = { index: i, place, length };
   }
   if (said) return { index: said.index, place: said.place };
+  const own = placeKey(planned.location);
+  if (own && pictured.get(own) === null) return { index: null, place: null };
   if (planned.scene !== undefined) {
     const label = planned.scene.trim().toLowerCase();
     if (!label) return { index: null, place: null };
     const i = scenes.findIndex((scene) => scene.names.some((name) => name.toLowerCase() === label));
     if (i >= 0) return { index: i, place: placeIn(i, planned.place) };
   }
-  const own = placeKey(planned.location);
   if (own && pictured.has(own)) return { index: pictured.get(own) ?? null, place: null };
   const i = scenes.length === 1 ? 0 : previous ?? 0;
   return { index: i, place: null };

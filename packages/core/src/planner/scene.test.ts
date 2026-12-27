@@ -58,6 +58,17 @@ describe("scene for a shot", () => {
     expect(untied.map((row) => sceneForShot("Rope.", row, pond, null, picturedPlaces(untied, pond)).index)).toEqual([0, 0]);
     expect(sceneForShot("Rope.", {}, pond, null, at).index).toBe(0);
   });
+  it("a picture called by its place's name is not another place's, though the planner put one in it", () => {
+    const pond = sceneEntries([{ use: use("a"), name: "The pond", note: { summary: "A still pond at night.", places: [] } }]);
+    const plan = [{ scene: "The pond", location: "Dusty road" }, { scene: "The pond", location: "Pond" }, { scene: "The pond", location: "Grassy bank" }, { location: "Bridge" }];
+    const places = [{ name: "Dusty road", setting: "a pale country road in hard sun" }, { name: "Grassy bank", setting: "the grassy bank of the pond" }], at = picturedPlaces(plan, pond, places);
+    expect(plan.map((row) => sceneForShot("Rope.", row, pond, null, at).index)).toEqual([null, 0, 0, null]);
+    // A picture nobody named, or one no shot is said to be in by its name, is wherever the planner puts it.
+    const unnamed = sceneEntries([{ use: use("a"), name: null, note: null }]), film = [{ scene: "Scene 1", location: "Dusty road" }, { scene: "Scene 1", location: "Pond" }];
+    expect(film.map((row) => sceneForShot("Rope.", row, unnamed, null, picturedPlaces(film, unnamed)).index)).toEqual([0, 0]);
+    const alone = [{ scene: "The pond", location: "Dusty road" }];
+    expect(alone.map((row) => sceneForShot("Rope.", row, pond, null, picturedPlaces(alone, pond)).index)).toEqual([0]);
+  });
   it("a part of a place that has a picture, or the same place at another hour, is in that picture", () => {
     const at = (film: Array<{ scene?: string; location?: string }>, set: ReturnType<typeof sceneEntries>, places: Array<{ name: string; setting?: string }> = []) => { const pictured = picturedPlaces(film, set, places); return film.map((row) => sceneForShot("Rope.", row, set, null, pictured).index); };
     const kitchen = sceneEntries([{ use: use("a"), name: null, note: { summary: "A bright kitchen.", places: [] } }]);
