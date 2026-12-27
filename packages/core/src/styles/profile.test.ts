@@ -170,7 +170,7 @@ describe("each style moves the way that kind of animation moves", () => {
 });
 
 describe("a style in a fight", () => {
-  const fighting = ["cel", "anime", "comic", "caricature", "painterly", "realistic-3d"], fight = genreCraft("action")!;
+  const fighting = ["cel", "anime", "comic", "caricature", "painterly", "clay", "realistic-3d"], fight = genreCraft("action")!;
   it("keeps its line and colour, and drops its held poses and its flat camera", () => {
     for (const id of fighting) {
       const still = styleProfile(id), fast = styleInAction(id, fight);
@@ -183,7 +183,7 @@ describe("a style in a fight", () => {
       expect(styleInAction(id, null), id).toEqual(still);
     }
     expect(styleInAction(null, fight).clipMotion).toMatch(/camera is in it/);
-    for (const id of ["watercolor", "clay", "pixel"]) expect(takesFastAction(id), id).toBe(false);
+    for (const id of ["watercolor", "pixel"]) expect(takesFastAction(id), id).toBe(false);
   });
   it("is slowed only where the writer asks for it", () => {
     for (const id of [...fighting, null]) {

@@ -34,12 +34,12 @@ describe("how a kind of film is shot", () => {
     expect(craftFor({ format: "talking-head", modelId: KLING })).toBeNull();
   });
   it("stages what a style cannot throw about as that film's scenes are staged", () => {
-    for (const stylePackId of ["watercolor", "clay", "pixel"]) for (const genre of ["action", "sport", "chase"]) {
+    for (const stylePackId of ["watercolor", "pixel"]) for (const genre of ["action", "sport", "chase"]) {
       expect(craftFor({ genre, stylePackId, modelId: KLING }), `${genre} ${stylePackId}`).toMatchObject({ id: "film", fast: null });
       expect(craftFor({ format: "short-story", genre, stylePackId, modelId: KLING })).toMatchObject({ id: "film" });
     }
-    expect(craftFor({ format: "music-video", genre: "action", stylePackId: "clay", modelId: KLING })).toMatchObject({ id: "music-video" });
-    for (const stylePackId of ["cel", "painterly"]) for (const genre of ["action", "sport", "chase"]) expect(craftFor({ genre, stylePackId, modelId: KLING })).toMatchObject({ id: genre });
+    expect(craftFor({ format: "music-video", genre: "action", stylePackId: "watercolor", modelId: KLING })).toMatchObject({ id: "music-video" });
+    for (const stylePackId of ["cel", "painterly", "clay"]) for (const genre of ["action", "sport", "chase"]) expect(craftFor({ genre, stylePackId, modelId: KLING })).toMatchObject({ id: genre });
   });
   it("is the format's before it is the genre's: a creator's ad for boxing gloves is a creator's ad", () => {
     for (const [format, id] of [["ugc-ad", "ugc-ad"], ["influencer", "influencer"], ["product-demo", "product-demo"]] as const) expect(craftFor({ format, genre: "action", stylePackId: null, modelId: KLING }), format).toMatchObject({ id });
@@ -179,7 +179,7 @@ describe("how a kind of film is shot", () => {
     for (const spec of [{ craft: "sport" }, { angles: [], craft: "sport" }, null, undefined]) expect(shotCraft(spec)).toBeNull();
     expect(shotCraftOn({ angles, craft: "ugc-ad" }, { modelId: KLING })).toMatchObject({ id: "ugc-ad", angles: 10 });
     expect(shotCraftOn({ angles, craft: "ugc-ad" }, { modelId: KLING, stylePackId: "cel" })).toMatchObject({ id: "ugc-ad", motion: PLAN_TEMPLATES.find((row) => row.id === "ugc-ad")!.craft!.styled!.motion });
-    expect(shotCraftOn({ angles, craft: "sport" }, { modelId: KLING, stylePackId: "clay" })).toBeNull();
+    expect(shotCraftOn({ angles, craft: "sport" }, { modelId: KLING, stylePackId: "watercolor" })).toBeNull();
     // Every kind a film can be planned as is one its shots can be read back as.
     for (const film of [...PLAN_TEMPLATES.map((row) => ({ format: row.id })), ...[...GENRES, ...READ_GENRES].map((row) => ({ genre: row.id })), {}]) { const { id } = craftFor({ ...film, modelId: KLING })!; expect(shotCraft({ angles, craft: id })?.id).toBe(id); }
     // Cut already, it is spoken of as cut, also where no model is named or the one that is makes one view to a clip.
