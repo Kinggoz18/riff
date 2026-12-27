@@ -87,6 +87,16 @@ describe("only the person who does it changes clothes", () => {
     // A person who really does it still changes.
     for (const [words, kind] of [["Ada showers, then dries her hair.", "wash"], ["Ada jogs along the river at dawn.", "sport"], ["She slowly wakes up.", "sleep"], ["Ada drops her bag and swims to the ladder.", "swim"], ["Tom stands waist-deep in the lake.", "swim"], ["The children play in the sea.", "swim"], ["Ada dances at the charity ball.", "formal"]] as const) expect(outfitNeed(words)?.kind, words).toBe(kind);
   });
+  it("someone who wades keeps their clothes on, and a pronoun is never the wrong person's", () => {
+    const grandpa = { name: "Ivo", wears: "the white-bearded man: white beard, blue cap, green jacket, brown trousers" };
+    const words = "The Girl stands up to her knees in the pond. Behind her Ivo comes to the edge of the water. She wades out to him, laughing.";
+    expect(changes(words, [grandpa, { name: "Girl" }])).toEqual([]);
+    expect(withOwnOutfit(words, [grandpa, { name: "Girl" }])).toBe(words);
+    // Nothing is said of how the girl looks, so "she" is read from her name, and never lands on the man beside her.
+    expect(changes("The Girl looks at Ivo. She swims to the ladder.", [grandpa, { name: "Girl" }])).toEqual(["Girl"]);
+    expect(changes("Sam looks at Ivo. She swims to the ladder.", [grandpa, { name: "Sam" }])).toEqual(["Sam"]);
+    expect(changes("Ivo stands by the pool. She swims to the ladder.", [grandpa])).toEqual([]);
+  });
   it("what is sent keeps each person's own clothes, and a plan saved with the old line still wears what it says", () => {
     const night = parseMemory({ ...emptyMemory(), cast: [
       { id: "c1", name: "Emeka", kind: "person", description: "man, mid 30s", pin: "named", references: [], wardrobe: "faded navy T-shirt and grey sleep trousers" },

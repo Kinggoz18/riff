@@ -26,7 +26,8 @@ interface Row {
 }
 const NEEDS: readonly Row[] = [
   { need: { kind: "swim", wear: "swimwear" },
-    does: /\b(?:swims?|swimming|swam|snorkels?|snorkelling|surfs?|surfing|wades?|wading|treads? water|treading water|floats?(?= (?:in|on) the (?:pool|sea|lake|water)\b)|dives?(?= into the pool\b)|climbs?(?= out of the (?:pool|water)\b)|(?:splash(?:es|ing)?|plays?|playing|paddles?|paddling)(?= in the (?:sea|ocean|lake|water|waves|surf)\b))\b/i,
+    // Not wading: people wade in what they have on, their trousers rolled up.
+    does: /\b(?:swims?|swimming|swam|snorkels?|snorkelling|surfs?|surfing|treads? water|treading water|floats?(?= (?:in|on) the (?:pool|sea|lake|water)\b)|dives?(?= into the pool\b)|climbs?(?= out of the (?:pool|water)\b)|(?:splash(?:es|ing)?|plays?|playing|paddles?|paddling)(?= in the (?:sea|ocean|lake|water|waves|surf)\b))\b/i,
     at: /\b(?:front crawl|backstroke|breaststroke|in the (?:pool|hot tub|jacuzzi)|(?:knee|waist|chest|neck|shoulder)[- ]deep in the (?:water|sea|lake|ocean|pool))\b/i,
     garment: /\b(?:swimsuit|swimwear|swim ?trunks|trunks|bikini|swim ?cap|swim shorts|board ?shorts|wetsuit|bathing suit|one-piece|goggles)\b/i,
     suits: /\b(?:swimsuit|swimwear|swim ?trunks|swim shorts|bikini|board ?shorts|wetsuit|bathing suit)\b/i },
@@ -92,6 +93,9 @@ const wordOf = (name: string) => new RegExp(`(?<![\\p{L}\\d])${name.trim().repla
 /** Everywhere a text names somebody. */
 const saidOf = (text: string, name: string, people: readonly Dressed[]) => [...readForName(text, name, people.map((person) => person.name)).matchAll(wordOf(name))];
 
+/** What somebody reads as, from how they look, else from what they are called ("Girl", "Grandpa"). Null when neither says. */
+const sexOf = (person: Dressed) => { const sex = statedSex(person.wears ?? "") ?? statedSex(person.name); return sex === "neutral" ? null : sex; };
+
 /**
  * Who does it: the person named before it, with anyone joined to them ("Ada and Tom swim"), the one a "she" or a "they"
  * stands for, or the one a sentence opens on. Nobody, when it is said of a thing or of someone the film did not cast.
@@ -109,7 +113,8 @@ function whoDoes(words: string, row: Row, people: readonly Dressed[]): Set<strin
       if (TOGETHER.test(lead)) people.forEach((person) => found.add(person.name));
       else if (pronoun) {
         const known = [...told, ...before.map((one) => one.person)].reverse();
-        const meant = known.find((person) => statedSex(person.wears ?? "") === (pronoun === "she" ? "woman" : "man")) ?? known[0];
+        // Never someone known to be the other: a girl nobody had described waded in, and the old man beside her was dressed to swim.
+        const meant = known.find((person) => sexOf(person) === (pronoun === "she" ? "woman" : "man")) ?? known.find((person) => sexOf(person) === null);
         if (meant) found.add(meant.name);
       } else if (nearest) {
         found.add(nearest.person.name);
