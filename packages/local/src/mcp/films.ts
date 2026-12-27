@@ -1,4 +1,4 @@
-import { LOOK_ROOM,
+import { castTicked, LOOK_ROOM,
   ASPECT_RATIOS, briefTitle, CLIP_VOICE_PACE, defaultRoleForKind, formatBlocker, GENRES, isAspectRatio, isGenreId, notFound, overrideRoleValue, parseSound, PLAN_TEMPLATES, planLooks, planTemplate, QUALITY_TIERS, readScript, rosterAllows, startPictures, statedLength, STYLE_PACKS, validateShot,
   type CastItem, type FilmModels, type Job, type JobQueue, type ModelOverride, type ModelRole, type PlanPayload, type Project, type ReferenceUse, type Shot,
 } from "@riff/core";
@@ -365,7 +365,7 @@ const speakersOf = (film: FilmRead) => ["Narrator", ...(film.project.world.memor
 const BLANK_SHOT = { prompt: "", durationSec: 4, startFrom: "blank", startImageAssetId: null, cut: "continue", mood: "", lighting: "", framing: "", trimInMs: 0, trimOutMs: null, references: [] } as const;
 
 type People = NonNullable<NonNullable<Shot["spec"]>["subjects"]>;
-type Change = { shot: Shot; patch: Record<string, unknown>; picture?: string | null; take?: string; hardCut: boolean; /** Sets how its people look, on the shot as it is when it is saved: a change to the shot before may have moved them since. */ looks?: (people: People) => People };
+type Change = { shot: Shot; patch: Record<string, unknown>; picture?: string | null; take?: string; hardCut: boolean; /** Who of the film's cast is in it, in place of whoever was. */ cast?: ReadonlyArray<{ id: string; name: string }>; /** Sets how its people look, on the shot as it is when it is saved: a change to the shot before may have moved them since. */ looks?: (people: People) => People };
 
 /** How people look in one shot, where that is not as usual. What is left out stays, and an empty one is taken back. */
 function looksFor(raw: unknown, shot: Shot, carriesOn: boolean, at: string): (people: People) => People {
@@ -387,6 +387,15 @@ function looksFor(raw: unknown, shot: Shot, carriesOn: boolean, at: string): (pe
     const { changed, turns, ...rest } = { ...person, ...(set.start !== undefined ? { changed: set.start } : {}), ...(set.end !== undefined ? { turns: set.end } : {}) };
     return { ...rest, ...(changed ? { changed } : {}), ...(turns ? { turns } : {}) };
   });
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Who of the film's cast a shot shows, by name. Somebody always in the film stays in it. */
+function peopleFor(raw: unknown, film: FilmRead, at: string): Array<{ id: string; name: string }> {
+  if (!Array.isArray(raw) || raw.some((name) => !str(name))) throw bad(`${at}.people must be a list of names, or an empty list for nobody.`);
+  const cast = film.project.world.memory?.cast ?? [], names = raw.map((name) => str(name)!), stranger = names.find((name) => !cast.some((item) => sameName(item.name, name)));
+  if (stranger) throw bad(`${at}.people: ${stranger} is not in this film's cast.${cast.length ? ` In it: ${cast.map((item) => item.name).join(", ")}. Whoever is in one shot alone is said in its words.` : ""}`);
+  return cast.filter((item) => item.pin === "always" || names.some((name) => sameName(item.name, name))).map(({ id, name }) => ({ id, name }));
 }
 
 /** One shot's changes, checked whole before anything is saved. */
@@ -429,7 +438,13 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
   }
   const out: Change = { shot, patch: checkShotPatch(patch), hardCut: row.cut === "hard" };
   validateShot({ ...shot, ...out.patch } as Shot);
-  if (row.looks !== undefined) out.looks = looksFor(row.looks, shot, shot.index > 0 && (row.cut ?? shot.cut) === "continue", at);
+  if (row.people !== undefined) {
+    out.cast = peopleFor(row.people, film, at);
+    // The pictures sent with it follow who is in it, as they do when a person ticks the Cast.
+    const theirs = (film.project.world.memory?.cast ?? []).flatMap((item) => item.references.map((use) => `${use.source.type}:${use.source.id}`));
+    out.patch.references = shot.references.filter((use) => !theirs.includes(`${use.source.type}:${use.source.id}`));
+  }
+  if (row.looks !== undefined) out.looks = looksFor(row.looks, out.cast ? { ...shot, spec: { ...shot.spec, subjects: castTicked(shot.spec?.subjects, out.cast) } } as Shot : shot, shot.index > 0 && (row.cut ?? shot.cut) === "continue", at);
   if (row.picture !== undefined) {
     out.picture = row.picture === null ? null : (await ownAsset(deps, row.picture, "image", `${at}.picture`)).id;
     if (out.picture && shot.index > 0 && (row.cut ?? shot.cut) === "continue") throw toolError(`Shot ${shot.index + 1} carries on from the shot before it. Send cut: hard with its picture to start it from the picture instead.`);
@@ -464,6 +479,7 @@ function editTool(deps: McpDeps): Tool {
             properties: {
               shot: { type: "number" }, words: { type: "string" }, lines: linesSchema, seconds: { type: "number", description: "Stays as it is when the lines change, unless given." },
               model: { type: "string", description: 'A clip model by name for this shot alone, or "film" to follow the film\'s.' }, cut: { type: "string", enum: ["hard", "continue"], description: "How it starts: continue, on the last frame of the shot before." },
+              people: { type: "array", items: { type: "string" }, description: "Everybody of the film's cast who is seen in it, by name, in place of whoever get_film lists. An empty list is nobody. New words do not change it, so give it when they put somebody in or leave somebody out: whoever is listed has their picture sent and is drawn." },
               looks: { type: "array", description: "How somebody in it looks where that is not as usual: another form, a costume, a glow. Their face still comes from their own picture. start is in its first frame, end is what they turn into by its last. Say all of a look (build, skin, hair, clothes). Empty words take it back; what is left out stays.", items: { type: "object", properties: { who: { type: "string" }, start: { type: "string" }, end: { type: "string" } }, required: ["who"] } },
               take: { type: "string", description: "The jobId of another clip of this shot, listed under others in get_film, to use in place of the one it has." },
               picture: { type: "string", description: "The id of another picture of this shot, or of one from the library, for its clip to start from." }, remove: { type: "boolean" },
@@ -531,9 +547,9 @@ function editTool(deps: McpDeps): Tool {
       if (!changes.length && !removed.length && !parted.length && !added.length && models === undefined && !soundAsked && !str(args.title)) throw bad("Give shots, add, or a setting of the film to change.");
 
       const touched = new Set<string>(), stale: Shot[] = [];
-      for (const { shot, patch, picture, take, hardCut, looks } of changes) {
-        if (looks || patch.spec) {
-          const now = (await repository.getShot(shot.id))?.spec, people = now?.subjects ?? [];
+      for (const { shot, patch, picture, take, hardCut, looks, cast } of changes) {
+        if (looks || cast || patch.spec) {
+          const now = (await repository.getShot(shot.id))?.spec, people = cast ? castTicked(now?.subjects, cast) : now?.subjects ?? [];
           patch.spec = { ...((patch.spec ?? now) as object), subjects: looks ? looks(people) : people };
         }
         if (Object.keys(patch).length) await patchPlannerShot({ ownerId, projectId, shotId: shot.id, patch, repository });

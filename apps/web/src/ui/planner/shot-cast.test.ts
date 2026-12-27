@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { looksShown, type Shot } from "@riff/core";
+import { castTicked, looksShown, type Shot } from "@riff/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { castTicked, looksSaid, withLooks } from "./shot-cast";
+import { looksSaid, withLooks } from "./shot-cast";
 import { ShotCastRow } from "./shot-cast-row";
 
 describe("ticking the cast of a shot", () => {

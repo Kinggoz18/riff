@@ -4,11 +4,6 @@ export type Subjects = NonNullable<NonNullable<Shot["spec"]>["subjects"]>;
 /** How somebody looks in a shot, as it is set by hand: null takes it back. */
 export type LooksPatch = { changed?: string | null; turns?: string | true | null };
 
-/** Who is in a shot once its Cast ticks change. Whoever stays keeps all the shot says of them: when they come in, and how they look in it. */
-export function castTicked(was: Subjects | undefined, chosen: ReadonlyArray<{ id: string; name: string }>): Subjects {
-  return [...(was ?? []).filter((row) => !row.castId), ...chosen.map((member) => ({ action: "", ...was?.find((row) => row.castId === member.id), castId: member.id, label: member.name }))];
-}
-
 /** Whether a shot opens on the last frame of the one before, so its people begin as that one left them. */
 export const carriesOn = (shot: Pick<Shot, "index" | "cut">): boolean => shot.index > 0 && shot.cut === "continue";
 

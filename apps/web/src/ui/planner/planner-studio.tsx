@@ -8,7 +8,7 @@ import { OrderedSave } from "../ordered-save";
 import { newsDue } from "../job-polling";
 import { SaveStatus } from "../save-status";
 import { MediaActions } from "@/ui/media-actions";
-import { type FilmModels, isBlockedShot, layoutPeople, samePerson,
+import { castTicked, type FilmModels, isBlockedShot, layoutPeople, samePerson,
   blockedNeedsPicture,
   adFormat,
   FALLBACK_MAX_SEC,
@@ -55,7 +55,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLedgerChange } from "@/ui/usage/usage-events";
 import { changedPieces, firstFrameOf, inParagraphs, looksShown, piecesToReplan, scriptPieces, scriptRows as rowsOfScript, shotName, shotPromptRoom } from "@riff/core";
 import { ShotScene, isSceneUse } from "./scene-stills";
-import { carriesOn, castTicked, looksSaid, withLooks, type LooksPatch } from "./shot-cast";
+import { carriesOn, looksSaid, withLooks, type LooksPatch } from "./shot-cast";
 import { ShotCastRow } from "./shot-cast-row";
 import { ShotPicture, takesPicture } from "./shot-picture";
 import { playedLengths } from "./film-time";

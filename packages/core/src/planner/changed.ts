@@ -12,6 +12,12 @@ type Told = Pick<Partial<ShotSpec>, "subjects"> | null | undefined;
 
 const plain = (text: string) => text.trim().replace(/[.;,\s]+$/, "");
 
+type Subjects = NonNullable<Partial<ShotSpec>["subjects"]>;
+/** Who is in a shot once somebody is put in or taken out. Whoever stays keeps all the shot says of them: when they come in, and how they look in it. */
+export function castTicked(was: Subjects | undefined, chosen: ReadonlyArray<{ id: string; name: string }>): Subjects {
+  return [...(was ?? []).filter((row) => !row.castId), ...chosen.map((member) => ({ action: "", ...was?.find((row) => row.castId === member.id), castId: member.id, label: member.name }))];
+}
+
 /** Who in a shot looks different in its first frame, and how. */
 export const changedIn = (spec: Told): Changed[] => (spec?.subjects ?? []).flatMap((row) => (row.changed?.trim() ? [{ label: row.label, look: plain(row.changed) }] : []));
 /** Whether anybody's looks change while the shot runs. */

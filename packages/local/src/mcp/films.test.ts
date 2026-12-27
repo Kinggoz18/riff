@@ -507,6 +507,26 @@ describe("reading and changing a film from another app", () => {
     s.db.close();
   }, 60_000);
 
+  it("says who is in a shot, and their pictures follow", async () => {
+    const at = studio(), { ask, s } = at, { filmId, ids } = await planned(at, [{ prompt: "The shadow of two ears slides over the pool.", seconds: 5 }, { prompt: "Ivo looks up.", seconds: 5 }]);
+    const project = (await s.repository.getProject(filmId))!, use = (id: string) => ({ source: { type: "asset" as const, id }, role: "identity" as const, strength: 1 });
+    const cast = ["Ivo", "Mara"].map((name) => ({ id: `cast_${name}`, name, kind: "character" as const, description: "", pin: "named" as const, references: [use(`ast_${name}`)] }));
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: { ...project.world.memory!, cast: cast as never } } });
+    const both = cast.map((item) => ({ castId: item.id, label: item.name, action: "", ...(item.name === "Ivo" ? { changed: "Chalk white" } : {}) }));
+    for (const id of ids) await s.repository.updateShot(id, { references: cast.flatMap((item) => item.references), specPart: { subjects: both } });
+    const people = async () => shotsOf(await ask("get_film", { filmId })).map((shot: { people: string[] }) => shot.people), edit = async (...shots: object[]) => await ask("edit_plan", { filmId, shots });
+    expect(await people()).toEqual([["Ivo", "Mara"], ["Ivo", "Mara"]]);
+    // New words alone change nobody. Said with them, whoever is left out goes, and whoever stays keeps how they look.
+    await edit({ shot: 1, words: "A long shadow slides over the pool." }); expect((await people())[0]).toEqual(["Ivo", "Mara"]);
+    await edit({ shot: 1, words: "A long shadow slides over the pool.", people: [] }, { shot: 2, people: ["ivo"] });
+    expect(await people()).toEqual([[], ["Ivo"]]);
+    const [first, second] = await Promise.all(ids.map((id) => s.repository.getShot(id)));
+    expect(first!.references).toEqual([]); expect(second!.spec!.subjects).toEqual([both[0]]); expect(second!.references.some((row) => (row.source as { id: string }).id === "ast_Mara")).toBe(false);
+    await edit({ shot: 1, people: ["Mara"], looks: [{ who: "Mara", start: "Soaked" }] }); expect((await s.repository.getShot(ids[0]!))!.spec!.subjects).toEqual([{ castId: "cast_Mara", label: "Mara", action: "", changed: "Soaked" }]);
+    for (const [change, why] of [[{ shot: 1, people: ["Tom"] }, /Tom is not in this film's cast\. In it: Ivo, Mara\./], [{ shot: 1, people: "Ivo" }, /must be a list of names/]] as const) expect(JSON.stringify(await edit(change))).toMatch(why);
+    s.db.close();
+  }, 60_000);
+
   it("leaves the shots and models of a film alone while something is made from them", async () => {
     const at = studio(), { ask, shots } = at, { filmId, ids } = await planned(at, FILM);
     await clipOf(at, filmId, ids[0]!, "one");
