@@ -315,7 +315,7 @@ function eyelineProblem(shot: PlannedShot, where: Map<string, "left" | "right">)
 
 /**
  * The length a shot's content asks for, or null when the checks have no view. Fitted to the model by the caller. A picture is
- * held as long as its medium holds one: a watercolour's silent moment is longer than a phone clip's, and a shot with several
+ * held as long as its medium holds one: a clay film's silent moment is longer than a phone clip's, and a shot with several
  * actions lasts as long as they take to read.
  */
 function contentLength(shot: PlannedShot, ctx: DirectionContext): number | null {

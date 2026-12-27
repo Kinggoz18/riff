@@ -81,7 +81,7 @@ const clock = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)}:${String(Ma
 
 /**
  * What the planner is told about the film's length. `pace` is how much longer than live action the film's style holds a picture
- * (`StyleProfile.beatSec`): a watercolour fills the same time with fewer shots.
+ * (`StyleProfile.beatSec`): a clay film fills the same time with fewer shots.
  */
 export function lengthLine(length: FilmLength, pace = 1): string {
   const time = `${clock(length.seconds[0])} to ${clock(length.seconds[1])}`;
