@@ -9,6 +9,9 @@ describe("what is said, in captions", () => {
     expect(captionPieces("He wanted to win. They needed to.")).toEqual(["He wanted to win.", "They needed to."]);
     expect(captionPieces("There were four of him. The last one was slow.")).toEqual(["There were four of him.", "The last one was slow."]);
     expect(captionPieces("one two  three four five six seven eight")).toEqual(["one two three four", "five six seven eight"]);
+    // Before a new thought or a place, even where that is a little less even.
+    expect(captionPieces("I use it every single morning and I love it.")).toEqual(["I use it every single morning", "and I love it."]);
+    expect(captionPieces("We left the car at the top of the hill.")).toEqual(["We left the car", "at the top of the hill."]);
   });
   it("puts two short sentences together, and one word on its own where that is the line", () => {
     expect(captionPieces("He had to. I was there.")).toEqual(["He had to. I was there."]);
@@ -56,7 +59,7 @@ describe("when the captions of a clip that speaks for itself are shown", () => {
     expect(shown).toEqual([{ text: "How?", startMs: 4900, endMs: 5800 }]);
   });
   it("shares what is heard, as before, where nothing says when its lines come", () => {
-    expect(captionsOf(["Okay so it is still cold at four pm."], [[200, 1100], [1900, 3300]], 3500).map((row) => row.text)).toEqual(["Okay so it is still", "cold at four pm."].flatMap((row) => row));
+    expect(captionsOf(["Okay so it is still cold at four pm."], [[200, 1100], [1900, 3300]], 3500).map((row) => row.text)).toEqual(["Okay so it is still cold", "at four pm."]);
     expect(captionsOf(["How?"], [], 4000)).toEqual([{ text: "How?", startMs: 0, endMs: 4000 }]);
   });
   it("shows no two captions at once, and none past the end", () => {

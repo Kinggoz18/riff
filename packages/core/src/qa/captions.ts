@@ -12,6 +12,9 @@ const SENTENCE_ENDS = /[.!?…]["”'’)\]]*$/, STARTS_ONE = /^["“'‘(\[¿¡
 /** A word that leans on the one after it. A caption that ends on one stops in the middle of a thought. */
 const LEANS = /^(?:an?|the|my|your|his|her|its|our|their|this|these|those|every|each|some|any|no|not|very|just|only|to|of|in|on|at|by|for|from|with|into|about|and|or|but|nor|if|as|than|when|while|because|what|who|which|whose|how|where|is|are|was|were|be|been|am|do|does|did|have|has|had|will|would|can|could|should|i|he|she|we|they)$/i;
 
+/** Words a new thought begins on: a caption is best parted before one of these. */
+const JOINS = /^(?:and|but|or|nor|so|because|then|when|while|if|until|unless|that|which|who|where)$/i, PLACES = /^(?:in|on|at|by|for|from|with|into|after|before|over|under|through|between|without|like)$/i;
+
 const letters = (words: readonly string[]) => words.reduce((sum, word) => sum + word.length + 1, -1);
 
 /** A sentence in as few parts as it needs, near the same length, parted at a pause where it has one and never after a word that leans on the next. */
@@ -21,7 +24,9 @@ function partsOf(words: readonly string[], most: number): string[] {
     const even = words.length / count;
     // The best way to share the first `to` words over `k` parts: what it costs, and where its last part starts.
     let best: Array<{ cost: number; cuts: number[] } | null> = words.map(() => null);
-    const cost = (from: number, to: number) => (to - from - even) ** 2 + (to === words.length ? 0 : PAUSES.test(words[to - 1]!) ? -1.5 : LEANS.test(words[to - 1]!) ? 4 : 0) + (to - from === 1 ? 2 : 0);
+    /** How well a caption may end after the word at `to`: at a pause, before a new thought, and never on a word that leans on the next. */
+    const parted = (to: number) => (to === words.length ? 0 : PAUSES.test(words[to - 1]!) ? -2.5 : LEANS.test(words[to - 1]!) ? 4 : JOINS.test(words[to]!) ? -2.5 : PLACES.test(words[to]!) ? -2.2 : 0);
+    const cost = (from: number, to: number) => Math.abs(to - from - even) + parted(to) + (to - from === 1 ? 2 : 0);
     best = best.map((_none, i) => (fits(0, i + 1) ? { cost: cost(0, i + 1), cuts: [0] } : null));
     for (let k = 2; k <= count; k += 1) {
       best = best.map((_none, i) => {
@@ -43,7 +48,7 @@ function partsOf(words: readonly string[], most: number): string[] {
 
 /**
  * What is said, in captions short enough to be read at a glance. Each sentence is its own, unless two short ones fit in one; a
- * longer one is parted evenly, where it pauses, so none is left with its last word alone. Writing with no spaces between its words
+ * longer one is parted evenly, where it pauses or a new thought begins, so none is left with its last word alone. Writing with no spaces between its words
  * is filled up from its start and broken between its phrases.
  */
 export function captionPieces(text: string, most = CAPTION_WORDS): string[] {
