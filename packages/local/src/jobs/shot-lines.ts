@@ -11,7 +11,8 @@ const CLOCK = /\[\d+(?:\.\d+)?-\d+(?:\.\d+)?s\]/g;
 /** What a script puts between a name and its colon: how the line is said, or where it is heard from. */
 const ASIDE = String.raw`(?:[ \t]*\([^)\n]*\))?`;
 /** Where a line without quotation marks ends: with its row, or before the next camera angle or the next name in capitals. */
-const LINE_ENDS = String.raw`(?=[ \t]*(?:\n|$|\[\d|\p{Lu}[\p{Lu}\d.'’ -]{1,30}${ASIDE}[ \t]*:))`;
+const ENDS = String.raw`[ \t]*(?:\n|$|\[\d|\p{Lu}[\p{Lu}\d.'’ -]{1,30}${ASIDE}[ \t]*:)`;
+const LINE_ENDS = `(?=${ENDS})`;
 const asScript = (row: SpokenLine) => `${row.who.trim().toUpperCase()}: "${row.line}"`;
 const tidy = (text: string) => text.replace(/[ \t]{2,}/g, " ").replace(/[ \t]*\n(?:[ \t]*\n)+/g, "\n").trim();
 /** Every place the words hold this very line in quotation marks. */
@@ -56,6 +57,21 @@ export function linesInWords(words: string, before: readonly SpokenLine[], known
     // Under the name as the film has it, however the script writes it.
     return { who: people.find((name) => same(name, row.who)) ?? row.who, line: row.line, ...(was?.delivery ? { delivery: was.delivery } : {}) };
   });
+}
+
+/**
+ * The words with quotation marks round each of these lines that something else follows on its row. In a take with no cut in it nothing
+ * says where a line without them ends, and all that happens after it was read as spoken. One that ends where its row, its angle or
+ * the next name does stays as it is written.
+ */
+export function withLinesMarked(words: string, lines: readonly SpokenLine[]): string {
+  return lines.reduce((out, row) => {
+    const who = row.who.trim(), line = row.line.trim();
+    // "Yes" is no line where the words have her say "Yes I did": only one that ends a sentence can be told from what follows.
+    if (!who || !/[.!?…—]$/.test(line)) return out;
+    const names = [...new Set([who, who.toUpperCase()])].map(literal).join("|");
+    return out.replace(new RegExp(String.raw`((?:^|\n|[.!?…;"”\]])[ \t]*(?:${names})${ASIDE}[ \t]*:[ \t]*)${literal(line)}(?!${ENDS})(?=\s)`, "gu"), (_all, lead: string) => `${lead}"${line}"`);
+  }, words);
 }
 
 /** Every place the words set a line under its own speaker's name, as a script does, also after what happens on the same row. The whole line, never the start of a longer one. */

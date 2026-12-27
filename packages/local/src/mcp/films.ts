@@ -9,7 +9,7 @@ import { createEmptyPlannerProject, enqueuePlanJob, formatInputs, isPlaceholderT
 import { projectShots } from "../jobs/sequence-api.js";
 import { splitPlannerShots } from "../jobs/shot-route.js";
 import { addPlannerShot, checkShotPatch, removePlannerShot, renamePlannerProject, setPlannerDefaults } from "../jobs/shot-authoring.js";
-import { linesInWords, linesOf, specWithLines, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
+import { linesInWords, linesOf, specWithLines, withLinesMarked, wordsWithLines, type SpokenLine } from "../jobs/shot-lines.js";
 import { setFilmModels, useShotClip, useShotPicture } from "../jobs/shot-pictures.js";
 import { resolveStylePresetId } from "../jobs/style-api.js";
 import { withToolWork } from "../jobs/tool-work.js";
@@ -401,14 +401,15 @@ function peopleFor(raw: unknown, film: FilmRead, at: string): Array<{ id: string
 /** One shot's changes, checked whole before anything is saved. */
 async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record<string, unknown>, at: string): Promise<Change> {
   const patch: Record<string, unknown> = {}, spec = (shot.spec ?? {}) as Record<string, unknown>, was = linesOf(shot);
-  const words = row.words === undefined ? null : str(row.words);
-  if (row.words !== undefined && !words) throw bad(`${at}.words is empty.`);
+  const given = row.words === undefined ? null : str(row.words);
+  if (row.words !== undefined && !given) throw bad(`${at}.words is empty.`);
   // A line keeps how it was said unless that is given: the line itself where it stands, else the one it takes the place of.
   const lines = row.lines === undefined ? null : spokenLines(row.lines, `${at}.lines`).map((line, i) => {
     const old = was.find((old) => old.line === line.line) ?? (was[i]?.who.toLowerCase() === line.who.toLowerCase() ? was[i] : undefined);
     return line.delivery || !old?.delivery ? line : { ...line, delivery: old.delivery };
   });
   let next = spec;
+  const words = given && lines ? withLinesMarked(given, lines) : given;
   if (words) {
     patch.prompt = words;
     const said = linesInWords(words, was, speakersOf(film)), stray = lines ? said.find((own) => !lines.some((line) => sameLine(line, own))) : undefined;
@@ -465,7 +466,7 @@ function editTool(deps: McpDeps): Tool {
     description: [
       "Change a film's plan, for nothing: what a shot says and shows, its length, model or cut, shots added or taken out, and the film's own quality, models, captions, end card and music. Nothing is made: a clip that is there stays as it is until its shot is made again. All of the changes are saved, or none where one of them is wrong.",
       "Name shots by their numbers in get_film. After shots are added or taken out the rest are numbered again, so read the film again before the next change.",
-      "Give lines alone to change what is said, and words alone to change what happens. words takes the place of all of the shot's words, Riff's directions in them included, so keep the parts that still hold; lines written in them are then all that is said, and with none what is said stays. How somebody looks who has changed is in looks, and stays when the words change.",
+      "Give lines alone to change what is said, and words alone to change what happens. words takes the place of all of the shot's words, Riff's directions in them included, so keep the parts that still hold; lines written in them are then all that is said, and with none what is said stays. Set a line as a script does, in quotation marks after the name (IVO: \"He did not!\"), above all where the action goes on after it. How somebody looks who has changed is in looks, and stays when the words change.",
       "While something of the film is being made its shots and models stay as they are; its title, captions, end card and music can change. The answer has each changed shot as it is now, with what Riff says about its length and model, and the new prices. Where a note says a shot has more words than fit on its model, send shorter ones, or Riff shortens them itself.",
     ].join(" "),
     inputSchema: {
@@ -520,11 +521,12 @@ function editTool(deps: McpDeps): Tool {
         } else if (row.remove === true) removed.push(shot); else changes.push(await changeFor(deps, film, shot, row, `shots[${i}]`));
       }
       const added = extra.map((raw, i) => {
-        const row = record(raw), words = str(row.words), after = row.after;
-        if (!words) throw bad(`add[${i}].words is required.`);
+        const row = record(raw), given = str(row.words), after = row.after;
+        if (!given) throw bad(`add[${i}].words is required.`);
         if (typeof after !== "number" || !Number.isInteger(after) || after < 0 || after > film.shots.length) throw bad(`add[${i}].after must be 0 to ${film.shots.length}.`);
-        const said = linesInWords(words, [], speakersOf(film)), lines = row.lines === undefined ? said : spokenLines(row.lines, `add[${i}].lines`);
-        const stray = said.find((own) => !lines.some((line) => sameLine(line, own)));
+        const own = row.lines === undefined ? null : spokenLines(row.lines, `add[${i}].lines`), words = own ? withLinesMarked(given, own) : given;
+        const said = linesInWords(words, [], speakersOf(film)), lines = own ?? said;
+        const stray = said.find((row) => !lines.some((line) => sameLine(line, row)));
         if (stray) throw bad(`add[${i}].words has ${stray.who} say a line that add[${i}].lines leaves out. Give it in both, or in neither.`);
         const patch = checkShotPatch({ cut: row.cut ?? "hard", ...(row.seconds !== undefined ? { durationSec: row.seconds } : {}) });
         validateShot({ ...BLANK_SHOT, prompt: words, ...patch } as Shot);

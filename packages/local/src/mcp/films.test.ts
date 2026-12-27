@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { angleWords, clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, shotPromptRoom, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
+import { angleWords, clipsQuote, conflict, invalidInput, LOCAL, ManualClock, MICRO_USD_PER_CREDIT, ONLINE, parseMemory, parseRolePick, picksForTier, picturesQuote, readScript, scriptLines, shotAngles, shotPromptRoom, systemClock, type Deployment, type JobKind, type JobQueue, type PlanPayload, type Shot, type VideoPayload } from "@riff/core";
 import { MemoryMcpAccess } from "@riff/core/testing";
 import { nodeSha256 } from "../hash.js";
 import { createEmptyPlannerProject } from "../jobs/plan-api.js";
@@ -535,6 +535,22 @@ describe("reading and changing a film from another app", () => {
     expect(await shots(filmId)).toHaveLength(3);
     expect((await ask("edit_plan", { filmId, title: "Burnt", captions: true, endCard: "Open at six" })).film.title).toBe("Burnt");
     later(); expect((await ask("edit_plan", { filmId, add: [{ after: 3, words: "One more." }] })).film.shots).toBe(4);
+  });
+
+  it("takes one unbroken take whose lines stand in the middle of what happens", async () => {
+    const at = studio(), { ask } = at;
+    const { filmId, ids } = await planned(at, [{ prompt: "Motion: [0-2s] Close-up: Ivo turns. IVO: He did not! [2-4s] Wide shot: rings run out over the pond.", seconds: 4, lines: [{ who: "Ivo", line: "He did not!" }] }]);
+    await at.s.repository.updateShot(ids[0]!, { specPart: { angles: [{ sec: 2, size: "close", action: "Ivo turns", says: ["He did not!"] }, { sec: 2, size: "wide", action: "rings run out over the pond" }] } });
+    const words = "Motion: One unbroken shot. The camera glides in to Ivo. IVO: He did not! He slaps the water with his rod, and the camera draws back.";
+    const answer = await ask("edit_plan", { filmId, shots: [{ shot: 1, words, lines: [{ who: "Ivo", line: "He did not!", how: "sharp" }] }] });
+    expect(answer.failed).toBeUndefined();
+    const shot = (await at.shots(filmId))[0]!;
+    expect(shot.prompt).toBe('Motion: One unbroken shot. The camera glides in to Ivo. IVO: "He did not!" He slaps the water with his rod, and the camera draws back.');
+    expect(shot.spec?.sound?.dialogue).toEqual([{ who: "Ivo", line: "He did not!", delivery: "sharp" }]);
+    // It is one view now, and is made and checked as one.
+    expect(shotAngles(shot)).toEqual([{ sec: 4, action: "One unbroken shot. The camera glides in to Ivo. He slaps the water with his rod, and the camera draws back", says: ["He did not!"] }]);
+    // Without its lines beside them, words whose line runs into the action are read as they stand.
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, words, lines: [{ who: "Ivo", line: "Never!" }] }] })).failed).toContain("leaves out");
   });
 
   it("saves a change to a film whose music or model is gone, and says what went", async () => {

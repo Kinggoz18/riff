@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linesAfterWords, linesInWords, linesOf, specWithLines, wordsWithLines } from "./shot-lines.js";
+import { linesAfterWords, linesInWords, linesOf, specWithLines, withLinesMarked, wordsWithLines } from "./shot-lines.js";
 
 const mara = { who: "Mara", line: "Tell me those are the test batch.", delivery: "dry" };
 const sol = { who: "Sol", line: "They are now." };
@@ -149,4 +149,16 @@ describe("the lines of a shot whose words a person changed", () => {
     expect(spec.angles?.map((angle) => angle.says)).toEqual([undefined, ["Out."], [sol.line]]);
     expect(spec.sound).toEqual({ dialogue: [{ who: "Mara", line: "Out." }, sol], sfx: "oven" });
   });
+});
+
+it("a line the action goes on after in its row has its quotation marks, and is all that is read as said", () => {
+  const ivo = { who: "Ivo", line: "He did not! Slow and steady." }, heron = { who: "Heron", line: "The tortoise cheated." }, known = ["Ivo", "Heron"];
+  const take = "Motion: One unbroken shot. It glides in to the Heron. HERON: The tortoise cheated. The camera swings to Ivo. IVO (sharply): He did not! Slow and steady. His rod slaps the water.";
+  const marked = withLinesMarked(take, [heron, ivo]);
+  expect(marked).toBe('Motion: One unbroken shot. It glides in to the Heron. HERON: "The tortoise cheated." The camera swings to Ivo. IVO (sharply): "He did not! Slow and steady." His rod slaps the water.');
+  expect(linesInWords(marked, [], known)).toEqual([heron, ivo]);
+  // One that ends its row, its angle or where the next name begins says so already, and one in quotation marks is left alone.
+  for (const words of ["HERON: The tortoise cheated.\nIVO: He did not! Slow and steady.", "HERON: The tortoise cheated. [2-4s] Close-up: Ivo turns. IVO: He did not! Slow and steady.", "HERON: The tortoise cheated. IVO: He did not! Slow and steady.", marked]) expect(withLinesMarked(words, [heron, ivo])).toBe(words);
+  // The start of a longer line is not the line.
+  expect(withLinesMarked("IVO: Yes I did. He turns.", [{ who: "Ivo", line: "Yes" }])).toBe("IVO: Yes I did. He turns.");
 });
