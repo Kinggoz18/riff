@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adherenceWhy, applyFieldEdits, criticChecklist, failedFields, parseCritique } from "./critique.js";
+import { ADHERENCE_FIELDS, adherenceWhy, applyFieldEdits, askedFields, criticChecklist, failedFields, parseCritique } from "./critique.js";
 import { parseShotSpec } from "./spec.js";
 
 const spec = parseShotSpec({ shotType: "close", subjects: [{ label: "Mara", action: "" }], camera: { motion: "slow dolly back" }, beats: ["she looks up", "she smiles"] });
@@ -52,5 +52,20 @@ describe("the product check", () => {
     expect(failedFields(c)).toEqual(["product"]);
     expect(adherenceWhy(failedFields(c))).toBe("Missed the product.");
     expect(applyFieldEdits("A hand holds the phone.", ["product"], {}, { cap: 500 })).toBe(`A hand holds the phone. ${PRODUCT_EDIT}`);
+  });
+});
+
+describe("a check answers only what it was asked", () => {
+  const reply = JSON.stringify({ identity: 80, style: 80, motion: 80, realism: 60, adherence: { shotType: false, cast: false, camera: false, endState: false, rules: false, product: false } });
+  it("counts nothing said of a rule, a product or a size the shot never set", () => {
+    const cut = { angles: [{ sec: 2, size: "wide", camera: "still", action: "Four tortoises pass a melon" }, { sec: 2, size: "close", camera: "still", action: "The last one opens his mouth" }] } as never;
+    expect(askedFields(cut)).toEqual(["camera"]);
+    const read = parseCritique(reply, { asked: askedFields(cut) });
+    expect("error" in read ? null : failedFields(read)).toEqual(["camera"]);
+    // Asked about all of it, all of it counts.
+    const full = { shotType: "wide", subjects: [{ label: "Mara", action: "" }], camera: { motion: "panning left" }, beats: ["She sits"] } as never;
+    expect(askedFields(full, ["No hats"], "a red mug")).toEqual([...ADHERENCE_FIELDS]);
+    expect(failedFields(parseCritique(reply, { asked: askedFields(full, ["No hats"], "a red mug") }) as never)).toEqual([...ADHERENCE_FIELDS]);
+    expect(failedFields(parseCritique(reply) as never)).toEqual([...ADHERENCE_FIELDS]);
   });
 });

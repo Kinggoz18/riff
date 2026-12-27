@@ -18,6 +18,7 @@ import {
   pendingFixes,
   NO_PICTURES_LINE,
   WHOLE_CLIP_LINE,
+  askedFields,
   criticChecklist,
   failedFields,
   applyFieldEdits,
@@ -237,7 +238,7 @@ export function createQaHandler(getDeps: () => QaHandlerDeps): JobHandler {
         },
         signal,
       );
-      const read = (reply: string) => { const critique = check ? parseCritique(reply, { pictures: hasPictures }) : null; return { critique, parsed: critique ?? (hasPictures ? parseScore(reply) : parseSceneScore(reply)) }; };
+      const read = (reply: string) => { const critique = check ? parseCritique(reply, { pictures: hasPictures, asked: askedFields(check.spec, check.rules, check.product) }) : null; return { critique, parsed: critique ?? (hasPictures ? parseScore(reply) : parseSceneScore(reply)) }; };
       let first: Awaited<ReturnType<typeof look>>;
       try {
         first = await look(prompt);

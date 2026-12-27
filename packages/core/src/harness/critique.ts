@@ -57,6 +57,13 @@ export function criticChecklist(spec: Partial<ShotSpec>, rules: readonly string[
   return lines.length ? `The shot asked for:\n${lines.join("\n")}` : "The shot set no checks.";
 }
 
+/** What a checklist asks about, so an answer to anything else counts for nothing: a model fills in every field it is shown, and a film with no product was told that its product was wrong. */
+export function askedFields(spec: Partial<ShotSpec>, rules: readonly string[] = [], product?: string): AdherenceField[] {
+  const cut = Boolean(spec.angles?.length);
+  const asked: Record<AdherenceField, boolean> = { shotType: !cut && Boolean(spec.shotType), cast: Boolean(spec.subjects?.length), camera: cut || Boolean(spec.camera?.motion), endState: !cut && Boolean(spec.beats?.at(-1)), rules: rules.length > 0, product: Boolean(product) };
+  return ADHERENCE_FIELDS.filter((field) => asked[field]);
+}
+
 const verdict = (v: unknown): FieldVerdict => (v === true || v === false ? v : null);
 const int = (v: unknown): number | null => { const n = typeof v === "string" && /^\s*\d{1,3}(?:\.\d+)?\s*(?:\/\s*100|%)?\s*$/.test(v) ? parseFloat(v) : v; return typeof n === "number" && Number.isFinite(n) && Math.round(n) >= 0 && Math.round(n) <= 100 ? Math.round(n) : null; };
 
@@ -66,14 +73,14 @@ function body(text: string): unknown {
 }
 
 /** An older three-key reply still reads: adherence and realism come back as not applicable. Unreadable stays an error. */
-export function parseCritique(text: string, opts: { pictures?: boolean } = {}): Critique | { error: "unreadable" } {
+export function parseCritique(text: string, opts: { pictures?: boolean; asked?: readonly AdherenceField[] } = {}): Critique | { error: "unreadable" } {
   const base = opts.pictures === false ? parseSceneScore(text) : parseScore(text);
   if ("error" in base) return base;
   const raw = body(text) as { adherence?: Record<string, unknown>; realism?: unknown } | null;
   const a = raw?.adherence && typeof raw.adherence === "object" ? raw.adherence : {};
   return {
     ...base,
-    adherence: Object.fromEntries(ADHERENCE_FIELDS.map((f) => [f, verdict((a as Record<string, unknown>)[f])])) as Critique["adherence"],
+    adherence: Object.fromEntries(ADHERENCE_FIELDS.map((f) => [f, opts.asked && !opts.asked.includes(f) ? null : verdict((a as Record<string, unknown>)[f])])) as Critique["adherence"],
     realism: int(raw?.realism),
   };
 }
