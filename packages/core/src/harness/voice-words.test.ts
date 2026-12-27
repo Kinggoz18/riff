@@ -26,9 +26,14 @@ describe("a model that makes the speech is told whose voice it is", () => {
     expect(pickVoiceWords({ name: "Ines", description: "woman, holding a child's drawing" })).toMatch(/woman's voice, adult, /);
     expect(pickVoiceWords({ name: "Tom", description: "baby-faced man, green cap" })).toMatch(/man's voice, adult, /);
     expect(pickVoiceWords({ name: "Ngozi", description: "a mother with a boy on her hip" })).toMatch(/woman's voice, adult, /);
+    expect(pickVoiceWords({ name: "Ada", description: "a girl in her twenties" })).toMatch(/woman's voice, adult, /);
+    expect(pickVoiceWords({ name: "The delivery boy", description: "helmet, orange bag" })).toMatch(/man's voice, adult, /);
   });
   it("somebody nobody cast is heard in the voice the line itself gives them", () => {
     expect(say(null, "A little one", "Do we have to leave now?", "a tiny, high, clear voice")).toContain('A little one says, a tiny, high, clear voice: "Do we have to leave now?"');
+    // Whichever of their lines says so, it holds for them all.
+    const both = compileShot({ userText: "A little one looks up.", spec: { sound: { dialogue: [{ who: "A little one", line: "Is it far?" }, { who: "A little one", line: "I am tired.", delivery: "in a tiny voice" }] } }, memory: null, room: 2000, modelId: "google/veo-3.1", features: { audioField: true } }).prompt;
+    expect(both).toContain('A little one says: "Is it far?"'); expect(both).toContain('A little one says, in a tiny voice: "I am tired."');
     expect(say(null, "A little one", "Do we have to leave now?", "worried")).toMatch(/A little one \(a [^)]+ voice, child, [^)]+\) says, worried: /);
     // The cast's own voice is told whatever the note says.
     expect(say(memory([{ name: "Ivo", voice: "an old, gravelly voice" }]), "Ivo", "He did not!", "in a cracked voice")).toContain('Ivo (an old, gravelly voice) says, in a cracked voice: "He did not!"');
@@ -37,7 +42,9 @@ describe("a model that makes the speech is told whose voice it is", () => {
     const heron = memory([{ name: "Heron", voice: "a low, dry croak" }]), off = 'Heron\'s voice (a low, dry croak), heard off screen, says, flat and sure: "The last one was slow."';
     for (const note of ["voice-over, flat and sure", "flat and sure, off screen", "V.O., flat and sure", "in a voiceover, flat and sure"]) expect(say(heron, "Heron", "The last one was slow.", note), note).toContain(off);
     expect(say(heron, "Heron", "The last one was slow.", "voice-over")).toContain('heard off screen, says: "The last one was slow."');
-    expect(say(heron, "Heron", "The last one was slow.", "flat and sure")).toContain('Heron (a low, dry croak) says, flat and sure: ');
+    // Somebody who only looks away from us is still seen.
+    for (const note of ["flat and sure", "glancing off camera", "to somebody off screen, low", "quick, looking off-camera"]) expect(say(heron, "Heron", "The last one was slow.", note), note).toContain(`Heron (a low, dry croak) says, ${note}: `);
+    expect(say(heron, "Heron", "The last one was slow.", "a quiet voice-over with a smile")).toContain("Heron's voice (a low, dry croak), heard off screen, says, a quiet voice with a smile: ");
   });
   it("no two speakers are given the same picked words while there are enough", () => {
     const names = ["Ada", "Tomi", "Kemi", "Dayo", "Maya", "Sam", "Lee", "Noor"];

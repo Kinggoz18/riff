@@ -7,6 +7,7 @@ import { fitDurationToModel } from "./fit.js";
 import { speechSeconds } from "./templates.js";
 import { samePerson } from "./people.js";
 import { readForName, withoutLonger } from "./everyday-names.js";
+import { saysHeardOff } from "../harness/delivery.js";
 import { scriptedLine, withoutSpokenLines } from "../harness/dialogue.js";
 import { actionWords, pieceText, setPiece, settleBeats, wordPieces, type WordPiece } from "./words.js";
 import { sidesByShot, spatialFaults, spatialRepair, type PlannedLayout } from "./spatial.js";
@@ -121,8 +122,6 @@ export function presence(shot: PlannedShot, name: string, others: readonly strin
   return off && !(seen && shot.angles?.length) ? "off" : seen ? "seen" : target ? "target" : "none";
 }
 
-/** A delivery that says nobody sees who speaks: "voice-over, a low croak". */
-const HEARD_ONLY = /\bvoice[- ]?over\b|\b(?:v\.? ?o|o\.? ?s)\.?(?=[\s,;.]|$)|\boff[- ]?(?:screen|camera)\b|\bunseen\b/i;
 /**
  * Whether somebody who speaks in a shot is only heard in it: their lines say so ("HERON (V.O.)"), or the plan's own list of who is
  * in the shot leaves them out, and nothing that happens has them in it. Taken for a person of the shot, a storyteller was drawn
@@ -135,7 +134,7 @@ export function onlyHeard(shot: PlannedShot, name: string): boolean {
   // "A mark on the glass" does not put Mark in the room.
   const others = [...(shot.cast ?? []), ...(shot.openPeople ?? []), ...(shot.dialogue ?? []).map((row) => row.who)];
   if (new RegExp(`(?<![\\p{L}])${escapeName(name)}(?![\\p{L}])`, "iu").test(readForName(words, name, others))) return false;
-  return lines.every((row) => scriptedLine(shot.prompt, row.line)?.offScreen === true || HEARD_ONLY.test(row.delivery ?? "")) || (Boolean(shot.angles?.length) && shot.cast !== undefined && !listed(shot.cast));
+  return lines.every((row) => scriptedLine(shot.prompt, row.line)?.offScreen === true || saysHeardOff(row.delivery) || /\bunseen\b/i.test(row.delivery ?? "")) || (Boolean(shot.angles?.length) && shot.cast !== undefined && !listed(shot.cast));
 }
 
 /** Whether the words fill the frame with one face. */

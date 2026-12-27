@@ -16,6 +16,8 @@ export const VOICE_TIMBRES = ["warm, low", "clear, bright", "soft, even", "dry, 
 const NARRATOR = /^(?:narrator|voice ?over|vo)$/i;
 /** Somebody small, by what they are called or are: "a little one", "girl, 9". What they carry says nothing of them: "a woman with a child's drawing". */
 const CHILD = /\b(?:child|kid|girl|boy|toddler|infant|baby|little (?:one|brother|sister))\b(?!-)/i;
+/** Whoever these say it of is grown: "a girl in her twenties", "the delivery boy". */
+const GROWN = /\b(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|(?:delivery|pool|bell|cabin|office|shop|stable|show|call|cover|bus|bar) ?(?:boy|girl))\b/i;
 const whatTheyAre = (description = "") => description.split(/[,:;.(]|\s(?:with|in|on|of|who|whose|holding|carrying|wearing|and)\s/i)[0]!;
 const WOMAN = /\b(?:woman|women|female|girl|lady|she|her|mother|mum|mom|sister|daughter|wife|grandmother|aunt|actress)\b/i;
 const MAN = /\b(?:man|men|male|boy|guy|he|his|him|father|dad|brother|son|husband|grandfather|uncle)\b/i;
@@ -79,7 +81,7 @@ function voiceAge(who: { name: string; description?: string }): string {
   const years = /\b(\d{1,2})[- ]years?[- ]old\b/i.exec(about) ?? /\b(?:aged?|girl,|boy,|child,|kid,|woman,|man,|person,) (\d{1,2})\b/i.exec(about);
   if (years) return Number(years[1]) < 13 ? "child" : Number(years[1]) < 20 ? "young adult" : `${Math.floor(Number(years[1]) / 10) * 10}s`;
   if (/\bteen\w*\b/i.test(about)) return "young adult";
-  if (CHILD.test(who.name) || CHILD.test(whatTheyAre(who.description))) return "child";
+  if (!GROWN.test(about) && (CHILD.test(who.name) || CHILD.test(whatTheyAre(who.description)))) return "child";
   if (/\b(?:young|youth\w*)\b/i.test(about)) return "young adult";
   if (/\b(?:elderly|old|aged|grandm\w*|grandf\w*|senior)\b/i.test(about)) return "older adult";
   if (/\bmiddle[- ]aged\b/i.test(about)) return "middle-aged";

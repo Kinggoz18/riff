@@ -287,7 +287,7 @@ export function compileShot(input: CompileInput): CompileResult {
         // whose voice it is and how it is said: left as the script has it, the model was told neither.
         const set = scriptedLine(text, d.line);
         const key = d.who.trim().toLowerCase();
-        const drawn = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, lines.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line), d.delivery);
+        const drawn = voiced.has(key) ? "" : voiceWordsFor(input.memory, d.who, lines.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.line), lines.filter((row) => row.who.trim().toLowerCase() === key).map((row) => row.delivery ?? "").join("; "));
         const words = ownTalk ? withoutPace(drawn) : drawn;
         voiced.add(key);
         const voice = words ? ` (${words})` : "";

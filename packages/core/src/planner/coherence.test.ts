@@ -221,6 +221,8 @@ it("a storyteller who is only heard is nobody of the shot, and whoever speaks in
   expect(onlyHeard({ ...said, cast: ["Hare"] }, "Heron")).toBe(true);
   expect(onlyHeard(said, "Heron")).toBe(false);
   expect(onlyHeard({ ...said, dialogue: [{ who: "Heron", line: "The tortoise cheated.", delivery: "voice-over, a low croak" }] }, "Heron")).toBe(true);
+  // Somebody who only looks away while they speak is there.
+  for (const delivery of ["quick, glancing off camera", "to somebody off screen"]) expect(onlyHeard({ ...said, dialogue: [{ who: "Heron", line: "The tortoise cheated.", delivery }] }, "Heron"), delivery).toBe(false);
   // A word that is also their name puts nobody in the shot, and their name does.
   const tells = (who: string, action: string) => onlyHeard({ ...said, prompt: `${action}.`, cast: [], dialogue: [{ who, line: "Nobody came that year." }], angles: [{ sec: 4, action }] }, who);
   for (const [who, action] of [["Mark", "Her thumb rubs at a mark on the glass"], ["Rose", "A rose drops its last petal on the table"], ["Storm", "The storm tears the awning off the shop"]] as const) expect(tells(who, action), action).toBe(true);
