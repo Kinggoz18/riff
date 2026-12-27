@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, knownAs, anglesAsWritten, facesIn, facesPictured, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { shotAsWritten, changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, knownAs, anglesAsWritten, facesIn, facesPictured, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -106,6 +106,7 @@ const checkOf = (brief: Pick<PictureBrief, "people" | "changed" | "copies" | "fa
  * person and the picture model drew them whole, a second time.
  */
 export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
+  shot = shotAsWritten(shot);
   const cast = project.world.memory?.cast ?? [];
   const listed = new Set((shot.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : [])));
   // A plan made before openings were cleaned keeps its figures clause: when nobody is in the first frame it goes here too.
@@ -174,7 +175,7 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
 
 /** Which place a shot is set in: its own setting, else the scene its Setting line names, else the short's one place (""). */
 export function placeOf(shot: Shot): string {
-  const own = shot.spec?.setting?.trim().toLowerCase();
+  const own = shotAsWritten(shot).spec?.setting?.trim().toLowerCase();
   if (own) return own;
   return /Setting: ([^.\n(:]+)/.exec(shot.prompt)?.[1]?.trim().toLowerCase() ?? "";
 }
@@ -677,7 +678,7 @@ export async function enqueueEndPicture(opts: PictureOpts & { shotId: string }) 
   return enqueueImageJob({
     ownerId: opts.ownerId,
     body: {
-      prompt: `The same shot at its end: ${end}. ${cameraStays(shot.cameraPresetId, shot.spec?.camera?.motion) ? END_PICTURE_LINE : endAfterMove(shot.spec?.camera?.motion ?? "")}${arrivedLine}${looksLine} ${NO_TEXT_LINE}`,
+      prompt: `The same shot at its end: ${end}. ${cameraStays(shot.cameraPresetId, shotAsWritten(shot).spec?.camera?.motion) ? END_PICTURE_LINE : endAfterMove(shotAsWritten(shot).spec?.camera?.motion ?? "")}${arrivedLine}${looksLine} ${NO_TEXT_LINE}`,
       // How many people there are can change by the end of a shot, so only the rules about things are said; people who
       // arrive are each drawn once, apart, as their pictures show them.
       rules: [...(late.length ? [headCountLine(people), ...(there > 1 ? [PEOPLE_APART_LINE] : []), ...(turnsIn(shot.spec) || changedIn(shot.spec).length ? [] : [LOOK_LOCK_LINE])] : []), ...pictureBrief(shot, project).rules.filter((line) => THING_RULES.has(line))], check: { kind: "shot", people, ...(byThen.length ? { changed: byThen } : {}) }, ...looksSpec(byThen),

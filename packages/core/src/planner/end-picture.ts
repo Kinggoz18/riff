@@ -1,14 +1,15 @@
 import type { Shot } from "../types.js";
+import { shotAsWritten } from "./as-written.js";
 import { cameraStays } from "./coherence.js";
 
 /** How a shot ends, from its "Ends with" line or its last beat. Empty when it says nothing about how it ends. */
 export function endStateOf(shot: Shot): string {
   const line = /(?:^|\s)Ends with:\s*([^\n]+?)\.?(?:\n|$)/.exec(shot.prompt)?.[1]?.trim();
-  return (line || (shot.spec?.beats?.at(-1) ?? "")).replace(/[.\s]+$/, "");
+  return (line || (shotAsWritten(shot).spec?.beats?.at(-1) ?? "")).replace(/[.\s]+$/, "");
 }
 
 /** Whether a shot's camera ends where it began. */
-const staysPut = (shot: Shot) => cameraStays(shot.cameraPresetId, shot.spec?.camera?.motion);
+const staysPut = (shot: Shot) => { const camera = shotAsWritten(shot).spec?.camera; return !camera?.open && cameraStays(shot.cameraPresetId, camera?.motion); };
 
 /** The last frame of each finished clip, by its shot. */
 export type LastFrames = Readonly<Record<string, string | undefined>>;

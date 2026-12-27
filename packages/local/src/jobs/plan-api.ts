@@ -1,6 +1,6 @@
 import { refreshShotRoutes, routeRefusal } from "./shot-route.js";
 import { continuityFor } from "../blocking/continuity.js";
-import { looksShown, looksEdited, looksFollowing, type ShotPatch, SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, turnsIn, withEmptyOpening,
+import { saysElsewhere, shotAsWritten, looksShown, looksEdited, looksFollowing, type ShotPatch, SAFETY_REFUSED, modelIdKey, taskSiblings, anglesAsWritten, runToSend, shotClipModel, arrivingOf, turnsIn, withEmptyOpening,
   briefTitle,
   selfFilmedFormat,
   SELF_FILMED_FRAMING,
@@ -402,6 +402,7 @@ export function sequenceForShot(shot: Shot, prior?: SequenceContext, scene?: imp
   return prior ?? { ...(scene ? { scene } : {}), references: [...shot.references], stylePresetId: shot.stylePresetId ?? projectStyle ?? null, mood: shot.mood, lighting: shot.lighting, seedPolicy: "fixed", seed: Math.abs(systemClock.now()) % 2_147_483_647 };
 }
 export function shotWithContext(shot: Shot, context: SequenceContext, format?: string | null): string {
+  shot = shotAsWritten(shot);
   // The angles of a shot are told by the second, and it may have been given another length since.
   if (shot.spec?.angles?.length) shot = { ...shot, prompt: runToSend(shot.prompt, shot.durationSec) };
   // A self-filmed format leads with how the camera frames, so the model reads it before anything else. A product or
@@ -410,6 +411,8 @@ export function shotWithContext(shot: Shot, context: SequenceContext, format?: s
   const selfFilmed = selfFilmedFormat(format) && !shot.spec?.blocking && !shot.spec?.angles?.length && shot.framing !== "insert" && shot.framing !== "product" && !shot.prompt.includes(SELF_FILMED_FRAMING) ? held : "";
   // A shot set in one of several places carries its own setting and light instead of the sequence's one place.
   const own = shot.spec?.setting?.trim();
+  // Nor is the sequence's place sent with words that say the shot is somewhere else.
+  if (!own && context.scene && saysElsewhere(shot.prompt, `${context.scene.setting} ${context.scene.props}`)) { const { scene: _left, ...rest } = context; context = rest; }
   if (own) context = { ...context, ...(context.scene ? { scene: { ...context.scene, setting: own, lighting: shot.spec?.light?.trim() || context.scene.lighting } } : { scene: { setting: own, lighting: shot.spec?.light?.trim() ?? "", props: "", colours: "", camera: "" } }) };
   // A shot with its own move keeps it alone: the scene's general camera next to it asked for two different moves.
   const motion = shot.spec?.camera?.motion?.trim();
@@ -425,8 +428,11 @@ export function shotWithContext(shot: Shot, context: SequenceContext, format?: s
  * for the move are not added again, so the prompt never carries two different moves.
  */
 export function sentSpec(shot: Shot, aspect: import("@riff/core").AspectRatio, cast: ReadonlyArray<{ id: string; kind: string }> = []): Record<string, unknown> {
+  shot = shotAsWritten(shot);
   const spec = (shot.spec ?? {}) as Record<string, unknown>;
-  const camera = { ...((spec.camera as Record<string, unknown> | undefined) ?? { motion: "static" }) };
+  const camera = { ...((spec.camera as Record<string, unknown> | undefined) ?? { motion: "static", open: true }) };
+  // Another Movement than the one it was planned with is the one it is made and checked with.
+  if (shot.cameraPresetId && shot.cameraPresetId !== camera.presetId) { camera.motion = shot.cameraPresetId.replace(/-/g, " "); delete camera.open; }
   if (shot.cameraPresetId) camera.presetId = shot.cameraPresetId; else delete camera.presetId;
   // A shot cut between angles is made from the list of them in its words, and checked against that list, whoever wrote it last.
   const angles = shot.spec?.angles?.length ? anglesAsWritten(runToSend(shot.prompt, shot.durationSec), shot.spec.angles, shot.spec.sound?.dialogue, (shot.spec.subjects ?? []).filter((row) => cast.find((item) => item.id === row.castId)?.kind !== "product").map((row) => row.label)) : null;
@@ -607,7 +613,7 @@ function groupedRuns(shots: Shot[], dataDir?: string): GroupRun[] {
   if (!routes.length) return [];
   const maxSeconds = Math.max(...routes.map(([, row]) => row.durationSec?.[1] ?? SCENE_LIMITS.maxDurationSec));
   const maxShots = Math.max(...routes.map(([key]) => playbookFor(key.split(":").slice(1).join(":")).clipShotsMax ?? SCENE_LIMITS.maxCuts + 1));
-  const groupable = shots.map((shot) => ({ id: shot.id, durationSec: shot.spec?.scene?.durationSec ?? shot.durationSec, ...(shot.spec?.blocking && shot.spec.scene ? { scene: shot.spec.scene } : {}), ...(shot.spec?.setting ? { place: shot.spec.setting } : {}), cut: shot.cut }));
+  const groupable = shots.map(shotAsWritten).map((shot) => ({ id: shot.id, durationSec: shot.spec?.scene?.durationSec ?? shot.durationSec, ...(shot.spec?.blocking && shot.spec.scene ? { scene: shot.spec.scene } : {}), ...(shot.spec?.setting ? { place: shot.spec.setting } : {}), cut: shot.cut }));
   return groupRuns(groupable, { maxSeconds, maxShots }).map((ids) => {
     const scenes = ids.map((id) => shots.find((row) => row.id === id)!.spec!.scene!);
     const { scene } = joinScenes(scenes);

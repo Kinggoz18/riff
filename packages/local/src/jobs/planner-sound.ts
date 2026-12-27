@@ -52,6 +52,7 @@ import {
   VOICE_CONSENT_LINE,
   type EditPayload,
   type EditResult,
+  shotAsWritten,
   type HashFactory,
   type Job,
   type JobQueue,
@@ -240,6 +241,7 @@ export async function shotSpeech(opts: { ownerId: string; project: Project; shot
  */
 export function effectLines(shots: readonly Shot[], clips: ReadonlyMap<string, CurrentClip>, memory: ProjectMemory | undefined): EffectLine[] {
   const clean = (rows: readonly string[]) => rows.map((row) => row.trim().replace(/[.\s]+$/, "")).filter(Boolean).join(", ");
+  shots = shots.map(shotAsWritten);
   // What happens in a shot is that shot's own sound.
   const own = shots.flatMap((shot) => {
     const clip = clips.get(shot.id);

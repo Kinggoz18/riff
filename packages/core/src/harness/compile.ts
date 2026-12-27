@@ -6,6 +6,7 @@ import { namesOwnOutfit, outfitOf, ownOutfitLine } from "../planner/outfit.js";
 import { notAPerson } from "../blocking/body-plan.js";
 import { noRoomLine } from "../provider/reference-room.js";
 import { voiceWordsFor, withoutPace } from "./voice-words.js";
+import { saysElsewhere } from "../planner/as-written.js";
 import { shotCraft } from "../planner/craft.js";
 import { plannedLook } from "../planner/filmed-by.js";
 import { placeOnly } from "../planner/picture-rules.js";
@@ -399,7 +400,7 @@ export function compileShot(input: CompileInput): CompileResult {
     const worldScene = memory.scene?.setting ? (input.still ? placeOnly(memory.scene.setting, memory.cast.filter((c) => c.kind === "person" || c.kind === "creature").map((c) => c.name)) : memory.scene.setting) : "";
     // The project's place is for what the request leaves open: a take on its own never gets it, and one that names its own
     // place keeps that place alone (two places in one prompt came back as two pictures in one frame).
-    if (tied && !spec.setting && worldScene && !has(text, worldScene) && !(input.scope === "tied" && namesOwnPlace(input.userText))) candidates.push({ id: "world-scene", text: worldScene, reason: "This project's place" });
+    if (tied && !spec.setting && worldScene && !has(text, worldScene) && !(input.scope === "tied" && namesOwnPlace(input.userText)) && !saysElsewhere(input.userText, `${worldScene} ${memory.scene?.props ?? ""}`)) candidates.push({ id: "world-scene", text: worldScene, reason: "This project's place" });
     for (const rule of memory.rules) {
       if ((tied && rule.pin === "always") || [...named].some((n) => rule.text.toLowerCase().includes(n))) {
         if (!has(text, rule.text)) candidates.push({ id: `rule-${rule.id}`, text: `${rule.text.replace(/\.$/, "")}.`, reason: "A rule of this project" });

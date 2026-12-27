@@ -1,3 +1,4 @@
+import { shotAsWritten } from "./as-written.js";
 import { CAMERA_PRESETS } from "../cameras/presets.js";
 import { extractDialogue, withoutSpokenLines } from "../harness/dialogue.js";
 import { FRAMING_TO_TYPE } from "../harness/spec.js";
@@ -36,10 +37,11 @@ const stop = (text: string) => (/[.!?]["”]?$/.test(text) ? text : `${text}.`);
 
 /** What the storyboard already says about a shot, a line to a fact. Its new words agree with all of it and repeat none of it. */
 export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): string[] {
+  shot = shotAsWritten(shot);
   const { spec } = shot;
   const size = sizeOf(shot), view = spec?.camera?.viewpoint?.trim();
   const holds = Math.max(1, Math.floor(shot.durationSec / styleProfile(stylePackId).beatSec));
-  const camera = cameraStays(shot.cameraPresetId, spec?.camera?.motion) ? "still" : spec?.camera?.motion?.trim() || CAMERA_PRESETS.find((row) => row.id === shot.cameraPresetId)?.phrase || "still";
+  const camera = spec?.camera?.open && !shot.cameraPresetId ? "" : cameraStays(shot.cameraPresetId, spec?.camera?.motion) ? "still" : spec?.camera?.motion?.trim() || CAMERA_PRESETS.find((row) => row.id === shot.cameraPresetId)?.phrase || "still";
   const comingIn = (spec?.subjects ?? []).filter((row) => row.enters).map((row) => row.label);
   const other = [...changedIn(spec).map(({ label, look }) => `${label} does not look as usual in it: ${look}`), ...turnedIn(spec).map(({ label, look }) => `${label} changes while it runs, and by its end looks like this: ${look}`)];
   const said = (spec?.sound?.dialogue ?? []).map((row) => `${row.who}: "${row.line}"`);
@@ -48,7 +50,7 @@ export function shotFacts(shot: ImprovableShot, stylePackId?: string | null): st
   return [
     size && !run ? `Size: ${size}${view ? `, ${view}` : ""}` : "",
     run ? `Length: ${shot.durationSec} second${shot.durationSec === 1 ? "" : "s"}, a ${noun} in ${run} angle${run === 1 ? "" : "s"}` : `Length: ${shot.durationSec} second${shot.durationSec === 1 ? "" : "s"}, time for ${holds} action${holds === 1 ? "" : "s"}`,
-    run ? "" : `Camera: ${camera}`,
+    run || !camera ? "" : `Camera: ${camera}`,
     opens ? `First frame: ${opens}` : "",
     comingIn.length ? `Not there yet in the first frame, and comes in during the shot: ${comingIn.join(", ")}` : "",
     acts ? `${run ? "Its angles, in order, each with its own camera" : "What happens, in order"}: ${acts}` : "",

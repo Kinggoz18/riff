@@ -50,7 +50,7 @@ export function criticChecklist(spec: Partial<ShotSpec>, rules: readonly string[
   }
   if (spec.shotType) lines.push(`shotType: ${spec.shotType.replace("-", " ")}`);
   if (spec.subjects?.length) lines.push(`cast: ${spec.subjects.map((s) => s.label).join(", ")}`, ...looksLines(spec));
-  if (spec.camera?.motion) lines.push(`camera: ${spec.camera.motion}`);
+  if (spec.camera?.motion && !spec.camera.open) lines.push(`camera: ${spec.camera.motion}`);
   const end = spec.beats?.at(-1);
   if (end) lines.push(`endState: ${end}`);
   if (rules.length) lines.push(`rules: ${rules.join("; ")}`);
@@ -60,7 +60,7 @@ export function criticChecklist(spec: Partial<ShotSpec>, rules: readonly string[
 /** What a checklist asks about, so an answer to anything else counts for nothing: a model fills in every field it is shown, and a film with no product was told that its product was wrong. */
 export function askedFields(spec: Partial<ShotSpec>, rules: readonly string[] = [], product?: string): AdherenceField[] {
   const cut = Boolean(spec.angles?.length);
-  const asked: Record<AdherenceField, boolean> = { shotType: !cut && Boolean(spec.shotType), cast: Boolean(spec.subjects?.length), camera: cut || Boolean(spec.camera?.motion), endState: !cut && Boolean(spec.beats?.at(-1)), rules: rules.length > 0, product: Boolean(product) };
+  const asked: Record<AdherenceField, boolean> = { shotType: !cut && Boolean(spec.shotType), cast: Boolean(spec.subjects?.length), camera: cut || Boolean(spec.camera?.motion && !spec.camera.open), endState: !cut && Boolean(spec.beats?.at(-1)), rules: rules.length > 0, product: Boolean(product) };
   return ADHERENCE_FIELDS.filter((field) => asked[field]);
 }
 

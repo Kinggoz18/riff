@@ -1,4 +1,4 @@
-import { changedIn,
+import { changedIn, shotAsWritten,
   plannedFormat,
   shotCraftOn,
   FIX_KINDS, invalidInput, isAspectRatio, isProviderKind, loadRoleModel, parseEditRegion, parseModelOverride, parseRolePick, picksForTier, providerPresets, regionWords, shotFacts, shotPromptRoom, shownRules, takeContext, withContext,
@@ -46,7 +46,8 @@ async function projectContext(deps: Deps, ownerId: string, projectId: string | n
   const project = projectId ? await deps.repository.getProject(projectId) : null;
   if (!project || project.ownerId !== ownerId) return { context: "", castNames: [] as string[], shot: null, world: null };
   const shot = shotId ? await deps.repository.getShot(shotId) : null;
-  const own = shot && shot.projectId === project.id ? shot : null;
+  // What the plan kept beside the shot is read by the words as they stand now, so nothing pulls new words back to the old ones.
+  const own = shot && shot.projectId === project.id ? { ...shot, spec: shotAsWritten({ ...shot, prompt: words.trim() || shot.prompt }).spec } : null;
   const cast = project.world.memory?.cast ?? [];
   const subjectIds = (own?.spec?.subjects ?? []).flatMap((subject) => (subject.castId ? [subject.castId] : []));
   // The project's place is the plan's: a shot of the plan is improved knowing it, a take made in Create is not.

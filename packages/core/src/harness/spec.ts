@@ -32,7 +32,8 @@ export interface ShotSpec {
   /** Which such kind it was planned as (`GenreCraft.id`), so every later step reads that record. */
   craft?: string;
   shotType?: ShotType;
-  camera: { motion: string; viewpoint?: string; lens?: string; presetId?: string };
+  /** `open`: nobody has said how the camera moves beside the words, so the check asks nothing of it. */
+  camera: { motion: string; viewpoint?: string; lens?: string; presetId?: string; open?: true };
   setting?: string;
   light?: string;
   mood?: string;
@@ -140,6 +141,7 @@ export function parseShotSpec(raw: unknown, fallback: { durationSec?: number; as
       ...(str(cam.viewpoint) ? { viewpoint: str(cam.viewpoint)! } : {}),
       ...(str(cam.lens) ? { lens: str(cam.lens)! } : {}),
       ...(str(cam.presetId) ? { presetId: str(cam.presetId)! } : {}),
+      ...(cam.open === true ? { open: true as const } : {}),
     },
     ...(str(rec.setting) ? { setting: str(rec.setting)! } : {}),
     ...(str(rec.light) ? { light: str(rec.light)! } : {}),

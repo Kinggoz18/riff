@@ -1,6 +1,7 @@
 import { scriptedLine } from "../harness/dialogue.js";
 import { EACH_AT_ITS_SECOND, onWholeSeconds, SHOT_CLOCK } from "../harness/shot-list.js";
 import { spokenWords } from "../harness/spoken.js";
+import { stillTells } from "./as-written.js";
 import type { ShotAngle, ShotType } from "../harness/spec.js";
 import { holdsName, isEverydayWord } from "./everyday-names.js";
 import { facesIn, facesOfBoth, NO_FACE } from "./faces.js";
@@ -323,7 +324,7 @@ export function anglesAsWritten(words: string, planned: readonly ShotAngle[], di
   // One view has no clock. A list of several that is gone was written over, and what it said of faces went with it.
   if (!marks.length) {
     const run = /\bMotion:\s([^\n]*)/.exec(words)?.[1] ?? words.split("\n")[0]!;
-    if (planned.length < 2) return planned.map(({ faces, ...angle }) => ({ ...angle, ...withFaces(facesNow({ ...angle, ...withFaces(faces) }, run, cast)) }));
+    if (planned.length < 2 && stillTells(run, planned.map((angle) => angle.action), cast)) return planned.map(({ faces, ...angle }) => ({ ...angle, ...withFaces(facesNow({ ...angle, ...withFaces(faces) }, run, cast)) }));
     const says = dialogue.map((row) => row.line), action = plain(withoutPlacedLines(run, dialogue));
     return [{ sec: tenth(planned.reduce((sum, angle) => sum + angle.sec, 0)), action: action || plain(planned.map((angle) => angle.action).join(". ")), ...(says.length ? { says } : {}), ...withFaces(HIDES_FACES.test(run) ? [] : undefined) }];
   }

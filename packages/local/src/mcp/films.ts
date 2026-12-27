@@ -421,7 +421,7 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
   const words = given && lines ? withLinesMarked(given, lines) : given;
   if (words) {
     patch.prompt = words;
-    if (isElsewhere(shot.prompt, words)) Object.assign(patch, { mood: "", lighting: "" });
+    if (isElsewhere(shot.prompt, words)) Object.assign(patch, { mood: "", lighting: "", ...(shot.references.some((use) => use.role === "scene") ? { references: shot.references.filter((use) => use.role !== "scene") } : {}) });
     const said = linesInWords(words, was, speakersOf(film)), stray = lines ? said.find((own) => !lines.some((line) => sameLine(line, own))) : undefined;
     if (stray) throw bad(`${at}.words has ${stray.who} say a line that ${at}.lines leaves out. Give it in both, or in neither.`);
     // The lines in new words are all that is said. Words with none leave what is said as it was.

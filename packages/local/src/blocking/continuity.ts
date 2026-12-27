@@ -1,4 +1,4 @@
-import { continuesScene, findAsset, sceneContinuityLine, keepContinuity, parseSceneSpec, type ContinuityHow, type Repository, type SceneSpec, type Shot } from "@riff/core";
+import { shotAsWritten, continuesScene, findAsset, sceneContinuityLine, keepContinuity, parseSceneSpec, type ContinuityHow, type Repository, type SceneSpec, type Shot } from "@riff/core";
 
 /**
  * The layout of the shot just before this one in its project, and how this shot joins it: `continue` when it starts from the
@@ -15,8 +15,8 @@ export async function previousScene(repository: Repository, shot: Shot): Promise
       if (!parsed?.ok) return null;
       const how: ContinuityHow = shot.startFrom === "previous" ? "continue" : "cut";
       // A shot that names other people, or is set somewhere else, is a new scene: it takes nothing from the one before.
-      const place = (value: string | undefined) => (value ?? "").trim().toLowerCase();
-      const moved = how === "cut" && Boolean(place(shot.spec?.setting)) && Boolean(place(prev.spec?.setting)) && place(shot.spec?.setting) !== place(prev.spec?.setting);
+      const place = (row: Shot) => (shotAsWritten(row).spec?.setting ?? "").trim().toLowerCase();
+      const moved = how === "cut" && Boolean(place(shot)) && Boolean(place(prev)) && place(shot) !== place(prev);
       const people = parsed.spec.subjects.filter((s) => s.asset && findAsset(s.asset)?.rig === "person").map((s) => s.label);
       return !moved && continuesScene(shot.prompt, people, how) ? { scene: parsed.spec, how } : null;
     }

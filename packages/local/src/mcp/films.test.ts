@@ -537,6 +537,14 @@ describe("reading and changing a film from another app", () => {
     later(); expect((await ask("edit_plan", { filmId, add: [{ after: 3, words: "One more." }] })).film.shots).toBe(4);
   });
 
+  it("takes the old place's picture off a shot whose new words are somewhere else, and leaves its other pictures", async () => {
+    const at = studio(), { ask, s } = at, prompt = "Exterior, wooden bridge, day.\nIvo stops dead.", use = (id: string, role: "scene" | "style") => ({ source: { type: "asset" as const, id }, role, strength: 1 });
+    const { filmId, ids } = await planned(at, [{ prompt, seconds: 4 }]), pictures = [use("ast_bridge", "scene"), use("ast_look", "style")];
+    const after = async (words: string) => { await s.repository.updateShot(ids[0]!, { prompt, references: pictures }); expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, words }] })).failed).toBeUndefined(); return (await s.repository.getShot(ids[0]!))!.references; };
+    expect(await after("Exterior, wooden bridge, day.\nIvo stops dead and turns.")).toEqual(pictures);
+    expect(await after("Exterior, pond, night.\nIvo sits by the water.")).toEqual([pictures[1]]);
+  });
+
   it("lets the light and the mood of the old words go with them, and only then", async () => {
     const at = studio(), { ask, s } = at, BRIDGE = "Exterior, wooden bridge, day.\nIvo stops dead. Scene lighting: warm bright day.";
     const { filmId, ids } = await planned(at, [{ prompt: BRIDGE, seconds: 4 }]), set = () => s.repository.updateShot(ids[0]!, { prompt: BRIDGE, mood: "playful", lighting: "hard" });
