@@ -398,6 +398,15 @@ function peopleFor(raw: unknown, film: FilmRead, at: string): Array<{ id: string
   return cast.filter((item) => item.pin === "always" || names.some((name) => sameName(item.name, name))).map(({ id, name }) => ({ id, name }));
 }
 
+/** The place a shot's words open on, as a script heads it: "Exterior, pond, night." */
+const placeSaid = (words: string) => { const first = words.trim().split("\n")[0]!; return /^\s*(?:int|ext|interior|exterior)\b/i.test(first) ? first.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() : null; };
+const lightSaid = (words: string) => /\b(?:Scene lighting|Lighting): ([^\n]*)/.exec(words)?.[1]?.trim() ?? null;
+/**
+ * Whether new words are somewhere else, or in another light, than the ones they take the place of. The mood and the light that were
+ * set beside those go with them: a shot rewritten from a bridge by day to a pond at night was still sent "Mood: playful. Lighting: hard."
+ */
+const isElsewhere = (was: string, now: string) => (placeSaid(now) !== null && placeSaid(now) !== placeSaid(was)) || (lightSaid(now) !== null && lightSaid(now) !== lightSaid(was));
+
 /** One shot's changes, checked whole before anything is saved. */
 async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record<string, unknown>, at: string): Promise<Change> {
   const patch: Record<string, unknown> = {}, spec = (shot.spec ?? {}) as Record<string, unknown>, was = linesOf(shot);
@@ -412,6 +421,7 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
   const words = given && lines ? withLinesMarked(given, lines) : given;
   if (words) {
     patch.prompt = words;
+    if (isElsewhere(shot.prompt, words)) Object.assign(patch, { mood: "", lighting: "" });
     const said = linesInWords(words, was, speakersOf(film)), stray = lines ? said.find((own) => !lines.some((line) => sameLine(line, own))) : undefined;
     if (stray) throw bad(`${at}.words has ${stray.who} say a line that ${at}.lines leaves out. Give it in both, or in neither.`);
     // The lines in new words are all that is said. Words with none leave what is said as it was.
@@ -446,6 +456,7 @@ async function changeFor(deps: FilmDeps, film: FilmRead, shot: Shot, row: Record
     out.patch.references = shot.references.filter((use) => !theirs.includes(`${use.source.type}:${use.source.id}`));
   }
   if (row.looks !== undefined) out.looks = looksFor(row.looks, out.cast ? { ...shot, spec: { ...shot.spec, subjects: castTicked(shot.spec?.subjects, out.cast) } } as Shot : shot, shot.index > 0 && (row.cut ?? shot.cut) === "continue", at);
+  if (row.endPicture !== undefined) out.patch.endImageAssetId = str(row.endPicture) ? (await ownAsset(deps, row.endPicture, "image", `${at}.endPicture`)).id : null;
   if (row.picture !== undefined) {
     out.picture = row.picture === null ? null : (await ownAsset(deps, row.picture, "image", `${at}.picture`)).id;
     if (out.picture && shot.index > 0 && (row.cut ?? shot.cut) === "continue") throw toolError(`Shot ${shot.index + 1} carries on from the shot before it. Send cut: hard with its picture to start it from the picture instead.`);
@@ -483,7 +494,7 @@ function editTool(deps: McpDeps): Tool {
               people: { type: "array", items: { type: "string" }, description: "Everybody of the film's cast who is seen in it, by name, in place of whoever get_film lists. An empty list is nobody. New words do not change it, so give it when they put somebody in or leave somebody out: whoever is listed has their picture sent and is drawn." },
               looks: { type: "array", description: "How somebody in it looks where that is not as usual: another form, a costume, a glow. Their face still comes from their own picture. start is in its first frame, end is what they turn into by its last. Say all of a look (build, skin, hair, clothes). Empty words take it back; what is left out stays.", items: { type: "object", properties: { who: { type: "string" }, start: { type: "string" }, end: { type: "string" } }, required: ["who"] } },
               take: { type: "string", description: "The jobId of another clip of this shot, listed under others in get_film, to use in place of the one it has." },
-              picture: { type: "string", description: "The id of another picture of this shot, or of one from the library, for its clip to start from." }, remove: { type: "boolean" },
+              picture: { type: "string", description: "The id of another picture of this shot, or of one from the library, for its clip to start from." }, endPicture: { type: "string", description: "The id of a picture for its clip to end on, where its model takes one. Empty for none." }, remove: { type: "boolean" },
               split: { type: "boolean", description: "Part a shot that is too long for its model into shots it can make, where it cuts already. On its own, with no other change to that shot." },
             },
             required: ["shot"],

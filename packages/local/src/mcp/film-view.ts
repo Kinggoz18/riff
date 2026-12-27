@@ -107,7 +107,7 @@ export function shotOut(deps: McpDeps, film: FilmRead, shot: Shot, opts: { words
   if (!opts.words) return plain({ shot: shot.index + 1, ...progress });
   return plain({
     shot: shot.index + 1, seconds: shot.durationSec, starts: shot.index === 0 ? undefined : shot.cut === "continue" ? `carries on from shot ${shot.index}` : "hard cut",
-    words: shot.prompt, lines: linesOf(shot).map((row) => ({ who: row.who, line: row.line, how: row.delivery })), people: peopleOf(film, shot), looks: looksOut(film, shot),
+    words: shot.prompt, lines: linesOf(shot).map((row) => ({ who: row.who, line: row.line, how: row.delivery })), people: peopleOf(film, shot), looks: looksOut(film, shot), mood: shot.mood || undefined, light: shot.lighting || undefined,
     model: modelSaid(deps, shot.spec?.route?.model) ?? undefined, note: shotNote(film, shot), ...progress,
   });
 }

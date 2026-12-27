@@ -537,6 +537,27 @@ describe("reading and changing a film from another app", () => {
     later(); expect((await ask("edit_plan", { filmId, add: [{ after: 3, words: "One more." }] })).film.shots).toBe(4);
   });
 
+  it("lets the light and the mood of the old words go with them, and only then", async () => {
+    const at = studio(), { ask, s } = at, BRIDGE = "Exterior, wooden bridge, day.\nIvo stops dead. Scene lighting: warm bright day.";
+    const { filmId, ids } = await planned(at, [{ prompt: BRIDGE, seconds: 4 }]), set = () => s.repository.updateShot(ids[0]!, { prompt: BRIDGE, mood: "playful", lighting: "hard" });
+    const after = async (words: string) => { await set(); expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, words }] })).failed).toBeUndefined(); const { mood, lighting } = (await s.repository.getShot(ids[0]!))!; return [mood, lighting]; };
+    await set(); expect(shotsOf(await ask("get_film", { filmId }))[0]).toMatchObject({ mood: "playful", light: "hard" });
+    // The same place in the same light: what was set for it still holds.
+    expect(await after("Exterior, wooden bridge, day.\nIvo stops dead and turns. Scene lighting: warm bright day.")).toEqual(["playful", "hard"]);
+    expect(await after("Ivo stops dead and turns.")).toEqual(["playful", "hard"]);
+    // Another place, or another light.
+    expect(await after("Exterior, pond, night.\nIvo sits by the water.")).toEqual(["", ""]);
+    expect(await after("Exterior, wooden bridge, day.\nIvo stops dead. Scene lighting: deep orange sunset.")).toEqual(["", ""]);
+  });
+
+  it("sets the picture a shot's clip ends on, and takes it away", async () => {
+    const at = studio(), { ask, s } = at, { filmId, ids } = await planned(at, [{ prompt: "Ivo lies down.", seconds: 4 }]), noon = await picture(at, "ast_noon"), ends = async () => (await s.repository.getShot(ids[0]!))!.endImageAssetId ?? null;
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, endPicture: noon }] })).failed).toBeUndefined(); expect(await ends()).toBe(noon);
+    expect(shotsOf(await ask("get_film", { filmId }))[0].endPicture).toBe(noon);
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, endPicture: "ast_nobody" }] })).failed).toBeTruthy(); expect(await ends()).toBe(noon);
+    expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, endPicture: "" }] })).failed).toBeUndefined(); expect(await ends()).toBeNull();
+  });
+
   it("takes one unbroken take whose lines stand in the middle of what happens", async () => {
     const at = studio(), { ask } = at;
     const { filmId, ids } = await planned(at, [{ prompt: "Motion: [0-2s] Close-up: Ivo turns. IVO: He did not! [2-4s] Wide shot: rings run out over the pond.", seconds: 4, lines: [{ who: "Ivo", line: "He did not!" }] }]);
