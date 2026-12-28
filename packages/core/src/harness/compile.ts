@@ -201,6 +201,10 @@ const shortName = (name: string) => { const last = name.trim().split(/[\s-]+/).a
 export const withoutLight = (text: string) => text.replace(/\b(?:Scene lighting|Lighting|Mood): [^.\n]*\.?/gi, " ");
 /** A name's last word, one or many: "baby tortoises" and the Tortoise end alike. */
 const lastWord = (name: string) => (name.trim().split(/[\s-]+/).at(-1) ?? "").toLowerCase().replace(/s$/, "");
+/** What light, weather, drink and dust come in: a beam of light, a glass of water and a sheet of rain are no thing of the film. */
+const OF_STUFF = "(?:(?!(?:the|an?|his|her|their|its|this|that)\\b)\\p{L}+[ -]){0,2}?(light|sunlight|moonlight|lamplight|sunshine|water|rain|snow|ice|hail|fog|mist|steam|smoke|fire|flames?|sparks?|dust|sand|ash|air|wind|blood|sound|wine|beer|milk|tea|coffee|juice)(?![\\p{L}\\p{N}])";
+/** The words without a thing's short name where it says how much there is of something else, unless that is what the thing is made of. */
+const inThatSense = (text: string, short: string, thing: string) => text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/s$/i, "")}s? of ${OF_STUFF}`, "giu"), (found, stuff: string) => (wordIn(thing, stuff) ? found : " "));
 /**
  * Whether words name a kept thing: by its whole name, or by its last word (singular or plural) when no other kept thing
  * ends in the same word, nor anybody in the cast by name or by what they are (`cast`): told what the baby tortoises look like
@@ -209,9 +213,9 @@ const lastWord = (name: string) => (name.trim().split(/[\s-]+/).at(-1) ?? "").to
  */
 /** Parts of a body: "the black hand" is not every hand in the film, and "nobody has an arm or a hand too many" names no thing. */
 const OF_A_BODY = /^(?:arms?|backs?|beards?|bod(?:y|ies)|brows?|chests?|claws?|ears?|elbows?|eyes?|faces?|feet|fingers?|fists?|foot|hair|hands?|heads?|heels?|horns?|jaws?|knees?|legs?|manes?|mouths?|necks?|noses?|palms?|paws?|shoulders?|skin|tails?|teeth|tongues?|tooth|wings?|wrists?)$/i;
-export function namesThing(text: string, prop: { name: string }, props: ReadonlyArray<{ name: string }>, cast: ReadonlyArray<{ name: string; seen?: { short?: string } | undefined }> = []): boolean {
-  if (wordIn(text, prop.name)) return true;
-  const short = shortName(prop.name);
+export function namesThing(said: string, prop: { name: string; look?: string }, props: ReadonlyArray<{ name: string }>, cast: ReadonlyArray<{ name: string; seen?: { short?: string } | undefined }> = []): boolean {
+  if (wordIn(said, prop.name)) return true;
+  const short = shortName(prop.name), text = short ? inThatSense(said, short, `${prop.name} ${prop.look ?? ""}`) : said;
   if (!short || OF_A_BODY.test(short) || props.some((other) => other !== prop && other.name !== prop.name && shortName(other.name).toLowerCase() === short.toLowerCase()) || cast.some((row) => [row.name, row.seen?.short ?? ""].some((name) => name.trim() && lastWord(name) === lastWord(short)))) return false;
   return wordIn(text, short) || (/s$/i.test(short) ? wordIn(text, short.replace(/s$/i, "")) : wordIn(text, `${short}s`));
 }

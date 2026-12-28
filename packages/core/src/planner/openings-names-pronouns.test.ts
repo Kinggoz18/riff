@@ -46,6 +46,15 @@ describe("a kept thing is named by its short name too", () => {
     expect(namesThing("The hare stops.", { name: "stone hares" }, [], cast)).toBe(false); expect(namesThing("The hare stops.", { name: "stone hares" }, [], [{ name: "Tortoise" }])).toBe(true);
   });
 
+  it("a last word in another sense is not the thing: beams of light are no steel beam", () => {
+    const beam = { name: "steel beam", look: "a long rusted girder" }, glass = { name: "magnifying glass", look: "brass, round" }, tractor = { name: "tractor beam", look: "a wide beam of green light" };
+    for (const words of ["Two thin red beams of light cut through the steel.", "A beam of sunlight crosses the floor.", "A beam of pale blue light sweeps the water."]) expect(namesThing(words, beam, [beam]), words).toBe(false);
+    expect(namesThing("He pours a glass of water.", glass, [glass])).toBe(false);
+    for (const words of ["The beam falls across his back.", "A beam of steel sags.", "The steel beam glows in a beam of light.", "A beam of light finds the beam.", "The beam of the fire tower sags."]) expect(namesThing(words, beam, [beam]), words).toBe(true);
+    // Unless that is what the thing is.
+    expect(namesThing("The beam of green light takes hold of the ship.", tractor, [tractor])).toBe(true);
+  });
+
   it("a last word two things share stands for neither, and a short or whole-name word is not a short name", () => {
     const two = [{ name: "Guard mech" }, { name: "Loader mech" }];
     expect(namesThing("The mech swings.", two[0]!, two)).toBe(false);
