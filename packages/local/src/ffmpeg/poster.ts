@@ -32,6 +32,8 @@ export type ProbeInfo = {
   /** Shown on its side, as a phone saves a portrait film: the width it is seen at is `height`. */
   turned?: boolean;
   codec: string | null;
+  /** How its brightness is written, as the file names it ("bt709"); null where it names nothing. */
+  transfer?: string | null;
   hasAudio: boolean;
   fps?: number | null;
   videoDurationSec?: number | null;
@@ -44,7 +46,7 @@ export async function probeMedia(inputPath: string): Promise<ProbeInfo> {
   if (result.code !== 0) throw UNREADABLE();
   let parsed: {
     format?: { duration?: string; format_name?: string };
-    streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; duration?: string; side_data_list?: Array<{ rotation?: number }> }>;
+    streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; duration?: string; color_transfer?: string; side_data_list?: Array<{ rotation?: number }> }>;
   };
   try {
     parsed = JSON.parse(result.stdout) as typeof parsed;
@@ -61,6 +63,7 @@ export async function probeMedia(inputPath: string): Promise<ProbeInfo> {
     height: typeof video?.height === "number" ? video.height : null,
     turned: Boolean(video?.side_data_list?.some((row) => Math.abs(Math.round(row.rotation ?? 0)) % 180 === 90)),
     codec: typeof video?.codec_name === "string" ? video.codec_name : null,
+    transfer: video?.color_transfer ?? null,
     fps: (() => { const [n, d] = (video?.avg_frame_rate ?? "").split("/").map(Number); return n && d ? n / d : null; })(),
     videoDurationSec: video?.duration && Number.isFinite(Number(video.duration)) ? Number(video.duration) : null,
     audioDurationSec: (() => { const value = parsed.streams?.find(stream => stream.codec_type === "audio")?.duration; return value && Number.isFinite(Number(value)) ? Number(value) : null; })(),
@@ -68,10 +71,25 @@ export async function probeMedia(inputPath: string): Promise<ProbeInfo> {
   };
 }
 
+/** How ordinary video names its brightness. A clip made for a brighter screen (HDR) names another. */
+const ORDINARY_VIDEO: ReadonlySet<string> = new Set(["bt709", "smpte170m", "bt470bg", "smpte240m"]);
+
+/**
+ * The filters that make a picture taken from a clip look as the clip does. A browser shows an ordinary clip's values as they
+ * are, and in a picture that carries the clip's own label it follows the label, so the picture came out darker than the clip.
+ * It is labelled as a picture instead, its values untouched. An HDR clip's picture keeps the label it needs.
+ */
+export async function asSeen(inputPath: string, ...filters: string[]): Promise<string[]> {
+  // A file whose label cannot be read is taken as it is.
+  const transfer = await probeMedia(inputPath).then((probe) => probe.transfer, () => null);
+  const all = [...filters, ...(transfer && ORDINARY_VIDEO.has(transfer) ? ["setparams=color_primaries=bt709:color_trc=iec61966-2-1"] : [])];
+  return all.length ? ["-vf", all.join(",")] : [];
+}
+
 /** First frame at 640px wide. Returns false when ffmpeg exits non-zero. */
 export async function extractPoster(inputPath: string, outputPath: string): Promise<boolean> {
   const bin = resolveFfmpeg();
-  const result = await run(bin, ["-y", "-ss", "0", "-i", inputPath, "-frames:v", "1", "-vf", "scale=640:-2", outputPath]);
+  const result = await run(bin, ["-y", "-ss", "0", "-i", inputPath, "-frames:v", "1", ...(await asSeen(inputPath, "scale=640:-2")), outputPath]);
   return result.code === 0;
 }
 
@@ -81,7 +99,7 @@ export async function extractPoster(inputPath: string, outputPath: string): Prom
  */
 export async function extractLastFrame(inputPath: string, outputPath: string): Promise<boolean> {
   const bin = resolveFfmpeg();
-  const result = await run(bin, ["-y", "-sseof", "-1", "-i", inputPath, "-map", "0:v:0", "-update", "1", "-an", outputPath]);
+  const result = await run(bin, ["-y", "-sseof", "-1", "-i", inputPath, "-map", "0:v:0", ...(await asSeen(inputPath)), "-update", "1", "-an", outputPath]);
   return result.code === 0 && existsSync(outputPath);
 }
 
@@ -94,5 +112,5 @@ export async function extractContinuationFrame(inputPath: string, outputPath: st
   const duration = probe.videoDurationSec ?? probe.durationSec;
   if (!duration) return false;
   const at = Math.max(0, Math.min(localTime, duration - 1 / (probe.fps || 30)));
-  return (await run(resolveFfmpeg(), ["-y", "-ss", String(at), "-i", inputPath, "-frames:v", "1", outputPath])).code === 0;
+  return (await run(resolveFfmpeg(), ["-y", "-ss", String(at), "-i", inputPath, "-frames:v", "1", ...(await asSeen(inputPath)), outputPath])).code === 0;
 }

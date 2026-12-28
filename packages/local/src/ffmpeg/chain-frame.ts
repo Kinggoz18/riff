@@ -2,6 +2,7 @@ import { copyFile, mkdir, readdir } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { resolveFfmpeg } from "./bin.js";
+import { asSeen } from "./poster.js";
 import type { GrayImage } from "../recast/mask-stats.js";
 
 /** How many of a clip's last frames are looked at. About a fifth of a second: the motion barely moves in that time. */
@@ -55,7 +56,7 @@ const W = 160, H = 90;
 export async function extractChainFrame(inputPath: string, outputPath: string, workDir: string, fps: number | null): Promise<{ ok: boolean; offsetMs: number }> {
   try {
     await mkdir(workDir, { recursive: true });
-    if ((await run(["-y", "-sseof", "-0.4", "-i", inputPath, "-map", "0:v:0", "-an", join(workDir, "tail-%03d.png")])).code !== 0) return { ok: false, offsetMs: 0 };
+    if ((await run(["-y", "-sseof", "-0.4", "-i", inputPath, "-map", "0:v:0", "-an", ...(await asSeen(inputPath)), join(workDir, "tail-%03d.png")])).code !== 0) return { ok: false, offsetMs: 0 };
     const all = (await readdir(workDir)).filter((name) => /^tail-\d+\.png$/.test(name)).sort();
     const frames = all.slice(-TAIL_FRAMES).map((name) => join(workDir, name));
     if (!frames.length) return { ok: false, offsetMs: 0 };

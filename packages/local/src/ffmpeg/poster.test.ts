@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveFfmpeg } from "./bin.js";
+import { extractChainFrame } from "./chain-frame.js";
 import { extractLastFrame, extractPoster, extractContinuationFrame, probeMedia } from "./poster.js";
 import { readGray } from "../recast/mask-stats.js";
 
@@ -12,7 +13,38 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** What a PNG says its colours are: the transfer it names (13 is a picture's own, 1 a video's, 18 HDR's), or null where it names none. */
+function labelled(file: string): number | null {
+  const bytes = readFileSync(file);
+  for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    const kind = bytes.toString("latin1", at + 4, at + 8);
+    if (kind === "sRGB") return 13;
+    if (kind === "cICP") return bytes[at + 9]!;
+  }
+  return null;
+}
+
 describe("poster and probe", () => {
+  it("a picture of a clip looks as the clip does: it says it is a picture, and an HDR clip's says it is HDR", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "riff-label-"));
+    dirs.push(dir);
+    const make = (name: string, primaries: string, transfer: string, matrix: string) => {
+      const video = path.join(dir, `${name}.mp4`);
+      const made = spawnSync(resolveFfmpeg(), ["-y", "-f", "lavfi", "-i", "color=0x402010:s=64x64:r=24:d=1", "-vf", `setparams=color_primaries=${primaries}:color_trc=${transfer}:colorspace=${matrix}`, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-color_primaries", primaries, "-color_trc", transfer, "-colorspace", matrix, video], { encoding: "utf8" });
+      expect(made.status, made.stderr).toBe(0);
+      return video;
+    };
+    const taken = async (name: string, video: string) => {
+      const file = (kind: string) => path.join(dir, `${name}-${kind}.png`), piece = { index: 0, startSec: 0, endSec: 1, durationSec: 1, callSec: 1, overlapSec: 0, shotCut: false };
+      expect(await extractPoster(video, file("poster"))).toBe(true);
+      expect(await extractLastFrame(video, file("last"))).toBe(true);
+      expect((await extractChainFrame(video, file("chain"), path.join(dir, name), 24)).ok).toBe(true);
+      expect(await extractContinuationFrame(video, file("next"), piece, { ...piece, index: 1, startSec: 0.5 })).toBe(true);
+      return ["poster", "last", "chain", "next"].map((kind) => labelled(file(kind)));
+    };
+    expect(await taken("clip", make("clip", "bt709", "bt709", "bt709"))).toEqual([13, 13, 13, 13]);
+    expect(await taken("phone", make("phone", "bt2020", "arib-std-b67", "bt2020nc"))).toEqual([18, 18, 18, 18]);
+  }, 30_000);
   it("takes the continuation at the overlap's start and carries no frame across a cut", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "riff-continuation-"));
     dirs.push(dir);
