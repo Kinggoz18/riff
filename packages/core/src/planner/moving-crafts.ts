@@ -55,6 +55,7 @@ const fight = (own: boolean): GenreCraft => ({
   },
   open: {
     idea: "Decide what the two sides want, what each exchange costs, and how it ends. Give each run of action its own shot.",
+    whole: "What it is about is something plain between people, and there is a choice one of them has to make in the middle of it. Everything before the one big blow leads to it, and it costs somebody something that cannot be taken back.",
     written: "A line is part of that order: it starts after what is written before it has been seen, so an answer to a blow comes once the blow has landed. How it is fought and filmed is yours: a sentence gives what happens and how it ends (\"she blocks three and the fourth connects\"), and the moves, the hits and the damage that get there are yours to choreograph.",
   },
   building: [

@@ -44,8 +44,9 @@ export function craftFor(film: { format?: string | null; genre?: string | null; 
   const made = onModel(film.ownVoices ? withOwnVoices(shotAs) : shotAs, film);
   // A fight in a film that is cut to a track, explains, or is made of brought photos is still cut the way that film is.
   if (!fight || !template?.craft) return made;
-  const { carriesOn: _carriesOn, ...cut } = made;
-  return cut;
+  // What the film is about is that film's to say as well.
+  const { carriesOn: _carriesOn, open: { whole: _whole, ...open }, ...cut } = made;
+  return { ...cut, open };
 }
 
 /** The craft a plan is asked for by. */

@@ -217,6 +217,8 @@ export const PHOTO_CRAFT: GenreCraft = {
 /** One new shot between somebody's own clips: a single take, as theirs are, that is already moving when the cut comes and still is when it goes. */
 export const BETWEEN_CLIPS_CRAFT: GenreCraft = {
   ...OWN_FILM_CRAFT, id: "between-clips", oneView: true, angleSec: 4, runSec: 8,
+  // Its start and its end are in somebody's own clips.
+  open: { idea: OWN_FILM_CRAFT.open.idea, written: OWN_FILM_CRAFT.open.written },
   noun: ["take", "takes"],
   shot: {
     is: "", split: "", splitIf: [], first: "",

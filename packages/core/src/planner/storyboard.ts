@@ -80,7 +80,7 @@ const craftOf = (ask: StoryboardAsk): Craft | null => {
 /** How such a shot is built, from the kind's own record. The writer's words come first, whatever the source. */
 function buildingRuns(ask: StoryboardAsk, craft: Craft): string {
   const open = ask.source === "idea"
-    ? `HOW TO BUILD THE FILM\n- ${craft.open.idea}`
+    ? `HOW TO BUILD THE FILM\n- ${craft.open.idea}${craft.open.whole ? `\n- ${craft.open.whole}` : ""}`
     : `HOW TO SHOOT IT\n- The words are the writer's and stay as they are. Everything they say happens, in their order, and nothing is added to the story. ${craft.open.written}`;
   return [open, ...craft.building.map((rule) => `- ${rule}`)].join("\n");
 }

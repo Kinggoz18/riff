@@ -75,8 +75,11 @@ export interface GenreCraft {
     /** How the beats a film was first written in become such shots. */
     beats: string;
   };
-  /** Where the planner starts: from an idea, and from words that are the writer's. */
-  open: { idea: string; written: string };
+  /**
+   * Where the planner starts: from an idea, and from words that are the writer's. `whole` is what makes a story of it, with a start and
+   * an end: told with the idea, and to the step that writes the film before it has shots. Absent: it tells none (an ad, a song).
+   */
+  open: { idea: string; whole?: string; written: string };
   /** How such a film is built and cut, told to the planner a line to a rule. `{camera}` stands where `camera` goes, and `{lengths}` where `lengths` does. */
   building: readonly string[];
   /** What the camera does in it, where a style that is not filmed says that its own way (`styled`). */

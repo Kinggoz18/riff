@@ -34,6 +34,8 @@ type Scene = {
   /** What this kind of story does that the others do not, a rule to a line. */
   own?: readonly string[];
   idea?: string;
+  /** How it ends, where that is not on what somebody does about what they found out (`ENDS`). */
+  ends?: string;
   example: CraftExample;
   /** What the reading over looks for in it first. */
   looksFor?: string;
@@ -42,6 +44,16 @@ type Scene = {
   /** `motion` where the shot's own words have the camera travel, for a kind that keeps it still. */
   travelling?: string;
 };
+
+/**
+ * What makes a story whole. One that stopped at its surprise was felt to have no start and no end: nobody had seen what was wrong
+ * before it was explained, and nobody saw what anybody did about it.
+ */
+const STARTS = "The opening lets us see who they are, what they want and what is in the way, before anybody explains it.";
+const ENDS = "A surprise is the middle of a story and never its end: the end is what somebody does because of it, strongest where we are back in the first place with one thing changed.";
+const PLANTED = "Whatever the end needs (a thing, a name, something that happened long ago) has been seen or heard early, and one plain thing somebody can hold carries what it is all about, so that no line has to say it. Where there is no time for everything, a scene in the middle goes, and never the start or the end.";
+/** What somebody is shown, and everything turns on. Told in words in the middle of a longer clip, it came out as something else. */
+const SHOWN = "a picture or a video that the story hangs on";
 
 /** Told to every clip with somebody in it. */
 const ALIVE = "Whoever is in it is alive the whole time: hands go on with what they are doing, weight shifts, heads turn, cloth and hair follow, and whoever listens reacts while the other speaks.";
@@ -66,14 +78,15 @@ function scene(kind: Scene): GenreCraft {
     shot: {
       is: "one scene, in one place and one stretch of time, cut inside between several angles, the way a film is edited",
       lengths: "most of them about {sec} seconds, and no two in a row alike",
-      split: "So is one that needs more than {angles} angles. Otherwise split a scene only when the place or the time changes, or when somebody arrives who was not there.",
-      splitIf: ["one that moves to another place or time", "one where somebody arrives who was not there", "one that needs more than {angles} angles"],
-      first: "The first angle has everyone who is in the shot in it, since it starts from the picture; a hand, a thing or a view of the place alone is a later angle and never a shot of its own, unless nobody is there.",
+      split: `So is one that needs more than {angles} angles. Otherwise split a scene only when the place or the time changes, when somebody arrives who was not there, or for ${SHOWN} (what a phone plays, a photograph, a drawing): that opens a shot of its own, on a hard cut, fills its first frame, and is told in openState exactly as it is seen.`,
+      splitIf: ["one that moves to another place or time", "one where somebody arrives who was not there", `one that shows ${SHOWN}`, "one that needs more than {angles} angles"],
+      first: "The first angle has everyone who is in the shot in it, since it starts from the picture; a hand, a thing or a view of the place alone is a later angle and never a shot of its own, unless nobody is there or the story hangs on it.",
       alone: "one angle on one thing that happens. It is already happening when the angle opens, and it cuts before anybody has come to rest. Keep it as short as the video model makes, and cut to the next from another side or another size: whoever it happens to, or what it does.",
       beats: "Beats that follow one another in one place are one scene, with an angle or two to each.",
     },
     open: {
       idea: `${kind.idea ?? "Decide who wants what, what is in the way, and what it costs them."} Then find the first image, one that makes somebody who knows nothing want to know, and the last. Every scene changes something, or it goes. Each place, and each stretch of time in it, is a shot of its own.`,
+      whole: `${STARTS} ${kind.ends ?? ENDS} ${PLANTED}`,
       written: "Where the writer says how the film looks, how somebody moves or what the camera does, that is how it is. The rest of how it is seen is yours: find in the writer's sentences what everybody's hands are doing, what they look at and what they keep from each other.",
     },
     building: [
@@ -92,7 +105,7 @@ function scene(kind: Scene): GenreCraft {
       HELD,
       ROOM_TO_HAPPEN,
       `Show less than you know: the hand before the face, the sound before what makes it, what somebody does before why. ${FELT_FIRST}`,
-      "The film is one journey and never a row of pictures: what ends a shot starts the next. Somebody leaves the frame on one side and comes into the next shot from the other, still going the same way; a hand lets go here and takes hold there; a look asks something and the next picture answers it; the moon on the water becomes the sun on the same water. Where the story goes to another place or another time, end on what leads there and open on what it led to, with somebody or something of the last shot already in the first frame of the next. If two shots could change places and nobody would notice, one of them is not joined yet.",
+      "The film is one journey and never a row of pictures: what ends a shot starts the next. Somebody leaves the frame on one side and comes into the next shot from the other, still going the same way; a hand lets go here and takes hold there; a look asks something and the next picture answers it; the moon on the water becomes the sun on the same water. Where the story goes to another place or another time, end on what leads there and open on what it led to, with somebody or something of the last shot already in the first frame of the next. Where somebody looks or sets off towards it from afar, that view shows the very place the next shot opens in, by its name and with the same marks. If two shots could change places and nobody would notice, one of them is not joined yet.",
       "The film may come to rest once, in its last image: one that is worth a second look, with something in it still moving.",
     ],
     inLife: ["A face is played in one clear move at a time: a head that turns, eyes that drop, a mouth that closes on a word. Tears, trembling and twitches come out wrong."],
@@ -213,6 +226,7 @@ export const COMEDY_CRAFT: GenreCraft = story({
   lengths: "A gag is never cut in the middle: the pour, the door and what comes through it, the thing that falls and what it takes with it are one angle, wide enough for all of it. Then cut hard, on the landing, to whoever saw it, and hold that face a second longer than is polite. Everything else is quick. Count them: a shot of ten seconds holds about four.",
   own: ["Everybody means it. Nobody in it knows that it is funny: they are busy, proud or in trouble, and they do the wrong thing with great care. Do it twice the same way, and the third time let it go wrong.", "The last image is the biggest joke of all, and the film stops on it."],
   idea: "Decide what somebody wants far too much, and the plain, solid thing that will not let them have it.",
+  ends: "The end is the biggest joke, and it grows out of what we have seen all along.",
   looksFor: "A gag that is cut in the middle, one that nobody is seen to notice, or somebody who plays it for a laugh.",
   example: {
     note: "The whole gag is one wide angle with no cut in it, and the faces come after.",
@@ -306,6 +320,7 @@ export const DOCUMENTARY_CRAFT: GenreCraft = story({
     "What is real is particular: the tape on the handle, the wrong lid, the radio that is always on. Every angle has one such thing in it.",
   ],
   idea: "Decide what somebody does better than anybody else, what it costs them, and the hour of the day at which it shows.",
+  ends: "The end is what the work came to, for whoever it was done for or whoever did it.",
   looksFor: "Somebody who poses or does nothing, work that is started and never finished, or a picture that only shows what the voice says.",
   example: {
     note: "Her voice starts over her hands and runs on over the quay, and the picture never waits for it.",
