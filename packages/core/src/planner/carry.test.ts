@@ -48,6 +48,15 @@ describe("who is missing from the frame a shot starts from", () => {
     expect(missingAtStart(next({ enters: ["Mara"] }), before, person)).toEqual([]);
     expect(missingAtStart(next(), undefined, person)).toEqual([]);
   });
+  it("is nobody where somebody joined the two by hand and chose the picture the first one ends on", () => {
+    const joined = { ...next(), spec: { ...next().spec!, join: { kept: true } } } as Shot, ends = (over: Partial<Shot>) => ({ ...shot({ index: 0, people: ["Orlo"], prompt: "Orlo waits by the gate." }), ...over }) as Shot;
+    expect(missingAtStart(joined, ends({ endImageAssetId: "ast_end" }), person)).toEqual([]);
+    // A picture Riff made of that shot's own end shows its own people, and a join the plan wrote is still looked at.
+    expect(missingAtStart(next(), ends({ endImageAssetId: "ast_end" }), person)).toEqual(["Mara"]);
+    expect(missingAtStart(joined, ends({}), person)).toEqual(["Mara"]);
+    // What was seen in the finished clip comes before the picture it was asked for.
+    expect(missingAtStart(joined, { ...ends({ endImageAssetId: "ast_end", latestGenerationId: "gen_1" }), spec: { ...ends({}).spec!, endsUnclear: "gen_1" } } as Shot, person)).toEqual(["Mara", "Orlo"]);
+  });
   it("is no voice heard over the shot, and no product", () => {
     expect(missingAtStart(next({ prompt: "Orlo listens at the door. MARA (from upstairs): \"Come up, Orlo.\"\nPeople in frame are limited to Mara and Orlo (at most two people)." }), before, person)).toEqual([]);
     expect(missingAtStart(next({ people: ["Orlo", "Jar"], prompt: "Orlo lifts the Jar." }), before, person)).toEqual([]);

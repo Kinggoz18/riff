@@ -35,7 +35,7 @@ function lastAngle(shot: Pick<Shot, "prompt" | "spec">): string | null {
 const ALL_OF_THEM = /\b(?:all|everyone) of them\b|\beveryone\b/i;
 const TWO_OF_THEM = new RegExp(`${ALL_OF_THEM.source}|\\b(?:the two|both|the pair) of them\\b|\\bthe two (?:men|women|fighters|people)\\b|\\b(?:each other|one another)\\b`, "i");
 
-type Ending = Pick<Shot, "prompt" | "spec"> & Partial<Pick<Shot, "latestGenerationId">>;
+type Ending = Pick<Shot, "prompt" | "spec"> & Partial<Pick<Shot, "latestGenerationId" | "endImageAssetId">>;
 /** Whether the take a shot has now was looked at and ends with somebody the next shot needs out of sight or too small to copy. A new take is looked at again. */
 export const endsUnclear = (shot: Pick<Ending, "spec" | "latestGenerationId">): boolean => Boolean(shot.latestGenerationId) && shot.spec?.endsUnclear === shot.latestGenerationId;
 
@@ -59,6 +59,8 @@ export function peopleAtEnd(shot: Ending, isPerson: (castId: string | undefined)
  */
 export function missingAtStart(shot: Pick<Shot, "prompt" | "spec" | "cut" | "index" | "startImageAssetId">, before: Ending | undefined, isPerson: (castId: string | undefined) => boolean): string[] {
   if (!before || shot.index === 0 || shot.cut !== "continue" || shot.startImageAssetId) return [];
+  // Two shots somebody joined by hand, the first with a picture to end on: that picture says who is there, whatever its words name.
+  if (shot.spec?.join?.kept && before.endImageAssetId && !endsUnclear(before)) return [];
   const here = peopleOf(shot, isPerson), names = here.map((row) => row.label);
   const key = (name: string) => name.trim().toLowerCase(), there = new Set(peopleAtEnd(before, isPerson).map(key));
   const left = shotAngles(before).at(-1)?.faces?.map(key), faces = left ? (facesIn(shotAngles(shot)) ?? []).map(key) : [];
