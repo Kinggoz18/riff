@@ -42,6 +42,8 @@ describe("a film that looks as if somebody had been there", () => {
     expect(told({ genre: "drama", toUs: true, ownVoices: true }).building.join("\n")).not.toContain("three quarters");
   });
   it("fights at the size of what its people can do, among somebody's own people as well", () => {
-    for (const film of [{ genre: "action" }, { format: "photo-story", genre: "action" }]) expect(told(film).building.join("\n"), JSON.stringify(film)).toMatch(/A fight is no list of big events\. .* Those who fly, break stone or move faster than the eye never stand on one spot and trade blows/s);
+    for (const film of [{ genre: "action" }, { format: "photo-story", genre: "action" }]) expect(told(film).building.join("\n"), JSON.stringify(film)).toMatch(/A fight is no list of big events\. .* Those who fly, break stone or move faster than the eye never stand on one spot and trade blows\. .* opens a city block and the heaviest of them a mountain.* one street only where the writer has put them in one/s);
+    // Said again when the plan is read back, so that a fight kept small is made bigger there.
+    expect(told({ genre: "action" }).review.join("\n")).toContain("kept in one street that nobody asked for");
   });
 });
