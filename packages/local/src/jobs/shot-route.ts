@@ -1,4 +1,4 @@
-import { endsUnclear, openedAnew, peopleAtEnd, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
+import { endsUnclear, facesAtEnd, facesUnseen, openedAnew, peopleAtEnd, looksInPart, missingAtStart, newId, shotCraft, shotInParts, invalidInput, conflict, comesInPartway, endPicturesDue, framesShowCast, shotClipModel, type Project, styleProfile, parseRolePick, emptyMemory, encodeRolePick, isBlockedShot, isRiffError, iso, PROVIDER_KINDS, sentStartPicture, shortModelName, shotPromptRoom, systemClock, withModelOverride, picksForTier, type Clock, type ModelOverride, type ReferenceUse, type Repository, type Shot, type Storage } from "@riff/core";
 import { otherProviderFor, reachablePick } from "../settings/pick-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -240,15 +240,31 @@ async function endPicturesComing(env: RouteEnv, project: Project, shots: readonl
 const upper = (text: string) => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
 const andNames = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 
+/** Whether a member of the cast is somebody, and not a product. */
+const personIn = (project: Project) => { const cast = project.world.memory?.cast ?? []; return (castId: string | undefined) => cast.find((item) => item.id === castId)?.kind !== "product"; };
+
+/**
+ * Shots whose words bring a face near that is in neither the picture they start on nor the one they end on, on a model that is sent
+ * those and no pictures of people: whose, and when.
+ */
+async function facesMadeUp(env: RouteEnv, project: Project, shots: readonly Shot[]): Promise<Map<string, ReturnType<typeof facesUnseen>>> {
+  const out = new Map(shots.flatMap((shot) => { const rows = isBlockedShot(shot) ? [] : facesUnseen(shot, shots, personIn(project)); return rows.length ? [[shot.id, rows] as const] : []; }));
+  if (!out.size) return out;
+  const about = shots.filter((shot) => out.has(shot.id)), framesOnly = await framesOnlyShots(env, shots, project.world, about);
+  for (const shot of about) if (!framesOnly(shot)) out.delete(shot.id);
+  return out;
+}
+
 /**
  * Shots that carry on and show someone who is not in the frame they start from, on a model that is sent that frame and no
  * pictures of people: who is missing, by shot. A model that takes pictures of people beside a first frame is sent theirs already.
  */
 async function unseenAtStart(env: RouteEnv, project: Project, shots: readonly Shot[]): Promise<Map<string, string[]>> {
-  const cast = project.world.memory?.cast ?? [], isPerson = (castId: string | undefined) => cast.find((item) => item.id === castId)?.kind !== "product";
+  const isPerson = personIn(project);
   const out = new Map(shots.flatMap((shot, i) => {
     const before = shots[i - 1];
-    const missing = isBlockedShot(shot) || !before || isBlockedShot(before) ? [] : missingAtStart(shot, before, isPerson);
+    // The picture it ends on is sent as well: whoever's face that one shows is known by it.
+    const missing = isBlockedShot(shot) || !before || isBlockedShot(before) ? [] : missingAtStart(shot, before, isPerson).filter((name) => !facesAtEnd(shot, shots, isPerson).includes(name));
     return missing.length ? [[shot.id, missing] as const] : [];
   }));
   if (!out.size) return out;
@@ -318,6 +334,8 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
     shots[i] = await env.repository.updateShot(id, { cut: "hard", startFrom: "blank", ...(anew ? { prompt: anew.prompt } : {}), specPart: { join: { missing: people }, ...(anew ? { angles: anew.angles } : {}) }, updatedAt: now() });
     unseen.delete(id);
   }
+  // Read after that, from the shots as they start now.
+  const madeUp = await facesMadeUp(env, project, shots);
   const coming = new Set(env.sending ? [] : (await endPicturesComing(env, project, shots)).map((shot) => shot.id));
   for (const run of env.runs ?? []) {
     const head = shots.find((row) => row.id === run.shotIds[0]);
@@ -350,10 +368,12 @@ export async function refreshShotRoutes(env: RouteEnv & { projectId: string; clo
       return names.every((name) => there.includes(name)) ? `the face of ${andNames(names)} is not seen in the last frame of shot ${shot.index}` : `${andNames(names)} ${names.length === 1 ? "is" : "are"} not in the last frame of shot ${shot.index}`;
     };
     const lost = unseen.get(shot.id), gone = shot.cut === "hard" ? shot.spec?.join?.missing : undefined;
+    const near = (madeUp.get(shot.id) ?? []).filter((row) => !lost?.includes(row.name)), theirs = `the face${near.length > 1 ? "s" : ""} of ${andNames(near.map((row) => row.name))}`;
     const note = joined ? `Made in one clip with shot ${head!.index + 1}, on ${route.name}.`
       : run ? `Made as one ${route.durationSec} s clip with the shots that follow, on ${route.name}.`
       : [gone && !shot.latestGenerationId ? `Starts on a cut: ${unseenIn(gone)}, so this shot's own picture shows them.` : "",
         lost && !route.problem ? `${upper(unseenIn(lost))}, where this one starts, and ${route.name} is sent no pictures of people. Change it to a cut so its picture can show them.` : "",
+        near.length && !route.problem ? `${upper(theirs)} ${near.length > 1 ? "come" : "comes"} near (${near.map((row) => row.at).join(", ")}) and ${near.length > 1 ? "are" : "is"} not in the picture this shot starts on${shot.endImageAssetId ? " or the one it ends on" : ""}. ${route.name} is sent no other, so it makes up a stranger's. End the shot on a picture that shows ${near.length > 1 ? "them" : "it"} from the side, or tell that moment without ${near.length > 1 ? "them" : "it"}.` : "",
         routeNote(route, shot, before?.model && before.model !== route.model ? before.model : null) || (before?.model === route.model && before.note?.startsWith("Now goes to") ? before.note : "")].filter(Boolean).join(" ");
     const next = { model: route.model, name: route.name, madeSec: joined ? 0 : route.durationSec, ...(note ? { note } : {}), ...(route.problem ? { problem: true } : {}), ...(route.model ? { speaks: route.speaks } : {}), ...(route.final?.model ? { final: { model: route.final.model, name: route.final.name } } : {}), ...(joined ? { joined: true } : {}) };
     if (JSON.stringify(before ?? null) !== JSON.stringify(next)) await save(i, { route: next });

@@ -84,6 +84,28 @@ it("leaves the person's own join and a shot that has its clip, and says what is 
   expect((await read()).shots[2]!.spec?.route?.note ?? "").toBe("");
 });
 
+describe("a face that a shot's own words bring near", () => {
+  const PHONE = "By the river. Motion: [0-3s] Extreme close-up of a phone in wet hands: a bridge breaks on its screen. [3-4.4s] Close-up, side of Mara's face: the light flickers in her eye. [4.4-6s] Medium shot from behind Mara: Orlo takes the phone.";
+  const BACKS = "On the roof. Motion: [0-3s] Full shot from behind Orlo: Mara climbs up behind him. [3-6s] Medium shot: Orlo turns round.";
+  const WALK = "On the bank. Motion: [0-3s] Full shot, side-on: Mara and Orlo walk along the wall. [3-6s] Close-up of a boot.";
+  const apart = (end: string | null) => (i: number): Partial<Shot> => ({ cut: "hard", startFrom: "image", startImageAssetId: `ast_${i + 1}`, ...(i ? {} : { endImageAssetId: end }) });
+  const noteOf = async (model: string, words: readonly string[], end: string | null) => { const { read } = await film(model, words, words.map(() => both), apart(end)); return (await read()).shots[0]!.spec?.route?.note ?? ""; };
+  it("is told on the shot where neither of its pictures shows it", async () => {
+    expect(await noteOf(KLING, [PHONE, BACKS], "ast_2")).toBe("The face of Mara comes near (3-4.4s) and is not in the picture this shot starts on or the one it ends on. Kling 4.5 is sent no other, so it makes up a stranger's. End the shot on a picture that shows it from the side, or tell that moment without it.");
+    expect(await noteOf(KLING, [PHONE, BACKS], null)).toContain("not in the picture this shot starts on. Kling 4.5");
+  });
+  it("is not where the picture it ends on shows it, or its model is sent pictures of the cast", async () => {
+    expect(await noteOf(KLING, [PHONE, WALK], "ast_2")).toBe("");
+    expect(await noteOf("fal:kling/v4/reference-to-video", [PHONE, BACKS], "ast_2")).not.toContain("comes near");
+  });
+  it("lets a shot carry on without somebody whose face the picture it ends on shows", async () => {
+    const words = [FIGHT[1]!, FIGHT[2]!, "Out of the rubble. Motion: [0-3s] Full shot, side-on: Mara and Orlo lock weapons. [3-6s] Close-up of a boot."];
+    const { read } = await film(KLING, words, words.map(() => both), (i) => (i === 1 ? { endImageAssetId: "ast_3" } : i === 2 ? { cut: "hard", startFrom: "image", startImageAssetId: "ast_3" } : {}));
+    const { shots } = await read();
+    expect(cuts(shots)).toEqual(["hard", "continue", "hard"]); expect(shots[1]!.spec?.route?.note ?? "").toBe("");
+  });
+});
+
 it("changes nothing while the film is being made, or when a run is priced or sent", async () => {
   const { read } = await film(KLING, FIGHT, FIGHT.map(() => both));
   for (const how of [{}, { sending: true, settleJoins: true }, { settleJoins: false }]) expect(cuts((await read(how)).shots)).toEqual(["hard", "continue", "continue", "continue"]);

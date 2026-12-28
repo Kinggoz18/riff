@@ -443,6 +443,7 @@ export { IDEA_PASSES, SCRIPT_PASSES, REVIEW_OPENING, treatmentPrompt, parseTreat
 export { FIRST_MOMENT, stillWords } from "./planner/still.js";
 export { namesOwnPlace } from "./harness/place.js";
 export { bringsOthers, hasOthers, knownAs, showsCopies, type Known } from "./planner/others.js";
+export { facesAtEnd, facesUnseen } from "./planner/near-faces.js";
 export { asFaces, facesChecked, facesIn, facesPictured, FACELESS_CHECK, NO_FACE, saysFaces, withFacesLearned } from "./planner/faces.js";
 export { inPicture, renamed, backOnlyLine, headCount, headCountLine, pictureRuleLines, takeRuleLines, ONE_FRAME, FRAME_LINE, placeOnly, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, LOOK_LOCK_LINE, PEOPLE_APART_LINE, APART_IN_DEPTH_LINE, type InPicture, type PictureFacts } from "./planner/picture-rules.js";
 export { CLIP_PICTURE_RULES, pictureQuestions, pictureCheckPrompt, parsePictureCheck, remakeLine, pictureFaultNote, keepRemake, PICTURE_FAULT_LABEL, PICTURE_CHECK_SKIPPED, JSON_ONLY_LINE, refusedForNow, type PictureFault, type PictureFaultId, type PictureCheckKind, type PictureCheckAsk } from "./planner/picture-check.js";
