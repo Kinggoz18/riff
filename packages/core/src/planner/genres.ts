@@ -99,6 +99,8 @@ export interface GenreCraft {
   oneView?: true;
   /** `motion` for a shot with nobody in it: told of hands and faces, a model draws them. Absent: `motion`. */
   motionAlone?: string;
+  /** `motion` for a shot whose own words have the camera travel, in a kind whose camera stands or comes a step nearer. Absent: `motion`. */
+  motionTravelling?: string;
   /** A wide angle is of the people in it, and is told as a full shot. Absent: it is of a place or a thing. Every fast kind's is. */
   wideOfPeople?: true;
   /**

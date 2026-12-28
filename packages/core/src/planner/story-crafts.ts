@@ -36,8 +36,12 @@ type Scene = {
   looksFor?: string;
   /** The same, told to every clip and to the check, and asked of the next take. */
   motion: string; checks: string; livelier: string; still: string;
+  /** `motion` where the shot's own words have the camera travel, for a kind that keeps it still. */
+  travelling?: string;
 };
 
+/** Told to every clip with somebody in it. */
+const ALIVE = "Whoever is in it is alive the whole time: hands go on with what they are doing, weight shifts, heads turn, cloth and hair follow, and whoever listens reacts while the other speaks.";
 /** How a conversation is shown, and how it is where each person's lips are matched to a voice made apart. */
 const TALK = "While somebody speaks, their hands go on with what they were doing. A line starts on whoever says it, in the middle of a move, and runs on over the one who hears it: what a line does to somebody is worth more of the screen than the mouth that says it. No line waits for an action and no action waits for a line. A shot opens and ends on something done, never on a line.";
 const TALK_APART = "The voices of this film are made apart, and only one person's lips can be matched to them in a shot. So one person speaks in each shot, all in one go, and whoever answers has the next shot, which opens on them in the middle of a move. While somebody speaks, their hands go on with what they were doing, and theirs is the only mouth that is seen: the line starts on their face, near and turned to us, and then the picture may go to a hand, to a thing, or to the one who listens from behind. A shot opens and ends on something done, never on a line.";
@@ -105,7 +109,8 @@ function scene(kind: Scene): GenreCraft {
       "A first frame that is a pose, a scene that opens before anything happens or goes on after it has, or one that changes nothing.",
     ],
     improve: "the whole scene in one to three sentences: who does what to whom or to what, what it changes, and where. The angles are written beside it and stay as they are. Nobody only stands and feels.",
-    motion: `Whoever is in it is alive the whole time: hands go on with what they are doing, weight shifts, heads turn, cloth and hair follow, and whoever listens reacts while the other speaks. ${kind.motion}`,
+    motion: `${ALIVE} ${kind.motion}`,
+    ...(kind.travelling ? { motionTravelling: `${ALIVE} ${kind.travelling}` } : {}),
     motionAlone: "Something in it is always on the move: light, water, cloth, steam, a thing that swings or settles.",
     styled: {
       camera: kind.styledCamera,
@@ -185,6 +190,7 @@ export const DRAMA_CRAFT: GenreCraft = story({
     cast: ["Ines", "Paul"], dialogue: [{ who: "Ines", line: LINE.chair[0], delivery: "plain, a little out of breath" }, { who: "Paul", line: LINE.chair[1], delivery: "low, nearly a laugh" }], sound: "wood knocking on a wall, two people breathing, a radio behind a door", purpose: "They will not say who the chair belonged to",
   },
   motion: "The camera is quiet: it holds, or comes a step nearer.",
+  travelling: "The camera moves with them, and for a reason.",
   checks: "This kind is quiet: a camera that stands still, a pause and a long look are how it is told, never faults, as long as something in the frame changes.",
   livelier: "In every angle somebody's hands do something that can be seen, and whoever listens answers it with a move.",
   still: "even for a quiet scene",
@@ -213,6 +219,7 @@ export const COMEDY_CRAFT: GenreCraft = story({
     cast: ["Mr. Albright", "Nora", "Phil"], dialogue: [{ who: "Mr. Albright", line: LINE.goose, delivery: "perfectly polite" }], sound: "a bell rolling on marble, webbed feet, one short honk", purpose: "Nobody will be the first to say it",
   },
   motion: "What people do is big, clear and done in earnest, and the camera stands still for it.",
+  travelling: "What people do is big, clear and done in earnest, and the camera goes with them.",
   checks: "This kind plays it straight: a camera that stands still, a wide frame and a reaction held a beat too long are how the joke is told, never faults.",
   livelier: "Bigger and clearer: the whole gag is done in one wide view, and whoever saw it reacts.",
   still: "for a gag",

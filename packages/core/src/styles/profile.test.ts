@@ -225,4 +225,14 @@ describe("a style in a fight", () => {
     expect(render.clipMotion).toBe(`${styleProfile("realistic-3d").clipMotion} ${ad.motion}`);
     expect(render.staging).toBe(styleProfile("realistic-3d").staging);
   });
+  it("goes with a camera that the shot's own words have travel, in a kind whose camera stands", () => {
+    const drama = genreCraft("drama")!, comedy = genreCraft("comedy")!, romance = genreCraft("romance")!;
+    for (const words of ["The camera slides round his side and down to his hands.", "She walks off, and the camera follows her to the bus."]) for (const craft of [drama, comedy]) {
+      expect(styleInAction(null, craft, words).clipMotion, words).not.toMatch(/holds|stands still/);
+      expect(styleInAction(null, craft, words).clipMotion, words).toMatch(/alive the whole time.*camera (?:moves|goes) with them/);
+    }
+    // A step nearer is what a quiet camera does, and words that say nothing of it leave it as it is.
+    for (const words of ["", "The camera comes in on her hands.", "He goes to the door and slides the bolt."]) for (const craft of [drama, comedy]) expect(styleInAction(null, craft, words).clipMotion, words).toBe(craft.motion);
+    expect(styleInAction(null, romance, "The camera slides round them.").clipMotion).toBe(romance.motion);
+  });
 });
