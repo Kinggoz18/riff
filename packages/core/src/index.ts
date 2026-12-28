@@ -459,7 +459,7 @@ export { angleTiming, carriesOver, craftFor, craftInStyle, inViews, plannedForma
 export { saysElsewhere, shotAsWritten, specAsWritten, stillTells } from "./planner/as-written.js";
 export { angleCuts, anglesAsWritten, anglesNeed, angleWords, hasAngles, openingOf, partedAngles, runFits, runToSend, timedAngles, inOneView, pauseBetween, sharedAngles, fewerAngles, hasSomebody, voicesAt, withLinesPlaced, withoutPlacedLines, type AngleTiming, withLinesChanged } from "./planner/angles.js";
 export type { PlanStyle } from "./planner/parse.js";
-export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, picturedPlaces, arenaLine, settingLine, settingSentence, withSetting, placeInSetting } from "./planner/scene.js";
+export { SCENE_DESCRIBE_PROMPT, parseSceneNote, sceneEntries, sceneLine, sceneForShot, picturedPlaces, arenaLine, settingLine, settingSentence, withSetting, inScene, placeInSetting } from "./planner/scene.js";
 export type { SceneNote, SceneEntry, ShotScene } from "./planner/scene.js";
 export type { ScriptScene, ScriptRead } from "./planner/script.js";
 export { scriptLineSeconds, CLIP_VOICE_PACE, type LineTiming } from "./planner/line-time.js";

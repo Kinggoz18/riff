@@ -1,4 +1,5 @@
 import type { ReferenceUse } from "../types.js";
+import { clipText } from "./clip.js";
 
 /** What a scene picture shows: one line, and the distinct places in it (a landmark, a room beyond a door). Often just one. */
 export type SceneNote = { summary: string; places: Array<{ name: string; what: string }> };
@@ -9,7 +10,7 @@ export const SCENE_DESCRIBE_PROMPT =
   "If it is one place, list exactly one. Only list what is visible. Never invent places. " +
   "Describe only the main picture. Ignore borders, captions, text, logos and small inset or side panels that show other images (a collage or reference sheet).";
 
-const clip = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const clip = (value: unknown, max: number) => (typeof value === "string" ? clipText(value, max) : "");
 
 /** Reads the describe reply. Anything unreadable still gives a usable one-place note. */
 export function parseSceneNote(text: string): SceneNote {
@@ -189,6 +190,15 @@ export function arenaLine(scenes: readonly SceneEntry[], at: ShotScene): string 
 export function withSetting(prompt: string, line: string): string {
   const base = prompt.replace(/\s*Setting: [^\n]*$/, "").trimEnd();
   return line ? `${base} ${line}`.trim() : base;
+}
+
+/**
+ * The words of a shot that somebody puts in another scene. Its picture says what the place is once it has been looked at. Until then
+ * "Setting: Scene 2." is no place, so what the shot's own words say of it stays, with their light.
+ */
+export function inScene(prompt: string, label: string, place: string | null, note: SceneNote | null): string {
+  const own = /Setting: ([^\n]*)$/.exec(prompt)?.[1]?.trim() ?? "", known = Boolean(note?.summary.trim() || note?.places.length);
+  return own && !known && !/^(?:[^.:(]*\()?Scene \d+\b/i.test(own) ? prompt : withSetting(prompt, settingSentence(label, place, note));
 }
 
 /** The place a prompt's Setting sentence names, when it is one of these places. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arenaLine, parseSceneNote, picturedPlaces, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
+import { arenaLine, inScene, parseSceneNote, picturedPlaces, placeInSetting, sceneEntries, sceneForShot, sceneLine, settingLine, withSetting } from "./scene.js";
 import type { ReferenceUse } from "../types.js";
 
 const use = (id: string): ReferenceUse => ({ source: { type: "asset", id }, role: "scene", strength: 0.8 });
@@ -13,6 +13,11 @@ describe("scene notes", () => {
     expect(parseSceneNote("a foggy pier with one lamp")).toEqual({ summary: "a foggy pier with one lamp", places: [] });
     expect(parseSceneNote("{ not json").places).toEqual([]);
     expect(parseSceneNote(JSON.stringify({ summary: "x", places: Array.from({ length: 12 }, (_, i) => ({ name: `p${i}`, what: "w" })).concat([{ name: "", what: "no name" }]) })).places).toHaveLength(6);
+  });
+  it("cuts a long description where a phrase ends and never inside a word", () => {
+    const what = "A wide, cracked asphalt road fills the foreground and centre, bordered by a red bus on the left beneath heavy steel elevated train tracks, with old brick buildings and a few distant cars lining the street behind it";
+    const [place] = parseSceneNote(JSON.stringify({ summary: "x", places: [{ name: "City street", what }] })).places;
+    expect(what.length).toBeGreaterThan(200); expect(place!.what).toBe("A wide, cracked asphalt road fills the foreground and centre, bordered by a red bus on the left beneath heavy steel elevated train tracks");
   });
   it("labels by name, else by position, and tells the planner places are optional", () => {
     expect(scenes.map((s) => s.label)).toEqual(["harbour", "Scene 2", "undescribed"]);
@@ -121,6 +126,14 @@ describe("editing a shot's setting by hand", () => {
     expect(withSetting("A rope on a barrel.", "Setting: Scene 2.")).toBe("A rope on a barrel. Setting: Scene 2.");
     expect(withSetting("A rope on a barrel. Setting: Scene 1.", "")).toBe("A rope on a barrel.");
     expect(withSetting("", "Setting: Scene 1.")).toBe("Setting: Scene 1.");
+  });
+  it("a shot put in a picture nobody has looked at keeps what its own words say of the place", () => {
+    const own = "Two men face us. Setting: a wide old city street under a railway. Scene lighting: low orange sun.", note = { summary: "A harbour at dusk", places: [{ name: "pier", what: "wet planks" }] };
+    expect(inScene(own, "Scene 2", null, null)).toBe(own);
+    expect(inScene(own, "Scene 2", null, { summary: "", places: [] })).toBe(own);
+    // Once it has been looked at it says more than they do; and words of another scene are not the shot's own.
+    expect(inScene(own, "Scene 2", null, note)).toBe("Two men face us. Setting: Scene 2: A harbour at dusk.");
+    for (const other of ["Two men face us. Setting: Scene 1: A quiet road.", "Two men face us. Setting: pier (Scene 1): wet planks.", "Two men face us."]) expect(inScene(other, "Scene 2", null, null)).toBe("Two men face us. Setting: Scene 2.");
   });
   it("reads back which place a shot is set in", () => {
     expect(placeInSetting("Rope. Setting: lighthouse (harbour).", ["lighthouse", "market square"])).toBe("lighthouse");

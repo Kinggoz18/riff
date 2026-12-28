@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { placeInSetting, settingSentence, withSetting, type ReferenceUse, type SceneNote } from "@riff/core";
+import { inScene, placeInSetting, withSetting, type ReferenceUse, type SceneNote } from "@riff/core";
 import { Sheet } from "@/ui/dialog";
 import { FieldLabel } from "@/ui/fields";
 import { Select } from "@/ui/select";
@@ -85,7 +85,7 @@ export function ShotScene({ shotId, prompt, references, scenes, notes, onChange 
   const label = (i: number) => `Scene ${i + 1}`;
   const apply = (index: number, chosenPlace: string) => onChange({
     references: [...references.filter((use) => !isSceneUse(use)), ...(index >= 0 ? [scenes[index]!] : [])],
-    prompt: withSetting(prompt, index < 0 ? "" : settingSentence(label(index), chosenPlace || null, notes[scenes[index]!.source.id] ?? null)),
+    prompt: index < 0 ? withSetting(prompt, "") : inScene(prompt, label(index), chosenPlace || null, notes[scenes[index]!.source.id] ?? null),
   });
   return <div className="mt-4 grid min-w-0 gap-4" data-shot-scene={shotId}>
     <div>
