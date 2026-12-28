@@ -85,7 +85,16 @@ describe("only the person who does it changes clothes", () => {
       "Sleeping bags line the wall. Ada and Tom wait.",
     ]) expect(outfitNeed(words), words).toBeNull();
     // A person who really does it still changes.
-    for (const [words, kind] of [["Ada showers, then dries her hair.", "wash"], ["Ada jogs along the river at dawn.", "sport"], ["She slowly wakes up.", "sleep"], ["Ada drops her bag and swims to the ladder.", "swim"], ["Tom stands waist-deep in the lake.", "swim"], ["The children play in the sea.", "swim"], ["Ada dances at the charity ball.", "formal"]] as const) expect(outfitNeed(words)?.kind, words).toBe(kind);
+    for (const [words, kind] of [["Ada showers, then dries her hair.", "wash"], ["Ada jogs along the river at dawn.", "sport"], ["She slowly wakes up.", "sleep"], ["Ada drops her bag and swims to the ladder.", "swim"], ["Tom floats in the lake.", "swim"], ["Tom stands waist-deep in the pool.", "swim"], ["The children play in the sea.", "swim"], ["Ada dances at the charity ball.", "formal"]] as const) expect(outfitNeed(words)?.kind, words).toBe(kind);
+  });
+  it("somebody who stands in the water keeps their clothes, and so does whoever is dressed for work or the weather", () => {
+    const crew = { name: "Otto", wears: "elderly man, soaked dark turnout coat, battered helmet" }, ada = { name: "Ada", wears: "woman, 30, blue summer dress" };
+    for (const words of ["Otto stands waist-deep in the water and lifts one end of a beam.", "Ada is knee-deep in the sea, her shoes in her hand.", "Otto, chest-deep in the river, holds the rope."]) { expect(changes(words, [crew, ada]), words).toEqual([]); expect(outfitNeed(words), words).toBeNull(); }
+    // Told to swim, he swims in what he came in; she did not come to work.
+    expect(changes("Otto swims to the car.", [crew, ada])).toEqual([]); expect(changes("Ada swims to the car.", [crew, ada])).toEqual(["Ada"]);
+    expect(changes("Otto and Ada swim to the car.", [crew, ada])).toEqual(["Ada"]);
+    // At a pool he is off duty, and in bed as well.
+    expect(changes("Otto swims front crawl across the pool.", [crew, ada])).toEqual(["Otto"]); expect(changes("Otto lies in bed.", [crew, ada])).toEqual(["Otto"]);
   });
   it("a stranger who sleeps on the bus changes nobody's clothes, and neither does the one who spoke last", () => {
     const eli = { name: "Eli", wears: "man, 22, brown canvas jacket" }, mara = { name: "Mara", wears: "woman, 50s, green jacket" };

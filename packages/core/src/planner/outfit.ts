@@ -23,14 +23,19 @@ interface Row {
   garment: RegExp;
   /** Someone's own clothes that already suit it. */
   suits: RegExp;
+  /** Clothes somebody has on for a reason, and keeps through it, but where `off` says they are there for nothing else. */
+  keeps?: { clothes: RegExp; off: RegExp };
 }
+/** What is worn for work or against the weather: a firefighter who goes into a river goes in dressed as one. */
+const FOR_A_REASON = /\b(?:turnout|uniforms?|overalls|coveralls|boiler ?suit|dungarees|hi-?vis|high-visibility|armou?r|chain ?mail|scrubs|waders|oilskins?|life ?(?:jacket|vest)|hard hat|helmet|harness|fatigues|flight suit|space ?suit|hazmat|rain ?coats?|rain (?:jacket|gear)|waterproofs?|parka|anorak|overcoat|winter coat|snow ?suit)\b/i;
 const NEEDS: readonly Row[] = [
   { need: { kind: "swim", wear: "swimwear" },
-    // Not wading: people wade in what they have on, their trousers rolled up.
+    // Not wading, nor standing in water up to the waist: people do both in what they have on. In a pool they came to swim.
     does: /\b(?:swims?|swimming|swam|snorkels?|snorkelling|surfs?|surfing|treads? water|treading water|floats?(?= (?:in|on) the (?:pool|sea|lake|water)\b)|dives?(?= into the pool\b)|climbs?(?= out of the (?:pool|water)\b)|(?:splash(?:es|ing)?|plays?|playing|paddles?|paddling)(?= in the (?:sea|ocean|lake|water|waves|surf)\b))\b/i,
-    at: /\b(?:front crawl|backstroke|breaststroke|in the (?:pool|hot tub|jacuzzi)|(?:knee|waist|chest|neck|shoulder)[- ]deep in the (?:water|sea|lake|ocean|pool))\b/i,
+    at: /\b(?:front crawl|backstroke|breaststroke|in the (?:pool|hot tub|jacuzzi)|(?:knee|waist|chest|neck|shoulder)[- ]deep in the (?:\w+ )?pool)\b/i,
     garment: /\b(?:swimsuit|swimwear|swim ?trunks|trunks|bikini|swim ?cap|swim shorts|board ?shorts|wetsuit|bathing suit|one-piece|goggles)\b/i,
-    suits: /\b(?:swimsuit|swimwear|swim ?trunks|swim shorts|bikini|board ?shorts|wetsuit|bathing suit)\b/i },
+    suits: /\b(?:swimsuit|swimwear|swim ?trunks|swim shorts|bikini|board ?shorts|wetsuit|bathing suit)\b/i,
+    keeps: { clothes: FOR_A_REASON, off: /\b(?:pool|front crawl|backstroke|breaststroke|hot tub|jacuzzi|snorkel\w*|surf(?:s|ing))\b/i } },
   { need: { kind: "wash", wear: "a towel" },
     does: new RegExp(String.raw`\b(?:bathes|bathing${IN_LIGHT}(?! the| suit)|showers(?=\s*(?:[.,;]|$|before|after|while|and|then))|showering(?=\s*(?:[.,;]|$|before|after|while|and|then)))\b`, "i"),
     at: /\b(?:in the (?:bath|bathtub|shower|sauna|steam room)(?! of)|takes? a (?:bath|shower)|taking a (?:bath|shower)|steps? out of the (?:shower|bath))\b/i,
@@ -140,7 +145,7 @@ export function outfitOf(words: string, person: Dressed, people: readonly Dresse
   if (!row) return null;
   const said = SAID.exec(seen)?.[1];
   if (said && saidOf(said, person.name, people).length) return row.need;
-  if (row.suits.test(person.wears ?? "")) return null;
+  if (row.suits.test(person.wears ?? "") || (row.keeps?.clothes.test(person.wears ?? "") && !row.keeps.off.test(seen))) return null;
   // An occasion is everyone's; what a person does is their own.
   const here = people.filter((one) => saidOf(seen, one.name, people).length);
   return row.need.kind === "formal" || !here.length || whoDoes(words, row, here).has(person.name) ? row.need : null;
