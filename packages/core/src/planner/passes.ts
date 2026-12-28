@@ -5,7 +5,7 @@ import { LOOK_DEVICE_RULE, lookWithoutDevice, plannedLook } from "./filmed-by.js
 import { FRAMING_TO_TYPE, parseAngles, SHOT_TYPES, type ShotAngle } from "../harness/spec.js";
 import { withLinesChanged, withLinesPlaced } from "./angles.js";
 import type { Craft } from "./craft.js";
-import type { PlannedShot } from "./parse.js";
+import { lastingLook, type PlannedShot } from "./parse.js";
 import { parseLayout, type PlannedLayout } from "./spatial.js";
 import { PLAN_FIELD_FLOORS } from "./room.js";
 import { briefBlock, hasBlock, runMaking, SHOT_MAKING } from "./storyboard.js";
@@ -264,7 +264,7 @@ export function parseReview(text: string, count: number): PlanEdit[] | null {
 export function parseReviewCharacters(text: string): Array<{ name: string; look: string }> {
   const raw = firstObject(text)?.characters;
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((row) => { const r = row as Record<string, unknown> | null; const name = str(r?.name, NAME_MAX); const look = str(r?.look, 200); return name && look ? [{ name, look }] : []; });
+  return raw.flatMap((row) => { const r = row as Record<string, unknown> | null; const name = str(r?.name, NAME_MAX); const look = str(typeof r?.look === "string" ? lastingLook(r.look) : "", 200); return name && look ? [{ name, look }] : []; });
 }
 
 /** A layout the review wrote: where everyone stands. */

@@ -155,6 +155,18 @@ function asPlaces(raw: unknown): PlannedPlace[] {
 /** A person the planner invented: a name and one look line, kept the same for the whole short. */
 export type PlannedCharacter = { name: string; look: string; /** How they sound, in one line. */ voice?: string };
 
+/** How much of somebody a moment shows, which is no part of how they look. */
+const FOR_A_MOMENT = /\b(?:initially|at first)\b|\b(?:only|barely|partly|hardly) (?:[\p{L}-]+ ){0,5}?(?:visible|seen|showing|in (?:frame|view|sight))\b/iu;
+/**
+ * A look without what is true of one moment alone. It is told in every shot somebody is in: a girl met as "only one small hand
+ * initially visible" was a small hand all through the film.
+ */
+export function lastingLook(look: string): string {
+  if (!FOR_A_MOMENT.test(look)) return look;
+  const kept = look.trim().split(/(?<=[,;.])\s+/).filter((part) => !FOR_A_MOMENT.test(part));
+  return kept.length ? `${kept.join(" ").replace(/[,;.\s]+$/, "")}${/\.\s*$/.test(look) ? "." : ""}` : look;
+}
+
 /** Each named once. A narrator is a voice, not a person on screen, so it is never a character. */
 function asCharacters(raw: unknown): PlannedCharacter[] {
   if (!Array.isArray(raw)) return [];
@@ -162,7 +174,7 @@ function asCharacters(raw: unknown): PlannedCharacter[] {
   for (const row of raw) {
     const rec = row && typeof row === "object" && !Array.isArray(row) ? (row as Record<string, unknown>) : null;
     const name = asLabel(rec?.name, NAME_MAX);
-    const look = typeof rec?.look === "string" ? clipText(rec.look.replace(/\s+/g, " "), 200) : "";
+    const look = typeof rec?.look === "string" ? clipText(lastingLook(rec.look.replace(/\s+/g, " ")), 200) : "";
     if (!name || /^narrator$/i.test(name) || out.some((c) => c.name.toLowerCase() === name.toLowerCase())) continue;
     const voice = typeof rec?.voice === "string" ? clipText(rec.voice.replace(/\s+/g, " "), 120) : "";
     out.push({ name, look, ...(voice ? { voice } : {}) });
