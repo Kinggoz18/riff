@@ -40,6 +40,14 @@ describe("how fast a fight is", () => {
   });
 });
 
+describe("how a fight hangs together", () => {
+  it("shows how everybody gets there, what broke the ground, what a line is answered with, and why the last blow wins", () => {
+    const rules = ["is seen to come down after them", "where a blow was seen to land, and at that instant", "is answered, by a word or by what the other does next", "A blow that misses goes on", "No fight is won by one punch out of nowhere"];
+    for (const film of [{ genre: "action" }, { source: "script" as const, genre: "action" }]) for (const rule of rules) expect(ask(film), rule).toContain(rule);
+    for (const rule of rules) expect(ask({ genre: "drama" }), rule).not.toContain(rule);
+  });
+});
+
 describe("what a story shows", () => {
   it("has a picture of its own for what somebody is shown and the story hangs on, a script's as well", () => {
     for (const source of ["idea", "script", "text"] as const) for (const genre of STORIES) expect(ask({ source, genre }), `${source} ${genre}`).toContain("a picture or a video that the story hangs on");
