@@ -87,6 +87,18 @@ describe("only the person who does it changes clothes", () => {
     // A person who really does it still changes.
     for (const [words, kind] of [["Ada showers, then dries her hair.", "wash"], ["Ada jogs along the river at dawn.", "sport"], ["She slowly wakes up.", "sleep"], ["Ada drops her bag and swims to the ladder.", "swim"], ["Tom stands waist-deep in the lake.", "swim"], ["The children play in the sea.", "swim"], ["Ada dances at the charity ball.", "formal"]] as const) expect(outfitNeed(words)?.kind, words).toBe(kind);
   });
+  it("a stranger who sleeps on the bus changes nobody's clothes, and neither does the one who spoke last", () => {
+    const eli = { name: "Eli", wears: "man, 22, brown canvas jacket" }, mara = { name: "Mara", wears: "woman, 50s, green jacket" };
+    for (const words of [
+      "Eli waits by the door while a woman sleeps against the window.",
+      "Mara pulls the brake. Behind her two boys sleep, and Eli looks down the road.",
+      'Eli draws his hand back. ELI (quiet): "Not tonight."\n[6-8s] Inside the bus, an old man pats his coat, a woman sleeps against the window.',
+      'MARA (tired): "You getting on?" [2-4s] Close: a small girl is asleep on the back seat.',
+    ]) { expect(changes(words, [eli, mara]), words).toEqual([]); expect(withOwnOutfit(words, [eli, mara]), words).toBe(words); }
+    // Told of them, or of them and somebody else, it is still theirs.
+    expect(changes("Eli sleeps against the window while a woman reads.", [eli, mara])).toEqual(["Eli"]); expect(changes("Eli and a friend swim to the ladder.", [eli, mara])).toEqual(["Eli"]);
+    expect(changes('Eli shouts "Wait!" and swims to the ladder.', [eli, mara])).toEqual(["Eli"]); expect(changes('ELI: "Not tonight." Mara gets out of bed.', [eli, mara])).toEqual(["Mara"]);
+  });
   it("someone who wades keeps their clothes on, and a pronoun is never the wrong person's", () => {
     const grandpa = { name: "Ivo", wears: "the white-bearded man: white beard, blue cap, green jacket, brown trousers" };
     const words = "The Girl stands up to her knees in the pond. Behind her Ivo comes to the edge of the water. She wades out to him, laughing.";

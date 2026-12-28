@@ -53,8 +53,8 @@ const NEEDS: readonly Row[] = [
     suits: /\b(?:tuxedo|(?:ball|evening|wedding) (?:gown|dress)|formal wear|(?:dark|black|white|grey|gray|navy|three-piece|tailored|linen) suit)\b/i },
 ];
 
-/** Spoken lines say nothing about what is worn. */
-const unspoken = (text: string) => text.replace(/"[^"]*"|“[^”]*”/g, " ");
+/** Spoken lines say nothing about what is worn. One that ends a sentence, with the next one starting after it, still ends it: else whoever says it is read as doing what comes next. */
+const unspoken = (text: string) => text.replace(/(?:"[^"]*[.!?…]"|“[^”]*[.!?…]”)(?=\s*(?:\n|\[|\p{Lu}))/gu, ". ").replace(/"[^"]*"|“[^”]*”/g, " ");
 
 const PEOPLE = "man|men|woman|women|boys?|girls?|child|children|kids?|baby|toddler|couple|family|friends?|mother|father|mum|mom|dad|sisters?|brothers?|daughter|son|grandmother|grandfather|presenter|swimmers?|athletes?|people|person|everyone|everybody|both";
 /** Words that stand between someone and what they do ("she slowly", "Ada is", "drops her bag, and"). */
@@ -69,7 +69,10 @@ function someoneActs(lead: string): boolean {
   return LEADS_ON.test(word) || (/^\p{Lu}/u.test(word) && !NO_NAME.test(word));
 }
 
-const sentencesOf = (words: string) => unspoken(words).split(/(?<=[.!?;])\s+/);
+const sentencesOf = (words: string) => unspoken(words).split(/(?<=[.!?;])\s+|\n+/);
+/** Somebody the film did not cast, right before what they do: "Ada reads while a boy sleeps". "Tom and a friend swim" is Tom as well. */
+const STRANGER = new RegExp(`(?<![\\p{L}])(?:an?|another|some|several|(?:an|the) other|one of the|two|three|four|five) (?:[\\p{L}-]+ ){0,3}(?:${PEOPLE}|passengers?|strangers?|travellers?|guests?|customers?|soldiers?|guards?)(?: (?:who|that))?(?: [\\p{L}]+ly| is| are)*\\s*$`, "iu");
+const doneByStranger = (lead: string) => STRANGER.test(lead) && !/^\s*,?\s*(?:and|with)\s/i.test(lead);
 /** Each place in a sentence where someone does, or is in, what calls for other clothes. */
 function calls(sentence: string, row: Row): Array<{ at: number; end: number }> {
   const found = (re: RegExp) => [...sentence.matchAll(new RegExp(re.source, "gi"))].map((m) => ({ at: m.index, end: m.index + m[0].length })).filter((m) => m.end > m.at);
@@ -110,6 +113,7 @@ function whoDoes(words: string, row: Row, people: readonly Dressed[]): Set<strin
       const nearest = before.at(-1);
       const lead = sentence.slice(nearest?.end ?? 0, call.at);
       const pronoun = /\b(she|he)\b(?!.*\b(?:she|he)\b)/i.exec(lead)?.[1]?.toLowerCase();
+      if (nearest && doneByStranger(lead)) continue;
       if (TOGETHER.test(lead)) people.forEach((person) => found.add(person.name));
       else if (pronoun) {
         const known = [...told, ...before.map((one) => one.person)].reverse();
