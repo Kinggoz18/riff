@@ -55,7 +55,7 @@ function spotsOf(clause: string, cast: readonly string[]): Array<{ name: string;
 }
 
 /** Words that already say how two people stand to each other. */
-const RELATED = /\b(?:beside|behind|next to|in front of|side by side|apart|between|facing|opposite|ahead of|above|below|flank(?:s|ed|ing)?|shoulder to shoulder|back to back)\b/i;
+const RELATED = /\b(?:beside|behind|next to|in front of|side by side|near(?:er|est)|near us|clos(?:er|est)|far(?:ther|thest)?(?= (?:back|off|away|behind|beyond|from)\b)|farther|further|furthest|beyond|apart|between|facing|opposite|ahead of|above|below|flank(?:s|ed|ing)?|shoulder to shoulder|back to back|each other|one another|together|arm in arm|hand in hand|holding hands)\b/i;
 
 /**
  * People an opening puts on the same spot of the frame with nothing said about how they stand to each other, as groups
@@ -66,8 +66,10 @@ export function sharedSpots(opening: string, cast: readonly string[]): string[][
   const clauses = opening.split(/[,;.]\s+|\s+while\s+/);
   // A clause elsewhere that relates the same people ("Grim and Marella side by side") has already said how they stand.
   const related = (group: readonly string[]) => clauses.some((clause) => RELATED.test(clause) && group.every((name) => names(clause, name, cast)));
-  for (const clause of clauses) {
-    if (RELATED.test(clause)) continue;
+  for (const [i, clause] of clauses.entries()) {
+    // "Grim frame-left, farther off": what stands after a comma may be said of whoever stands before it.
+    const after = clauses[i + 1] ?? "";
+    if (RELATED.test(clause) || (RELATED.test(after) && !cast.some((name) => names(after, name, cast)))) continue;
     // In the order the opening writes them, so the line added reads as the opening does.
     for (const { name, spot } of spotsOf(clause, cast)) if (!(at.get(spot) ?? []).includes(name)) at.set(spot, [...(at.get(spot) ?? []), name]);
   }
@@ -76,11 +78,17 @@ export function sharedSpots(opening: string, cast: readonly string[]): string[][
 
 const listed = (group: readonly string[]) => (group.length > 1 ? `${group.slice(0, -1).join(", ")} and ${group.at(-1)}` : group[0] ?? "");
 
-/** The opening with each such group told to stand side by side with space between them. The planner's own words stay. */
-export function withSpotsApart(opening: string, cast: readonly string[]): string {
+/** How a group that was put on one spot stands: one behind the other, and never in a row. */
+const oneBehindTheOther = ([first, ...rest]: readonly string[]) => `${first} ${rest.length > 1 ? "nearest" : "nearer"} to us and ${listed(rest)} further back, with clear space between them`;
+
+/**
+ * The opening with each such group told apart, and the planner's own words kept: one nearer to us than the next in a kind of film
+ * whose people are never set out for us (`GenreCraft.firstFrame.inDepth`), and side by side in any other.
+ */
+export function withSpotsApart(opening: string, cast: readonly string[], inDepth = false): string {
   const groups = sharedSpots(opening, cast);
   if (!groups.length) return opening;
-  const told = groups.map((group) => `${listed(group)} side by side with clear space between them`).join(", ");
+  const told = groups.map((group) => (inDepth ? oneBehindTheOther(group) : `${listed(group)} side by side with clear space between them`)).join(", ");
   return `${opening.trim().replace(/[.\s]+$/, "")}, ${told}`;
 }
 

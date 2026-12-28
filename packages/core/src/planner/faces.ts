@@ -12,6 +12,11 @@ import { oneSpaced } from "./spaces.js";
  * How much a kind of film leans on faces is its own (`GenreCraft.faces`). A plan of such a kind says of every angle whose face is
  * seen in it (`ShotAngle.faces`), and each later step reads that: the picture a clip starts from, what the clip is told, the free
  * checks of the plan and the check of the take. A plan that says nothing of it is made as it always was.
+ *
+ * Nobody is turned round to us so that their face can be learned. A first frame in which everybody faces the lens is a photograph
+ * of the cast: nobody in it looks at what is happening to them, and a clip that starts on one, and ends on the next, has to come to
+ * rest in a pose at both ends. A face is known well enough from the side or three quarters, on whatever its owner is doing. Where
+ * even that is not in the picture, the clip shows them from behind, by their hands or far off, and needs no face.
  */
 
 /** Said in an angle where somebody is and no face is: told only where the camera stands, a video model turns people round to it. */
@@ -58,43 +63,54 @@ export function withFacesFirst<T extends Seen>(angles: readonly T[]): T[] {
 }
 
 /** Words that turn somebody away from us in a first frame. "From behind the bar" is where they come from, and "grabs her from behind" what somebody does. */
-const TURNED_AWAY = /,?\s*(?<![\p{L}-])(?:(?:(?:seen|shown|filmed|viewed)\s+|(?<=(?:^|[,;:(])\s*))from (?:directly )?behind(?!\s+(?:the|an?|his|her|their|\p{Lu}))|(?:with\s+)?(?:(?:his|her|their)\s+)?back\s+(?:turned\s+)?(?:to|towards?)\s+(?:us|the (?:camera|lens))|(?:facing|turned|looking) away(?: from (?:us|the (?:camera|lens))|(?!\s+from\b))|(?:with\s+)?(?:(?:his|her|their)\s+)?face (?:hidden|turned away|unseen|out of (?:the )?frame)(?:\s+(?:behind|by|in|under)\s+(?:his|her|their|the|an?)\s+[\p{L}-]+)?|in silhouette)(?![\p{L}-])/giu;
+const TURNED_AWAY = /,?\s*(?<![\p{L}-])(?:(?:(?:seen|shown|filmed|viewed)\s+|(?<=(?:^|[,;:(])\s*))from (?:directly )?behind(?!\s+(?:the|an?|his|her|their)\b)|(?:with\s+|(?:has|have|keeps?|turns?)\s+(?=(?:his|her|their)\s))?(?:(?:his|her|their)\s+)?backs?\s+(?:turned\s+)?(?:to|towards?)\s+(?:us|the (?:camera|lens))|(?:facing|turned|looking) away(?: from (?:us|the (?:camera|lens))|(?!\s+from\b))|(?:with\s+)?(?:(?:his|her|their)\s+)?face (?:hidden|turned away|unseen|out of (?:the )?frame)(?:\s+(?:behind|by|in|under)\s+(?:his|her|their|the|an?)\s+[\p{L}-]+)?|in silhouette)(?![\p{L}-])/giu;
+/** Said in place of them: enough of a face to know it again, on somebody who goes on with what they are doing. */
+const FROM_THE_SIDE = "seen from the side";
+const TWICE = new RegExp(`(${FROM_THE_SIDE})(?:,?\\s+(?:and\\s+)?${FROM_THE_SIDE})+`, "gi");
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** How a shot opens, without the words that turn away anybody whose face its picture has to show. `everyone` is who is in it, so words of somebody else stay. */
-export function turnedToUs(opens: string, faces: readonly string[], everyone: readonly string[]): string {
+/** How a shot opens, with anybody whose face its picture has to show, and who is turned away from us, seen from the side. `everyone` is who is in it, so words of somebody else stay. */
+export function knownFromTheSide(opens: string, faces: readonly string[], everyone: readonly string[]): string {
   const names = [...new Set([...everyone, ...faces].map((name) => name.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!names.length) return opens;
   const called = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
-  const words = oneSpaced(opens), turned = words.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away: string, at: number) => {
+  const words = oneSpaced(opens), known = words.split(/(?<=[.;!?])(?=\s)/).map((sentence) => sentence.replace(TURNED_AWAY, (away: string, at: number) => {
+    // "From behind Mara" is where the camera is. Told apart here: a pattern that takes no notice of capitals knows no names.
+    if (/behind$/i.test(away) && /^\s+\p{Lu}/u.test(sentence.slice(at + away.length))) return away;
     // Whoever is named before it, or, where a sentence starts with it, whoever it goes on to: "Her back to us, Mara runs".
-    const whose = [...sentence.slice(0, at).matchAll(called)].at(-1)?.[0] ?? (names.length === 1 ? names[0]! : sentence.slice(0, at).trim() ? null : sentence.slice(at).match(called)?.[0] ?? null);
-    return whose && faces.some((name) => samePerson(name, whose)) ? "" : away;
-  }).replace(/^(\s*),\s*(\p{L})/u, (_all, space: string, letter: string) => `${space}${letter.toUpperCase()}`)).join("");
-  return turned === words ? opens : turned.replace(/ ,/g, ",").trim();
+    const starts = !sentence.slice(0, at).trim();
+    const whose = [...sentence.slice(0, at).matchAll(called)].at(-1)?.[0] ?? (names.length === 1 ? names[0]! : !starts ? null : sentence.slice(at).match(called)?.[0] ?? null);
+    if (!whose || !faces.some((name) => samePerson(name, whose))) return away;
+    // "Mara has her back to us" says it with a verb of its own.
+    const verb = /^\s*(has|keeps|turns|have|keep|turn)\s/i.exec(away)?.[1]?.toLowerCase();
+    if (verb) return ` ${verb.endsWith("s") ? "is" : "are"} ${FROM_THE_SIDE}`;
+    return starts ? `${/^\s/.test(away) ? " " : ""}${FROM_THE_SIDE[0]!.toUpperCase()}${FROM_THE_SIDE.slice(1)}` : `${away.startsWith(",") ? "," : ""} ${FROM_THE_SIDE}`;
+  })).join("");
+  return known === words ? opens : known.replace(TWICE, "$1").trim();
 }
 
 /**
- * A shot whose own first picture has every face its clip is going to show, turned to us: in its first angle, and in the words of how
- * it opens. The same shot where it has them already, or where nobody's is seen.
+ * A shot whose own first picture has every face its clip is going to show, enough of it to know them by: in its first angle, and in
+ * the words of how it opens. The same shot where it has them already, or where nobody's is seen.
  */
 export function withFacesLearned<T extends Pick<PlannedShot, "angles" | "openState" | "openPeople" | "cast">>(shot: T): T {
   const all = facesIn(shot.angles);
   if (!all?.length) return shot;
-  const opens = shot.openState ? turnedToUs(shot.openState, all, [...(shot.openPeople ?? []), ...(shot.cast ?? [])]) : shot.openState, angles = withFacesFirst(shot.angles!);
+  const opens = shot.openState ? knownFromTheSide(shot.openState, all, [...(shot.openPeople ?? []), ...(shot.cast ?? [])]) : shot.openState, angles = withFacesFirst(shot.angles!);
   return opens === shot.openState && angles[0]!.faces?.length === shot.angles![0]!.faces?.length ? shot : { ...shot, angles, ...(opens === undefined ? {} : { openState: opens }) };
 }
 
 const list = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 
 /**
- * Said on the picture a clip starts from: whose faces the model has to learn from it, or that it shows none. `people` is how many
- * are in it. Null where the plan does not say, or where nobody is there.
+ * Said on the picture a clip starts from: whose faces the model has to learn from it, or that it shows none. They are seen as the
+ * moment has them, and never turned round for it. `people` is how many are in it. Null where the plan does not say, or where
+ * nobody is there.
  */
 export function facesPictured(angles: readonly Seen[] | undefined, people: number): string | null {
   const faces = facesIn(angles);
   if (!faces || !people) return null;
   if (!faces.length) return "No face can be made out in this picture: everybody in it is turned away, in shadow, cut off by the frame or too far off, as the words say.";
-  return `The face${faces.length > 1 ? "s" : ""} of ${list(faces)} ${faces.length > 1 ? "are" : "is"} turned to us, in clear light and near enough to make out every feature.${people > faces.length && saysAll(angles!) ? " Nobody else's face has to be seen." : ""}`;
+  return `The face${faces.length > 1 ? "s" : ""} of ${list(faces)} ${faces.length > 1 ? "are" : "is"} seen three quarters or side-on, near enough to know again, not looking at us.${people > faces.length && saysAll(angles!) ? " Nobody else's face has to be seen." : ""}`;
 }
 
 /** Told to whoever checks the take: where a face is meant to be seen, and what somebody is known by everywhere else. */
@@ -125,7 +141,7 @@ export function faceProblems(shots: ReadonlyArray<Pick<PlannedShot, "angles" | "
     const from = shot.cut === "continue" && i > 0 ? shots[i - 1]!.angles?.at(-1)?.faces : undefined;
     const opens = from ?? angles[0]!.faces ?? [], late = all.filter((name) => !opens.some((other) => samePerson(other, name)));
     angles.forEach((angle, k) => { if (k || angles.length === 1) counted.push({ shot: i + 1, angle: k + 1, sec: angle.sec, face: Boolean(angle.faces?.length) }); });
-    if (late.length) out.push({ shot: i + 1, problem: `Shows the face of ${list(late)} later on, and its first frame${from ? ", which is the last one of the shot before," : ""} does not: the video model knows only the faces in the picture it starts from. ${from ? "Start this shot on a cut, with that face turned to us in its first frame" : "Turn that face to us in the first frame"}, or film it ${WITHOUT}.` });
+    if (late.length) out.push({ shot: i + 1, problem: `Shows the face of ${list(late)} later on, and its first frame${from ? ", which is the last one of the shot before," : ""} does not: the video model knows only the faces in the picture it starts from. Film it ${WITHOUT}, or ${from ? "start this shot on a cut, with that face seen from the side in its first frame" : "let that face be seen from the side in the first frame"}, on what is being done there and not on us.` });
     if (each && all.length > each) out.push({ shot: i + 1, problem: `Shows the faces of ${list(all)}: a shot like this holds ${each === 1 ? "one" : each}. Keep ${each === 1 ? "whose shot it is" : "those whose shot it is"}, and film the rest ${WITHOUT}.` });
     // The next clip's picture is drawn anew: the same face on both sides of that cut is two drawings of it, side by side.
     const before = shots[i - 1], left = before?.angles?.at(-1)?.faces ?? [], place = (row: typeof shot) => (row.location ?? "").trim().toLowerCase();

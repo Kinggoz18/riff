@@ -1,7 +1,7 @@
 import { clipShots } from "../harness/shot-list.js";
 import type { ShotAngle } from "../harness/spec.js";
 import { anglesAsWritten, clockedTo, saySeconds } from "./angles.js";
-import { facesIn, NO_FACE, turnedToUs, withFacesFirst } from "./faces.js";
+import { facesIn, knownFromTheSide, NO_FACE, withFacesFirst } from "./faces.js";
 import { fitDurationToModel } from "./fit.js";
 
 /**
@@ -29,7 +29,7 @@ export function openedAnew(shot: { prompt: string; angles?: readonly ShotAngle[]
   if (!all?.length) return null;
   const hidden = !now[0]!.faces?.length;
   const prompt = shot.prompt
-    .replace(/(\bOpens with:\s)([^\n]*?)(?=\s+Motion:\s|\s*\n|$)/, (_all, label: string, opens: string) => `${label}${turnedToUs(opens, all, everyone)}`)
+    .replace(/(\bOpens with:\s)([^\n]*?)(?=\s+Motion:\s|\s*\n|$)/, (_all, label: string, opens: string) => `${label}${knownFromTheSide(opens, all, everyone)}`)
     .replace(/(\bMotion:\s(?:\[[^\]\n]*\]\s)?)([^\n]*?)(?=\s\[\d|\n|$)/, (_all, label: string, first: string) => `${label}${hidden ? withoutNoFace(first) : first}`);
   return prompt === shot.prompt ? null : { prompt, angles: withFacesFirst(now) };
 }

@@ -1,3 +1,4 @@
+import { LIVES_OF_THEIR_OWN } from "./as-if-there.js";
 import type { GenreCraft } from "./genres.js";
 
 /**
@@ -48,6 +49,7 @@ export const UGC_CRAFT: GenreCraft = {
     "{camera}",
     "{lengths}",
     "Let it be untidy and true: the light that is there, hair in the way, a cap that sticks, a laugh in the middle of a word, a lived-in room behind.",
+    LIVES_OF_THEIR_OWN,
     `The talk is one thought running on, the way people tell a friend. It starts with the clip and has hardly a gap in it. A line starts in one angle and carries on over the next one or two. ${TALK_COUNT}`,
     "A new place is a new shot, and the move carries over: out of one door and in at the next, a hand coming over the lens in the car and off it in the kitchen.",
     "End on the last words and a move with the product in it: dropping it in the bag, walking out with it, reaching for the lens to switch off. No smile held for the camera.",
@@ -115,6 +117,7 @@ export const INFLUENCER_CRAFT: GenreCraft = {
     "Each place is a new shot and gets a few quick angles, then the day moves on. Leave a place on a move (out through a door, a turn, a hand over the lens) and arrive in the next on the same one.",
     "{lengths}",
     "Let small things go wrong and stay in: a spill, a wrong turn, a door that will not open.",
+    LIVES_OF_THEIR_OWN,
     `The talk is one thought running on, the way people tell a friend. It starts with the clip and has hardly a gap in it. A line starts in one angle and carries on over the next one or two. ${TALK_COUNT}`,
     "End on the move, in the middle of a laugh or a word, with the day still going. No pose, no goodbye.",
   ],
@@ -169,7 +172,7 @@ export const AD_CRAFT: GenreCraft = {
     "Build it: something near that makes people look, then what it is made of, then what it does, then the whole of it at its best. Each angle shows something the last one did not.",
     "Real matter behaves like itself: liquid has weight and clings, dust hangs and falls, cloth drags, metal rings. The product keeps its shape, its colours and its marks in every angle, and has no part nobody named.",
     "One light for the whole shot: say where it comes from and how it moves. What is behind is plain, dark or soft, with nothing in it that competes.",
-    "People are hands, a wrist, a stride, a mouth, unless the writer gives them a face.",
+    `People are hands, a wrist, a stride, a mouth, unless the writer gives them a face. Then they are turned to what they are doing or to somebody there, never lined up and never facing us, unless they are talking to us. ${LIVES_OF_THEIR_OWN}`,
     "A voice is heard over the pictures and is never seen speaking, unless the writer puts the words in someone's mouth. A line starts over one angle and runs on over the next one or two, at about three words a second, and the last picture has a moment with nobody speaking.",
     "End on the whole product with the light still travelling over it and the camera only just arriving.",
   ],
@@ -240,6 +243,7 @@ export const DEMO_CRAFT: GenreCraft = {
     "The voice explains while the hands do. A line starts as the action starts and runs on over the next angle, at about three words a second. It never says what is not on the screen, and no action waits for it.",
     "Open on it already doing the most surprising thing it does, or on the trouble it saves people, with the whole of it seen in the first seconds.",
     "Real use, in a real place, with a real result: the egg slides, the beam reaches the corner, the lid holds upside down. Nothing else moves behind it.",
+    "What the hands hold has its real weight, and they keep hold of it in every angle until it is set down.",
     "End on the thing finished with and put to use or away (folded into a pocket, clipped on and riding off), still moving.",
   ],
   firstFrame: {

@@ -61,12 +61,18 @@ describe("two people an opening puts on one spot", () => {
     expect(sharedSpots("Grim and Marella wait frame-left", CAST)).toEqual([["Grim", "Marella"]]);
     expect(sharedSpots("At frame-left Marella and Grim wait", CAST)).toEqual([["Marella", "Grim"]]);
   });
-  it("they are told to stand side by side; the planner's own words stay, and an opening with no such pair is unchanged", () => {
+  it("they are told apart, one nearer to us than the other and never in a row; the planner's own words stay, and an opening with no such pair is unchanged", () => {
+    expect(withSpotsApart(OPENINGS[4]!.opening, CAST, true)).toBe(`${OPENINGS[4]!.opening}, Grim nearer to us and Marella further back, with clear space between them`);
+    // In a photo of somebody's own, or an ad, people stand as people stand for a picture.
     expect(withSpotsApart(OPENINGS[4]!.opening, CAST)).toBe(`${OPENINGS[4]!.opening}, Grim and Marella side by side with clear space between them`);
     for (const row of OPENINGS.slice(0, 4)) expect(withSpotsApart(row.opening, row.cast)).toBe(row.opening);
     // Once told, the opening reads as related and is not told again.
-    const told = withSpotsApart(OPENINGS[4]!.opening, CAST);
-    expect(withSpotsApart(told, CAST)).toBe(told);
+    for (const inDepth of [true, false]) { const told = withSpotsApart(OPENINGS[4]!.opening, CAST, inDepth); expect(withSpotsApart(told, CAST, inDepth)).toBe(told); }
+    // Three on one spot: the first of them nearest.
+    expect(withSpotsApart("Grim, Marella and Volt frame-left", ["Marella", "Volt"], true)).toContain("Marella nearer to us and Volt further back");
+  });
+  it("words that say who is nearer, or that they hold each other, are never said over", () => {
+    for (const opening of ["Far back at frame-left Grim crouches with his phone raised; Marella at frame-left, nearest, lands hard", "Grim frame-left, farther off, and Marella frame-left with her back to us", "Grim and Marella stand in the middle of the photo, arms round each other", "Grim and Marella walk frame-left, hand in hand"]) for (const inDepth of [true, false]) expect(withSpotsApart(opening, CAST, inDepth), opening).toBe(opening);
   });
 
   it("a pair the opening already relates is left alone, whatever the side", () => {

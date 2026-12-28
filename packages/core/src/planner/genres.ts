@@ -125,6 +125,8 @@ export interface GenreCraft {
     ask: string; short: string; picture: string;
     /** The same where nobody is in the shot: told of busy hands, a picture model draws somebody. Absent: `picture`. */
     nobody?: string;
+    /** Two or more in it stand one nearer to us than the next, turned to each other or to what is going on. Absent: a photo of somebody's own, or people who talk to us, stand as they do. */
+    inDepth?: true;
     /** It is drawn wide whatever the first angle is, because it is where the video model learns everybody. Otherwise it is drawn at the first angle's own size. */
     wide: boolean;
   };

@@ -52,6 +52,7 @@ The same code also runs Riff's paid online service. The free app and the online 
 | What kind of film a brief or a script is, where nobody chose | `packages/core/src/planner/kind.ts` (`filmKind`) |
 | Somebody who does not look as their own picture has them in a shot, and what they turn into while it runs | `packages/core/src/planner/changed.ts` (`Changed`) |
 | How much of a kind of film is told without faces, whose face an angle shows, and what each step makes of it | `faces` in the genre record (`packages/core/src/planner/genres.ts`), `packages/core/src/planner/faces.ts` |
+| What makes any kind of film look as if somebody had been there: where people look and how they stand, what a cut carries over, who else is alive in the place, what has weight, what is felt before it is seen | `packages/core/src/planner/as-if-there.ts`, taken into each kind's own record |
 | Whether a shot may start on the last frame of the one before, and how many in a row do | `carriesOn` in the genre record (`packages/core/src/planner/genres.ts`), `restedCuts` in `packages/core/src/planner/lint.ts` |
 | Whether a clip's last frame shows everyone the next shot needs, asked before that one is made from it | `packages/core/src/planner/last-frame.ts`, `packages/local/src/vision/last-frame.ts` |
 | What one clip of each video model holds, and how it is told its shots | `packages/core/src/harness/profiles/index.ts` (`ModelPlaybook`), written out in `packages/core/src/harness/shot-list.ts` and `packages/core/src/jobs/clip-shots.ts` |

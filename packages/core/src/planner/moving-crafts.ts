@@ -1,3 +1,4 @@
+import { LIVES_OF_THEIR_OWN } from "./as-if-there.js";
 import { FACELESS_CHECK } from "./faces.js";
 import type { GenreCraft } from "./genres.js";
 
@@ -17,9 +18,16 @@ const IN_PLAY_FACES = "Keep faces for the wait and for what comes after. The vid
 const CHASED = "Tell most of it without their faces. The video model holds a face that is near, alone and nearly still; one that is small, beside another or thrown about comes out as a stranger's. So after the first angle, in about three angles of four, nobody's face is seen: heels on a ledge, a hand that slips, a back with the thing behind it gaining, two shapes on a long roof, the shadow that reaches them first. Everybody is known by one or two plain marks that stay the same (an orange coat, a limp, one white glove), and one of them is in every angle they are in. A face is an angle of its own, near and alone: the glance back, the breath against the wall.";
 /** The same where every clip is one view: of the film's shots, and not of the angles in one of them. */
 const HIDDEN_SHOTS = "Tell it without their faces. The video model holds a face that is near, alone and nearly still; one that is small, beside another or thrown about comes out as a stranger's. So in about four shots of five nobody's face is seen: a back and a shoulder with the other one beyond it, hands and a blade, boots digging in, dark shapes against the light, two small figures under something huge. Follow what they do as well as them: the blade on its way, the light crossing the roofs, the gate it goes through, the hole it leaves. Who is who is told by two or three plain marks each, nothing like the other's and the same all through (a white coat, a torn red scarf, the blue light off his fists), and one of them is in every shot he is in.";
-const ONE_PERSON_SHOTS = "A shot that shows a face shows one person's, a fighter's or that of whoever watches them: near and alone in the frame, turned to us, hardly moving while something moves round it (dust, petals, its own hair). It is kept for what changes in them: before the heaviest blow, as they understand it, after it.";
+const ONE_PERSON_SHOTS = "A shot that shows a face shows one person's, a fighter's or that of whoever watches them: near and alone in the frame, hardly moving while something moves round it (dust, petals, its own hair). It is kept for what changes in them: before the heaviest blow, as they understand it, after it.";
 const CHASED_SHOTS = "Tell most of it without their faces. The video model holds a face that is near, alone and nearly still; one that is small, beside another or thrown about comes out as a stranger's. So in about three shots of four nobody's face is seen: heels on a ledge, a hand that slips, a back with the thing behind it gaining, two shapes on a long roof, the shadow that reaches them first. Everybody is known by one or two plain marks that stay the same (an orange coat, a limp, one white glove), and one of them is in every shot they are in. A face is a shot of its own, near and alone: the glance back, the breath against the wall.";
 
+/**
+ * How big a fight is. Told only how blows are traded, two people who could break a city stood on one spot and hit each other: what
+ * they can do is seen in how far a blow sends somebody, and in what it breaks on the way.
+ */
+const AT_THEIR_SIZE = "Fight them at the size of what they can do. People who can only do what people can do fight hand to hand, and it hurts. Those who fly, break stone or move faster than the eye never stand on one spot and trade blows: each exchange ends somewhere else (through a wall and out of its far side, up past the roofs, down into the street), and it is told in three. The start of it, small: a body coiled for half a second. The blow, over in a blink. And what it did, seen for longest and from furthest away: the hole through three houses, the windows of a whole street going one after another, a ring blown open in the sky. Speed is told by what is left behind: dust that still hangs where somebody was, the sound that comes after. The stronger of the two does less. Show early what one blow of theirs can do, so that the last one can be measured by it.";
+/** Whoever is caught up in it, and what somebody holds up through it. */
+const CAUGHT_IN_IT = "Whoever else is there is caught up in it, each in their own way and at their own moment: they run, duck, drag somebody clear, or stand there with a door in their hand. They show how big it is and what there is to lose, and nobody stands in a row and watches. What somebody holds up or shields is on hands we can see for as long as it is held, and never hangs there without them.";
 const IN_PLAY_SHOTS = "Keep faces for the wait and for what comes after. The video model holds a face that is near, alone and nearly still; one that is small, beside another or thrown about comes out as a stranger's. So in about three shots of four nobody's face is seen: laces, gloves, a strapped wrist, a back going past another back, the ball or the bar on its way, bodies dark against the floodlights, the whole of it from above. Everybody is known by the colour they wear and one plain mark, the same in every angle.";
 
 /**
@@ -62,7 +70,9 @@ const fight = (own: boolean): GenreCraft => ({
     ]),
     "The camera is in the fight and goes with the bodies for the whole of an angle, not only as it starts: it whips after a launch, races beside a charge, swings round a clash, flies back with whoever is thrown, snaps in on an eye, shakes with a hit. Say who it follows and which way. It is still only for a held breath.",
     "Keep one map of the place. Whoever attacks drives the same way across the frame until an angle shows them pass, or thrown past, the other. The fighters are the clearest thing in every picture, light against dark or dark against light, with plain ground or open sky behind them: what fills the place stays far off, and only what a blow throws up comes near.",
-    "Climb: each exchange costs more than the last (a block, then a broken guard, then a body through a wall), and what breaks stays broken.",
+    AT_THEIR_SIZE,
+    CAUGHT_IN_IT,
+    "Climb: most exchanges change who is winning, each costs more than the last (a block, then a broken guard, then a body through a wall), and what breaks stays broken.",
     ...(own ? [
       "Breathe once or twice in the film, for a second or two, just before the heaviest blow or just after it: an eye, a hand closing, dust coming down. A breath has fight on both sides of it. Only the end of the film may stay quiet for longer.",
       `Lines are thrown over the action: said while they circle, clash or fly. No line stops the fight, and none gets an angle of someone standing and talking. A line starts on its speaker in the middle of a move, seen from the side, from behind or from far off, and within a second or so the picture cuts away while the voice carries on: to the face that hears it, a hand closing, a boot digging in, the two of them from above. So a line of more than two seconds has one or two silent angles after it. Where a shot has several angles, no line starts in its first one or its last: it opens on a move, and it ends on one with the end of the voice over it. The voice is done a second before the shot is. ${LINE_COUNT}`,
@@ -77,11 +87,12 @@ const fight = (own: boolean): GenreCraft => ({
   firstFrame: {
     ask: own
       ? "the first frame, caught in the middle of the move the first angle begins with, and never a standing pose: where in the frame each one is, what every body is doing and which hand holds what, and what flies or streams around them. Wide or medium, with everyone in the shot in it, whole, their faces seen."
-      : "the first frame, caught in the middle of the move the first angle begins with, and never a standing pose: where in the frame each one is, what every body is doing and which hand holds what, and what flies or streams around them. Wide or medium, with everyone in the shot in it, whole. Whoever's face the shot shows is nearest to us, with that face turned to us; everybody else is seen from behind, from the side or further off. Where the shot shows no face, nobody's is seen here either.",
+      : "the first frame, caught in the middle of the move the first angle begins with, and never a standing pose: where in the frame each one is, what every body is doing and which hand holds what, and what flies or streams around them. Wide or medium, with everyone in the shot in it, whole. Whoever's face the shot shows is nearest to us, seen from the side or three quarters, on whoever or whatever they are going for and never on us; everybody else is seen from behind, from the side or further off. Where the shot shows no face, nobody's is seen here either.",
     short: own
       ? "the first frame, caught in the middle of a move, with everyone in the shot in it"
-      : "the first frame, caught in the middle of a move, with everyone in the shot in it and the one face the shot shows turned to us",
+      : "the first frame, caught in the middle of a move, with everyone in the shot in it and the one face the shot shows near enough to know",
     picture: "Caught in the middle of the move, at full speed: every body off balance and driving somewhere, cloth and hair streaming, nobody standing or posed. Nobody has an arm or a hand more than their own picture shows, and what they hold is in one of them.",
+    ...(own ? {} : { inDepth: true as const }),
     wide: true,
   },
   actionAsk: "what the bodies do in it, move by move in the order it is seen: a sentence for a look or a leap, three or four short ones for an exchange",
@@ -91,7 +102,7 @@ const fight = (own: boolean): GenreCraft => ({
       ? "Her line starts over the robot's eye and is still being said while she drops under it."
       : "Her line starts over the robot's eye and is still being said while she drops under it. After the first angle her face is not seen again: the yellow coat is how she is known.",
     prompt: "On the wet rooftop Ines fights her way past the guard dog-robot to the crane, and is thrown through the greenhouse for it.", parts: [1, 2, 3, 4], visual: "Ines fights the guard dog-robot across the wet rooftop and is thrown through the greenhouse.",
-    openState: "Ines frame-right in mid-sprint toward the camera, yellow raincoat flying, the wrench in her right hand, one foot off the wet roof; behind her at frame-left the dog-robot is half out of a bursting vent, metal sheets in the air.", openPeople: ["Ines"],
+    openState: "Ines frame-right in mid-sprint past us, her eyes on the crane, yellow raincoat flying, the wrench in her right hand, one foot off the wet roof; behind her at frame-left the dog-robot is half out of a bursting vent, metal sheets in the air.", openPeople: ["Ines"],
     angles: [
       { sec: 1.3, size: "wide", camera: "low on the wet roof, whipping left with her", action: "Ines is already sprinting; the dog-robot bursts through the vent behind her in a spray of sheet metal", faces: ["Ines"] },
       { sec: 0.9, size: "extreme-close", camera: "snapping in on its red lens", action: "The lens narrows, her yellow raincoat turning to face it, tiny in the glass", says: "You should have stayed on your chain.", faces: [] },
@@ -110,6 +121,7 @@ const fight = (own: boolean): GenreCraft => ({
     ]),
     "A blow that lands on nothing: it starts in one angle, hits in the next, and does something to a body or to the place.",
     "Two angles in a row of the same size, a run with no wide angle, a close angle that does not say whose eye, hand or boot it is, or more angles than the seconds hold.",
+    "People who fly or break stone, trading blows on one spot: send each exchange somewhere, and show what it did to the place.",
     "A first frame that is a pose, or that leaves out someone who is in the shot.",
   ],
   improve: "the whole run in one to three sentences: who drives at whom, what it does to them and to the place, and where. The angles are written beside it and stay as they are. Everybody in it is in motion, and nobody stands or poses.",
@@ -151,6 +163,7 @@ export const CHASE_CRAFT: GenreCraft = {
     CHASED,
     "The camera runs too: at the shoulder, low behind the heels, ahead of them looking back, fixed to the bonnet, hanging over the drop. It jolts with the ground, loses them for a moment and finds them again. It is never still.",
     "Whoever runs and whatever follows go the same way across the frame from angle to angle. They turn only where an angle shows the corner.",
+    `${LIVES_OF_THEIR_OWN} They are in the way, or they get out of it.`,
     "Breathe once, for a second or two: pressed to a wall, a hand over a mouth, listening. Then it is found, and it is worse.",
     `Lines are gasped, shouted back or shouted ahead while they run. No line stops the chase. A line starts in one angle and carries on over the next, and the last line of a shot is over a second before the shot is. ${LINE_COUNT}`,
     "Join the shots as well: this one ends in the middle of a stride, a fall or a swerve, and the next goes on with it from the very same frame. Where it cannot, its picture is drawn anew: then this one ends with no face in it, on what is ahead of them or gaining on them, and the next opens on them from another side.",
@@ -160,16 +173,17 @@ export const CHASE_CRAFT: GenreCraft = {
     "It is real life. Bodies are heavy: they slip, scrape, stumble and catch themselves, and do only what a strong, frightened body could. Glass cuts, water drags, a landing hurts. Nobody is thrown through a wall and gets up.",
   ],
   firstFrame: {
-    ask: "the first frame, caught in the middle of the run, and never a standing pose: where in the frame each one is, what every body is doing, how near what is after them has come, and what is falling, splashing or flying past. Wide or medium, with everyone in the shot in it, whole. Whoever's face is seen anywhere in the shot has it turned to us here; anybody else may be seen from behind.",
+    ask: "the first frame, caught in the middle of the run, and never a standing pose: where in the frame each one is, what every body is doing, how near what is after them has come, and what is falling, splashing or flying past. Wide or medium, with everyone in the shot in it, whole. Whoever's face is seen anywhere in the shot can be known by it here, from the side or three quarters, with their eyes on where they are going and never on us; anybody else may be seen from behind.",
     short: "the first frame, caught in the middle of the run, with everyone in the shot in it",
     picture: "Caught in the middle of the run, at full speed: every body off balance and driving forward, clothes and hair dragged back, nobody standing or posed.",
+    inDepth: true,
     wide: true,
   },
   cameraLike: "at his shoulder, jolting along with him",
   example: {
     note: "What is after them gets nearer in every angle, and his line is shouted over the last two.",
     prompt: "Emil drags his little brother across a frozen river as the ice breaks up behind them.", parts: [1, 2, 3], visual: "Two brothers run for the far bank as the river ice breaks up behind them.",
-    openState: "Emil frame-right at a flat run toward the camera, orange coat open, hauling small Jonas along by the hood; behind them at frame-left a long black crack opens across the white ice, water jumping out of it.", openPeople: ["Emil", "Jonas"],
+    openState: "Emil frame-right at a flat run, his eyes on the far bank past our shoulder, orange coat open, hauling small Jonas along by the hood; behind them at frame-left a long black crack opens across the white ice, water jumping out of it.", openPeople: ["Emil", "Jonas"],
     angles: [
       { sec: 1.5, size: "wide", camera: "ahead of them, backing away fast across the ice", action: "Emil hauls Jonas along by the hood; behind them the ice splits with a long black line that runs after them", faces: ["Emil", "Jonas"] },
       { sec: 0.8, size: "close", camera: "down at their boots, moving with them", action: "A plate of ice tips under Emil's heel and black water slaps over his boot", faces: [] },
@@ -219,15 +233,17 @@ export const SPORT_CRAFT: GenreCraft = {
     "An angle lasts about a second and a half. The wait, or a run the length of the pitch, may take two or three; a contact takes less than one. Count them: a shot of six seconds holds about four. They get shorter as the moment that settles it comes, and the one after it is longer.",
     IN_PLAY_FACES,
     "The reaction is quick and earned: whoever did it, then whoever it was done to, then the noise round them, each already moving on to the next thing.",
+    LIVES_OF_THEIR_OWN,
     "Where it is one athlete alone, the other side is the bar, the clock, the drop or the distance. Show it, and let it win once before it loses.",
     `Words are shouted over the play, or said while a body gets ready (strapping a wrist, pulling a boot tight). Nobody stops the play to talk, and a narrator is heard over it. A line starts in one angle and carries on over the next, and the last line of a shot is over a second before the shot is. ${LINE_COUNT}`,
     "Join the shots as well: this one ends in the middle of a stride, a swing or a flight, and the next goes on with it from the very same frame. Where it cannot, its picture is drawn anew: then this one ends with no face in it, on the ball, the bar or the ground ahead, and the next opens from another side.",
     "Each side wears one plain colour. In a close angle, say whose boot, hand or eye it is by what is seen of them (a red sleeve, a strapped wrist): the video model knows them only from the first picture.",
   ],
   firstFrame: {
-    ask: "the first frame, caught in the middle of the play the first angle begins with, and never a line-up or a standing pose: where in the frame each one is, what every body is doing, where the ball or the bar is, and what flies up around them. Wide or medium, with everyone in the play in it, whole. Whoever's face is seen anywhere in the shot has it turned to us here; anybody else may be seen from behind.",
+    ask: "the first frame, caught in the middle of the play the first angle begins with, and never a line-up or a standing pose: where in the frame each one is, what every body is doing, where the ball or the bar is, and what flies up around them. Wide or medium, with everyone in the play in it, whole. Whoever's face is seen anywhere in the shot can be known by it here, from the side or three quarters, with their eyes on the ball, the bar or whoever they are up against and never on us; anybody else may be seen from behind.",
     short: "the first frame, caught in the middle of the play, with everyone in it",
     picture: "Caught in the middle of the play, at full stretch: weight on one foot or none, muscles loaded, sweat and turf or spray in the air, nobody standing or posed.",
+    inDepth: true,
     wide: true,
   },
   cameraLike: "low on the touchline, racing right beside her",

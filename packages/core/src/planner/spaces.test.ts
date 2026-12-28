@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { covered, quotedIn, shownIn, withoutSpeech } from "../harness/dialogue.js";
 import { hasSomebody } from "./angles.js";
-import { turnedToUs } from "./faces.js";
+import { knownFromTheSide } from "./faces.js";
 import { filmKind, readsAsAd, talksToUs } from "./kind.js";
 import { bringsOthers, showsCopies } from "./others.js";
 import { openedAnew } from "./part-shot.js";
@@ -23,7 +23,7 @@ describe("one space where there are many", () => {
 describe("a page of odd text", () => {
   const texts = { spaces: `(to Mara.${page(" ")}x`, "no-break spaces": `(to Mara.${page("\u00a0")}x`, rows: `(to Mara.${page(" \n")}x`, "opening marks": page("“"), figures: page("1"), "opened brackets": page("(to the ") };
   const rules: Record<string, (text: string) => unknown> = {
-    talksToUs, readsAsAd, filmKind: (text) => filmKind({ logline: text }), bringsOthers: (text) => bringsOthers(text, CAST), showsCopies: (text) => showsCopies(text, CAST), turnedToUs: (text) => turnedToUs(text, ["Mara"], ["Mara", "Fox"]),
+    talksToUs, readsAsAd, filmKind: (text) => filmKind({ logline: text }), bringsOthers: (text) => bringsOthers(text, CAST), showsCopies: (text) => showsCopies(text, CAST), knownFromTheSide: (text) => knownFromTheSide(text, ["Mara"], ["Mara", "Fox"]),
     openedAnew: (text) => openedAnew({ prompt: `Opens with: ${text} Motion: ${text}`, angles: [angle] }, ["Mara", "Fox"]), hasSomebody: (text) => hasSomebody({ action: text, camera: "low" }, ["Mara"]), readScript, propsInWords, stillWords, shownIn, covered, quotedIn, withoutSpeech,
   };
   it.each(Object.keys(rules))("holds nobody up: %s", (name) => {

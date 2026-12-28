@@ -1,3 +1,4 @@
+import { FELT_FIRST, HELD, LIVES_OF_THEIR_OWN, PAST_SOMETHING, PICKED_UP, TURNED_TO_IT } from "./as-if-there.js";
 import { FACELESS_CHECK } from "./faces.js";
 import type { CraftExample, GenreCraft } from "./genres.js";
 
@@ -21,6 +22,8 @@ type Scene = {
   line?: string;
   /** What the camera does, in footage; and in a film that is not filmed, where its style says the rest. */
   camera: string; styledCamera: string;
+  /** Its camera stands square in front of what happens and sees all of it, so it is told of no place of its own to look from (`PAST_SOMETHING`). */
+  straightOn?: true;
   /** How long its angles last beside each other. */
   lengths: string;
   /**
@@ -44,7 +47,7 @@ type Scene = {
 const ALIVE = "Whoever is in it is alive the whole time: hands go on with what they are doing, weight shifts, heads turn, cloth and hair follow, and whoever listens reacts while the other speaks.";
 /** How a conversation is shown, and how it is where each person's lips are matched to a voice made apart. */
 const TALK = "While somebody speaks, their hands go on with what they were doing. A line starts on whoever says it, in the middle of a move, and runs on over the one who hears it: what a line does to somebody is worth more of the screen than the mouth that says it. No line waits for an action and no action waits for a line. A shot opens and ends on something done, never on a line.";
-const TALK_APART = "The voices of this film are made apart, and only one person's lips can be matched to them in a shot. So one person speaks in each shot, all in one go, and whoever answers has the next shot, which opens on them in the middle of a move. While somebody speaks, their hands go on with what they were doing, and theirs is the only mouth that is seen: the line starts on their face, near and turned to us, and then the picture may go to a hand, to a thing, or to the one who listens from behind. A shot opens and ends on something done, never on a line.";
+const TALK_APART = "The voices of this film are made apart, and only one person's lips can be matched to them in a shot. So one person speaks in each shot, all in one go, and whoever answers has the next shot, which opens on them in the middle of a move. While somebody speaks, their hands go on with what they were doing, and theirs is the only mouth that is seen: the line starts on their face, near and with the mouth in sight, and then the picture may go to a hand, to a thing, or to the one who listens from behind. A shot opens and ends on something done, never on a line.";
 
 /** How a scene uses faces, by how much of it goes without one. */
 const facesRarely = (without: string) => `Let a face be rare, and it counts. The video model holds one that is near, alone and nearly still; one that is small, turning or beside another comes out as a stranger's. So after the first angle ${without} of a scene is told without one: a hand and what it holds, a back on its way to the door, two shapes against a lit window, the thing they are both looking at, the place once they have gone. Who it is is told by what they wear and carry, one plain mark each (a yellow umbrella, a torn sleeve), and one of them is in every angle they are in. Then the face, near, as something changes in it.`;
@@ -78,22 +81,26 @@ function scene(kind: Scene): GenreCraft {
       "In every angle somebody does something a camera can see, to a thing or to a person, or sees it done and it lands on them. Say who, with which hand, to what, and what that changes. Nobody stands, sits or gazes to show what they feel: give their hands a job, and let them do it too hard, badly, or not at all.",
       ...(faces ? [facesRarely(faces.without)] : []),
       ...(kind.own ?? []),
-      "Cut on a move or on a look. A hand that reaches in one angle takes hold in the next, from nearer or from the other side. Somebody looks up; then what they see; then what it does to them. Change the size or the side at every cut.",
+      ...(faces ? [TURNED_TO_IT] : []),
+      `Cut on a move or on a look. ${PICKED_UP} Change the size or the side at every cut.`,
       TALK,
       "{camera}",
       "{lengths}",
       "Asked for one take with no cuts in it, give the shot one angle for all of its time, and let what happens lead the camera from one thing to the next.",
       "Keep one map of the place. Everybody keeps their own side of the frame and looks across it at whoever they are with. Every few angles, one is wide enough to show who is where.",
-      "Show less than you know: the hand before the face, the sound before what makes it, what somebody does before why.",
+      LIVES_OF_THEIR_OWN,
+      HELD,
+      `Show less than you know: the hand before the face, the sound before what makes it, what somebody does before why. ${FELT_FIRST}`,
       "The film is one journey and never a row of pictures: what ends a shot starts the next. Somebody leaves the frame on one side and comes into the next shot from the other, still going the same way; a hand lets go here and takes hold there; a look asks something and the next picture answers it; the moon on the water becomes the sun on the same water. Where the story goes to another place or another time, end on what leads there and open on what it led to, with somebody or something of the last shot already in the first frame of the next. If two shots could change places and nobody would notice, one of them is not joined yet.",
       "The film may come to rest once, in its last image: one that is worth a second look, with something in it still moving.",
     ],
     inLife: ["A face is played in one clear move at a time: a head that turns, eyes that drop, a mouth that closes on a word. Tears, trembling and twitches come out wrong."],
-    camera: kind.camera, lengths: kind.lengths,
+    camera: kind.straightOn ? kind.camera : `${kind.camera} ${PAST_SOMETHING}`, lengths: kind.lengths,
     firstFrame: {
-      ask: `the first frame, caught in the middle of what the first angle begins with, and never a pose: where in the frame each one is and which way they face, what each of their hands is doing and which one holds what, and where the light comes from. Wide or medium, with everyone in the shot in it${faces ? ". Whoever's face is seen anywhere in the shot has it turned to us here, since the video model is given no other; anybody else may be seen from behind." : ", their faces seen."} Where nobody is there, what in it is already moving.`,
+      ask: `the first frame, caught in the middle of what the first angle begins with, and never a pose: where in the frame each one is and which way they face, what each of their hands is doing and which one holds what, and where the light comes from. Wide or medium, with everyone in the shot in it${faces ? ", each turned to what they are doing or to somebody there and never to us, one nearer than the next and never in a row. Whoever's face is seen anywhere in the shot can be known by it here, from the side or three quarters, since the video model is given no other; anybody else may have their back to us." : ", their faces seen."} Where nobody is there, what in it is already moving.`,
       short: "the first frame, caught in the middle of something, with everyone in the shot in it",
       picture: "Caught in the middle of something: hands busy, weight shifting, a look on its way across the frame, nobody posing and nobody looking into the lens. Nobody has a hand more than their own picture shows, and what they hold is in one of them.",
+      ...(faces ? { inDepth: true } : {}),
       nobody: "Caught while something in it is already on the move: a door swinging to, steam, rain, dust in the light.",
       wide: true,
     },
@@ -104,7 +111,7 @@ function scene(kind: Scene): GenreCraft {
       ...(kind.looksFor ? [kind.looksFor] : []),
       "An angle where somebody only stands, sits, looks or talks: give their hands something to do that belongs to the scene.",
       "A line that waits for an action, somebody on the screen for the whole of a long line of their own, or somebody spoken to who is never seen.",
-      ...(faces ? ["A face that is there out of habit, one that is small or turning, or one the first frame does not show: give the angle to a hand, a back, a thing or the place."] : []),
+      ...(faces ? ["A face that is there out of habit, one that is small or turning, or one the first frame does not show: give the angle to a hand, a back, a thing or the place.", "People set out in a row or turned to us, somebody else in the place who only stands there, or an angle that ends on an empty frame."] : []),
       "Two angles in a row from the same side at the same size, a cut that no move or look carries, a scene with no wide angle, or more angles than the seconds hold.",
       "A first frame that is a pose, a scene that opens before anything happens or goes on after it has, or one that changes nothing.",
     ],
@@ -198,7 +205,7 @@ export const DRAMA_CRAFT: GenreCraft = story({
 
 /** The gag seen whole, and then the face that saw it. */
 export const COMEDY_CRAFT: GenreCraft = story({
-  id: "comedy", angleSec: 2.4, faces: { without: "a third", most: 0.8 },
+  id: "comedy", angleSec: 2.4, faces: { without: "a third", most: 0.8 }, straightOn: true,
   line: "Comedy: also a parody, a spoof or a send-up of a soap opera, a drama or an advert, played completely straight and never sincere; bright, even light and frames wide enough for the whole gag; big, clear, physical actions with things; a beat held on whoever saw it; the biggest joke last.",
   camera: "The camera keeps a straight face: it stands still, wide enough for all of the gag, and moves once, quickly, for an entrance or for what is behind the door. It never winks.",
   styledCamera: "The picture keeps a straight face: still, and wide enough for all of the gag.",

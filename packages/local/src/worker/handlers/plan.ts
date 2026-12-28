@@ -1305,7 +1305,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // Spoken lines are the plan's own, else the quoted lines in the shot's words, kept exactly as written.
       const dialogue = planned.dialogue?.length ? planned.dialogue : extractDialogue(planned.prompt).map((row) => ({ who: (row.who && known.resolve(row.who)) || row.who || "Speaker", line: row.line }));
       // Who is in the first frame: the people the shot lists who are not in it come into frame during the shot, so its
-      // start picture is made without them. Two people the opening puts on one spot are told to stand side by side.
+      // start picture is made without them. Two people the opening puts on one spot are told apart.
       const listedHere = shotSubjects(memory, uses, { ...planned, dialogue });
       const peopleHere = listedHere.filter((row) => memory.cast.find((item) => item.id === row.castId)?.kind !== "product");
       // A run's first frame is where the video model learns what everyone looks like, so everyone in the run is in it.
@@ -1316,7 +1316,7 @@ export function createPlanHandler(getDeps: () => PlanHandlerDeps): JobHandler {
       // One that carries on opens on them as the shot before left them, said here or not.
       const lookingNow = cut === "continue" ? carriedLooks(lookingOther, ready.at(-1)?.spec?.subjects) : lookingOther;
       const subjects = inFirstFrame === null ? lookingNow : lookingNow.map((row, k) => (peopleHere.includes(listedHere[k]!) && !inFirstFrame.includes(row.label) ? { ...row, enters: true } : row));
-      if (planned.openState) planned.openState = withSpotsApart(planned.openState, inFirstFrame ?? peopleHere.map((row) => row.label));
+      if (planned.openState) planned.openState = withSpotsApart(planned.openState, inFirstFrame ?? peopleHere.map((row) => row.label), Boolean(craft?.firstFrame.inDepth));
       // A first frame the plan lists nobody for shows nobody: any clause of the opening that still puts figures in it goes.
       if (planned.openState && inFirstFrame !== null && !inFirstFrame.length && peopleHere.length) planned.openState = withoutFigures(planned.openState);
       // Each action line speaks of its subject with the pronouns that person's own look gives.

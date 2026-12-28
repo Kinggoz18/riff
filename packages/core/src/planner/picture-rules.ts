@@ -114,6 +114,9 @@ export const NO_BRAND_LINE = "No lettering, brands or logos anywhere, unless an 
  */
 export const PEOPLE_APART_LINE = "Each person is their own whole figure with space between them and the next: nobody shares a body, a head, a tail, clothes or a weapon with anyone else, and nothing that belongs to one person is drawn on another.";
 
+/** The same in a kind of film whose people are never set out for us (`GenreCraft.firstFrame.inDepth`): apart by how near they are, and not in a row. */
+export const APART_IN_DEPTH_LINE = "Each person is a whole figure of their own, one nearer to us than the next, turned to another or to what goes on, never in a row: nobody shares a body, head, tail, clothes or weapon, or wears what is another's.";
+
 /** Said of everyone else where somebody in the picture has changed (`changedStillLine`). */
 export const OTHERS_LOCK_LINE = "Everyone else looks exactly as in their attached picture and description: the same face, hair and hairstyle, skin tone, build and clothes.";
 
@@ -132,7 +135,7 @@ export const FRAME_LINE = "One single full-frame picture of one moment, the came
 export const ONE_FRAME = `${FRAME_LINE} The attached pictures of people show only who they are: do not copy their layout or their plain background.`;
 
 /** What the rules say the same way on every picture, the longer before what it starts with. */
-const SAID_ON_EVERY = [ONE_FRAME, FRAME_LINE, NO_TEXT_LINE, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, PEOPLE_APART_LINE, OTHERS_LOCK_LINE, LOOK_LOCK_LINE, LOOK_LOCK_FACELESS_LINE, DISPLAY_LINE, NO_BRAND_LINE, COPIES_LINE, ONCE];
+const SAID_ON_EVERY = [ONE_FRAME, FRAME_LINE, NO_TEXT_LINE, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, APART_IN_DEPTH_LINE, PEOPLE_APART_LINE, OTHERS_LOCK_LINE, LOOK_LOCK_LINE, LOOK_LOCK_FACELESS_LINE, DISPLAY_LINE, NO_BRAND_LINE, COPIES_LINE, ONCE];
 /**
  * A picture's words without the rules it holds to. A rule names things of its own (a poster, a sign, a screen), and a film may have
  * a thing by that name which is nowhere near this shot: read with them, it was told in every picture of the film.
@@ -166,6 +169,8 @@ export type PictureFacts = {
   changed?: readonly Changed[];
   /** Whose faces it shows, said in a line, and whether that is nobody's (`facesPictured`). Absent where the plan does not say. */
   faces?: { line: string; none: boolean };
+  /** Two or more of them stand one nearer to us than the next, and never in a row (`GenreCraft.firstFrame.inDepth`). */
+  inDepth?: boolean;
   /** Only a part of somebody is in it (a hand, a boot), so nobody is counted. */
   uncounted?: boolean;
   /** The words show more than one of somebody in the cast. */
@@ -185,7 +190,7 @@ export function pictureRuleLines(facts: PictureFacts): string[] {
   if (facts.faces) lines.push(facts.faces.line);
   for (const look of facts.backs) lines.push(backOnlyLine(look));
   if (facts.full + facts.backs.length > 0) lines.push(facts.copies ? COPIES_LINE : headCountLine(facts.uncounted ? null : headCount(facts.words, facts.full, facts.backs.length, facts.cast), facts.backs.length));
-  if (facts.full >= 2 && !facts.uncounted) lines.push(PEOPLE_APART_LINE);
+  if (facts.full >= 2 && !facts.uncounted) lines.push(facts.inDepth ? APART_IN_DEPTH_LINE : PEOPLE_APART_LINE);
   if (facts.object) lines.push(OBJECT_APART_LINE);
   lines.push(OBJECT_STRUCTURE_LINE);
   if (facts.identity && !changed.length) lines.push(facts.faces?.none ? LOOK_LOCK_FACELESS_LINE : LOOK_LOCK_LINE);

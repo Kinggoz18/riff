@@ -1,6 +1,6 @@
 import { framedLines } from "./framed-lines.js";
 import { framesOnlyShots } from "./end-pictures.js";
-import { shotAsWritten, changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, knownAs, anglesAsWritten, facesIn, facesPictured, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
+import { shotAsWritten, styleProfile, changedIn, turnedIn, turnsIn, type Changed, assertRosterAllows, overrideRoleValue, parseFilmModels, cameraStays, comesInPartway, endPictureWait, endPicturesDue, endStateOf, firstFrameOf, type LastFrames, CAST_LINE, NOBODY_YET_LINE, formatMoves, plannedFormat, withEmptyOpening, headCountLine, PEOPLE_APART_LINE, LOOK_LOCK_LINE, openingCastLine, type ReferenceUse, selfFilmedFormat, SELF_FILMED_STILL_LINES, END_FRAME_KEYS, inputProps, loadRoleModel, FIRST_MOMENT, showsCopies, knownAs, anglesAsWritten, facesIn, facesPictured, openingOf, shotCraft, stillWords, withoutSpokenLines, anglePhrase, parseCameraAngle, parseRolePick, picksForTier, conflict, framedInputs, invalidInput, iso, systemClock, emptyMemory, newId, isBlockedShot, blockedNeedsPicture, hasSetPicture, layoutCastLooks, SET_EDIT_LINE, NO_TEXT_LINE, ONE_FRAME, FRAME_LINE, withoutShownWords, inPicture, renamed, placeOnly, pictureRuleLines, headCount, remakeLine, BACK_PERSON, OUT_PERSON, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, DISPLAY_LINE, NO_BRAND_LINE, type PictureFault, type CastItem, type Clock, type HashFactory, type JobQueue, type ModelRoster, type Repository, type Shot, rosterPicks } from "@riff/core";
 import { withPlannedCharacters } from "../worker/handlers/plan.js";
 import type { SecretBox } from "../secrets/secrets.js";
 import type { SettingsStore } from "../settings/settings-store.js";
@@ -51,6 +51,7 @@ export const CLOSE_BACKGROUND_SHARP = "The background is the place itself, never
 
 /** An angle near enough to be of one thing. */
 const NEAR_VIEW: ReadonlySet<string | undefined> = new Set(["close", "extreme-close"]);
+const SET_IN_A_ROW = /\b(?:side by side|shoulder to shoulder|in (?:a|one|the same) (?:row|line)|lined up|abreast|arm in arm|hand in hand|in formation)\b/i;
 const CLOSE_PICTURE = new Set(["close", "extreme-close", "medium-close"]);
 const isClosePicture = (shot: Shot) => CLOSE_PICTURE.has(shot.spec?.shotType ?? "") || ["close-up", "extreme-close-up"].includes(shot.framing);
 
@@ -158,10 +159,12 @@ export function pictureBrief(shot: Shot, project: OwnedProject): PictureBrief {
   const copies = showsCopies(said.split("\n").filter((row) => !CAST_LINE.test(row)).join("\n"), cast.filter((item) => PEOPLE.has(item.kind)).map(knownAs));
   // Whose faces the clip will show, which it can only learn here; or that it shows none, so nobody is turned round to be known.
   const faces = facesPictured(run ?? undefined, full);
+  // A style that is seen flat, from one side, has no nearer and further, and people whose words stand them in a row stand in one.
+  const inDepth = craft?.firstFrame.inDepth && styleProfile(shot.stylePresetId ?? project.world.memory?.look.stylePackId).medium !== "flat" && !SET_IN_A_ROW.test(words);
   return {
     words,
     // A self-filmed format's still reads as footage: a visible background, plain light, a lived-in place, a person mid-sentence.
-    rules: [...pictureRuleLines({ words, full, backs, object, identity, changed, cast: known, ...(faces ? { faces: { line: faces, none: !facesIn(run!)!.length } } : {}), ...(detail ? { uncounted: true } : {}), ...(copies ? { copies } : {}) }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
+    rules: [...pictureRuleLines({ words, full, backs, object, identity, changed, cast: known, ...(faces ? { faces: { line: faces, none: !facesIn(run!)!.length } } : {}), ...(inDepth ? { inDepth: true } : {}), ...(detail ? { uncounted: true } : {}), ...(copies ? { copies } : {}) }), ...(selfFilmed(shot, project) && full > 0 && !shot.spec?.blocking ? SELF_FILMED_STILL_LINES : [])],
     spec: { ...shot.spec, subjects, durationSec: shot.durationSec, aspect: project.aspectRatio },
     // A picture whose people all arrive later is checked for showing nobody.
     people: detail || copies ? null : full + backs.length > 0 ? headCount(words, full, backs.length, known) : late.length ? 0 : null,

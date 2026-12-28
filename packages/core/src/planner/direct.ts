@@ -665,7 +665,7 @@ export function directShots<T extends PlannedShot>(shots: readonly T[], ctx: Dir
     const learned = i > 0 && shot.cut === "continue" ? shot : withFacesLearned(shot);
     if (learned === shot) return;
     next[i] = learned;
-    note(i, "face", "Turned every face the shot shows to us in its first frame.");
+    note(i, "face", "Let every face the shot shows be seen in its first frame, from the side.");
   });
 
   next.forEach((shot, i) => {

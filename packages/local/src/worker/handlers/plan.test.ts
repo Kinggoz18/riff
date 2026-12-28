@@ -1374,13 +1374,13 @@ About 30 seconds, 6 shots.`;
       expect(shots[1]!.references.filter((use) => use.source.type === "avatar").map((use) => use.source.id).sort()).toEqual(["avt_grim", "avt_marella"]);
       // The clip is still sent everyone the shot lists: its picture is what holds only the first frame.
       expect(shots[0]!.references.filter((use) => use.source.type === "avatar")).toHaveLength(3);
-      expect(shots[4]!.prompt).toContain("Volt frame-right, all looking up, Grim and Marella side by side with clear space between them.");
+      expect(shots[4]!.prompt).toContain("Volt frame-right, all looking up, Grim nearer to us and Marella further back, with clear space between them.");
       // An opening the plan lists nobody for shows nobody, in the picture's words and the clip's.
       expect(shots[0]!.prompt).toContain("Opens with: Storm hull at night, black waves far below, searchlights sweeping from turrets. The sky-fortress hull stretches wide. The airship hovers above. Motion:");
       expect(shots[0]!.prompt).not.toContain("three small figures");
       // "Grim rolls out of her landing" is the planner's slip.
       expect(shots[0]!.prompt).toContain("Then, Grim rolls out of his landing into a crouch.");
-      for (const i of [0, 1, 2, 3]) expect(shots[i]!.prompt).not.toContain("side by side");
+      for (const i of [0, 1, 2, 3]) expect(shots[i]!.prompt).not.toMatch(/side by side|nearer to us/);
       // The speakers are the cast's own names now.
       expect(shots.flatMap((shot) => shot.spec?.sound?.dialogue ?? []).map((row) => row.who)).toEqual(["Marella", "Grim", "Volt", "Marella"]);
       // The things the scenes share are kept once, with one look; a cast member is never one of them.

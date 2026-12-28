@@ -1,3 +1,4 @@
+import { LIVES_OF_THEIR_OWN } from "./as-if-there.js";
 import type { GenreCraft } from "./genres.js";
 import { OWN_FILM_CRAFT } from "./story-crafts.js";
 
@@ -107,6 +108,7 @@ export const MUSIC_CRAFT: GenreCraft = {
     "Each place has one strong picture that belongs to nowhere else: one colour, one light, and one thing happening in it that cannot happen anywhere (rain that falls upwards, a street of open umbrellas).",
     "Asked for one take with no cuts in it, give each place one angle for all of its time, and let the performer lead the camera through it.",
     "What little story there is moves on each time it comes back, for a few seconds at a time, between the performing.",
+    LIVES_OF_THEIR_OWN,
     "Build it. The last chorus has the most people, the most light, the quickest cuts, or all three at once.",
     "The last image may be held, with something in it still moving.",
   ],

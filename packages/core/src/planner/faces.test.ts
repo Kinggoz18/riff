@@ -57,8 +57,8 @@ describe("whose face an angle shows", () => {
 
 describe("the picture a clip starts from", () => {
   it("shows the faces the clip will, near enough to copy, or none at all", () => {
-    expect(facesPictured([angle(["Mara"]), angle([]), angle(["Mara"])], 2)).toBe("The face of Mara is turned to us, in clear light and near enough to make out every feature. Nobody else's face has to be seen.");
-    expect(facesPictured([angle(["Mara"]), angle(["Voss"])], 2)).toMatch(/^The faces of Mara and Voss are turned to us, .*feature\.$/);
+    expect(facesPictured([angle(["Mara"]), angle([]), angle(["Mara"])], 2)).toBe("The face of Mara is seen three quarters or side-on, near enough to know again, not looking at us. Nobody else's face has to be seen.");
+    expect(facesPictured([angle(["Mara"]), angle(["Voss"])], 2)).toBe("The faces of Mara and Voss are seen three quarters or side-on, near enough to know again, not looking at us.");
     expect(facesPictured([angle([]), angle([])], 2)).toMatch(/^No face can be made out in this picture/);
     for (const [angles, people] of [[[angle(undefined)], 2], [[angle([])], 0], [undefined, 1]] as const) expect(facesPictured(angles, people)).toBeNull();
     const facts = { words: "Mara runs at Voss.", full: 2, backs: [], object: false, identity: true };
@@ -100,7 +100,7 @@ describe("words somebody changed by hand", () => {
   it("keep whose face it is, how near it is and where the camera is, where one of them was changed", () => {
     const [first] = now(words.replace("sprints", "runs"));
     expect(first).toMatchObject({ faces: ["Mara"], size: "medium-close", camera: "low, coming at us", action: expect.stringContaining("runs at Voss") });
-    expect(facesPictured(now(words.replace("sprints", "runs")), 2)).toMatch(/^The face of Mara is turned to us/);
+    expect(facesPictured(now(words.replace("sprints", "runs")), 2)).toMatch(/^The face of Mara is seen three quarters or side-on/);
     // Another person takes the place, another size, another camera: what it says now is what it is.
     const other = now(words.replace(/From the first frame into a medium close-up, low, coming at us: Mara sprints at Voss across the roof/, "Close-up, from the side: Voss laughs"))[0]!;
     expect(other).toMatchObject({ size: "close", action: "Close-up, from the side: Voss laughs" }); expect(other).not.toHaveProperty("faces"); expect(other).not.toHaveProperty("camera");
@@ -111,7 +111,7 @@ describe("words somebody changed by hand", () => {
     // Every one of them hidden, and one shown again: it is learned from the picture, which is not told that there is none.
     const hidden = PLAN.map((row) => ({ ...row, faces: [] })), all = `Motion: ${angleWords(hidden, DIALOGUE, "", null, { cast: CAST })}`;
     expect(facesPictured(now(all, hidden), 2)).toMatch(/^No face can be made out/);
-    expect(facesPictured(now(all.replace(", no face seen: Mara's boot", ": Mara's boot"), hidden), 2)).toMatch(/^The faces of Mara and Voss are turned to us, .*feature\.$/);
+    expect(facesPictured(now(all.replace(", no face seen: Mara's boot", ": Mara's boot"), hidden), 2)).toMatch(/^The faces of Mara and Voss are seen three quarters or side-on.*not looking at us\.$/);
     // One that names nobody is open, and then nothing is said of faces that is not known.
     const open = now(all.replace(/, no face seen: M/g, ": M").replace("Mara's boot drives Voss", "a boot drives him").replace("Mara sprints at Voss", "she sprints"), hidden);
     expect(facesIn(open)).toBeNull(); expect(facesPictured(open, 2)).toBeNull(); expect(facesChecked(open)).toBeNull();
@@ -136,18 +136,23 @@ describe("words somebody changed by hand", () => {
 });
 
 describe("a first frame its clip learns faces from", () => {
-  it("has nobody turned away whose face it has to show, and leaves everybody else as they are", () => {
+  it("has whoever's face it has to show seen from the side, never turned to us, and leaves everybody else as they are", () => {
     const learned = (openState: string, faces: string[], cast = ["Ines", "Paul"]) => withFacesLearned({ openState, cast, angles: [angle([]), angle(faces)] }).openState;
-    expect(learned("Ines at the window, face to us; Paul at the table, seen from behind, a cup in his hand.", ["Ines", "Paul"])).toBe("Ines at the window, face to us; Paul at the table, a cup in his hand.");
+    expect(learned("Ines at the window, face to us; Paul at the table, seen from behind, a cup in his hand.", ["Ines", "Paul"])).toBe("Ines at the window, face to us; Paul at the table, seen from the side, a cup in his hand.");
     expect(learned("Ines at the window. Paul at the table with his back to us.", ["Ines"])).toBe("Ines at the window. Paul at the table with his back to us.");
-    expect(learned("Paul comes out from behind the bar, facing away from the camera, wet through.", ["Paul"])).toBe("Paul comes out from behind the bar, wet through.");
-    expect(learned("A figure in silhouette against the door.", ["Paul"], ["Paul"])).toBe("A figure against the door.");
+    expect(learned("Paul comes out from behind the bar, facing away from the camera, wet through.", ["Paul"])).toBe("Paul comes out from behind the bar, seen from the side, wet through.");
+    expect(learned("A figure in silhouette against the door.", ["Paul"], ["Paul"])).toBe("A figure seen from the side against the door.");
     // Whose back it is, is whoever is named before it; what somebody does from behind, and what they turn away from, stays.
     expect(learned("Mara near us with her back to us, Voss beyond her.", ["Voss"], ["Mara", "Voss"])).toBe("Mara near us with her back to us, Voss beyond her.");
-    expect(learned("Voss on his back on the car, seen from behind, Mara above him.", ["Voss"], ["Mara", "Voss"])).toBe("Voss on his back on the car, Mara above him.");
-    for (const starts of ["Seen from behind, Ines waits by the door.", "From behind, Ines waits by the door.", "Her back to us, Ines waits by the door."]) expect(learned(starts, ["Ines"])).toBe("Ines waits by the door.");
-    expect(learned("Paul sits with his face hidden behind his hands.", ["Paul"])).toBe("Paul sits.");
+    expect(learned("Voss on his back on the car, seen from behind, Mara above him.", ["Voss"], ["Mara", "Voss"])).toBe("Voss on his back on the car, seen from the side, Mara above him.");
+    for (const starts of ["Seen from behind, Ines waits by the door.", "From behind, Ines waits by the door.", "Her back to us, Ines waits by the door."]) expect(learned(starts, ["Ines"])).toBe("Seen from the side, Ines waits by the door.");
+    expect(learned("Paul sits with his face hidden behind his hands.", ["Paul"])).toBe("Paul sits seen from the side.");
+    expect(learned("It rains. From behind, Ines waits, her back to us, facing away.", ["Ines"])).toBe("It rains. Seen from the side, Ines waits, seen from the side.");
     for (const kept of ["Ines, turned away from the window, holds a cup.", "Paul grabs Ines from behind.", "Ines steps out from behind Paul."]) expect(learned(kept, ["Ines", "Paul"])).toBe(kept);
+    expect(learned("Ines is seen from behind and Paul from the side.", ["Ines", "Paul"])).toBe("Ines is seen from the side and Paul from the side.");
+    expect(learned("Ines has her back to us, and Paul reads.", ["Ines"])).toBe("Ines is seen from the side, and Paul reads."); expect(learned("Paul turns his back to the camera and lifts the lid.", ["Paul"])).toBe("Paul is seen from the side and lifts the lid.");
+    expect(learned("Ines and Paul sit with their backs to us on the wall.", ["Ines", "Paul"])).toBe("Ines and Paul sit seen from the side on the wall.");
+    for (const where of ["Wide, from behind Ines: Paul runs at us.", "From behind Paul we see the door."]) expect(learned(where, ["Ines", "Paul"])).toBe(where);
     const fine = { openState: "Paul faces us.", cast: ["Paul"], angles: [angle(["Paul"]), angle([])] }; expect(withFacesLearned(fine)).toBe(fine);
   });
   it("is the first of every shot a long one is parted into", () => {
@@ -161,7 +166,7 @@ describe("a first frame its clip learns faces from", () => {
     const prompt = `The roof. Opens with: Mara at the rail with her back to us, rain falling. Motion: ${angleWords(angles, [], "", null, { cast: ["Mara", "Voss"] })}\nPeople in frame are limited to Mara and Voss, each the same person in every angle.`;
     expect(prompt).toContain("Medium shot, at her shoulder, no face seen: Mara stands at the rail");
     const anew = openedAnew({ prompt, angles }, ["Mara", "Voss"])!;
-    expect(anew.prompt).toContain("Opens with: Mara at the rail, rain falling. Motion: [0-2s] Medium shot, at her shoulder: Mara stands at the rail."); expect(anew.prompt).toContain("\nPeople in frame are limited to Mara and Voss");
+    expect(anew.prompt).toContain("Opens with: Mara at the rail seen from the side, rain falling. Motion: [0-2s] Medium shot, at her shoulder: Mara stands at the rail."); expect(anew.prompt).toContain("\nPeople in frame are limited to Mara and Voss");
     expect(anew.angles.map((row) => row.faces)).toEqual([["Mara"], ["Mara"]]);
     // Nothing to tell: it shows them already, or shows nobody, or its plan does not say.
     expect(openedAnew({ prompt: anew.prompt, angles: anew.angles }, ["Mara", "Voss"])).toBeNull();
@@ -171,7 +176,7 @@ describe("a first frame its clip learns faces from", () => {
   it("is the last one of the shot before, for a shot that carries on", () => {
     const FIGHT = { most: 1, each: 1 }, pair = (last: string[]) => [shot([angle(["Mara"], { sec: 1 }), angle(last, { sec: 9 })]), shot([angle([], { sec: 3 }), angle(["Mara"], { sec: 1 })], { cut: "continue" })];
     expect(faceProblems(pair(["Mara"]), FIGHT)).toEqual([]);
-    expect(faceProblems(pair([]), FIGHT)).toEqual([{ shot: 2, problem: expect.stringMatching(/first frame, which is the last one of the shot before, does not: .* Start this shot on a cut/) }]);
+    expect(faceProblems(pair([]), FIGHT)).toEqual([{ shot: 2, problem: expect.stringMatching(/first frame, which is the last one of the shot before, does not: .* Film it from behind, .*, or start this shot on a cut, with that face seen from the side/) }]);
     const ctx = { brief: "x", genre: "action", stylePackId: null, craft: craftFor({ genre: "action", modelId: KLING }), people: [{ name: "Mara" }] }, fixed = directShots(pair([]), ctx);
     expect(fixed.shots[1]!.angles![0]!.faces).toEqual([]); expect(fixed.fixes.filter((row) => row.kind === "face")).toEqual([]);
   });
@@ -277,7 +282,8 @@ describe("a kind that is told without faces", () => {
         const text = said(film);
         expect(text, JSON.stringify(film)).toContain('"camera":"","faces":[""],"action":""'); expect(text, JSON.stringify(film)).toContain("faces: the names of those whose face is seen in it");
         expect(JSON.parse(`{${text.slice(text.lastIndexOf('"shots":['), text.lastIndexOf("}]") + 2)}}`).shots[0].angles.every((row: { faces?: unknown }) => Array.isArray(row.faces))).toBe(true);
-        expect(text, JSON.stringify(film)).toContain(film.genre === "action" ? "with that face turned to us" : "has it turned to us here");
+        expect(text, JSON.stringify(film)).toContain(film.genre === "action" ? "seen from the side or three quarters, on whoever or whatever they are going for and never on us" : "can be known by it here, from the side or three quarters");
+        expect(text, JSON.stringify(film)).not.toMatch(/(?:face|it) turned to us/);
       }
       for (const film of [{ format: "ugc-ad" }, { format: "influencer" }, { format: "explainer" }, { format: "music-video" }, { format: "photo-to-life" }, { format: "clip-cut" }, { genre: "commercial" }]) expect(said(film), JSON.stringify(film)).not.toMatch(/"faces"|faces:/);
     }
