@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { compileShot } from "./compile.js";
 import { emptyMemory, memoryToJson, parseMemory, type ProjectMemory } from "./memory.js";
 import { parseTreatment, withTreatmentWorld } from "../planner/passes.js";
+import { NO_TEXT_LINE } from "../avatars/prompt.js";
+import { ONE_FRAME, pictureRuleLines } from "../planner/picture-rules.js";
 import { FAKE_TREATMENT } from "../provider/fake/scenarios.js";
 
 const world = (over: Partial<ProjectMemory> = {}): ProjectMemory => parseMemory({
@@ -25,6 +27,13 @@ describe("look and world, written once", () => {
     expect(deck.name).toBe(name);
     expect(dressing.startsWith(deck.dressing)).toBe(true);
     expect(deck.dressing).toBe("Rows of iron columns stand in knee-deep black water under a low vaulted ceiling, with broken stained-glass panels along one wall");
+  });
+  it("tells of a thing where the picture's own words name it, and never for a word of the rules every picture holds to", () => {
+    const things = [{ name: "poster", look: "a sun-faded portrait" }, { name: "sign", look: "a bent tin arrow" }, { name: "screen", look: "an old green monitor" }, { name: "label", look: "a torn paper strip" }];
+    const film = world({ places: [], props: things }), rules = [ONE_FRAME, NO_TEXT_LINE, ...pictureRuleLines({ words: "", full: 2, backs: [], object: true, identity: true })].join(" ");
+    const told = (words: string) => { const sent = compileShot({ userText: `${words}\n${rules}`, still: true, memory: film, room: 9000 }).prompt; return things.filter((thing) => sent.includes(thing.look)).map((thing) => thing.name); };
+    expect(told("Inside an old bus a man in a grey hat lifts his bag off the seat.")).toEqual([]);
+    expect(told("A long poster runs along the side of the bus, under a sign.")).toEqual(["poster", "sign"]);
   });
   it("keeps what was written, bounded, and leaves an old memory exactly as it was", () => {
     const m = world();

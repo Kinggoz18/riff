@@ -1,3 +1,4 @@
+import { NO_TEXT_LINE } from "../avatars/prompt.js";
 import { changedStillLine, type Changed } from "./changed.js";
 import { presence } from "./coherence.js";
 import { asWrittenIn, readForName, withoutLonger } from "./everyday-names.js";
@@ -82,12 +83,12 @@ export function headCount(words: string, full: number, backs: number, cast: read
 /** Said in place of it where the words show more than one of somebody in the cast (`showsCopies`). */
 export const COPIES_LINE = "The words ask for more than one of somebody here: draw as many as they say, each whole and apart from the next, and nobody else twice.";
 
+const ONCE = "no second copy of anyone, no twin, and no picture or screen showing them again";
 /** Said on every Planner still with people: how many, and each once. */
 export function headCountLine(count: number | null, backs = 0): string {
-  const once = "no second copy of anyone, no twin, and no picture or screen showing them again";
-  if (count === null) return `Every person appears once only: ${once}.`;
-  if (count === 1) return `Exactly one person is in this picture${backs > 0 ? ", seen only from behind" : ""}, drawn once: no one else, ${once}.`;
-  return `Exactly ${count} people are in this picture${backs > 0 ? `, ${backs === 1 ? "one" : backs} of them seen only from behind` : ""}, each drawn once: no one else, ${once}.`;
+  if (count === null) return `Every person appears once only: ${ONCE}.`;
+  if (count === 1) return `Exactly one person is in this picture${backs > 0 ? ", seen only from behind" : ""}, drawn once: no one else, ${ONCE}.`;
+  return `Exactly ${count} people are in this picture${backs > 0 ? `, ${backs === 1 ? "one" : backs} of them seen only from behind` : ""}, each drawn once: no one else, ${ONCE}.`;
 }
 
 /**
@@ -129,6 +130,16 @@ export const LOOK_LOCK_FACELESS_LINE = "Everybody has exactly the hair, build, c
 /** Said on every still: the picture is the camera's view, whatever the words say about how it is filmed. */
 export const FRAME_LINE = "One single full-frame picture of one moment, the camera's own view filling the whole frame: never a collage, a split screen, side-by-side panels or a character sheet, never shown on a screen or inside a device, and whatever films it is not in it.";
 export const ONE_FRAME = `${FRAME_LINE} The attached pictures of people show only who they are: do not copy their layout or their plain background.`;
+
+/** What the rules say the same way on every picture, the longer before what it starts with. */
+const SAID_ON_EVERY = [ONE_FRAME, FRAME_LINE, NO_TEXT_LINE, OBJECT_APART_LINE, OBJECT_STRUCTURE_LINE, PEOPLE_APART_LINE, OTHERS_LOCK_LINE, LOOK_LOCK_LINE, LOOK_LOCK_FACELESS_LINE, DISPLAY_LINE, NO_BRAND_LINE, COPIES_LINE, ONCE];
+/**
+ * A picture's words without the rules it holds to. A rule names things of its own (a poster, a sign, a screen), and a film may have
+ * a thing by that name which is nowhere near this shot: read with them, it was told in every picture of the film.
+ */
+export function withoutRuleLines(words: string): string {
+  return SAID_ON_EVERY.reduce((out, line) => out.replaceAll(line, " "), words);
+}
 
 /**
  * The rule lines for a take made in Create, from the same rules a Planner still gets. A still gets all of them; a clip gets

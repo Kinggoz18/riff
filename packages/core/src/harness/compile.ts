@@ -9,7 +9,7 @@ import { voiceWordsFor, withoutPace } from "./voice-words.js";
 import { saysElsewhere } from "../planner/as-written.js";
 import { shotCraft } from "../planner/craft.js";
 import { plannedLook } from "../planner/filmed-by.js";
-import { placeOnly } from "../planner/picture-rules.js";
+import { placeOnly, withoutRuleLines } from "../planner/picture-rules.js";
 import { namedCast, type ProjectMemory } from "./memory.js";
 import { layoutClause, layoutPerformance, playbookOf, resolveProfile, type LayoutCast, type ModelProfile, type SchemaFeatures } from "./profiles/index.js";
 import { SHOT_TYPES, type ShotSpec, type ShotType } from "./spec.js";
@@ -391,7 +391,7 @@ export function compileShot(input: CompileInput): CompileResult {
       const detail = [place.dressing, place.time, place.weather].map((v) => v.replace(/[.\s]+$/, "")).filter(Boolean).join(", ");
       if (detail && !has(text, detail)) candidates.push({ id: `place-${place.name.toLowerCase()}`, text: `${place.name}: ${detail}.`, reason: "The place, as written once" });
     }
-    const shown = withoutLight(input.userText);
+    const shown = withoutLight(withoutRuleLines(input.userText));
     for (const prop of memory.props ?? []) {
       if (namesThing(shown, prop, memory.props ?? [], memory.cast) && !has(text, prop.look)) candidates.push({ id: `prop-${prop.name.toLowerCase()}`, text: `${prop.name}: ${prop.look.replace(/[.\s]+$/, "")}.`, reason: "A prop that keeps its look" });
     }
