@@ -1,5 +1,7 @@
 import type { ProjectMemory } from "../harness/memory.js";
 import { isEverydayWord } from "./everyday-names.js";
+import { withoutSpokenLines } from "../harness/dialogue.js";
+import { CAST_LINE } from "./names.js";
 import { oneSpaced } from "./spaces.js";
 
 /**
@@ -12,6 +14,8 @@ import { oneSpaced } from "./spaces.js";
  */
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Riff's own sentence about who is in the frame, without what stands on the same row after it. */
+const CAST_SENTENCE = new RegExp(`${CAST_LINE.source}[^.\\n]*\\.?`, "gm");
 /** Somebody in the cast, and what they look like where that is known: it says whether their name is what they are. */
 export type Known = { name: string; look?: string | null };
 /** Somebody of a project's cast, with what they are said and seen to look like. */
@@ -131,6 +135,18 @@ const WHOLE = String.raw`(?:whole|entire)\s+(?:(?:village|town|class|crew|congre
 /** People told by a part of them, all down a place: "all along the carriage, hands close on the seats", "row after row, heads lift", "heads turn". */
 const PARTS = String.raw`all\s+(?:along|down|round|around)\s+the\s+[\p{L}-]+(?:\s+[\p{L}-]+)?,?\s+(?:hands|heads|faces|eyes)|row\s+(?:after|upon|by|behind)\s+row,?\s+(?:of\s+)?(?:hands|heads|faces|eyes)|(?<=^|[.;,:!?]\s)heads\s+(?:turn|lift|look\s+up|swivel|nod)`;
 const TOLD_AS_ONE = new RegExp(String.raw`(?<!\p{L})(?:${EVERY}|${WHOLE}|${PARTS})(?!\p{L})`, "iu");
+
+/** They do one thing at one moment, or nothing at all, because the words say so. */
+const AS_ONE = /\b(?:star(?:es?|ing)|froz?en?|freez(?:es?|ing)|motionless|(?:stands?|standing|sits?|sitting|stays?|holds?|perfectly|completely|quite) still|in (?:step|unison|formation|time|chorus)|as one|all at once|at the same (?:time|moment)|together|side by side|in (?:a|two|three|long|neat) (?:rows?|lines?)|statues?|mannequins?)\b/i;
+/**
+ * Whether a clip has people in it besides its cast who may be told that they each go on with something of their own. What is said
+ * aloud is in no picture ("People always ask me"), and Riff's own sentence about who is in the frame is no crowd, though the place
+ * after it may have one. People who stare, freeze or move as one are told so by the shot's own words, and are left to them.
+ */
+export function hasOthers(prompt: string, cast: readonly string[], lines: ReadonlyArray<{ line: string }> = []): boolean {
+  const shown = withoutSpokenLines(prompt.replace(CAST_SENTENCE, " "), lines).replace(/["“][^"”\n]*["”]/g, " ");
+  return bringsOthers(shown, cast.map((name) => ({ name }))) && !AS_ONE.test(shown);
+}
 
 /**
  * Whether the words bring in people the cast does not list. `cast` is who the picture or the shot has, and `size` how many of them

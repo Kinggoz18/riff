@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { genreCraft } from "../planner/genres.js";
 import { planTemplate } from "../planner/templates.js";
+import { OTHERS_ALIVE } from "../planner/as-if-there.js";
 import { compileShot } from "../harness/compile.js";
 import { MOTION_LINE } from "../harness/profiles/index.js";
 import { STYLE_PACKS } from "./packs.js";
@@ -224,6 +225,17 @@ describe("a style in a fight", () => {
     const render = styleInAction("realistic-3d", ad);
     expect(render.clipMotion).toBe(`${styleProfile("realistic-3d").clipMotion} ${ad.motion}`);
     expect(render.staging).toBe(styleProfile("realistic-3d").staging);
+  });
+  it("is told that whoever else is in it is alive, in footage and in a render that moves like it, and nowhere that nobody else is", () => {
+    const drama = genreCraft("drama")!, fight = genreCraft("action")!, ugc = planTemplate("ugc-ad")!.craft!;
+    for (const craft of [drama, ugc, fight]) {
+      expect(styleInAction(null, craft, "", false, true).clipMotion, craft.id).toContain(`${craft.motion} ${OTHERS_ALIVE}`);
+      expect(styleInAction(null, craft).clipMotion, craft.id).not.toContain(OTHERS_ALIVE);
+    }
+    for (const craft of [drama, fight]) expect(styleInAction("realistic-3d", craft, "", false, true).clipMotion, craft.id).toContain(OTHERS_ALIVE);
+    // A drawn film's background stands as its own style says, and a view with nobody of the cast in it is told of no people at all.
+    for (const id of ["cel", "watercolor", "pixel"]) expect(styleInAction(id, drama, "", false, true).clipMotion, id).not.toContain(OTHERS_ALIVE);
+    expect(styleInAction(null, drama, "", true, true).clipMotion).toBe(drama.motionAlone);
   });
   it("goes with a camera that the shot's own words have travel, in a kind whose camera stands", () => {
     const drama = genreCraft("drama")!, comedy = genreCraft("comedy")!, romance = genreCraft("romance")!;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pictureCheckPrompt, pictureQuestions } from "./picture-check.js";
 import { ACTION_CRAFT } from "./moving-crafts.js";
 import { castEntries, castSentence } from "./names.js";
-import { bringsOthers, showsCopies } from "./others.js";
+import { bringsOthers, hasOthers, showsCopies } from "./others.js";
 import { COPIES_LINE, headCount, pictureRuleLines } from "./picture-rules.js";
 import { FILM_CRAFT } from "./story-crafts.js";
 
@@ -66,5 +66,23 @@ describe("whoever a shot shows besides its cast", () => {
     const use = { source: { type: "reference", id: "r_a" }, role: "identity", strength: 1 } as const, cast = castEntries([{ use, name: "Tortoise" }]);
     expect(castSentence("Four tortoises.", [use], cast, true, true)).toBe("People in frame are limited to Tortoise and whoever else the words show, each the same person in every angle.");
     expect(castSentence("The Tortoise.", [use], cast, true)).toBe("People in frame are limited to Tortoise, each the same person in every angle.");
+  });
+});
+
+describe("whether a clip has anybody in it besides its cast", () => {
+  it("is not read from what is said aloud", () => {
+    const line = "People always ask me what I use.", cast = "\nPeople in frame are limited to Priya (at most one person).";
+    for (const words of [`Priya twists the cap off. PRIYA: "${line}"`, `Priya twists the cap off.\nPriya says: "${line}"`, `Priya twists the cap off. The woman in green (quick) says, brightly: "${line}"`]) expect(hasOthers(words + cast, ["Priya"], [{ line }]), words).toBe(false);
+    expect(hasOthers('A spinning top. NARRATOR: "For people who never sit still."', [], [{ line: "For people who never sit still." }])).toBe(false);
+  });
+  it("leaves people alone whose words have them stare, freeze or move as one", () => {
+    for (const words of ["Every passenger in the carriage turns and stares at Mara.", "Twelve dancers come down the stairs behind Mara, all in step.", "Mara runs. The people in the street stand frozen.", "A crowd stands still round Mara."]) expect(hasOthers(words, ["Mara"]), words).toBe(false);
+  });
+  it("is read from what happens in it, and not from Riff's own line about who is in the frame", () => {
+    const cast = "\nPeople in frame are limited to Mara and Kai (at most two people).";
+    for (const words of ["Mara looks up. The people in the bus throw up their arms.", "Kai runs in, and the passengers behind the windows duck.", "Mara pours, and a crowd presses up to the counter."]) expect(hasOthers(words + cast, ["Mara", "Kai"]), words).toBe(true);
+    for (const words of ["Mara looks up at Kai.", "Mara and Kai carry the chair down the stairs.", "The bus pulls out."]) expect(hasOthers(words + cast, ["Mara", "Kai"]), words).toBe(false);
+    // The place stands on the same row as that line, and may be full of people.
+    expect(hasOthers("Mara waits.\nPeople in frame are limited to Mara (at most one person). Setting: a bus stop at night: a full bus, passengers behind every window.", ["Mara"])).toBe(true);
   });
 });

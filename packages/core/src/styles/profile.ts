@@ -1,4 +1,5 @@
 import { MOTION_LINE } from "../harness/profiles/index.js";
+import { OTHERS_ALIVE } from "../planner/as-if-there.js";
 import { BEAT_SEC } from "../planner/beats.js";
 import type { GenreCraft } from "../planner/genres.js";
 import { STYLE_PACKS } from "./packs.js";
@@ -282,15 +283,19 @@ const ASKS_SLOW = /\bslow(?:ed)?[- ]?mo(?:tion)?\b/i;
  * The same record for a kind of film with a way of its own (`GenreCraft`), null being any other. Footage has no motion of its own
  * and is told how that kind moves. A drawn or modelled style says itself how it moves in a fight, a chase or sport, and is told
  * the rest beside its own words, less what only a frame held in a hand can do. Nothing is slowed in a kind that is made at full speed unless the shot's own `words` ask for it.
+ *
+ * `others` is whether anybody is in it besides the cast. Footage, and a render that moves as smoothly, is told that they are alive
+ * too, or a video model paints them on to the windows of the bus. A drawn style that keeps its backgrounds still says so itself.
  */
-export function styleInAction(stylePackId: string | null | undefined, craft: Pick<GenreCraft, "fast" | "motion" | "motionAlone" | "motionTravelling" | "avoid" | "fullSpeed" | "styled"> | null, words = "", nobody = false): StyleProfile {
+export function styleInAction(stylePackId: string | null | undefined, craft: Pick<GenreCraft, "fast" | "motion" | "motionAlone" | "motionTravelling" | "avoid" | "fullSpeed" | "styled"> | null, words = "", nobody = false, others = false): StyleProfile {
   const style = styleProfile(stylePackId);
   if (!craft) return style;
   const alone = nobody ? craft.motionAlone : undefined;
   // A camera told to hold in a shot whose own words send it round somebody was told two things at once.
   const motion = craft.motionTravelling && CAMERA_TRAVELS.test(words) ? craft.motionTravelling : craft.motion;
-  const moved: StyleProfile = style.medium === "live" ? { ...style, clipMotion: alone ?? motion, avoid: [...style.avoid, ...craft.avoid] }
+  const its: StyleProfile = style.medium === "live" ? { ...style, clipMotion: alone ?? motion, avoid: [...style.avoid, ...craft.avoid] }
     : craft.fast ? { ...style, ...style.inAction?.(craft.fast) } : { ...style, clipMotion: `${style.clipMotion} ${alone ?? (style.inAngles && craft.styled ? craft.styled.motion : motion)}`.trim() };
+  const moved = others && !alone && (style.medium === "live" || style.medium === "render") ? { ...its, clipMotion: `${its.clipMotion} ${OTHERS_ALIVE}`.trim() } : its;
   if (!craft.fullSpeed) return moved;
   return ASKS_SLOW.test(words) ? { ...moved, avoid: moved.avoid.filter((term) => term !== "slow motion") } : { ...moved, clipMotion: moved.clipMotion && `${moved.clipMotion} No slow motion.` };
 }

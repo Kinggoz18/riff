@@ -87,7 +87,7 @@ import { noRoomHint, styleCamera,
   type VideoResult,
   FALLBACK_MAX_SEC,
 } from "@riff/core";
-import { hasSomebody, parseSceneSpec, parseWorld as parseProjectWorld, photorealWithStyle, shotCraft, styleInAction, withCastBodies, type BodySource } from "@riff/core";
+import { hasOthers, hasSomebody, parseSceneSpec, parseWorld as parseProjectWorld, photorealWithStyle, shotCraft, styleInAction, withCastBodies, type BodySource } from "@riff/core";
 import { matchingReferenceSnapshot, resolveStylePhrase, resolveStylePresetId } from "./style-api.js";
 import { clientForRole } from "../provider/for-role.js";
 import type { SecretBox } from "../secrets/secrets.js";
@@ -584,7 +584,8 @@ export async function enqueueVideoJob(opts: {
     // The film's style decides what each step adds: a drawn style takes no lens or film-stock look.
     // A shot cut between angles is told how its kind of film moves in this style.
     const told = parseShotSpec(opts.body.spec ?? {}), empty = !told.subjects.length && Boolean(told.angles?.length) && !told.angles!.some((angle) => hasSomebody(angle, []));
-    const style = styleInAction(stylePresetId, shotCraft(told), String(opts.body.prompt ?? ""), empty);
+    const words = String(opts.body.prompt ?? "");
+    const style = styleInAction(stylePresetId, shotCraft(told), words, empty, hasOthers(words, told.subjects.map((subject) => subject.label), told.sound?.dialogue));
     const lookId = !style.lensLooks ? null : "lookPresetId" in opts.body ? (isLookPresetId(opts.body.lookPresetId) ? opts.body.lookPresetId! : null) : (inheritedPayload?.lookPresetId ?? projectData.memory?.look.lookPresetId ?? null);
     const cap = promptCap;
     const oneOff = await freezeReferenceUses({ repository: opts.repository, uses: projectData.references, cap: Number.MAX_SAFE_INTEGER });
