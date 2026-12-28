@@ -33,6 +33,13 @@ describe("a story that is whole", () => {
   });
 });
 
+describe("how fast a fight is", () => {
+  it("shows the two of them moving where all else hangs still, against a thing whose time is known", () => {
+    for (const film of [{ genre: "action" }, { source: "script" as const, genre: "action" }]) for (const rule of ["in the same picture as the two of them", "has not landed yet", "Never the still place alone"]) expect(ask(film), rule).toContain(rule);
+    expect(ask({ genre: "drama" })).not.toContain("Never the still place alone");
+  });
+});
+
 describe("what a story shows", () => {
   it("has a picture of its own for what somebody is shown and the story hangs on, a script's as well", () => {
     for (const source of ["idea", "script", "text"] as const) for (const genre of STORIES) expect(ask({ source, genre }), `${source} ${genre}`).toContain("a picture or a video that the story hangs on");
