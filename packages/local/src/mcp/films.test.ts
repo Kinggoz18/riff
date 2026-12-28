@@ -579,6 +579,18 @@ describe("reading and changing a film from another app", () => {
     expect((await ask("edit_plan", { filmId, shots: [{ shot: 1, endPicture: "" }] })).failed).toBeUndefined(); expect(await ends()).toBeNull();
   });
 
+  it("says when words somebody wrote bring a face near that neither of the shot's pictures shows", async () => {
+    const at = studio(), { ask, s } = at, { filmId, ids } = await planned(at, [{ prompt: "Ivo waits.", seconds: 6, picture: await picture(at, "ast_phone") }, { prompt: "On the roof. Motion: [0-3s] Full shot from behind Mara: Ivo climbs up behind her. [3-6s] Close-up of the lights below.", seconds: 6, picture: await picture(at, "ast_roof") }]);
+    s.settings.set("modelRoles", { ...picksForTier("medium"), videoPreview: "replicate:kwaivgi/kling-v4.5-preview" });
+    const project = (await s.repository.getProject(filmId))!, cast = ["Ivo", "Mara"].map((name) => ({ id: `cast_${name}`, name, kind: "person", pin: "named", sourceId: null, references: [], sheetAssetId: null, viewAssetIds: [], description: "", identityAssets: [] }));
+    await s.repository.saveProject({ ...project, world: { ...project.world, memory: parseMemory({ cast }) } });
+    // Nobody is listed in it, as in a shot put in by hand.
+    expect((await s.repository.getShot(ids[0]!))!.spec?.subjects ?? []).toEqual([]);
+    const note = async (words: string) => { const answer = await ask("edit_plan", { filmId, shots: [{ shot: 1, words, endPicture: "ast_roof" }] }); expect(answer.failed).toBeUndefined(); expect(shotsOf(await ask("get_film", { filmId }))[0].note).toBe(answer.changed[0].note); return answer.changed[0].note ?? ""; };
+    expect(await note("[0-3s] Extreme close-up of a phone: a bridge breaks on its screen. [3-6s] Close-up, side of Ivo's face in the rain.")).toMatch(/^The face of Ivo comes near \(3-6s\) and is not in the picture this shot starts on or the one it ends on\./);
+    expect(await note("[0-3s] Extreme close-up of a phone: a bridge breaks on its screen. [3-6s] Medium shot from behind Ivo: he lowers it.")).not.toContain("comes near");
+  });
+
   it("takes one unbroken take whose lines stand in the middle of what happens", async () => {
     const at = studio(), { ask } = at;
     const { filmId, ids } = await planned(at, [{ prompt: "Motion: [0-2s] Close-up: Ivo turns. IVO: He did not! [2-4s] Wide shot: rings run out over the pond.", seconds: 4, lines: [{ who: "Ivo", line: "He did not!" }] }]);

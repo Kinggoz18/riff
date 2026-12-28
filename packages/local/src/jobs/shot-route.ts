@@ -248,7 +248,10 @@ const personIn = (project: Project) => { const cast = project.world.memory?.cast
  * those and no pictures of people: whose, and when.
  */
 async function facesMadeUp(env: RouteEnv, project: Project, shots: readonly Shot[]): Promise<Map<string, ReturnType<typeof facesUnseen>>> {
-  const out = new Map(shots.flatMap((shot) => { const rows = isBlockedShot(shot) ? [] : facesUnseen(shot, shots, personIn(project)); return rows.length ? [[shot.id, rows] as const] : []; }));
+  // A shot put in by hand lists nobody, and one with new words may name somebody it does not list: its words are read for the whole cast.
+  const people = (project.world.memory?.cast ?? []).filter((item) => item.kind !== "product").map((item) => ({ castId: item.id, label: item.name, action: "" }));
+  const read = shots.map((shot) => { const listed = shot.spec?.subjects ?? []; return { ...shot, spec: { ...shot.spec, subjects: [...listed, ...people.filter((item) => !listed.some((row) => row.castId === item.castId || row.label === item.label))] } as Shot["spec"] }; });
+  const out = new Map(read.flatMap((shot) => { const rows = isBlockedShot(shot) ? [] : facesUnseen(shot, read, personIn(project)); return rows.length ? [[shot.id, rows] as const] : []; }));
   if (!out.size) return out;
   const about = shots.filter((shot) => out.has(shot.id)), framesOnly = await framesOnlyShots(env, shots, project.world, about);
   for (const shot of about) if (!framesOnly(shot)) out.delete(shot.id);
