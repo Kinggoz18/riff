@@ -319,3 +319,14 @@ describe("edge cases", () => {
     expect(out.shots[0]!.prompt).toBe("Wide shot: Ada frame-right at the counter, Ben frame-left by the door.");
   });
 });
+
+describe("a shot turned round", () => {
+  it("turns the way people go as well as where they are", () => {
+    expect(mirrored("Ada frame-right and nearest, flying toward the left; far ahead of her, frame-left, Bo; the tower far off at right")).toBe("Ada frame-left and nearest, flying toward the right; far ahead of her, frame-right, Bo; the tower far off at left");
+    expect(mirrored("They cross from left to right, then swing back to the left.")).toBe("They cross from right to left, then swing back to the right.");
+    expect(mirrored("The road runs from the left edge into the right half of the picture.")).toBe("The road runs from the right edge into the left half of the picture.");
+  });
+  it("leaves a body's own left and right alone, and what is no side at all", () => {
+    for (const words of ["Ada swings her left, then her right.", "He puts the cup to the left hand and looks at the right one.", "pain goes to the left arm", "She has left. That is right.", "they left at noon"]) expect(mirrored(words), words).toBe(words);
+  });
+});

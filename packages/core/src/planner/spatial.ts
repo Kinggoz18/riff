@@ -479,11 +479,14 @@ export function spatialFaults(shots: readonly PlannedShot[], ctx: SpatialContext
 
 const dedupe = (rows: SpatialFault[]) => rows.filter((row, i) => rows.findIndex((r) => r.shot === row.shot && r.problem === row.problem) === i);
 
+/** A way across the picture or a part of it, said without the word frame: "toward the left", "far off at right", "from the left edge". Never a hand, an arm or a side of a body. */
+const WAY_ACROSS = /\b((?:towards?|to|from|at|into|on|off) (?:the )?(?:far )?)(left|right)(?=\s*(?:$|[.,;:)])|\s+(?:edge|half|side|third|corner|of (?:the )?(?:frame|picture|screen|shot)|to (?:the )?(?:left|right)|and|while|as|then|with|in|across|over|past|through|at|behind)\b)/gi;
 /** A text with every screen direction turned round: left for right, clockwise for counterclockwise. */
 export function mirrored(text: string): string {
   return text
     .replace(/\b(frame|camera|screen)([- \u2010\u2011\u00a0\u202f])(left|right)\b/gi, (_all, lead: string, join: string, side: string) => `${lead}${join}${swapWord(side)}`)
     .replace(/\b(over (?:his|her|their|\p{Lu}[\p{L}'-]*?'s) )(left|right)( shoulder)\b/gu, (_all, lead: string, side: string, tail: string) => `${lead}${swapWord(side)}${tail}`)
+    .replace(WAY_ACROSS, (_all, lead: string, side: string) => `${lead}${swapWord(side)}`)
     .replace(/\b(counter-?clockwise|anti-?clockwise|clockwise)\b/gi, (word) => (/^clock/i.test(word) ? "counterclockwise" : "clockwise"));
 }
 const swapWord = (side: string) => { const flipped = side.toLowerCase() === "left" ? "right" : "left"; return side[0] === side[0]!.toUpperCase() ? flipped[0]!.toUpperCase() + flipped.slice(1) : flipped; };
