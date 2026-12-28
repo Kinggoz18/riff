@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { resolveFfmpeg } from "./bin.js";
+import { atRate, resolveFfmpeg } from "./bin.js";
 
 function run(args: string[]): Promise<boolean> {
   return new Promise((resolve) => {
@@ -45,9 +45,9 @@ export function spliceSpan(source: string, edited: string, out: string, span: { 
     sound.push(`[1:a]${fmt},asetpts=PTS-STARTPTS,apad,atrim=duration=${secs(dur)}[sb]`); soundLabels.push("[sb]");
     if (info.durationSec - span.endSec > 0.01) { sound.push(around("sc", span.endSec, null)); soundLabels.push("[sc]"); }
     const both = `${graph};${sound.join(";")};${soundLabels.join("")}concat=n=${soundLabels.length}:v=0:a=1[s]`;
-    return run(["-y", "-i", source, "-i", edited, "-filter_complex", both, "-map", "[v]", "-map", "[s]", "-c:a", "aac", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
+    return run(["-y", "-i", source, "-i", edited, "-filter_complex", both, "-map", "[v]", "-map", "[s]", "-c:a", "aac", ...atRate(fps), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
   }
-  return run(["-y", "-i", source, "-i", edited, "-filter_complex", graph, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
+  return run(["-y", "-i", source, "-i", edited, "-filter_complex", graph, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), ...atRate(fps), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
 }
 
 /** A clip at another size, for a model that does not take its own: every frame, its length and its sound stay as they are. */
@@ -77,13 +77,13 @@ export function restoreOutside(base: string, edited: string, mask: string, out: 
     `[e][m]alphamerge[ea]`,
     `[b][ea]overlay=shortest=1,format=yuv420p[v]`,
   ].join(";");
-  return run(["-y", "-i", base, "-i", edited, "-loop", "1", "-t", dur, "-i", mask, "-filter_complex", graph, "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", dur, out]);
+  return run(["-y", "-i", base, "-i", edited, "-loop", "1", "-t", dur, "-i", mask, "-filter_complex", graph, "-map", "[v]", "-an", ...atRate(fps), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", dur, out]);
 }
 
 /** A clip played faster or slower so it lasts exactly `toSec`: a re-made span then lands its pinned last frame on the frame it was pinned to. */
-export function retimeTo(input: string, out: string, fromSec: number, toSec: number): Promise<boolean> {
+export function retimeTo(input: string, out: string, fromSec: number, toSec: number, fps: number): Promise<boolean> {
   const factor = fromSec > 0 ? toSec / fromSec : 1;
-  return run(["-y", "-i", input, "-vf", `setpts=${factor.toFixed(6)}*PTS`, "-an", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(toSec), out]);
+  return run(["-y", "-i", input, "-vf", `setpts=${factor.toFixed(6)}*PTS`, "-an", ...atRate(fps), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(toSec), out]);
 }
 
 /** The clip up to a moment, with its sound: a bad ending cut off. Local, free. */
@@ -92,7 +92,7 @@ export function cutEnd(input: string, out: string, atSec: number, hasAudio: bool
 }
 
 /** The clip with its picture frozen from a moment to the end: the same length, the same sound, a bad ending held still. Local, free. */
-export function holdFrom(input: string, out: string, atSec: number, info: { durationSec: number; hasAudio: boolean }): Promise<boolean> {
+export function holdFrom(input: string, out: string, atSec: number, info: { durationSec: number; hasAudio: boolean; fps: number }): Promise<boolean> {
   const rest = Math.max(0, info.durationSec - atSec);
-  return run(["-y", "-i", input, "-filter_complex", `[0:v]trim=0:${secs(atSec)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${secs(rest)}[v]`, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
+  return run(["-y", "-i", input, "-filter_complex", `[0:v]trim=0:${secs(atSec)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${secs(rest)}[v]`, "-map", "[v]", ...(info.hasAudio ? ["-map", "0:a:0", "-c:a", "aac"] : []), ...atRate(info.fps), "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", secs(info.durationSec), out]);
 }

@@ -258,7 +258,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         const length = info.videoDurationSec ?? info.durationSec ?? 0;
         const at = Math.min(length, Math.max(0, (payload.startMs ?? 0) / 1000));
         if (at < 0.2 || at > length - 0.04) throw invalidInput("Choose a moment inside the clip.", "Move the marker away from the very start or end.");
-        const ok = payload.fixKind === "cut" ? await cutEnd(whole, outPath, at, info.hasAudio) : await holdFrom(whole, outPath, at, { durationSec: length, hasAudio: info.hasAudio });
+        const ok = payload.fixKind === "cut" ? await cutEnd(whole, outPath, at, info.hasAudio) : await holdFrom(whole, outPath, at, { durationSec: length, hasAudio: info.hasAudio, fps: info.fps || 24 });
         if (!ok) throw new RiffError("internal", "The clip could not be changed.", "Try a different moment.");
       }
       if (art && resultKind === "audio") {
@@ -275,7 +275,7 @@ export function createEditHandler(getDeps: () => EditHandlerDeps): JobHandler {
         // The model's own length is rarely the span's: the re-made seconds are played at the speed that lands the pinned last frame on its frame.
         const made = (await probeMedia(outPath)).durationSec ?? 0;
         const want = span.endSec - span.startSec;
-        if (made > 0 && Math.abs(made - want) > 0.05) { const timed = join(tmp, "retimed.mp4"); if (await retimeTo(outPath, timed, made, want)) await rename(timed, outPath); }
+        if (made > 0 && Math.abs(made - want) > 0.05) { const timed = join(tmp, "retimed.mp4"); if (await retimeTo(outPath, timed, made, want, span.info.fps || 24)) await rename(timed, outPath); }
       }
       if (span && source && payload.region && payload.fixKind !== "motion") {
         // Outside the marked area the original's own pixels go back, whatever the model changed there.

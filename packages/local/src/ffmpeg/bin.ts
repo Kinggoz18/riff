@@ -90,6 +90,12 @@ export function resolveFfprobe(): string {
   return resolveBin("ffprobe", staticFfprobe());
 }
 
+/**
+ * The frame rate of the file a step makes, said outright. Some versions of ffmpeg forget the rate of a picture whose clock is
+ * reset (`setpts`) and make the file at 25: frames were left out and others shown twice, and the film was no longer smooth.
+ */
+export const atRate = (fps: number): string[] => ["-r", String(fps)];
+
 export function ffmpegVersionLine(): string {
   const ver = versionOf(resolveFfmpeg());
   if (!ver) throw MISSING();

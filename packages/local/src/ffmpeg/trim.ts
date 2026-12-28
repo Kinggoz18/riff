@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { RiffError } from "@riff/core";
-import { resolveFfmpeg } from "./bin.js";
+import { atRate, resolveFfmpeg } from "./bin.js";
 import { videoFailed } from "./fail.js";
 
 const CANCELLED = () => new RiffError("cancelled", "This job was cancelled.", "Start a new one if you still want it.");
@@ -60,8 +60,8 @@ export async function trimClip(
  * the clip was made from the previous clip's last frame, which the cut already shows.
  */
 export async function dropFirstFrame(input: string, output: string, fps: number, hasAudio: boolean, signal?: AbortSignal): Promise<void> {
-  const frameSec = 1 / (fps > 0 ? fps : 30);
-  const args = ["-y", "-i", input, "-map", "0:v:0", "-vf", "trim=start_frame=1,setpts=PTS-STARTPTS", "-c:v", "libx264", "-pix_fmt", "yuv420p"];
+  const rate = fps > 0 ? fps : 30, frameSec = 1 / rate;
+  const args = ["-y", "-i", input, "-map", "0:v:0", "-vf", "trim=start_frame=1,setpts=PTS-STARTPTS", ...atRate(rate), "-c:v", "libx264", "-pix_fmt", "yuv420p"];
   if (hasAudio) args.push("-map", "0:a:0", "-af", `atrim=start=${frameSec.toFixed(4)},asetpts=PTS-STARTPTS`, "-c:a", "aac");
   else args.push("-an");
   args.push("-movflags", "+faststart", output);

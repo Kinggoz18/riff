@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseDeliveryCanvas, RiffError, SEQUENCE_FPS, type ClipEffects, type DeliveryCanvas, type MusicClip, type OverlayClip, type StitchPlan, type VideoPiece } from "@riff/core";
 import { renderTextImage } from "./text-image.js";
-import { resolveFfmpeg } from "./bin.js";
+import { atRate, resolveFfmpeg } from "./bin.js";
 import { probeMedia, type ProbeInfo } from "./poster.js";
 import { videoFailed } from "./fail.js";
 
@@ -161,7 +161,7 @@ async function normalizeClip(input: string, output: string, opts: {
     texts.forEach((text, i) => chain.push(`[v${i}][${textFirst + i}:v]overlay=0:0:format=auto:enable='between(t,${(text.startMs / 1000).toFixed(3)},${(text.endMs / 1000).toFixed(3)})':shortest=0[v${i + 1}]`));
     args.push("-filter_complex", chain.join(";"), "-map", `[v${texts.length}]`);
   } else args.push("-map", "0:v:0", "-vf", `${cropped}${picture}${matched},${timing}`);
-  args.push(...WORK_PICTURE, "-pix_fmt", "yuv420p");
+  args.push(...WORK_PICTURE, ...atRate(opts.fps ?? SEQUENCE_FPS), "-pix_fmt", "yuv420p");
   if (opts.keepAudio) args.push("-map", opts.hasAudio ? "0:a:0" : "1:a:0", "-af",
     `aresample=48000:async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo${speed !== 1 ? `,${tempoChain(speed)}` : ""}${effects.volume !== undefined ? `,volume=${effects.volume}` : ""}${opts.fades ?? ""},apad,asetpts=PTS-STARTPTS`,
     "-c:a", "aac", "-ar", "48000", "-ac", "2");

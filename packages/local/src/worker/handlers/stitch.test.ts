@@ -44,7 +44,7 @@ function makeClip(dir: string, name: string, audio: boolean, color?: string, fre
 
 const NOW = "2026-01-01T00:00:00.000Z";
 
-async function seedShots(s: ReturnType<typeof openLocal>, clips: Array<{ id: string; file: string }>) {
+async function seedShots(s: ReturnType<typeof openLocal>, clips: Array<{ id: string; file: string }>, carriesOn = false) {
   await s.repository.saveProject({
     id: "prj_stitch",
     ownerId: "local",
@@ -95,7 +95,7 @@ async function seedShots(s: ReturnType<typeof openLocal>, clips: Array<{ id: str
       durationSec: 1,
       cameraPresetId: null,
       stylePresetId: null,
-      startFrom: "blank",
+      startFrom: carriesOn && i > 0 ? "previous" : "blank",
       startImageAssetId: null,
       mood: "",
       lighting: "",
@@ -155,9 +155,9 @@ describe("stitch handler", () => {
   }, 45_000);
 
   it("a film is joined at the frame rate its clips share, and at the app's where they share none", async () => {
-    const joinedAt = async (rates: [number, number]) => {
+    const joinedAt = async (rates: [number, number], carriesOn = false) => {
       const dataDir = tmp(), s = openLocal({ dataDir, start: false });
-      await seedShots(s, rates.map((rate, i) => ({ id: `sht_${i}`, file: makeClip(dataDir, `${i}.mp4`, true, undefined, 440, rate) })));
+      await seedShots(s, rates.map((rate, i) => ({ id: `sht_${i}`, file: makeClip(dataDir, `${i}.mp4`, true, undefined, 440, rate) })), carriesOn);
       const handler = createStitchHandler(() => ({ storage: s.getStorage(), artifacts: s.getArtifacts(), repository: s.repository, dataDir, clock: { now: () => Date.now() } }));
       const job = await enqueueStitchJob({ ownerId: "local", projectId: "prj_stitch", groupId: "group", queue: s.jobQueue, repository: s.repository, hash: nodeSha256 });
       const claimed = (await s.jobQueue.claim({ kinds: ["stitch"] }))!;
@@ -170,6 +170,8 @@ describe("stitch handler", () => {
     expect(await joinedAt([24, 24])).toBe(24);
     expect(await joinedAt([25, 25])).toBe(25);
     expect(await joinedAt([24, 25])).toBe(30);
+    // A scene that carries on from the one before loses the frame they share, and keeps its rate.
+    expect(await joinedAt([24, 24], true)).toBe(24);
   }, 60_000);
 
   it("finishing evens out loudness and is recorded; off leaves the export alone", async () => {
