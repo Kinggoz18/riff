@@ -92,6 +92,13 @@ describe("changing what is said in a shot", () => {
     expect(who('RAIN. MARA: "Out."', ["Mara"])).toEqual(["Mara"]);
   });
 
+  it("hears everybody on a row where two people speak one after the other, and writes no line in twice", () => {
+    const words = 'He stops. STERLING: "Film me." MARA: "No." His eyes begin to burn.', film = { who: "Sterling", line: "Film me." }, no = { who: "Mara", line: "No." };
+    expect(linesInWords(words, [], ["Sterling", "Mara"])).toEqual([film, no]);
+    expect(wordsWithLines(words, [film], [film, no])).toBe(words);
+    expect(wordsWithLines(words, [film, no], [film, no, no])!.match(/MARA: "No\."/g)).toHaveLength(2);
+  });
+
   it("takes no direction for speech, and an unquoted line only from someone the film knows", () => {
     for (const words of ["WIDE SHOT: the street at dawn, empty and wet.", "CLOSE-UP: her hands on the wheel.", "POV: the road rushing at us.", "INSERT: the ticking watch.", "ANGLE ON: the door."]) expect(linesInWords(words, [], ["Mara"]), words).toEqual([]);
     expect(linesInWords("Sol turns.\nMARA: Out of my kitchen.", [], ["Mara"])).toEqual([{ who: "Mara", line: "Out of my kitchen." }]);

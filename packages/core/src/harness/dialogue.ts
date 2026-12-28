@@ -98,9 +98,10 @@ export function withoutSpokenLines(text: string, lines: ReadonlyArray<{ line: st
 const SPEAKER = /^\s*([A-Z][A-Za-z.' -]{0,30}?)\s*(?:\([^()\n]{1,200}\)\s*)?:\s*["“]([^"”\n]{1,300})["”]/;
 /**
  * A speaker line that follows the action on the same row, as a screenplay names it: capitals, then the quoted line. Only
- * capitals count here, so a sentence that ends in a colon before a quote (`The sign reads: "OPEN"`) is not a speaker.
+ * capitals count here, so a sentence that ends in a colon before a quote (`The sign reads: "OPEN"`) is not a speaker. What stands
+ * before the name is looked back at and never taken: where two people speak one after the other it is the end of the first one's line.
  */
-const INLINE_SPEAKER = /(^|[.!?…;]\s+)([A-Z][A-Z.' -]{1,30}?)\s*(?:\([^()\n]{1,200}\)\s*)?:\s*["“]([^"”\n]{1,300})["”]/g;
+const INLINE_SPEAKER = /(^|(?<=[.!?…;"”])\s+)([A-Z][A-Z.' -]{1,30}?)\s*(?:\([^()\n]{1,200}\)\s*)?:\s*["“]([^"”\n]{1,300})["”]/g;
 const SAYS = /\b([A-Z][a-z]{1,20})\s+(?:says|asks|replies|whispers|shouts|answers|calls)(?:\s+\w+){0,3}?\s*[:,]?\s*["“]([^"”\n]{1,300})["”]/g;
 const BARE = /["“]([^"”\n]{2,300})["”]/g;
 

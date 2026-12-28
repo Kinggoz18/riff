@@ -149,6 +149,8 @@ export function wordsWithLines(words: string, before: readonly SpokenLine[], aft
     if (set) out = `${out.slice(0, set.at)}${out.slice(set.at, set.at + set.length).replace(`(${row.delivery})`, () => `(${next!.delivery})`)}${out.slice(set.at + set.length)}`;
   }
   for (const i of held ? fresh : []) {
+    // The words may have it already, under its speaker's name, where the list of lines did not.
+    if (linesAt(out, after[i]!).length > after.slice(0, i).filter((other) => is(other, after[i]!)).length) continue;
     const angles = [...out.matchAll(CLOCK)].map((mark, n, all) => ({ from: mark.index + mark[0].length, to: all[n + 1]?.index ?? out.length }));
     // A run of action has its lines in its angles: a new one is said in the first angle that has none, else in the last.
     const free = angles.length ? angles.find((angle) => !/["“]/.test(out.slice(angle.from, angle.to))) ?? angles.at(-1)! : null;

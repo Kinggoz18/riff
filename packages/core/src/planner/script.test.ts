@@ -231,6 +231,9 @@ About 20 seconds, 3 shots.`;
     expect(scriptLines("Juno covers the bowl.\nJUNO: Leave it alone. That's the whole recipe.")).toEqual([{ who: "JUNO", line: "Leave it alone. That's the whole recipe." }]);
     expect(scriptLines('JUNO (softly): "Leave it alone." She smiles.')).toEqual([{ who: "JUNO", line: "Leave it alone." }]);
     expect(scriptLines("NARRATOR (V.O.): The time is the part everyone skips.")).toEqual([{ who: "NARRATOR", line: "The time is the part everyone skips." }]);
+    // Somebody answers on the same row; a quotation that nobody is named for is something seen.
+    expect(scriptLines('IVO: "Race you to the water." GIRL (flat): "No. You always win." She looks away.')).toEqual([{ who: "IVO", line: "Race you to the water." }, { who: "GIRL", line: "No. You always win." }]);
+    expect(scriptLines('JUNO: "Leave it alone." She points at the sign: "OPEN".')).toEqual([{ who: "JUNO", line: "Leave it alone." }]);
     expect(scriptLines("She turns.\nMARA\n(quietly)\nIs this yours?")).toEqual([{ who: "MARA", line: "Is this yours?" }]);
     expect(scriptLines(read.scenes[0]!.text)).toEqual([{ who: "PIKE", line: "Quick now. Don't be late." }]);
     // Labels, titles and headings say how to film, not what is spoken.

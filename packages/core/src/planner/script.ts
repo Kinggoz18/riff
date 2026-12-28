@@ -298,10 +298,13 @@ const NAME_ALONE = new RegExp(`^\\s*(${NAME})${AFTER_NAME}\\s*$`, "u");
 const PARENTHETICAL = /^\s*\([^)]*\)\s*$/;
 
 /** Who speaks on this line or, when the line is only their name, on the one under it. Null when nobody does. */
-function spokenAt(lines: readonly string[], i: number): { who: string; line: string; /** How many lines of the text it takes. */ takes: number } | null {
+function spokenAt(lines: readonly string[], i: number): { who: string; line: string; /** How many lines of the text it takes. */ takes: number; /** What stands after its quotation marks on the same row. */ after?: string } | null {
   const said = SPEAKS_AFTER_COLON.exec(lines[i]!);
-  // A line in quotation marks is its quoted words; anything after them is not said.
-  if (said && !NOT_A_SPEAKER.test(said[1]!.trim())) return { who: said[1]!.trim(), line: /^["“]([^"”]+)["”]/.exec(said[2]!)?.[1]?.trim() ?? said[2]!.trim(), takes: 1 };
+  // A line in quotation marks is its quoted words; what comes after them is not said by whoever says it.
+  if (said && !NOT_A_SPEAKER.test(said[1]!.trim())) {
+    const quoted = /^["“]([^"”]+)["”](.*)$/.exec(said[2]!);
+    return { who: said[1]!.trim(), line: quoted?.[1]?.trim() ?? said[2]!.trim(), takes: 1, ...(quoted?.[2]?.trim() ? { after: quoted[2] } : {}) };
+  }
   const name = NAME_ALONE.exec(lines[i]!)?.[1]?.trim();
   if (!name || name.length < 2 || name.split(/\s+/).length > 3 || NOT_A_SPEAKER.test(name)) return null;
   let at = i + 1;
@@ -320,6 +323,8 @@ export function scriptLines(text: string): Array<{ who: string; line: string }> 
     const said = spokenAt(lines, i);
     if (!said) { rest.push(lines[i]!); if (extractDialogue(lines[i]!).length) out.push(...extractDialogue(lines[i]!)); continue; }
     out.push({ who: said.who, line: said.line });
+    // Somebody may answer on the same row: a name in capitals, as a script has it. Any other quotation there is something seen.
+    if (said.after) out.push(...extractDialogue(said.after).filter((row) => row.who && row.who === row.who.toUpperCase()));
     i += said.takes - 1;
   }
   return out.filter((row, i) => out.findIndex((other) => other.line === row.line && other.who === row.who) === i);

@@ -14,6 +14,12 @@ describe("dialogue from a script", () => {
     expect(extractDialogue('A sign (hand-painted) reads: "OPEN"')).toEqual([{ who: "", line: "OPEN" }]);
     expect(scriptedLine('He turns. MADARA (low): "Hm."', "Hm.")).toMatchObject({ name: "MADARA", manner: "low" });
   });
+  it("reads a line said straight after another on the same row", () => {
+    const row = 'He walks out of the dust and stops close to her. STERLING: "Film me." MARA (afraid, steady): "No." His eyes begin to burn.';
+    expect(extractDialogue(row)).toEqual([{ who: "STERLING", line: "Film me." }, { who: "MARA", line: "No." }]);
+    expect(extractDialogue('A sign reads "OPEN" MARA: “Out.” She turns it round.').map((said) => said.who).sort()).toEqual(["", "MARA"]);
+    expect(withoutSpokenLines(row)).toBe("He walks out of the dust and stops close to her. His eyes begin to burn.");
+  });
   it("keeps every line of a long exchange", () => {
     const lines = ["One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven.", "Eight.", "Nine."];
     expect(extractDialogue(lines.map((line, i) => `${i % 2 ? "Jonah" : "Marta"} says "${line}"`).join(" ")).map((row) => row.line)).toEqual(lines);
