@@ -21,5 +21,8 @@ export const OTHERS_ALIVE = "Everybody else in it is alive as well: each goes on
 /** What is heavy. */
 export const HELD = "Everything has weight. Whoever lifts, holds, catches or pushes something shows it in their whole body, what they stand on and what they grip gives way a little, and their hands are on it in every view for as long as it is held. What somebody holds up never hangs there without them.";
 
+/** How much happens, and how long it is given. */
+export const ROOM_TO_HAPPEN = "Few things happen, and each is seen from its start to what it did, in the time it really takes. What is between them is what makes them real: somebody gets up, finds their breath, looks round to see who is there. Where it runs too long, take one of them out, and never hurry the rest.";
+
 /** What is about to happen. */
 export const FELT_FIRST = "Let what is coming be felt before it is seen: one small sign (a glass that shivers, a dog that stops eating, a step outside the door), somebody who notices it and somebody who does not, a moment that is too long, and then it. Nobody waits for something they were never told was on its way.";

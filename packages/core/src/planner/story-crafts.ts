@@ -1,4 +1,4 @@
-import { FELT_FIRST, HELD, LIVES_OF_THEIR_OWN, PAST_SOMETHING, PICKED_UP, TURNED_TO_IT } from "./as-if-there.js";
+import { FELT_FIRST, HELD, LIVES_OF_THEIR_OWN, PAST_SOMETHING, PICKED_UP, ROOM_TO_HAPPEN, TURNED_TO_IT } from "./as-if-there.js";
 import { FACELESS_CHECK } from "./faces.js";
 import type { CraftExample, GenreCraft } from "./genres.js";
 
@@ -90,6 +90,7 @@ function scene(kind: Scene): GenreCraft {
       "Keep one map of the place. Everybody keeps their own side of the frame and looks across it at whoever they are with. Every few angles, one is wide enough to show who is where.",
       LIVES_OF_THEIR_OWN,
       HELD,
+      ROOM_TO_HAPPEN,
       `Show less than you know: the hand before the face, the sound before what makes it, what somebody does before why. ${FELT_FIRST}`,
       "The film is one journey and never a row of pictures: what ends a shot starts the next. Somebody leaves the frame on one side and comes into the next shot from the other, still going the same way; a hand lets go here and takes hold there; a look asks something and the next picture answers it; the moon on the water becomes the sun on the same water. Where the story goes to another place or another time, end on what leads there and open on what it led to, with somebody or something of the last shot already in the first frame of the next. If two shots could change places and nobody would notice, one of them is not joined yet.",
       "The film may come to rest once, in its last image: one that is worth a second look, with something in it still moving.",

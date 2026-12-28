@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FELT_FIRST, HELD, LIVES_OF_THEIR_OWN, PAST_SOMETHING, PICKED_UP, TURNED_TO_IT } from "./as-if-there.js";
+import { FELT_FIRST, HELD, LIVES_OF_THEIR_OWN, PAST_SOMETHING, PICKED_UP, ROOM_TO_HAPPEN, TURNED_TO_IT } from "./as-if-there.js";
 import { craftFor } from "./craft.js";
 import { GENRES, READ_GENRES, type GenreCraft } from "./genres.js";
 import { FILM_CRAFT, OWN_FILM_CRAFT, toUsCrafts } from "./story-crafts.js";
@@ -18,7 +18,7 @@ describe("a film that looks as if somebody had been there", () => {
   it("has people turned to what they do and to each other, one nearer than the next, wherever nobody talks to us", () => {
     for (const genre of [null, "drama", "comedy", "thriller", "romance", "documentary", "sci-fi"]) {
       const craft = told({ genre }), rules = craft.building.join("\n");
-      for (const rule of [TURNED_TO_IT, PICKED_UP, LIVES_OF_THEIR_OWN, HELD, FELT_FIRST]) expect(rules, String(genre)).toContain(rule);
+      for (const rule of [TURNED_TO_IT, PICKED_UP, LIVES_OF_THEIR_OWN, HELD, ROOM_TO_HAPPEN, FELT_FIRST]) expect(rules, String(genre)).toContain(rule);
       expect(craft.firstFrame.inDepth, String(genre)).toBe(true); expect(craft.firstFrame.ask).toContain("never in a row");
       // Whoever talks to us looks at us, so their film is told nothing of where to look, and all the rest.
       const toUs = told({ genre, toUs: true }), said = toUs.building.join("\n");
@@ -42,6 +42,6 @@ describe("a film that looks as if somebody had been there", () => {
     expect(told({ genre: "drama", toUs: true, ownVoices: true }).building.join("\n")).not.toContain("three quarters");
   });
   it("fights at the size of what its people can do, among somebody's own people as well", () => {
-    for (const film of [{ genre: "action" }, { format: "photo-story", genre: "action" }]) expect(told(film).building.join("\n"), JSON.stringify(film)).toMatch(/Those who fly, break stone or move faster than the eye never stand on one spot and trade blows/);
+    for (const film of [{ genre: "action" }, { format: "photo-story", genre: "action" }]) expect(told(film).building.join("\n"), JSON.stringify(film)).toMatch(/A fight is no list of big events\. .* Those who fly, break stone or move faster than the eye never stand on one spot and trade blows/s);
   });
 });

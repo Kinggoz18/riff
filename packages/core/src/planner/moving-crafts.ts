@@ -1,4 +1,4 @@
-import { LIVES_OF_THEIR_OWN } from "./as-if-there.js";
+import { LIVES_OF_THEIR_OWN, ROOM_TO_HAPPEN } from "./as-if-there.js";
 import { FACELESS_CHECK } from "./faces.js";
 import type { GenreCraft } from "./genres.js";
 
@@ -22,10 +22,15 @@ const ONE_PERSON_SHOTS = "A shot that shows a face shows one person's, a fighter
 const CHASED_SHOTS = "Tell most of it without their faces. The video model holds a face that is near, alone and nearly still; one that is small, beside another or thrown about comes out as a stranger's. So in about three shots of four nobody's face is seen: heels on a ledge, a hand that slips, a back with the thing behind it gaining, two shapes on a long roof, the shadow that reaches them first. Everybody is known by one or two plain marks that stay the same (an orange coat, a limp, one white glove), and one of them is in every shot they are in. A face is a shot of its own, near and alone: the glance back, the breath against the wall.";
 
 /**
+ * What a fight is made of. Told to climb and to end each exchange somewhere else, a planner gave one a bank, three houses, a chase over
+ * the roofs and a second train in a minute, and none of it was a fight: nothing in it was there because of what came before.
+ */
+const NOT_A_LIST = `A fight is no list of big events. Every move is there because of the one before it, and nobody is suddenly somewhere else: whoever is thrown down the street is seen to come back up it, or the other goes after them. ${ROOM_TO_HAPPEN} Fight it out of who the two of them are: one uses his fists and one only opens his hands, one shows off and one says sorry. A move that could be in any film goes. Each of them is winning at least once, and how it is turned round is something one of them sees, hears or works out.`;
+/**
  * How big a fight is. Told only how blows are traded, two people who could break a city stood on one spot and hit each other: what
  * they can do is seen in how far a blow sends somebody, and in what it breaks on the way.
  */
-const AT_THEIR_SIZE = "Fight them at the size of what they can do. People who can only do what people can do fight hand to hand, and it hurts. Those who fly, break stone or move faster than the eye never stand on one spot and trade blows: each exchange ends somewhere else (through a wall and out of its far side, up past the roofs, down into the street), and it is told in three. The start of it, small: a body coiled for half a second. The blow, over in a blink. And what it did, seen for longest and from furthest away: the hole through three houses, the windows of a whole street going one after another, a ring blown open in the sky. Speed is told by what is left behind: dust that still hangs where somebody was, the sound that comes after. The stronger of the two does less. Show early what one blow of theirs can do, so that the last one can be measured by it.";
+const AT_THEIR_SIZE = "Fight them at the size of what they can do. People who can only do what people can do fight hand to hand, and it hurts. Those who fly, break stone or move faster than the eye never stand on one spot and trade blows: they have the length of a street for it, and the air over it. One big blow counts for more than five, and it is told in three. The start of it, small: a body coiled for half a second. The blow, over in a blink. And what it did, seen for longest and from furthest away: somebody who goes the whole street and in at the front of a building, the windows going one after another, the sound that comes after. Speed is told by what is left behind: dust that still turns where somebody was, a window that breaks once they have gone by. The stronger of the two does less. Show early what one blow of theirs can do, so that the last one can be measured by it.";
 /** Whoever is caught up in it, and what somebody holds up through it. */
 const CAUGHT_IN_IT = "Whoever else is there is caught up in it, each in their own way and at their own moment: they run, duck, drag somebody clear, or stand there with a door in their hand. They show how big it is and what there is to lose, and nobody stands in a row and watches. What somebody holds up or shields is on hands we can see for as long as it is held, and never hangs there without them.";
 const IN_PLAY_SHOTS = "Keep faces for the wait and for what comes after. The video model holds a face that is near, alone and nearly still; one that is small, beside another or thrown about comes out as a stranger's. So in about three shots of four nobody's face is seen: laces, gloves, a strapped wrist, a back going past another back, the ball or the bar on its way, bodies dark against the floodlights, the whole of it from above. Everybody is known by the colour they wear and one plain mark, the same in every angle.";
@@ -70,6 +75,7 @@ const fight = (own: boolean): GenreCraft => ({
     ]),
     "The camera is in the fight and goes with the bodies for the whole of an angle, not only as it starts: it whips after a launch, races beside a charge, swings round a clash, flies back with whoever is thrown, snaps in on an eye, shakes with a hit. Say who it follows and which way. It is still only for a held breath.",
     "Keep one map of the place. Whoever attacks drives the same way across the frame until an angle shows them pass, or thrown past, the other. The fighters are the clearest thing in every picture, light against dark or dark against light, with plain ground or open sky behind them: what fills the place stays far off, and only what a blow throws up comes near.",
+    NOT_A_LIST,
     AT_THEIR_SIZE,
     CAUGHT_IN_IT,
     "Climb: most exchanges change who is winning, each costs more than the last (a block, then a broken guard, then a body through a wall), and what breaks stays broken.",
@@ -121,7 +127,8 @@ const fight = (own: boolean): GenreCraft => ({
     ]),
     "A blow that lands on nothing: it starts in one angle, hits in the next, and does something to a body or to the place.",
     "Two angles in a row of the same size, a run with no wide angle, a close angle that does not say whose eye, hand or boot it is, or more angles than the seconds hold.",
-    "People who fly or break stone, trading blows on one spot: send each exchange somewhere, and show what it did to the place.",
+    "People who fly or break stone, trading blows on one spot: give them the length of the street, and show what a blow did to it.",
+    "A big event that nothing led to, somebody who is suddenly somewhere else, or so many things that none has its time: take one out and let the others happen.",
     "A first frame that is a pose, or that leaves out someone who is in the shot.",
   ],
   improve: "the whole run in one to three sentences: who drives at whom, what it does to them and to the place, and where. The angles are written beside it and stay as they are. Everybody in it is in motion, and nobody stands or poses.",
